@@ -11,8 +11,11 @@ namespace Ah.Cli.Composition;
 /// </summary>
 internal sealed class IdentityScrubbingRunner(IProcessRunner inner, Func<IDictionary>? currentEnvironment = null) : IProcessRunner
 {
-    /// <summary>The <c>AH_*</c> and <c>CLAUDE_*</c> names a child keeps: where ah's state lives is the same for every process of the user.</summary>
-    internal static readonly string[] Allowed = ["AH_HOME"];
+    /// <summary>
+    /// The <c>AH_*</c> and <c>CLAUDE_*</c> names a child keeps: where ah's state lives is the same for every process of the user, and the
+    /// three <c>AH_MEMORY_*</c> names are the memory adapter's inputs (repo, team, cache directory), not identity.
+    /// </summary>
+    internal static readonly string[] Allowed = ["AH_HOME", "AH_MEMORY_REPO", "AH_MEMORY_TEAM", "AH_MEMORY_CACHE_DIR"];
 
     internal static bool IsIdentity(string name) =>
         (name.StartsWith("AH_", StringComparison.Ordinal) || name.StartsWith("WRANGL_", StringComparison.Ordinal) || name.StartsWith("CLAUDE_", StringComparison.Ordinal)) && !Allowed.Contains(name);
