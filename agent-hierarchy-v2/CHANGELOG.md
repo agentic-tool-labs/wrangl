@@ -4,6 +4,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.73] - 2026-11-28
+
+A session that holds your admin grant can take a held team over with `resume`.
+
+### Changed
+
+- `ah roster resume` still refuses to take a team from an Orchestrator that is alive or cannot be proven gone. When the session running it holds the user's admin grant (`ah admin grant <pid>`, run by the user in a plain terminal), it now takes the team over, with no `--force`, and says so on stderr. Both refusal messages name the grant as the way through. `adopt` is unchanged.
+
 ## [2.0.72] - 2026-11-28
 
 The memory adapter gets the inputs ahd states for it, and `resume` tells a reused process ID apart west of UTC.

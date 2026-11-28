@@ -152,6 +152,84 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal("s-other", RecordedOrchestrator(home)["session_id"].AsString());
     }
 
+    /// <summary>The real process table, with this test process standing for the Claude harness the admin grant names.</summary>
+    private sealed class SelfIsHarness(Ah.Abstractions.IProcessTable real) : Ah.Abstractions.IProcessTable
+    {
+        public IReadOnlyList<int>? Ancestors(int pid) => real.Ancestors(pid);
+
+        public bool? HasAncestor(int pid, int candidate) => real.HasAncestor(pid, candidate);
+
+        public string? StartTime(long pid) => real.StartTime(pid);
+
+        public string? LocalStartTime(long pid) => real.LocalStartTime(pid);
+
+        public string? Tty(int pid) => real.Tty(pid);
+
+        public string? Command(int pid) => pid == Environment.ProcessId ? "claude" : real.Command(pid);
+    }
+
+    /// <summary>A live other Orchestrator holds the team; the admin grant (if any) names <paramref name="grantTo"/> (null: no grant, -1: this process).</summary>
+    private (string Home, string Snapshot) LiveHolderWithGrant(string name, int? grantTo)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException();
+        }
+
+        var (home, snapshot) = ResumeReady(name);
+        var table = new SelfIsHarness(Ah.Platform.PlatformModule.CreateProcessTable(Ah.Platform.PlatformModule.CreateProcessRunner()));
+        _callers = new RecordingCallers { ProcessTable = table, StartText = SelfStart };
+        var holder = LivePidOfAnotherProcess();
+        var holderText = holder.ToString(CultureInfo.InvariantCulture);
+        _runner.Ps = argv => argv.Contains("lstart=") && argv.Contains(holderText) ? ClaimedStart + "\n" : SelfStartOnly(argv);
+        WriteRawOrchestrator(home, "{\"session_id\":\"s-other\",\"pid\":" + holderText + ",\"pid_start\":\"" + ClaimedStart + "\"}");
+        if (grantTo is { } g)
+        {
+            var pid = g == -1 ? Environment.ProcessId : holder;
+            Ah.TestKit.TestHomeDocs.Put(_sandbox.AhHome, "home.admin-grant", "{\"pid\":" + pid + ",\"pid_start\":\"" + table.StartTime(pid) + "\",\"session_id\":\"g\"}");
+        }
+
+        return (home, snapshot);
+    }
+
+    [Fact]
+    public void ResumeTakesALiveHeldTeamOverUnderTheAdminGrant()
+    {
+        var (home, snapshot) = LiveHolderWithGrant("ag1", -1);
+
+        var (code, stdout, stderr) = ResumeAs(snapshot);
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Equal(Environment.ProcessId, (int)RecordedOrchestrator(home)["pid"].AsNumber());
+        Assert.Contains("resume: took the team over from Orchestrator (pid ", stderr, StringComparison.Ordinal);
+        Assert.Contains(") under the user's admin grant", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegativeResumeWithoutTheAdminGrantStillRefusesALiveHeldTeam()
+    {
+        var (home, snapshot) = LiveHolderWithGrant("ag2", null);
+
+        var (code, stdout, stderr) = ResumeAs(snapshot);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("held by a live Orchestrator", stdout + stderr, StringComparison.Ordinal);
+        Assert.Contains($"Or the user can run ah admin grant {Environment.ProcessId} in a plain terminal, then resume again.", stdout + stderr, StringComparison.Ordinal);
+        Assert.Equal("s-other", RecordedOrchestrator(home)["session_id"].AsString());
+    }
+
+    [Fact]
+    public void NegativeResumeRefusesALiveHeldTeamWhenTheGrantNamesAnotherProcess()
+    {
+        var (home, snapshot) = LiveHolderWithGrant("ag3", 0);
+
+        var (code, stdout, stderr) = ResumeAs(snapshot);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("held by a live Orchestrator", stdout + stderr, StringComparison.Ordinal);
+        Assert.Equal("s-other", RecordedOrchestrator(home)["session_id"].AsString());
+    }
+
     [Fact]
     public void AR3AAdoptRefusesAClaimOfAProvenLiveSessionEvenWhenForced()
     {
