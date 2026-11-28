@@ -691,9 +691,10 @@ function reducedStage(mode) {
     return { x: (SX - left(s) - p.x) / s, y: (SY - p.y) / s, k: s };
   };
   const clamp = (x) => flowClamp(x, flow ? v.graphMemo.m : null);
-  const tick = () => FM.reducedJump(v, clamp(clamp(FM.zoomFrom(v)) * 1.1), at());
+  const tick = (by = 1.1) => FM.reducedJump(v, clamp(clamp(FM.zoomFrom(v)) * by), at());
   const fit = () => FM.reducedJump(v, 1, null, true);
-  return { v, redraw, world, tick, fit, drift: (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * b.k };
+  const fitBtn = () => FM.reducedFit(v, clamp(1), clamp(v.graphScale)); // graph-view.js easeTo's Reduced Fit
+  return { v, redraw, world, tick, fit, fitBtn, drift: (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * b.k };
 }
 
 for (const mode of ["flow", "map"]) {
@@ -743,6 +744,29 @@ test("ah2-722: a drill or a mode switch (fitView) clears a kept Reduced jump; a 
   assert.ok(v.graphPending);
   drillTo(v, null);
   assert.equal(v.graphPending, null);
+});
+
+test("ah2-725: under Reduced, + then − before the redraw keeps a target of exactly 1; a Fit then replaces it and lands centred at 1", () => {
+  const { v, redraw, tick, fitBtn } = reducedStage("map");
+  redraw();
+  assert.equal(tick(SCALE_STEP), true, "+ on the fresh drawing jumps");
+  assert.equal(tick(1 / SCALE_STEP), false, "− on the stale drawing is kept");
+  assert.equal(v.graphPending.target, 1);
+  assert.equal(fitBtn(), false, "the Fit is kept: the drawing is still stale");
+  assert.deepEqual(v.graphPending, { target: 1, at: null, fit: true, drawn: 1 }, "the Fit replaced the kept −");
+  redraw();
+  assert.deepEqual([v.graphScale, v.graphPan, v.graphPending], [1, {}, null], "the Fit's scale and pan, the slot empty");
+  // the nearest case that must not jump: a Fit at the drawn scale clears a kept tick and recentres, the scale left alone
+  v.graphPending = { target: 1.1, at: null, fit: false, drawn: 1 };
+  v.graphPan = { x: { x: 5, y: 5 } };
+  assert.equal(fitBtn(), true);
+  assert.deepEqual([v.graphScale, v.graphPan, v.graphPending], [1, {}, null]);
+  // and with an eased zoom running the pan is the ease's, as before: only the slot is cleared
+  v.graphPending = { target: 1.1, at: null, fit: false, drawn: 1 };
+  v.graphPan = { x: { x: 5, y: 5 } };
+  v.graphEase = { to: 1 };
+  assert.equal(fitBtn(), false);
+  assert.deepEqual([v.graphPan, v.graphPending], [{ x: { x: 5, y: 5 } }, null]);
 });
 
 test("ah2-722 nit 3: a drawing made in the other mode is not fresh, so a zoom right after Flow | Map never rescales from it", () => {

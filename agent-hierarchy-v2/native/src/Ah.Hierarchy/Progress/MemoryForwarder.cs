@@ -206,12 +206,43 @@ internal sealed class StuckLedgers
             _ = candidates.Remove(key);
         }
     }
+
+    private readonly Dictionary<string, int> caps = [];
+
+    /// <summary>The most rows the next run of this ledger sends, or null when there is no row cap.</summary>
+    public int? Cap(string key)
+    {
+        lock (runs)
+        {
+            return caps.TryGetValue(key, out var cap) ? cap : null;
+        }
+    }
+
+    /// <summary>A batch of <paramref name="rows"/> rows timed out: later runs send at most half as many (at least 1) until the ledger is caught up.</summary>
+    public void TimedOut(string key, int rows)
+    {
+        lock (runs)
+        {
+            caps[key] = Math.Max(1, rows / 2);
+        }
+    }
+
+    /// <summary>No rows after the cursor: <see cref="Cleared"/>, and the row cap is lifted too. A success alone keeps the cap.</summary>
+    public void CaughtUp(string key)
+    {
+        lock (runs)
+        {
+            Cleared(key);
+            _ = caps.Remove(key);
+        }
+    }
 }
 
 /// <summary>
 /// Hands each team's new complete ledger lines (up to 1 MiB) to the memory adapter in one run, newline-separated on stdin. The batch
 /// counts as delivered only when the adapter exits 0 within the timeout; the cursor then moves past it once. A failure or a timeout
-/// leaves the cursor, and the same batch is sent next run. The adapter runs only when a ledger has new bytes.
+/// leaves the cursor, and the same batch is sent next run; after a timeout, at most half as many rows. The adapter runs only when a
+/// ledger has new bytes.
 /// </summary>
 internal sealed class MemoryForwarder(IProgressLogSource? logs, IHierarchyStateCalls calls, IProcessRunner runner, StuckLedgers? stuck = null, Action<string>? onStuck = null, ForwardStats? stats = null, string? path = null, Action<string, string>? onAlarm = null, Func<string, string, bool>? isOff = null)
 {
@@ -226,7 +257,9 @@ internal sealed class MemoryForwarder(IProgressLogSource? logs, IHierarchyStateC
 
     private bool lastBroken;
 
-    public static readonly TimeSpan AdapterTimeout = TimeSpan.FromSeconds(5);
+    private bool lastTimedOut;
+
+    public static readonly TimeSpan AdapterTimeout = TimeSpan.FromSeconds(15);
 
     private static readonly TimeSpan PerLineTimeout = TimeSpan.FromMilliseconds(50);
 
@@ -299,8 +332,14 @@ internal sealed class MemoryForwarder(IProgressLogSource? logs, IHierarchyStateC
         var key = pool + "|" + team;
         var rows = new List<(byte[] Bytes, long At)>();
         var batch = 0L;
+        var cap = stuck?.Cap(key);
         foreach (var row in since.Rows)
         {
+            if (rows.Count == cap)
+            {
+                break;
+            }
+
             var bytes = System.Text.Encoding.UTF8.GetBytes(row.Body + "\n");
             if (rows.Count > 0 && batch + bytes.Length > 1 << 20)
             {
@@ -313,7 +352,7 @@ internal sealed class MemoryForwarder(IProgressLogSource? logs, IHierarchyStateC
 
         if (rows.Count == 0)
         {
-            stuck?.Cleared(key);
+            stuck?.CaughtUp(key);
             return 0;
         }
 
@@ -332,6 +371,11 @@ internal sealed class MemoryForwarder(IProgressLogSource? logs, IHierarchyStateC
 
             if (!Send(0, lines))
             {
+                if (lastTimedOut)
+                {
+                    stuck?.TimedOut(key, lines);
+                }
+
                 var runs = stuck?.Failed(key, offset) ?? 0;
                 var reason = lastFailure;
                 if ((runs >= StuckLedgers.Threshold || stuck?.IsSalvaging(key) == true) && lines > 1 && !lastBroken
@@ -498,6 +542,7 @@ internal sealed class MemoryForwarder(IProgressLogSource? logs, IHierarchyStateC
                 return true;
             }
 
+            lastTimedOut = result.TimedOut;
             lastBroken = result.TimedOut || (result.ExitCode is { } code && BrokenExits.Contains(code));
             var stderr = System.Text.Encoding.UTF8.GetString(result.Stderr.Span).Trim();
             stderr = stderr.Length > 300 ? "..." + stderr[^300..] : stderr;
@@ -506,6 +551,7 @@ internal sealed class MemoryForwarder(IProgressLogSource? logs, IHierarchyStateC
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
+            lastTimedOut = false;
             lastBroken = true;
             lastFailure = $" ({e.Message})";
             return false;

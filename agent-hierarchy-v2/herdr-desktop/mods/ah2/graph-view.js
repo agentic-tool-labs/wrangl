@@ -18,7 +18,7 @@ import { v_flex, h_flex, Tabs, Tab, Button, Slider, SliderState, SliderTrack, Sl
 import { isDocked } from "./dock.js";
 import { reducedMotion } from "./settings.js";
 import { graphModel, MAP_PX, KNOB, cursorAt, stepCursor, SCALE_STEP, clampPan, drillTo, rescaleTo, frameOf, LANE_PAD,
-  flowModel, graphChoice, flowPan, flowRescale, LEGEND_H, flowClamp, wheelAct, easedScale, freshDrawing, zoomFrom, reducedJump, applyPending, dragAct, wasDrag, dragDrawn,
+  flowModel, graphChoice, flowPan, flowRescale, LEGEND_H, flowClamp, wheelAct, easedScale, freshDrawing, zoomFrom, reducedJump, reducedFit, applyPending, dragAct, wasDrag, dragDrawn,
   cardStyle, edgeStyle, dotColor, ageText, flowCardText, travelsOf, travelClock, dotAt, settle, WEB, webGraphLink, sheetUi, sheetClick, laneStyle, paneOfMember, roleHue, roleIcon } from "./graph-model.js";
 import { GRAPH_KEY } from "./settings-model.js";
 import { FLOW, WORK_MIN_K } from "./flow-model.js";
@@ -50,6 +50,10 @@ export function easeTo(v, cx, { by = 1, to = null, at = null, wheel = false }) {
   if (!reduced) v.graphPending = null; // Full keeps no Reduced jump (graph-model.js reducedJump)
   const from = clamp(zoomFrom(v));
   const target = clamp(to ?? from * by);
+  if (reduced && to !== null) { // Reduced motion's Fit: against the drawn scale (graph-model.js reducedFit)
+    if (reducedFit(v, target, clamp(v.graphScale))) cx.notify();
+    return;
+  }
   if (target === from) {
     if (to !== null && !v.graphEase) { // Fit at scale 1 still recentres (fitView's pan reset)
       v.graphPan = {};

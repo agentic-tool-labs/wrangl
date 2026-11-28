@@ -587,8 +587,9 @@ internal static partial class SoftRules
     }
 
     /// <summary>
-    /// Whether <paramref name="dir"/>/.git is a real directory (no gitfile, no link) whose config names no <c>worktree</c> key and no
-    /// <c>include</c>, read as a file with no git process: either could send the checkout's writes into another tree. An unreadable config is false.
+    /// Whether <paramref name="dir"/>/.git is a real directory (no gitfile, no link) whose config has no key starting <c>worktree</c> and no
+    /// section starting <c>include</c>, read as a file with no git process: either could send the checkout's writes into another tree.
+    /// A value (a remote url under <c>.claude/worktrees</c>) or a subsection name never counts. An unreadable config is false.
     /// </summary>
     private static bool PlainClone(GateContext c, string dir)
     {
@@ -603,14 +604,70 @@ internal static partial class SoftRules
                 return false;
             }
 
-            var config = c.Services.Files.ReadText(Path.Join(git, "config"));
-            return !config.Contains("worktree", StringComparison.OrdinalIgnoreCase) && !config.Contains("include", StringComparison.OrdinalIgnoreCase);
+            return !ConfigRedirects(c.Services.Files.ReadText(Path.Join(git, "config")));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             // Run turns an escaped error into a silent pass, so a failed read must bounce here.
             return false;
         }
+    }
+
+    /// <summary>
+    /// Whether a config line, read once left to right, opens an include/includeIf section or has a key starting <c>worktree</c>.
+    /// Per line: skip whitespace and a BOM; while the next char is <c>[</c>, read a header (name, optional quoted subsection where a
+    /// backslash escapes the next char and <c>]</c> is text, then <c>]</c>); then test the key. A malformed header ends the line as no
+    /// match unless a header read so far was an include. Linear in the length.
+    /// </summary>
+    private static bool ConfigRedirects(string config)
+    {
+        foreach (var line in config.Split('\n'))
+        {
+            var i = SkipSpace(line, 0);
+            var include = false;
+            var ok = true;
+            while (ok && i < line.Length && line[i] == '[')
+            {
+                include |= line.AsSpan(++i).StartsWith("include", StringComparison.OrdinalIgnoreCase);
+                while (i < line.Length && line[i] is not (']' or '"'))
+                {
+                    i++;
+                }
+
+                if (i < line.Length && line[i] == '"')
+                {
+                    for (i++; i < line.Length && line[i] != '"'; i++)
+                    {
+                        if (line[i] == '\\')
+                        {
+                            i++;
+                        }
+                    }
+
+                    i++;
+                }
+
+                ok = i < line.Length && line[i] == ']';
+                i = SkipSpace(line, i + 1);
+            }
+
+            if (include || (ok && line.AsSpan(Math.Min(i, line.Length)).StartsWith("worktree", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int SkipSpace(string line, int i)
+    {
+        while (i < line.Length && (char.IsWhiteSpace(line[i]) || line[i] == '\uFEFF'))
+        {
+            i++;
+        }
+
+        return i;
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"^[ \t]*(?:[-*][ \t]+)?ultra-advisor:[ \t]*no\b", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.IgnoreCase)]

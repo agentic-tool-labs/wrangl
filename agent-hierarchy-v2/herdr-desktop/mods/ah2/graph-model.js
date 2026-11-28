@@ -510,6 +510,16 @@ export function reducedJump(v, target, at = null, fit = false) {
   v.graphPending = { target, at, fit, drawn: v.graphMemo?.key[5] ?? v.graphScale };
   return false;
 }
+// Reduced motion's Fit (ah2-725), graph-view.js easeTo: its target against the drawn scale `drawn`, not zoomFrom, so a kept tick back at
+// the Fit's scale is still replaced. Off it, the reducedJump path (on a stale drawing, a kept Fit that lands centred after the redraw); at
+// it, the kept jump is cleared and, with no eased zoom running, the pan resets (fitView's). True when the view should redraw.
+export function reducedFit(v, target, drawn) {
+  if (target !== drawn) return reducedJump(v, target, null, true);
+  v.graphPending = null;
+  if (v.graphEase) return false;
+  v.graphPan = {};
+  return true;
+}
 // graph-view.js graphOf, on a new drawing: the pending jump, true when it moved. Under Full the slot is cleared, never applied.
 export function applyPending(v, reduced) {
   const p = v.graphPending;
