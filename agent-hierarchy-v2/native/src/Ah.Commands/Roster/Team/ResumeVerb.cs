@@ -179,8 +179,10 @@ internal static class ResumeVerb
         var existing = roster.ReadTeamRecord(dir, c.TeamFile);
         var force = c.Opts.IsTrue("force");
         RefuseTakeover(c, existing, invoker);
+        var granted = HoldsAdminGrant(c, invoker);
         var results = launchMembers();
         double? refused = null;
+        double? tookByGrant = null;
         var alreadyBound = false;
         services.Hierarchy.StateCalls.UpdateTeam(
             dir,
@@ -188,6 +190,7 @@ internal static class ResumeVerb
             current =>
             {
                 refused = null;
+                tookByGrant = null;
                 alreadyBound = false;
                 if (current.IsNull)
                 {
@@ -210,8 +213,13 @@ internal static class ResumeVerb
                 var currentLife = roster.TeamLifeOf(current);
                 if (OrchestratorSession.IsClaimed(orchestrator) && held != me && currentLife != TeamLife.Orphaned && !(force && currentLife == TeamLife.Indeterminate) && !roster.IsTeamOwnedBy(current, invoker))
                 {
-                    refused = held;
-                    return null;
+                    if (!granted)
+                    {
+                        refused = held;
+                        return null;
+                    }
+
+                    tookByGrant = held;
                 }
 
                 var next = current.AsObject().Clone();
@@ -224,25 +232,38 @@ internal static class ResumeVerb
                 next.Remove("duty");
                 return TeamFileOutcome.Write(next);
             });
+        if (tookByGrant is { } took)
+        {
+            c.Stderr.WriteLine($"resume: took the team over from Orchestrator ({HeldPid(took)}) under the user's admin grant");
+        }
+
         OrchestratorSession.Rebind(c, me);
         return new Handover(null, results, session, alreadyBound, refused);
     }
 
-    /// <summary>Refuses, with nothing written, unless the team's Orchestrator is this session, is gone, or (with <c>--force</c>) cannot be proven alive.</summary>
+    /// <summary>Refuses, with nothing written, unless the team's Orchestrator is this session, is gone, or (with <c>--force</c>) cannot be proven alive, or this session holds the user's admin grant.</summary>
     internal static void RefuseTakeover(RosterContext c, JsonValue existing, TeamInvoker invoker)
     {
         var roster = c.Services.Roster;
         var holderValue = RosterJson.Member(existing.Member("orchestrator"), "pid");
         var holder = holderValue is { } hv ? JsConvert.ToNumber(hv) : double.NaN;
         var (heldLife, heldWhy) = existing.IsNull ? (TeamLife.Orphaned, string.Empty) : roster.TeamLifeWhy(existing);
-        if (!existing.IsNull && OrchestratorSession.IsClaimed(existing.Member("orchestrator")) && heldLife != TeamLife.Orphaned && !(c.Opts.IsTrue("force") && heldLife == TeamLife.Indeterminate) && !roster.IsTeamOwnedBy(existing, invoker))
+        if (!existing.IsNull && OrchestratorSession.IsClaimed(existing.Member("orchestrator")) && heldLife != TeamLife.Orphaned && !(c.Opts.IsTrue("force") && heldLife == TeamLife.Indeterminate) && !roster.IsTeamOwnedBy(existing, invoker) && !HoldsAdminGrant(c, invoker))
         {
-            var heldPid = RosterContext.IsInteger(holder) ? "pid " + JsConvert.ToJsString(JsonValue.FromNumber(holder)) : "no usable pid";
+            var heldPid = HeldPid(holder);
+            var grant = $" Or the user can run ah admin grant {invoker.Pid} in a plain terminal, then resume again.";
             throw new RosterFailure(heldLife == TeamLife.Indeterminate
-                ? $"resume: the Orchestrator ({heldPid}) cannot be proven gone ({heldWhy}); nothing was launched. Restart that session, or run resume --force to take the team over anyway."
-                : $"resume: the team is held by a live Orchestrator ({heldPid}; {heldWhy}); nothing was launched. Restart that session, or run resume from it.");
+                ? $"resume: the Orchestrator ({heldPid}) cannot be proven gone ({heldWhy}); nothing was launched. Restart that session, or run resume --force to take the team over anyway." + grant
+                : $"resume: the team is held by a live Orchestrator ({heldPid}; {heldWhy}); nothing was launched. Restart that session, or run resume from it." + grant);
         }
     }
+
+    /// <summary>Whether the session running resume (the proved invoker's pid) holds the user's admin grant (<c>ah admin grant</c>).</summary>
+    private static bool HoldsAdminGrant(RosterContext c, TeamInvoker invoker) =>
+        c.Services.Callers?.ProcessTable is { } table && MeshModule.HoldsAdminGrant(table, invoker.Pid, c.Services.HomeDocs, c.Services.Environment.AhHome);
+
+    private static string HeldPid(double holder) =>
+        RosterContext.IsInteger(holder) ? "pid " + JsConvert.ToJsString(JsonValue.FromNumber(holder)) : "no usable pid";
 
     private static Handover Stopped(int code) => new(code, [], null, false, null);
 

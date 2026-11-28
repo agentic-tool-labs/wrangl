@@ -1635,7 +1635,7 @@ A registration pid counts as the registering process only if its start time (`ps
 
 The guard and the launch of each member run under one per-team lock, so two `resume`s cannot both launch one session (the second sees it `alive`); the lock is taken over as stale after 300 s, so one member's guard-and-launch that takes longer loses the exclusion. When the process list cannot be read (`ps` fails) the member counts as `alive` (`why`: `ps failed`).
 
-A team file held by another live Orchestrator is not taken over (exit 2, nothing launched); otherwise the session running `resume` becomes the team's Orchestrator (`orchestrator: {session_id: null, pid}`, as a spawn records it), unless another live Orchestrator took the team while the members launched: then the record is left as it is and the output carries `ownership_refused`.
+A team file held by another live Orchestrator is not taken over (exit 2, nothing launched); otherwise the session running `resume` becomes the team's Orchestrator (`orchestrator: {session_id: null, pid}`, as a spawn records it), unless another live Orchestrator took the team while the members launched: then the record is left as it is and the output carries `ownership_refused`. A session holding the user's admin grant (`ah admin grant`) takes the team over from a live or undecided Orchestrator and says so on stderr.
 
 Unacked mail is not resent: a resumed session re-registers at SessionStart and its adapter pulls it. Never run automatically A member resumes in its recorded `work_root` (refused as `work-tree-missing` when that tree is gone), rejoins its recorded stream, and a missing grants document is recreated in the recorded mode; extras and tmp contents are not restored. An older snapshot uses `expected_root`.
 
