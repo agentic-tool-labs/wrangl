@@ -96,6 +96,19 @@
     "reads_source": false
   },
   {
+    "name": "test-memory-engram",
+    "kind": "contract",
+    "libs": [],
+    "covers": [
+      "bin/ah-memory-engram"
+    ],
+    "units": [
+      "daemon"
+    ],
+    "lane": "fast",
+    "reads_source": false
+  },
+  {
     "name": "test-ahd-fallback",
     "kind": "static",
     "libs": [],

@@ -844,6 +844,29 @@ public sealed class TestModeDirGateTests : IDisposable
         Assert.True(Directory.Exists(root + "/tmux"), "tmux goes back to /tmp when TMUX_TMPDIR is missing");
     }
 
+    private sealed class SeenRunner : IProcessRunner
+    {
+        public IReadOnlyDictionary<string, string?>? Environment { get; private set; }
+
+        public ProcessResult Run(ProcessRequest request)
+        {
+            Environment = request.Environment;
+            return new ProcessResult(0, null, false, false, default, default);
+        }
+    }
+
+    [Fact]
+    public void TheScrubberKeepsAStatedMemoryAdapterInputButStillDropsAStatedIdentity()
+    {
+        var seen = new SeenRunner();
+        var stated = new Dictionary<string, string?> { ["AH_MEMORY_CACHE_DIR"] = "/pool/progress", ["AH_MEMBER_NAME"] = "ah2-implementor" };
+
+        _ = new IdentityScrubbingRunner(seen).Run(new ProcessRequest(["true"], Environment: stated));
+
+        Assert.Equal("/pool/progress", seen.Environment!["AH_MEMORY_CACHE_DIR"]);
+        Assert.False(seen.Environment.ContainsKey("AH_MEMBER_NAME"));
+    }
+
     [Fact]
     public void OutsideTestModeTheMultiplexerEnvironmentIsUnchanged()
     {

@@ -393,7 +393,8 @@ public static class LivenessRules
         }
 
         // A recorded start is the UTC form or an older record's local form, and both have one shape, so it is read both ways against
-        // the observed UTC instant: the same process under either reading, a different one only when it differs under both.
+        // the observed UTC instant. A reading under which the observed process started before the recorded one is impossible and is
+        // discarded: it is the same process when either reading matches, another when a possible reading has it starting later.
         if (!TryParseStart(e.ObservedStartUtc, TimeZoneInfo.Utc, out var observed)
             || !TryParseStart(recorded, TimeZoneInfo.Utc, out var asUtc)
             || !TryParseStart(recorded, e.LocalZone, out var asLocal))
@@ -408,6 +409,6 @@ public static class LivenessRules
             return StartRelation.Same;
         }
 
-        return utcDelta > 0 && localDelta > 0 ? StartRelation.Reused : StartRelation.Undecided;
+        return utcDelta > 0 || localDelta > 0 ? StartRelation.Reused : StartRelation.Undecided;
     }
 }

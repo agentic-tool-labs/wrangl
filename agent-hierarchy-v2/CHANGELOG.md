@@ -4,6 +4,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.72] - 2026-11-28
+
+The memory adapter gets the inputs ahd states for it, and `resume` tells a reused process ID apart west of UTC.
+
+### Fixed
+
+- ahd's runner removed the three inputs the memory forward states for its adapter (`AH_MEMORY_REPO`, `AH_MEMORY_TEAM`, `AH_MEMORY_CACHE_DIR`) along with the identity variables it is meant to remove. The adapter therefore stored ledger facts under the repo name `repo`, and could not cache the Engram export header, so every run paid a full export. The three names now reach the adapter; identity variables are still removed. New ledger facts are stored under the real repo name; facts already stored under `repo` stay where they are.
+- `ah-memory-engram` writes its header cache right after the export, not only after a successful import, so a run that is cut short still keeps the header.
+- `ah roster resume` (and ahd's liveness checks) no longer answer "cannot be proven gone (its recorded start time cannot be compared with the process's)" for a process ID that was reused within a few hours in a time zone west of UTC. A start time later than the recorded one under either reading now proves the old process gone.
+
 ## [2.0.71] - 2026-11-28
 
 A reviewer's test clone is no longer refused, and a slow memory adapter can no longer stall the ledger's forward.

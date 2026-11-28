@@ -81,7 +81,7 @@ home_flag=
 [ -z "${AH_MEMORY_ENGRAM_HOME:-}" ] || home_flag="--home $AH_MEMORY_ENGRAM_HOME"
 
 # The bundle header comes from an export, which on a large database costs most of a run. It changes only when the engram binary does,
-# so a header seen to import cleanly is kept in AH_MEMORY_CACHE_DIR, keyed on the binary's path, size and date and on the home, and
+# so an exported header is kept in AH_MEMORY_CACHE_DIR, keyed on the binary's path, size and date and on the home, and
 # used until that key changes. An import that refuses a cached header drops it, exports once and tries again.
 fallback='{"format":"engram-facts","format_version":1,"schema_version":19}'
 engram_bin=$(command -v engram)
@@ -99,8 +99,9 @@ cached=0
 export_header() {
   # shellcheck disable=SC2086
   header=$(engram $home_flag export --path /ah2/.none 2>/dev/null | head -n 1)
-  exported=1
-  [ -n "$header" ] || { header=$fallback; exported=0; }
+  [ -n "$header" ] || { header=$fallback; return; }
+  # Kept before the import runs: an import cut off by ahd's timeout must not throw away the export it already paid for (ah2-734).
+  [ -z "$cache" ] || { mkdir -p "$AH_MEMORY_CACHE_DIR" 2>/dev/null && printf '%s\n%s\n' "$key" "$header" > "$cache.$$" 2>/dev/null && mv -f "$cache.$$" "$cache" 2>/dev/null; } || :
 }
 import_bundle() {
   { printf '%s\n' "$header"; cat "$tmp/records.jsonl"; } > "$tmp/bundle.jsonl"
@@ -108,7 +109,6 @@ import_bundle() {
   engram $home_flag import "$tmp/bundle.jsonl" --apply >"$tmp/out" 2>&1
 }
 
-exported=0
 [ "$cached" = 1 ] || export_header
 if ! import_bundle; then
   if [ "$cached" = 1 ]; then
@@ -121,9 +121,6 @@ if ! import_bundle; then
   fi
 fi
 
-if [ -n "$cache" ] && [ "$exported" = 1 ]; then
-  mkdir -p "$AH_MEMORY_CACHE_DIR" 2>/dev/null && printf '%s\n%s\n' "$key" "$header" > "$cache.$$" 2>/dev/null && mv -f "$cache.$$" "$cache" 2>/dev/null
-fi
 # "left out" means Engram already holds a belief on that subject. Each subject is unique to its line, so that belief is the line,
 # stored by an earlier try whose exit status ahd never saw.
 exit 0

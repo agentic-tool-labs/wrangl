@@ -7,15 +7,21 @@ public sealed class LivenessPaneAndStartingTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 4, 12, 0, 0, TimeSpan.Zero);
 
-    private static LivenessEvidence Registered(ProcessObservation observation, string? paneWhy = null, int? starting = null) => new()
+    private static LivenessEvidence Registered(
+        ProcessObservation observation,
+        string? paneWhy = null,
+        int? starting = null,
+        string observedStart = "2026-11-04T11:00:00Z",
+        TimeZoneInfo? zone = null) => new()
     {
+        LocalZone = zone ?? TimeZoneInfo.Local,
         Now = Now,
         MaxObservationAge = TimeSpan.FromSeconds(LivenessRules.ObservationAgeSeconds),
         HasRegistration = true,
         RegistrationPid = 100,
         RegistrationStart = "Wed Nov  4 11:00:00 2026",
         Observation = observation,
-        ObservedStartUtc = "2026-11-04T11:00:00Z",
+        ObservedStartUtc = observedStart,
         ObservedAt = Now,
         ObserverCanSeeReference = true,
         Cmdline = HarnessCmdline.Harness,
@@ -49,6 +55,19 @@ public sealed class LivenessPaneAndStartingTests
     [Fact]
     public void APaneAgentOutranksTheStartingWindow() =>
         Assert.Equal(LivenessVerdict.Live, LivenessRules.Judge(Registered(ProcessObservation.Absent, "pane", 5)).Verdict);
+
+    [Theory]
+    [InlineData(-5)]
+    [InlineData(2)]
+    [InlineData(0)]
+    public void APidReusedTenMinutesLaterIsProvenDeadInEveryZone(int offsetHours)
+    {
+        var zone = TimeZoneInfo.CreateCustomTimeZone($"test{offsetHours}", TimeSpan.FromHours(offsetHours), "test", "test");
+        var reused = Registered(ProcessObservation.Present, observedStart: "Wed Nov  4 11:10:00 2026", zone: zone);
+        Assert.Equal(
+            (LivenessVerdict.ProvenDead, "its pid now belongs to another process (its start time differs)"),
+            LivenessRules.Judge(reused));
+    }
 
     [Theory]
     [InlineData("working", "claude", true)]
