@@ -4,6 +4,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.71] - 2026-11-28
+
+A reviewer's test clone is no longer refused, and a slow memory adapter can no longer stall the ledger's forward.
+
+### Fixed
+
+- A review's test runner was refused the switch in its own scratch clone ("switching this member's tree or branch is the Orchestrator's call") whenever the clone came from a stream's work tree, because the path `.claude/worktrees/` in the clone's config was read as a worktree setting. The check now reads config keys and section names only, never values, and follows several section headers on one line.
+- Memory forward: the adapter's timeout is 15 s (was 5 s, close to a healthy run's cost under load). After a timeout the ledger's next batch is at most half as many rows, until the ledger is caught up, so one slow batch cannot stop the forward for good.
+- Under **Motion: Reduced**, a Fit pressed while a zoom is still waiting for the redraw replaces that zoom and lands centred.
+
+### Changed
+
+- The review runs guide says each clone step is its own command with the path written out.
+
 ## [2.0.70] - 2026-11-28
 
 Zooming the herdr Graph under Reduced motion keeps the point under the cursor in place.

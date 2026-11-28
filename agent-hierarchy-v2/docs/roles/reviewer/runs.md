@@ -4,6 +4,9 @@ Runs happen in your own clone of the commit under review, never in the implement
   `realpath $TMPDIR`, then
   `git clone --shared --no-checkout <repo> <that path>/rv-<req id>` and
   `git -C <that path>/rv-<req id> switch --detach <sha>`, and work there.
+  Each step is its own Bash call in the order, with the resolved path written
+  out in full (no `$TMPDIR`, `$(…)` or shell variable in the `git -C` path):
+  otherwise the worktree rule cannot see the clone and refuses the switch.
   The clone stays in your `$TMPDIR`; your report names its path under a
   heading `Left behind`.
   Use the resolved path: a project build through a symlinked tmp fails with

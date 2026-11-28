@@ -8,7 +8,7 @@ namespace Ah.Hierarchy.Tests;
 /// <summary>The memory adapter: which one the config picks, that a line is handed over exactly once and only recorded as delivered after the adapter said so, and that none records nothing.</summary>
 public sealed class MemoryAdapterTests
 {
-    private sealed class Adapter(Func<int, byte[], bool> accepts) : IProcessRunner
+    private sealed class Adapter(Func<int, byte[], bool> accepts, Func<string, bool>? timesOut = null) : IProcessRunner
     {
         public List<(IReadOnlyList<string> Argv, string Line, TimeSpan? Timeout, string? Team)> Calls { get; } = [];
 
@@ -18,6 +18,11 @@ public sealed class MemoryAdapterTests
         {
             var line = System.Text.Encoding.UTF8.GetString(request.Stdin.Span);
             Calls.Add((request.Argv, line, request.Timeout, request.Environment?["AH_MEMORY_TEAM"]));
+            if (timesOut?.Invoke(line) == true)
+            {
+                return new ProcessResult(null, null, true, false, default, default);
+            }
+
             var ok = accepts(Calls.Count, request.Stdin.ToArray());
             if (ok)
             {
@@ -74,7 +79,7 @@ public sealed class MemoryAdapterTests
         Assert.Equal(0, Forward(rig, adapter));
         Assert.Equal(3, adapter.Calls.Count);
         Assert.All(adapter.Calls, call => Assert.Equal(["fake-adapter", "--flag", "record"], call.Argv));
-        Assert.All(adapter.Calls, call => Assert.Equal(TimeSpan.FromSeconds(5) + (3 * TimeSpan.FromMilliseconds(50)), call.Timeout));
+        Assert.All(adapter.Calls, call => Assert.Equal(TimeSpan.FromSeconds(15) + (3 * TimeSpan.FromMilliseconds(50)), call.Timeout));
         Assert.All(adapter.Calls, call => Assert.Equal("t", call.Team));
     }
 
@@ -118,6 +123,42 @@ public sealed class MemoryAdapterTests
         Assert.Equal(2, adapter.Calls.Count);
         Assert.Equal(adapter.Calls[0].Line, adapter.Calls[1].Line);
         Assert.Equal(["one", "two"], adapter.Stored.Select(l => JsonText.Parse(l).Member("text")!.Value.AsString()));
+    }
+
+    [Fact]
+    public void ABatchThatTimesOutIsHalvedUntilItFitsAndStaysCappedUntilTheLedgerIsCaughtUp()
+    {
+        var rig = ProgressDomainTests.Make();
+        UserConfig(rig, CommandConfig);
+        for (var i = 1; i <= 8; i++)
+        {
+            Event(rig, "row " + i);
+        }
+
+        static int Count(string line) => line.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length;
+        var slow = true;
+        var adapter = new Adapter((_, _) => true, line => slow && Count(line) > 2);
+        var seqs = Logs(rig).Rows(rig.Pool, "t", "ledger.jsonl").Select(r => r.Seq.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
+
+        Assert.Equal(0, Forward(rig, adapter));
+        Assert.Equal(0, Forward(rig, adapter));
+        Assert.Equal("none", CursorOf(rig));
+        Assert.Equal(2, Forward(rig, adapter));
+        Assert.Equal(seqs[1], CursorOf(rig));
+        Assert.Equal(2, Forward(rig, adapter));
+        Assert.Equal(2, Forward(rig, adapter));
+        Assert.Equal(2, Forward(rig, adapter));
+        Assert.Equal(seqs[7], CursorOf(rig));
+        Assert.Equal([8, 4, 2, 2, 2, 2], adapter.Calls.Select(c => Count(c.Line)));
+
+        Assert.Equal(0, Forward(rig, adapter));
+        slow = false;
+        Event(rig, "new 1");
+        Event(rig, "new 2");
+        Event(rig, "new 3");
+        Assert.Equal(3, Forward(rig, adapter));
+        Assert.Equal(3, Count(adapter.Calls[^1].Line));
+        Assert.Equal(7, adapter.Calls.Count);
     }
 
     private sealed class Scripted(Func<string, (int Exit, string Stderr)> answer) : IProcessRunner
@@ -541,7 +582,7 @@ public sealed class MemoryAdapterTests
     }
 
     [Fact]
-    public void AnAdapterThatHangsIsKilledAtTheFiveSecondTimeoutAndTheLineIsKeptForTheNextRun()
+    public void AnAdapterThatHangsIsKilledAtTheFifteenSecondTimeoutAndTheLineIsKeptForTheNextRun()
     {
         var rig = ProgressDomainTests.Make();
         UserConfig(rig, """{"memory":{"adapter":{"command":["/bin/sh","-c","sleep 31.7","ah"]}}}""");
@@ -552,7 +593,7 @@ public sealed class MemoryAdapterTests
         watch.Stop();
 
         Assert.Equal(0, delivered);
-        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(15));
+        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(14), TimeSpan.FromSeconds(25));
         Assert.Equal("none", CursorOf(rig));
         using var check = Process.Start(new ProcessStartInfo("pgrep", ["-f", "sleep 31.7"]) { RedirectStandardOutput = true })!;
         Assert.Equal(string.Empty, check.StandardOutput.ReadToEnd().Trim());

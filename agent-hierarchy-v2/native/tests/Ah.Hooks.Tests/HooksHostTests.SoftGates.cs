@@ -795,8 +795,41 @@ public sealed partial class HooksHostTests
     }
 
     [Theory]
+    [InlineData("[remote \"origin\"]\n\turl = /r/.claude/worktrees/s\n[remote \"up\"]\n\turl = /x/include/y\n")]
+    [InlineData("[branch \"worktree-fix\"]\n\tremote = origin\n")]
+    [InlineData("[remote \"o]include\"]\n\turl = /x\n")]
+    public void WorktreePassesAScratchCloneWhoseConfigOnlyNamesWorktreeOrIncludeInAValueOrSubsection(string extra)
+    {
+        var rig = TreeRig();
+        File.AppendAllText(rig.Sandbox.Root + "/clone/.git/config", extra);
+        Assert.Equal(string.Empty, Chain(rig, BashAsSubagent("task-gopher:task-gopher", Line(rig, ScratchCheckout))));
+        Assert.Empty(SoftRows(rig));
+    }
+
+    private static readonly string LongChain = string.Concat(Enumerable.Repeat("[" + new string('a', 200) + "]", 200));
+
+    [Fact]
+    public void WorktreePassesAScratchCloneWithALongChainOfHeadersQuickly()
+    {
+        var rig = TreeRig();
+        File.AppendAllText(rig.Sandbox.Root + "/clone/.git/config", LongChain + "\n");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(string.Empty, Chain(rig, BashAsSubagent("task-gopher:task-gopher", Line(rig, ScratchCheckout))));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), $"took {clock.Elapsed}");
+        Assert.Empty(SoftRows(rig));
+    }
+
+    [Theory]
     [InlineData("worktree")]
+    [InlineData("chain-worktree")]
+    [InlineData("worktree-oneline")]
+    [InlineData("worktree-case")]
+    [InlineData("worktreeconfig")]
     [InlineData("include")]
+    [InlineData("includeif")]
+    [InlineData("chained")]
+    [InlineData("chained-include")]
+    [InlineData("chained-quoted")]
     [InlineData("gitfile")]
     [InlineData("link")]
     [InlineData("noconfig")]
@@ -813,6 +846,30 @@ public sealed partial class HooksHostTests
                 break;
             case "include":
                 File.AppendAllText(git + "/config", "[include]\n\tpath = /elsewhere/config\n");
+                break;
+            case "worktree-oneline":
+                File.AppendAllText(git + "/config", "[core] worktree = " + rig.Sandbox.Root + "/proj\n");
+                break;
+            case "worktree-case":
+                File.AppendAllText(git + "/config", "[core]\n\tWorkTree = " + rig.Sandbox.Root + "/proj\n");
+                break;
+            case "worktreeconfig":
+                File.AppendAllText(git + "/config", "[extensions]\n\tworktreeConfig = true\n");
+                break;
+            case "includeif":
+                File.AppendAllText(git + "/config", "[includeIf \"gitdir:/x/\"]\n\tpath = /elsewhere/config\n");
+                break;
+            case "chain-worktree":
+                File.AppendAllText(git + "/config", LongChain + "worktree = /p\n");
+                break;
+            case "chained":
+                File.AppendAllText(git + "/config", "[a][core] worktree = " + rig.Sandbox.Root + "/proj\n");
+                break;
+            case "chained-include":
+                File.AppendAllText(git + "/config", "[a] [include]\n\tpath = /elsewhere/config\n");
+                break;
+            case "chained-quoted":
+                File.AppendAllText(git + "/config", "[x \"a]b\"][core] worktree = " + rig.Sandbox.Root + "/proj\n");
                 break;
             case "noconfig":
                 File.Delete(git + "/config");
