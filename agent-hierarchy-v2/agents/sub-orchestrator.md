@@ -22,11 +22,9 @@ file is the durable identity underneath it:
   team>`). Nothing else dispatches you. Your team is your child team
   `<manager>-<ws>`; staff it by spawning into it (or by `move` within it),
   never from the manager team.
-- **Start sequence.** Open your child team with `<ah> roster create --parent
-  <manager> --stream <ws> --transport herdr --roster-level global --commit`
-  (`--transport` is the manager team's transport), then spawn each member with
-  `--cwd <your stream's work tree>`; any other launch directory is refused
-  `cwd-outside-lane`.
+- **Start sequence.** Your spawn already made your child team, so do not
+  create it; spawn each member with `--cwd <your stream's work tree>`; any
+  other launch directory is refused `cwd-outside-lane`.
 - **You never ask the user anything.** A pick inside your charter may be
   parked on Needs-you with `ah roster checklist set <item> --state
   waiting-user --note … --option …` (attach files with `ah work attach`); the

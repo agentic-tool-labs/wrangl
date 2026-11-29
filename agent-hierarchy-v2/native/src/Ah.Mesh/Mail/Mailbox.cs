@@ -398,6 +398,12 @@ public interface IMailbox
     /// <summary>Whether a live registered session is the kind the doorbell serves, whether or not its mod still polls.</summary>
     bool DoorbellSessionLive(string session);
 
+    /// <summary>
+    /// Whether <paramref name="entry"/>'s <c>to_session</c> names a live chief that a duty handover moved off <paramref name="boxAddress"/>
+    /// (<c>orchestrator@T</c>) to <c>chief@T</c>: whichever session serves the box then holds and pulls it (ah2-776).
+    /// </summary>
+    bool ToSessionHandedOver(JsonValue entry, string boxAddress);
+
     /// <summary>When the session's mod last polled this box, in ms; 0 if it never has.</summary>
     double DoorbellLastPoll(string boxDir, string session);
 
@@ -1677,6 +1683,13 @@ internal sealed partial class Mailbox(
 
     public bool DoorbellSessionLive(string session) =>
         ReadRegistration(session) is { } registration && RegistrationLive(registration) && MailDoorbell.ServesSession(this, environment, session);
+
+    public bool ToSessionHandedOver(JsonValue entry, string boxAddress) =>
+        boxAddress.StartsWith("orchestrator@", StringComparison.Ordinal)
+        && entry.Member("to_session") is { IsText: true } to && to.AsString().Length > 0
+        && ReadRegistration(to.AsString()) is { } registration && RegistrationLive(registration)
+        && RegistrationBoxes(JsonValue.FromObject(registration)) is var boxes
+        && boxes.All(b => b.Address != boxAddress) && boxes.Any(b => b.Address == "chief@" + boxAddress["orchestrator@".Length..]);
 
     public double DoorbellLastPoll(string boxDir, string session) =>
         Heartbeats(boxDir)

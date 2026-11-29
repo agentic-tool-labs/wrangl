@@ -46,6 +46,8 @@ internal static partial class EventRevalidation
                 || !reached(request.AsString(), response.AsString()),
             "check-in-due" or "peer-silent" => Here() && (asked is null || !(exchangeClosed(asked) || (reportAcked(asked) && !readRunningLane(asked)))),
             "idle-without-report" => Here() && (asked is null || !(exchangeClosed(asked) || reportAcked(asked))),
+            // ah2-757: a report the Orchestrator has read (its report-acked row) no longer waits on it
+            "report-waiting" => asked is null || !reportAcked(asked),
             "member-waiting" => Here() && (data?.Member("item") is not { IsText: true } item || itemWaiting(item.AsString())),
             "member-blocked" => Here() && (member is null || memberBlocked(member)),
             // b331: the members an idle-capacity alarm named may have been dismissed or sent work since it fired; ready items alone are no reason to deliver it

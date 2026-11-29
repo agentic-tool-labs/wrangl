@@ -231,6 +231,11 @@ internal sealed partial class Mailbox
             else
             {
                 SealRef(file);
+                // ah2-754: the brief of a lane's open charter tells its lead to finish the lane before filing the response
+                if (OpenCharter(file))
+                {
+                    entry["charter"] = true;
+                }
             }
         }
         else if (kind == "note")
@@ -888,6 +893,20 @@ internal sealed partial class Mailbox
         catch (InvalidOperationException e)
         {
             throw new MailboxError("bad_request", e.Message);
+        }
+    }
+
+    /// <summary>Whether the request <paramref name="file"/> is the charter of a lane still running in its own pool; a failed read says it is not, so the line stays as it was.</summary>
+    private bool OpenCharter(string file)
+    {
+        try
+        {
+            return hierarchy.Core.ParseMsgFilename(NodePath.Basename(file))?.Id is { } id
+                && hierarchy.Core.IsOpenLaneCharter(NodePath.Dirname(NodePath.Dirname(file)), id);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or InvalidOperationException)
+        {
+            return false;
         }
     }
 

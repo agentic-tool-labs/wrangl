@@ -502,7 +502,8 @@ internal sealed partial class MailCore(IClock clock) : IMailCore
                 // the prompt hook, 2026-11-14..17), so the member read a brief with no request id; these lines carry the id and its read command.
                 var key = Neutral(refValue);
                 lines.Add($"- brief from {from}: {MsgPointer.ShowLine(key)}");
-                lines.Add($"  Reply when done: ah msg fill --id {MsgPointer.Id(key)} --from <your role> --body-file -, then ah msg send {from} --kind report --ref {MsgPointer.Id(key)}");
+                var finish = e.Member("charter") is { IsTruthy: true } ? "ah roster stream-report --state done first, then " : string.Empty;
+                lines.Add($"  Reply when done: {finish}ah msg fill --id {MsgPointer.Id(key)} --from <your role> --body-file -, then ah msg send {from} --kind report --ref {MsgPointer.Id(key)}");
             }
             else if (kindIs == "report" && hasRef)
             {

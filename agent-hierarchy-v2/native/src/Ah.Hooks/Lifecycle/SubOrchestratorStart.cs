@@ -36,7 +36,8 @@ internal static class SubOrchestratorStart
             }
 
             var row = team.Member("members") is { IsArray: true } list ? list.AsArray().FirstOrDefault(m => Text(m, "name") == box.Name) : default;
-            if (row.IsMap && Text(row, "role") is { } role && s.Config.RoleClass(role, resolved) == "orchestrate")
+            // ah2-747: the deputy-chief is of the orchestrate class but works the top team; it leads no lane
+            if (row.IsMap && Text(row, "role") is { } role && role != "deputy-chief" && s.Config.RoleClass(role, resolved) == "orchestrate")
             {
                 var streams = team.Member("streams");
                 var ws = streams is { IsMap: true } map

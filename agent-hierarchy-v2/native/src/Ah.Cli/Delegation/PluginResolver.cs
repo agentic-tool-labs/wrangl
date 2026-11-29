@@ -67,7 +67,8 @@ internal static class PluginResolver
         string text;
         try
         {
-            text = File.ReadAllText(Path.Combine(env.HomeDirectory, ".claude", "plugins", "installed_plugins.json"));
+            // ah2-752: the install record of the Claude configuration this process runs under, as every other reader of it takes it
+            text = File.ReadAllText(Path.Combine(Ah.Core.CoreModule.ClaudeConfigDir(env.GetVariable("CLAUDE_CONFIG_DIR"), env.HomeDirectory), "plugins", "installed_plugins.json"));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

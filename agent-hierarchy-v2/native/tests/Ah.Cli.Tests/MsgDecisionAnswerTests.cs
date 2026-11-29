@@ -23,34 +23,46 @@ public sealed class MsgDecisionAnswerTests : IDisposable
     public MsgDecisionAnswerTests()
     {
         _hierarchy = Path.Combine(_sandbox.Root, "hier");
-        var teamFile = Path.Combine(_hierarchy, "teams", "tm.json");
-        _sandbox.PlantTeam(
-            teamFile,
-            "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + System.Environment.ProcessId.ToString(CultureInfo.InvariantCulture)
-            + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\",\"session_id\":\"o\"},\"members\":[{\"role\":\"implementor\",\"name\":\"tm-implementor\",\"kind\":\"claude\",\"transport_id\":\"p1\"}]}\n");
+        _sandbox.PlantTeam(TeamFile, TeamJson);
+        (_context, _graph) = ContextFor(_sandbox.AhHome);
+    }
+
+    private string TeamFile => Path.Combine(_hierarchy, "teams", "tm.json");
+
+    private static string TeamJson =>
+        "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + System.Environment.ProcessId.ToString(CultureInfo.InvariantCulture)
+        + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\",\"session_id\":\"o\"},\"members\":[{\"role\":\"implementor\",\"name\":\"tm-implementor\",\"kind\":\"claude\",\"transport_id\":\"p1\"}]}\n";
+
+    private string TmpDir => Path.Combine(_sandbox.Root, "tmp");
+
+    /// <summary>A context whose state home is <paramref name="ahHome"/>, with this process registered as the team's Orchestrator there.</summary>
+    private (CliContext Context, ServiceGraph Graph) ContextFor(string ahHome)
+    {
         var variables = new Dictionary<string, string?>
         {
             ["AH_TEST"] = "1",
-            ["AH_HOME"] = _sandbox.AhHome,
+            ["AH_HOME"] = ahHome,
             ["HOME"] = _sandbox.Home,
             ["WRANGL_HIERARCHY_DIR"] = _hierarchy,
+            ["TMPDIR"] = TmpDir,
         };
-        var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, variables, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
+        var env = new FakeEnv(_sandbox.Home, ahHome, variables, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
         var graph = ServiceGraph.Build(PlatformModule.CreateIo(null), env, FakeRunner.KnowingSelf(), new FakeDaemonClient { Reply = _ => new DaemonReply(0, default, "down") });
-        FakeRunner.RegisterSelf(graph.Mailbox, "o", teamFile, "orchestrator@tm");
-        _graph = graph;
-        _context = new CliContext(env, new RecordingExec(), new FakeRunner(), "ahd", _sandbox.Executable("install/ahd"), _sandbox.Home, 501, null, new Lazy<ServiceGraph>(graph));
+        FakeRunner.RegisterSelf(graph.Mailbox, "o", TeamFile, "orchestrator@tm");
+        return (new CliContext(env, new RecordingExec(), new FakeRunner(), "ahd", _sandbox.Executable("install/ahd"), _sandbox.Home, 501, null, new Lazy<ServiceGraph>(graph)), graph);
     }
 
     public void Dispose() => _sandbox.Dispose();
 
     private (int Exit, string Out, string Err) Run(string? stdin, params string[] args) => RunAs("tm", stdin, args);
 
-    private (int Exit, string Out, string Err) RunAs(string? team, string? stdin, params string[] args)
+    private (int Exit, string Out, string Err) RunAs(string? team, string? stdin, params string[] args) => RunWith(_context, team, stdin, args);
+
+    private (int Exit, string Out, string Err) RunWith(CliContext baseContext, string? team, string? stdin, params string[] args)
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var context = stdin is null ? _context : _context with { ReadStdin = () => System.Text.Encoding.UTF8.GetBytes(stdin) };
+        var context = stdin is null ? baseContext : baseContext with { ReadStdin = () => System.Text.Encoding.UTF8.GetBytes(stdin) };
         string[] scope = team is null ? ["--cwd", _sandbox.Root] : ["--cwd", _sandbox.Root, "--team", team];
         var exit = MsgVerb.Run(context, [.. args, .. scope], stdout, stderr);
         return (exit, stdout.ToString(), stderr.ToString());
@@ -190,6 +202,72 @@ public sealed class MsgDecisionAnswerTests : IDisposable
         Assert.Equal("o1", JsonText.Parse(stdout).AsObject()["id"].AsString());
         Assert.NotEmpty(RunLines("team-tm"));
         Assert.Equal(1, JsonText.Parse(Run(null, "decision", "list", "--summary").Out).AsObject()["operational"].AsNumber());
+    }
+
+    [Fact]
+    public void DecisionAddWithAPositionalOrATerminalStdinExitsWithTheUsageAndReadsNothing()
+    {
+        OpenRun();
+        var read = false;
+        var watched = _context with { ReadStdin = () => { read = true; return System.Text.Encoding.UTF8.GetBytes(Parked()); } };
+
+        var positional = RunWith(watched, "tm", null, "decision", "add", Parked());
+        var terminal = RunWith(watched with { StdinIsTerminal = true }, "tm", null, "decision", "add");
+
+        Assert.Equal(2, positional.Exit);
+        Assert.Contains("usage: ah msg decision add", positional.Err, StringComparison.Ordinal);
+        Assert.Equal(2, terminal.Exit);
+        Assert.Contains("usage: ah msg decision add", terminal.Err, StringComparison.Ordinal);
+        Assert.False(read);
+        Assert.Equal(0, Count());
+
+        // nearest non-matches: --json with a terminal stdin, and a piped stdin, still add
+        Assert.Equal(0, RunWith(watched with { StdinIsTerminal = true }, "tm", null, "decision", "add", "--json", Decided()).Exit);
+        Assert.Equal(0, RunWith(watched, "tm", null, "decision", "add").Exit);
+        Assert.True(read);
+        Assert.Equal(2, Count());
+    }
+
+    [Fact]
+    public void ACustomHomeMayAddADecisionOnceTheUserTrustedItAndIsRefusedHomeMismatchBefore()
+    {
+        var custom = Path.Combine(_sandbox.Root, "custom-home");
+        DatabaseTemplate.CopyTo(custom);
+        var (untrusted, customGraph) = ContextFor(custom);
+        TestPlant.Team(customGraph.Roster, customGraph.Writer, TeamFile, TeamJson);
+        var anchor = RunWith(untrusted, "tm", null, "new", "--type", "request", "--to", "orchestrator", "--from", "orchestrator", "--slug", HierarchyModule.PipelineAnchorSlug, "--title", "Fix test titles", "--id", RunId);
+        Assert.True(anchor.Exit == 0, anchor.Err + anchor.Out);
+
+        var refused = RunWith(untrusted, "tm", Parked(), "decision", "add");
+
+        // in test mode the trust files live in the state home itself (ConfigModule.TrustHome)
+        var trustFile = Path.Combine(custom, "trusted-homes");
+        File.WriteAllText(trustFile, _graph.Io.Files.RealPath(custom) + "\n");
+        File.SetUnixFileMode(trustFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var allowed = RunWith(untrusted, "tm", Parked(), "decision", "add");
+
+        Assert.Equal(3, refused.Exit);
+        Assert.Equal(DecisionProof.HomeMismatch, Reason(refused.Out));
+        Assert.True(allowed.Exit == 0, allowed.Err + allowed.Out);
+    }
+
+    [Fact]
+    public void OutsideARunAnInputFileUnderTmpdirIsAcceptedAndOneOutsideItIsStillRefused()
+    {
+        Assert.Equal(0, Run(null, "new", "--type", "request", "--to", "orchestrator", "--from", "orchestrator", "--slug", "other", "--title", "Not a run", "--id", "20260601-000003-cccc").Exit);
+        Directory.CreateDirectory(TmpDir);
+        var inTmp = Path.Combine(TmpDir, "decision-input.json");
+        var elsewhere = Path.Combine(_sandbox.Root, "decision-input.json");
+        File.WriteAllText(inTmp, Operational);
+        File.WriteAllText(elsewhere, Operational);
+
+        var outside = Run(null, "decision", "add", "--input", elsewhere);
+        var accepted = Run(null, "decision", "add", "--input", inTmp);
+
+        Assert.Equal(2, outside.Exit);
+        Assert.Contains("--input must be inside", outside.Err, StringComparison.Ordinal);
+        Assert.True(accepted.Exit == 0, accepted.Err + accepted.Out);
+        Assert.Single(RunLines("team-tm"));
     }
 
     [Fact]

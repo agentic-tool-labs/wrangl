@@ -73,6 +73,18 @@ public sealed class ResolutionTests
     }
 
     [Fact]
+    public void TheInstallRecordIsReadFromTheConfiguredClaudeDirNotTheHomeOne()
+    {
+        using var harness = new Harness();
+        Installed(harness.Sandbox, "agent-hierarchy@market", Record(harness.Sandbox, "ah", "9.0.0", "user"));
+        var demo = Record(harness.Sandbox, "demo", "1.0.0", "user");
+        harness.Sandbox.Write("demo-claude/plugins/installed_plugins.json", $"{{\"plugins\":{{\"agent-hierarchy@market\":[{demo}]}}}}");
+        harness.Variables["CLAUDE_CONFIG_DIR"] = Path.Combine(harness.Sandbox.Root, "demo-claude");
+
+        Assert.Equal(Path.Combine(harness.Sandbox.Root, "cache", "demo", "1.0.0"), Resolve(harness)?.Root);
+    }
+
+    [Fact]
     public void TheEnvironmentOverrideWinsOverAnInstalledRecord()
     {
         using var harness = new Harness();

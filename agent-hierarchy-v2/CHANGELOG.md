@@ -4,6 +4,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.74] - 2026-11-29
+
+Fixes from a recorded demo run: deputy duty, lanes, false alarms, and several command rough edges.
+
+### Fixed
+
+- The chief can send its deputy a brief before or after `ah roster duty on`. Before, a send after `duty on` was refused as from a removed member.
+- A deputy chief no longer gets the sub-orchestrator start block, is no longer told to dismiss itself, and no longer sees its own report as an item it owes.
+- A deputy on duty can run `stream-open`, `stream-status` and `stream-done` for its team.
+- While a deputy is on duty, the Orchestrator's row opens the chief's own pane, and the daemon now serves the team's duty block, so the Graph can show who holds the team.
+- Mail addressed to the chief's session keeps its hold when a deputy goes on duty. Before, it could be reported as failed during the handover.
+- `member-blocked` is not raised for a member whose screen could not be read while it is working, and that member no longer shows as blocked. An alarm from an unread screen never says to tell the member to stop.
+- The daemon finds the plugin through `CLAUDE_CONFIG_DIR`, so alarm hints name the running install.
+- `queue-stall-unstaffed` skips items in `_run` that have no role. `report-waiting` is not sent for a report already read.
+- Lanes: `create --parent` for a child team the spawn already made exits 0 and changes nothing, and the guide no longer asks for it. A lane lead can dismiss a member whose work is on the lane branch. `stream-report --state done` closes the lane's automatic checklist items. A lane charter's mail says to run `stream-report --state done` before the reply.
+- `ah msg decision add` with a positional argument, or with a terminal as input, exits with its usage line. A home trusted with `ahd home trust` can record decisions. Outside a pipeline run, `--input` accepts a file under `$TMPDIR`.
+- The Reviewer-intent notice from `ah msg new` is worded as a warning. The `--todo` length message says where longer text goes.
+
+### Changed
+
+- QA can test a commit its repository is not on: it makes a throwaway detached work tree under its `$TMPDIR` and removes it before it reports. A brief step with no command blocks only that step.
+
 ## [2.0.73] - 2026-11-28
 
 A session that holds your admin grant can take a held team over with `resume`.

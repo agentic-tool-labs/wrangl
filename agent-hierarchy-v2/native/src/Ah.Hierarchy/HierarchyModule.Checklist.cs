@@ -302,13 +302,14 @@ public static partial class HierarchyModule
     /// <summary>
     /// The lines of the <c>Queue:</c> section <c>checklist show</c> prints: the given <paramref name="dispatchLines"/> (the queue stalls,
     /// already worded <c>dispatch &lt;item&gt; to &lt;member&gt;</c>), then <c>answer &lt;member&gt; (&lt;kind&gt;, &lt;N&gt;m)</c> for each item waiting on the Orchestrator.
+    /// An item held by <paramref name="viewer"/> (the viewing session's own member name, ah2-747: the on-duty deputy) gets no line: it is that session's own reply.
     /// </summary>
-    public static IReadOnlyList<string> ChecklistQueueLines(IReadOnlyList<ChecklistEntry> entries, IReadOnlyList<string> dispatchLines, double nowMs)
+    public static IReadOnlyList<string> ChecklistQueueLines(IReadOnlyList<ChecklistEntry> entries, IReadOnlyList<string> dispatchLines, double nowMs, string? viewer = null)
     {
         ArgumentNullException.ThrowIfNull(entries);
         ArgumentNullException.ThrowIfNull(dispatchLines);
         var lines = new List<string>(dispatchLines);
-        foreach (var waiting in ChecklistWaitingOnOrchestrator(entries, nowMs, 0))
+        foreach (var waiting in ChecklistWaitingOnOrchestrator(entries, nowMs, 0).Where(w => !ChecklistHeldBy(w, viewer)))
         {
             var todo = waiting.Item.Todo ?? string.Empty;
             var colon = todo.IndexOf(':', StringComparison.Ordinal);
@@ -318,6 +319,13 @@ public static partial class HierarchyModule
         }
 
         return lines;
+    }
+
+    /// <summary>Whether <paramref name="viewer"/> is a non-empty member name and holds <paramref name="entry"/>'s item.</summary>
+    public static bool ChecklistHeldBy(ChecklistEntry entry, string? viewer)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return !string.IsNullOrEmpty(viewer) && entry.Item.Holder == viewer;
     }
 
     /// <summary>When the item last entered its current state, in epoch milliseconds (a note or a retitle does not move it); 0 when unknown.</summary>

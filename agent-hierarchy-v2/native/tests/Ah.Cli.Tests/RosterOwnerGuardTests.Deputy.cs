@@ -146,6 +146,46 @@ public sealed partial class RosterOwnerGuardTests
         Assert.Equal(before, StoredTeam(DeputyTeamFile));
     }
 
+    /// <summary>ah2-748: the deputy on duty runs its team's stream verbs as the chief does; the lane check is a lane lead's, not the deputy's.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheDeputyOnDutyPassesTheOwnerCheckForTheTeamStreamVerbs(bool marked)
+    {
+        DeputyTeam(GonePid.ToString(System.Globalization.CultureInfo.InvariantCulture), onDuty: true,
+            extra: ",\"streams\":{\"ws1\":{\"state\":\"open\",\"branch\":null,\"worktree\":null,\"base\":null}}");
+        if (marked)
+        {
+            AsDeputy();
+        }
+        else
+        {
+            AsUnmarkedDeputy();
+        }
+
+        var (_, open, _) = Run("stream-open", "ws2", "--no-worktree", "--team", "tm", "--dry-run");
+        var (statusCode, status, statusErr) = Run("stream-status", "--team", "tm");
+        var (_, done, _) = Run("stream-done", "ws1", "--team", "tm", "--dry-run");
+
+        Assert.Null(RefusedCode(open));
+        Assert.True(statusCode == 0, status + statusErr);
+        Assert.Null(RefusedCode(done));
+    }
+
+    [Fact]
+    public void NegativeTheSameDeputyOffDutyIsRefusedStreamOpen()
+    {
+        DeputyTeam(GonePid.ToString(System.Globalization.CultureInfo.InvariantCulture), onDuty: false);
+        AsDeputy();
+        var before = StoredTeam(DeputyTeamFile);
+
+        var (code, stdout, _) = Run("stream-open", "ws2", "--no-worktree", "--team", "tm");
+
+        Assert.Equal(2, code);
+        Assert.NotNull(RefusedCode(stdout));
+        Assert.Equal(before, StoredTeam(DeputyTeamFile));
+    }
+
     [Fact]
     public void NegativeTheSameDeputyOffDutyIsRefusedAnOwnTeamVerb()
     {

@@ -623,7 +623,9 @@ internal sealed partial class MailboxHooks(Mailbox mailbox, RelayObligations rel
     {
         var reached = new Lazy<Func<string, string, bool>>(() => ReportReached(sessionId));
         var (home, team) = AlarmTeamOf(sessionId, entry);
-        var acks = new Lazy<Func<JsonValue?, bool>>(() => hierarchy.Peers.ReportAckedBy(SameOrchestrator(sessionId), OrchestratedTeams(sessionId)));
+        // ah2-757: a report-waiting alarm counts only an ack of the report it is about, one stamped after that report landed
+        var reportedAt = entry.Member("data")?.Member("reported_at") is { IsNumber: true } landed ? landed.AsNumber() : (double?)null;
+        var acks = new Lazy<Func<JsonValue?, bool>>(() => hierarchy.Peers.ReportAckedBy(SameOrchestrator(sessionId), OrchestratedTeams(sessionId), reportedAt));
         bool Acked(JsonValue? request) => sessionId is not null && acks.Value(request);
         bool ReadRunningLane(string request) => sessionId is not null && Acked(request) && IsRunningLaneCharter(sessionId, request, home);
         return EventRevalidation.Applies(

@@ -297,6 +297,13 @@ public sealed partial record DeliveryLadder(
         return boxes;
     }
 
+    /// <summary>
+    /// The entry's <c>to_session</c>, or null (whichever session serves the box) when a duty handover moved that live chief to <c>chief@T</c>
+    /// (ah2-776). Any other session keeps its id, so no other session's heartbeat holds the entry.
+    /// </summary>
+    private string? ServingToSession(Box box, JsonObject entry) =>
+        Str(entry, "to_session") is { Length: > 0 } s && !Mailbox.ToSessionHandedOver(JsonValue.FromObject(entry), box.Address) ? s : null;
+
     /// <summary>The one session registered for <paramref name="address"/>, or null when none or several claim it.</summary>
     private JsonObject? SoleSession(string address)
     {
@@ -846,7 +853,8 @@ public sealed partial record DeliveryLadder(
 
         // MailDue leaves an orchestrator box to the doorbell, so its mail is never claimed and "no poller" would be false: it waits, on any rung, while the doorbell lives.
         // Its wake is decided per box, after the walk (WakeLeadBoxAsync, ah2-180 B2).
-        if (Mailbox.DoorbellLive(box.Dir, box.Address, Str(entry, "to_session"), now))
+        var toSession = ServingToSession(box, entry);
+        if (Mailbox.DoorbellLive(box.Dir, box.Address, toSession, now))
         {
             return;
         }
@@ -854,7 +862,7 @@ public sealed partial record DeliveryLadder(
         // A live Orchestrator whose mod has gone quiet is not delivery-failed: its mail is rung when the mod returns. Past a limit of quiet it is woken by its pane, with no held
         // to go on, so a Stop can be pasted over; no ring can be tried without a mod. Only when that wake cannot carry does the walk go on, since no toast can reach a person.
         if (box.Member is null && box.Address.StartsWith("orchestrator@", StringComparison.Ordinal)
-            && (Str(entry, "to_session") ?? (SoleSession(box.Address) is { } sole ? Str(sole, "session_id") : null)) is { Length: > 0 } quiet && Mailbox.DoorbellSessionLive(quiet))
+            && (toSession ?? (SoleSession(box.Address) is { } sole ? Str(sole, "session_id") : null)) is { Length: > 0 } quiet && Mailbox.DoorbellSessionLive(quiet))
         {
             var since = Math.Max(Mailbox.DoorbellLastPoll(box.Dir, quiet), Timestamps.TryParseMs(Str(entry, "created") ?? string.Empty, out var sentAt) ? sentAt : 0);
             if (now - since < IMailCore.DoorbellRemindMs || now - _resumedAt < ResumeGraceMs || !await WakeOrchestratorAsync(box, entry, quiet, now, c).ConfigureAwait(false))

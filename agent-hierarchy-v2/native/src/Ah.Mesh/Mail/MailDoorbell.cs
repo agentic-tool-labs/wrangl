@@ -345,7 +345,7 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
             foreach (var entry in mailbox.ReadEntries(box.Dir).Entries)
             {
                 var id = Text(entry, "id");
-                if (id.Length == 0 || mailbox.IsAcked(box.Dir, id) || !core.Pullable(entry, options)
+                if (id.Length == 0 || mailbox.IsAcked(box.Dir, id) || !core.Pullable(entry, mailbox.ToSessionHandedOver(entry, box.Address) ? options with { SessionId = null } : options)
                     || (drained is not null && drained.TryGetValue(id, out var settled) && settled == DrainedState.State))
                 {
                     continue;

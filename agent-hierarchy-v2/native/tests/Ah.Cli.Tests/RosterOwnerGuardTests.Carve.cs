@@ -71,6 +71,40 @@ public sealed partial class RosterOwnerGuardTests
         Assert.Null(Refusal(stdout).Refused);
     }
 
+    /// <summary>ah2-753: the child team the lane's spawn made, owned by this lead, turns the create step into a no-op that says so.</summary>
+    [Fact]
+    public void TheLeadsOwnExistingChildMakesCreateANoOpThatExitsZero()
+    {
+        Manager();
+        SubOrchestrator();
+        Child("mo-ws1", "mo", "ws1", Self);
+        var before = StoredTeam(Path.Combine(Hierarchy, "teams", "mo-ws1.json"));
+
+        var (code, stdout, stderr) = Run("create", "--parent", "mo", "--stream", "ws1", "--commit");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Contains("already has its child team mo-ws1", stdout, StringComparison.Ordinal);
+        Assert.Contains("can be skipped", stdout, StringComparison.Ordinal);
+        Assert.Equal(before, StoredTeam(Path.Combine(Hierarchy, "teams", "mo-ws1.json")));
+    }
+
+    [Fact]
+    public void NegativeADisagreeingCarveNeverGetsTheCreateNoOp()
+    {
+        Manager();
+        SubOrchestrator();
+        _env[MeshModule.MemberMarkerEnv] = "mo-implementor";
+        Child("mo-ws1", "mo", "ws1", Self);
+        var before = StoredTeam(Path.Combine(Hierarchy, "teams", "mo-ws1.json"));
+
+        var (code, stdout, stderr) = Run("create", "--parent", "mo", "--stream", "ws1", "--commit");
+
+        Assert.Equal(2, code);
+        Assert.Equal(("member-marker-disagrees", "member-marker"), Refusal(stdout));
+        Assert.DoesNotContain("can be skipped", stdout + stderr, StringComparison.Ordinal);
+        Assert.Equal(before, StoredTeam(Path.Combine(Hierarchy, "teams", "mo-ws1.json")));
+    }
+
     [Fact]
     public void B429LaneChildExistsNamesAdoptOnlyWhenTheChildIsOrphaned()
     {

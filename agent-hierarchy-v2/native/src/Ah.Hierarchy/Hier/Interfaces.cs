@@ -315,8 +315,11 @@ public interface IHierarchyRoster
 /// <summary>The peer records of one read, indexed for the questions callers ask of them.</summary>
 public interface IPeerReach
 {
-    /// <summary>The request ids acknowledged by any session for which <paramref name="counts"/> is true, or by the Orchestrator of one of <paramref name="teams"/>; the returned test reads nothing.</summary>
-    Func<JsonValue?, bool> AckedBy(Func<string, bool> counts, IReadOnlyCollection<string>? teams = null);
+    /// <summary>
+    /// The request ids acknowledged by any session for which <paramref name="counts"/> is true, or by the Orchestrator of one of <paramref name="teams"/>; the returned test reads nothing.
+    /// With <paramref name="sinceMs"/>, only an acknowledgement stamped after it counts.
+    /// </summary>
+    Func<JsonValue?, bool> AckedBy(Func<string, bool> counts, IReadOnlyCollection<string>? teams = null, double? sinceMs = null);
 
     /// <summary>
     /// Whether a response file was named by a <c>sent</c> row that no <c>reopened</c> row cut and that resolved the request's obligation or
@@ -422,8 +425,8 @@ public interface IHierarchyPeers
     /// <summary>Records that the Orchestrator of <paramref name="team"/>, from <paramref name="sessionId"/>, acknowledged the response to <paramref name="requestId"/>.</summary>
     void AppendOrchestratorAck(JsonValue? sessionId, JsonValue? requestId, string team);
 
-    /// <summary>The request ids acknowledged by any session for which <paramref name="counts"/> is true, read once; the returned test reads nothing.</summary>
-    Func<JsonValue?, bool> ReportAckedBy(Func<string, bool> counts, IReadOnlyCollection<string>? teams = null);
+    /// <summary>The request ids acknowledged by any session for which <paramref name="counts"/> is true, read once; the returned test reads nothing. With <paramref name="sinceMs"/>, only an acknowledgement stamped after it counts.</summary>
+    Func<JsonValue?, bool> ReportAckedBy(Func<string, bool> counts, IReadOnlyCollection<string>? teams = null, double? sinceMs = null);
 
     /// <summary>
     /// <see cref="ReportShown"/> for one session over the peer records read once now: a caller that asks about many requests reads the

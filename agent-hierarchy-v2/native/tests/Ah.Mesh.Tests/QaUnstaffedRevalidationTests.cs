@@ -28,6 +28,18 @@ public sealed class QaUnstaffedRevalidationTests
     }
 
     [Fact]
+    public void AReportWaitingAlarmForAReadReportIsNotDeliveredAndNegativeAnUnreadOneIs()
+    {
+        // ah2-757: report-waiting reuses the report-acked check the check-in alarms use
+        var entry = JsonValue.FromObject(new JsonObject { ["id"] = "e2", ["event"] = "report-waiting", ["data"] = new JsonObject { ["request_id"] = "r1", ["item"] = "_run/a" } });
+        bool Applies(Func<string, bool> acked) =>
+            EventRevalidation.Applies(entry, static (_, _) => false, static _ => false, acked, static _ => false, static _ => false, static _ => true, static _ => true, static _ => true);
+
+        Assert.False(Applies(id => id == "r1"));
+        Assert.True(Applies(static _ => false));
+    }
+
+    [Fact]
     public void WithNoQaReadTheQaFormStillApplies()
     {
         Assert.True(Applies(QaEntry(), null));

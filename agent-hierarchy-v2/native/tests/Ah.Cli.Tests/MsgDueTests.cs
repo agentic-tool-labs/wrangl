@@ -105,6 +105,24 @@ public sealed class MsgDueTests : IDisposable
         Assert.Contains("\n- report from reviewer@tm\n", compact, StringComparison.Ordinal);
     }
 
+    /// <summary>ah2-754: the brief of a lane's open charter (send stamps <c>charter</c>) names stream-report first; any other brief's line is as before.</summary>
+    [Fact]
+    public void ACharterBriefsReplyLineNamesStreamReportFirstAndNegativeAnOrdinaryBriefsLineIsUnchanged()
+    {
+        Seed();
+        const string charter = "/nowhere/.claude/ah2/msgs/20261117-154321-14ze--sub-orchestrator--lane--request.md";
+        const string other = "/nowhere/.claude/ah2/msgs/20261117-154322-15ze--implementor--brief-mail--request.md";
+        var writer = PlantWriter();
+        TestPlant.Mail(writer, Box, JsonText.Parse("{\"id\":\"e-charter\",\"kind\":\"brief\",\"from\":\"orchestrator@tm\",\"ref\":\"" + charter + "\",\"charter\":true,\"route\":\"pull\"}"), _sandbox.Root);
+        TestPlant.Mail(writer, Box, JsonText.Parse("{\"id\":\"e-other\",\"kind\":\"brief\",\"from\":\"orchestrator@tm\",\"ref\":\"" + other + "\",\"route\":\"pull\"}"), _sandbox.Root);
+
+        var compact = Parse(Run(Input(), ["--json"], daemonOff: true).Out)["prompt"].AsString();
+
+        Assert.Contains("  Reply when done: ah roster stream-report --state done first, then ah msg fill --id 20261117-154321-14ze --from <your role> --body-file -, then ah msg send orchestrator@tm --kind report --ref 20261117-154321-14ze", compact, StringComparison.Ordinal);
+        Assert.Contains("  Reply when done: ah msg fill --id 20261117-154322-15ze --from <your role> --body-file -, then ah msg send orchestrator@tm --kind report --ref 20261117-154322-15ze", compact, StringComparison.Ordinal);
+        Assert.DoesNotContain("stream-report --state done first, then ah msg fill --id 20261117-154322-15ze", compact, StringComparison.Ordinal);
+    }
+
     private IStateWriter PlantWriter()
     {
         var variables = new Dictionary<string, string?> { ["AH_TEST"] = "1", ["AH_HOME"] = _sandbox.AhHome, ["HOME"] = _sandbox.Home, ["AH_DAEMON"] = "off" };

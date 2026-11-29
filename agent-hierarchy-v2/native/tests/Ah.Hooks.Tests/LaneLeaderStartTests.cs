@@ -158,6 +158,8 @@ public sealed class LaneLeaderStartTests
 
         Assert.Contains(expected, output, StringComparison.Ordinal);
         Assert.Equal(role == "deputy-chief", output.Contains("deputy-directive", StringComparison.Ordinal));
+        // ah2-747: the deputy's start carries no sub-orchestrator block; a lane leader's still does
+        Assert.Equal(role == "sub-orchestrator", output.Contains("SUB-ORCHESTRATOR:", StringComparison.Ordinal));
     }
 
     [Fact]

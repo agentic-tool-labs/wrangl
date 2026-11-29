@@ -16,12 +16,9 @@ sub-orchestrator runs the stream, owns the sub-team, and reports to you.
    branch, the acceptance criteria, the sub-team roster, whether it may push or open a draft PR (default neither), the `eta`, and
    that it must wind its sub-team down before reporting `done`. Send it with `<ah> msg send <X>-so-<ws>@<X> --ref <id>`.
 
-The sub-orchestrator opens its own team and runs it. The start sequence that works:
-
-    <ah> roster create --parent <X> --stream <ws> --transport herdr --roster-level global --commit
-
-`--transport` is the manager team's transport (`herdr` above). Each member it then spawns into the child team takes
-`--cwd <the stream's work tree>`: a launch directory outside the lane's work tree is refused `cwd-outside-lane`.
+The sub-orchestrator runs its own team. The spawn already made the child team `<X>-<ws>`, so the lead does not create it. Each
+member it spawns into the child team takes `--cwd <the stream's work tree>`: a launch directory outside the lane's work tree is
+refused `cwd-outside-lane`.
 
 ## Status
 

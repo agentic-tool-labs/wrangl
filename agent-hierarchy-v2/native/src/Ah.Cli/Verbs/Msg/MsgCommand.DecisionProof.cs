@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ah.Abstractions;
 using Ah.Cli.Composition;
 using Ah.Core.Json;
 using Ah.Hierarchy;
@@ -26,7 +27,8 @@ internal sealed partial class MsgCommand
         }
 
         var envHome = PlatformModule.ResolveHomePath(_graph.Io.Files, _env.AhHome) ?? _env.AhHome;
-        if (envHome != canonical.Home)
+        // a home the user trusted with `ahd home trust` counts as the canonical home here (ah2-760)
+        if (envHome != canonical.Home && !_graph.Trust.IsTrusted(TrustFile.Homes, envHome))
         {
             var mismatch = AuditDecision(canonical.Home, action, runId, _teamArg, id, choice, "unclassified", NoCaller, DecisionProof.HomeMismatch, _env.AhHome);
             exit = RefuseDecisionProof(action, id, mismatch is null ? DecisionProof.HomeMismatch : DecisionProof.AuditUnwritable, mismatch, _teamArg);

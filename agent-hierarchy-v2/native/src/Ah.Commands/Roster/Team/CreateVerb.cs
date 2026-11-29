@@ -26,6 +26,13 @@ internal static class CreateVerb
         var dir = c.Dir;
         var config = c.Services.Config;
         var child = ChildTeam.Parse(c, dir);
+        if (child?.Existing is { } existing)
+        {
+            var message = $"create --parent: stream {child.Stream} already has its child team {existing}, made at the lane's start; nothing was written, and this step can be skipped";
+            c.Out(new JsonObject { ["ok"] = true, ["created"] = false, ["team"] = existing, ["message"] = message });
+            return 0;
+        }
+
         var from = c.Opts.Text("from");
         if (from is not null && c.TeamArg is null && !c.TeamDefaultExplicit)
         {

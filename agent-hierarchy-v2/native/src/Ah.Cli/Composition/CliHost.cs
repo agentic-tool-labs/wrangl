@@ -15,6 +15,7 @@ internal static class CliHost
         return Create(WithPlugin(PlatformModule.CreateEnvironment(null)), PlatformModule.CreateProcessRunner(), DaemonComposition.Graph) with
         {
             StdoutIsTerminal = PlatformModule.CreateTerminalMode().IsTerminal(1),
+            StdinIsTerminal = PlatformModule.CreateTerminalMode().IsTerminal(0),
         };
     }
 

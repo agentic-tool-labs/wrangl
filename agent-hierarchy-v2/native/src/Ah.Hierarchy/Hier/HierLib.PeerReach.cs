@@ -38,7 +38,7 @@ internal sealed partial class HierLib
     private sealed class PeerReachIndex : IPeerReach
     {
         private readonly Func<string, string?> _realPath;
-        private readonly Dictionary<string, List<(string? Session, string? Team)>> _acks = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<(string? Session, string? Team, double? AtMs)>> _acks = new(StringComparer.Ordinal);
         private readonly List<(string Response, bool Always, string? To)> _sent = [];
 
         public PeerReachIndex(HierLib owner, IReadOnlyList<JsonValue> records, Func<string, string?> realPath)
@@ -76,7 +76,7 @@ internal sealed partial class HierLib
                         _acks[acked.AsString()] = list;
                     }
 
-                    list.Add((session, team));
+                    list.Add((session, team, r.Member("ts") is { IsText: true } ts && Ah.Core.Time.Timestamps.TryParseMs(ts.AsString(), out var atMs) ? atMs : null));
                 }
                 else if (name == "sent" && r.Member("response") is { IsText: true } response
                     && !(r.Member("msg_id") is { IsText: true } sentId && cut.Contains(sentId.AsString())))
@@ -87,7 +87,7 @@ internal sealed partial class HierLib
             }
         }
 
-        public Func<JsonValue?, bool> AckedBy(Func<string, bool> counts, IReadOnlyCollection<string>? teams = null)
+        public Func<JsonValue?, bool> AckedBy(Func<string, bool> counts, IReadOnlyCollection<string>? teams = null, double? sinceMs = null)
         {
             var answers = new Dictionary<string, bool>(StringComparer.Ordinal);
             return id =>
@@ -100,7 +100,8 @@ internal sealed partial class HierLib
                 var key = text.AsString();
                 if (!answers.TryGetValue(key, out var acked))
                 {
-                    acked = entries.Any(e => (e.Session is not null && counts(e.Session)) || (teams is not null && e.Team is not null && teams.Contains(e.Team)));
+                    acked = entries.Any(e => (sinceMs is not { } since || e.AtMs > since)
+                        && ((e.Session is not null && counts(e.Session)) || (teams is not null && e.Team is not null && teams.Contains(e.Team))));
                     answers[key] = acked;
                 }
 

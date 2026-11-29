@@ -415,6 +415,39 @@ public sealed class MeshRoutesTests
         Assert.Equal((403, "removed_member"), (r.Status, Code(r.Body)));
     }
 
+    // ah2-745: the chief on leave may send its on-duty deputy any kind; everything else it sends is as before
+    [Theory]
+    [InlineData("chief@tm", true, "dep@tm", "brief", 200)]
+    [InlineData("chief@tm", true, "dep@tm", "note", 200)]
+    [InlineData("chief@tm", true, "dep@tm", "report", 200)]
+    [InlineData("chief@tm", true, "imp@tm", "brief", 403)] // negative: a member other than its deputy
+    [InlineData("chief@tm", false, "dep@tm", "brief", 403)] // negative: no deputy on duty
+    [InlineData("gone@tm", true, "dep@tm", "brief", 403)] // negative: a real removed member
+    public async Task TheChiefOnLeaveMaySendItsOnDutyDeputyAnyKind(string from, bool onDuty, string to, string kind, int status)
+    {
+        var rig = new Rig();
+        var team = JsonText.Parse(File.ReadAllText(rig.TeamFile)).AsObject();
+        team["members"].AsArray().Add(new JsonObject { ["name"] = "dep", ["role"] = "deputy-chief", ["kind"] = "claude" });
+        // the chief stays the team's recorded owner while on leave
+        team["orchestrator"] = new JsonObject { ["pid"] = Environment.ProcessId, ["pid_start"] = rig.Fx.OwnStart ?? string.Empty, ["session_id"] = "s-from" };
+        if (onDuty)
+        {
+            team["duty"] = new JsonObject { ["deputy"] = "dep", ["since"] = "2020-01-01T00:00:00.000Z" };
+        }
+
+        File.WriteAllText(rig.TeamFile, JsonText.Stringify(team, 0));
+        rig.Register("s-from", rig.TeamFile, from);
+        var msgs = rig.Hierarchy + "/msgs";
+        Directory.CreateDirectory(msgs);
+        var file = $"{msgs}/20260101-000000-cc11--dep--work--request.md";
+        File.WriteAllText(file, "---\nid: 20260101-000000-cc11\ntype: request\nto: dep\nfrom: orchestrator\nslug: work\nteam: tm\ncreated: 2026-01-01T00:00:00+00:00\n---\n\n## [0] tldr\n- x\n");
+        var body = kind == "note" ? "\"text\":\"x\"" : $"\"ref\":\"{file}\"";
+
+        var r = await rig.Call("POST /v1/send", body: $"{{\"to\":\"{to}\",\"kind\":\"{kind}\",{body},{rig.ContextBody}}}");
+
+        Assert.Equal((status, status == 403 ? "removed_member" : string.Empty), (r.Status, Code(r.Body)));
+    }
+
     [Theory]
     [InlineData(29, 200)]
     [InlineData(31, 403)] // negative

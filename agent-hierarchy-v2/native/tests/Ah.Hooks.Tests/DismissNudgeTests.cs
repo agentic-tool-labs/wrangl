@@ -78,6 +78,22 @@ public sealed class DismissNudgeTests
         _ = Assert.Single(s.Nudge());
     }
 
+    // ah2-747: the on-duty deputy holds orchestrator@tm and is a member row of tm; it is never told to dismiss itself
+    [Theory]
+    [InlineData("s-impl", false)]
+    [InlineData("s-other", true)] // negative: another member's session is still nudged
+    public void TheSessionsOwnMemberRowIsNeverNudged(string impl, bool nudged)
+    {
+        var s = new Setup { Ready = ["tm-impl"] };
+        File.WriteAllBytes(s.Dir + "/teams/tm.json", JsonText.ToUtf8(new JsonObject
+        {
+            ["members"] = new JsonArray { new JsonObject { ["name"] = "tm-impl", ["session_id"] = impl == "s-impl" ? Session : "s-impl" } },
+        }, 0));
+        s.Rig.PutActivity(s.Dir, impl == "s-impl" ? Session : "s-impl", JsonText.Stringify(new JsonObject { ["activity"] = "idle", ["state_since"] = "2026-10-11T11:00:00.000Z" }, 0));
+
+        Assert.Equal(nudged, s.Nudge().Count == 1);
+    }
+
     [Fact]
     public void ABusyMemberIsNeitherCheckedNorNudged()
     {

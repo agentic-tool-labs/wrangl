@@ -237,6 +237,18 @@ internal sealed class TeamLane(IViewStateReader reader, Func<IReadOnlyList<strin
             value["reopened"] = new JsonObject { ["at"] = reopenedAt };
         }
 
+        // ah2-749: the duty record as DutyView reads it, so the composers can tell a deputy is on duty
+        if (doc.Member("duty") is { IsMap: true } duty)
+        {
+            value["duty"] = new JsonObject
+            {
+                ["deputy"] = LaneParts.Bounded(duty, "deputy"),
+                ["since"] = LaneParts.Bounded(duty, "since"),
+                ["cause"] = LaneParts.Bounded(duty, "cause"),
+                ["tally"] = duty.Member("tally") is { IsMap: true } tally ? tally : JsonValue.Null,
+            };
+        }
+
         if (doc.Member("parent") is { IsMap: true } parent && LaneParts.Text(parent, "team") is not null)
         {
             value["parent"] = new JsonObject { ["team"] = LaneParts.Bounded(parent, "team"), ["stream"] = LaneParts.Bounded(parent, "stream") };

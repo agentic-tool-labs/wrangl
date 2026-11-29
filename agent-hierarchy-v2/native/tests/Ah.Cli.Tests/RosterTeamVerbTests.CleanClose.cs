@@ -49,11 +49,11 @@ public sealed partial class RosterTeamVerbTests
     private string CleanMember(string name, string pane, string? stream) =>
         Member("implementor", name, pane).TrimEnd('}') + (stream is null ? string.Empty : $",\"stream\":\"{stream}\"") + "}";
 
-    private void WriteCleanTeam(string members, string streamState = "done") =>
+    private void WriteCleanTeam(string members, string streamState = "done", string extra = "") =>
         WriteTeam(
             "proj",
             LiveTeamJson("tmux", members).Replace("\"session_id\":null", $"\"session_id\":\"{OrchSession}\"", StringComparison.Ordinal).TrimEnd('}')
-            + ",\"streams\":{\"s1\":{\"state\":\"" + streamState + "\"}}}");
+            + ",\"streams\":{\"s1\":{\"state\":\"" + streamState + "\"}}" + extra + "}");
 
     /// <summary>A real repository at the project with an <c>origin</c> remote, whose HEAD is pushed to <paramref name="pushedTo"/> (nothing pushed when null).</summary>
     private string ArrangeCleanRepo(string? pushedTo = "refs/heads/main", bool withOrigin = true)
@@ -186,6 +186,64 @@ public sealed partial class RosterTeamVerbTests
         Assert.False(Minted(plan));
         Assert.Matches("^[0-9a-f]{16}$", TokenOf(plan));
         Assert.Contains($"{Impl}: stream s1 is not done", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// ah2-755: team proj as lane s1's child team of manager mgr, whose lane branch is <c>lane-s1</c>: one live implementor that answered
+    /// ready at HEAD, its stream still open, nothing on origin. <paramref name="laneAtHead"/> puts the lane branch at HEAD, else one commit behind it.
+    /// </summary>
+    private void ArrangeLaneChildImplementor(bool laneAtHead)
+    {
+        WriteCleanTeam(CleanMember(Impl, "%1", "s1"), "open", ",\"parent\":{\"team\":\"mgr\",\"stream\":\"s1\"}");
+        WriteTeam("mgr", LiveTeamJson("tmux", string.Empty).TrimEnd('}') + ",\"streams\":{\"s1\":{\"state\":\"open\",\"branch\":\"lane-s1\",\"sub_orchestrator\":\"mgr-so-s1\"}}}");
+        PeerUp(Impl, "%1");
+        ArrangeCleanRepo(pushedTo: null);
+        RealGit("branch", "lane-s1");
+        if (!laneAtHead)
+        {
+            File.WriteAllText(Path.Combine(Project, "b.txt"), "b");
+            RealGit("add", "b.txt");
+            RealGit("commit", "-q", "-m", "two");
+        }
+
+        var head = RealGit("rev-parse", "HEAD");
+        AskRelease("20261016-010000-aaaa");
+        Answer("20261016-010000-aaaa", StatusSection(ReadyLine(head)));
+        CleanAnchor();
+    }
+
+    [Fact]
+    public void CT6LaneAChildMemberWhoseWorkIsOnTheLaneBranchIsCleanThoughItsStreamIsOpen()
+    {
+        ArrangeLaneChildImplementor(laneAtHead: true);
+
+        var (code, plan, stderr) = PlanOne();
+
+        Assert.True(code == 0, stderr);
+        Assert.True(Minted(plan), CleanReasons(plan));
+    }
+
+    [Fact]
+    public void CT6LaneNegativeAChildMemberWithACommitOffTheLaneBranchIsNotClean()
+    {
+        ArrangeLaneChildImplementor(laneAtHead: false);
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains("unmerged commits (1 not on the lane branch lane-s1)", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CT6LaneNegativeAChildMemberWithAnUncommittedChangeIsNotClean()
+    {
+        ArrangeLaneChildImplementor(laneAtHead: true);
+        File.WriteAllText(Path.Combine(Project, "a.txt"), "changed");
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains("dirty", CleanReasons(plan), StringComparison.Ordinal);
     }
 
     /// <summary>The release status of a member whose own work tree holds one commit past the run's branch, pushed to <paramref name="pushedTo"/>.</summary>

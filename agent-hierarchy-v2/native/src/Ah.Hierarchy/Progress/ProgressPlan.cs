@@ -492,7 +492,7 @@ internal static partial class ProgressFormat
             case "role" when !(Text(row, "role") is { Length: > 0 and <= MaxLabel } r && !string.IsNullOrWhiteSpace(r)):
                 return $"role needs a name of 1 to {MaxLabel} characters";
             case "todo" when !(Text(row, "todo") is { Length: <= MaxNote } t && (t.Length == 0 || !string.IsNullOrWhiteSpace(t))):
-                return $"todo needs a line of at most {MaxNote} characters (empty clears it)";
+                return $"todo needs a line of at most {MaxNote} characters (empty clears it); longer text goes in `ah work record <item> --type description --title Description --body-file -`";
             case "ref" or "unref" when !(Text(row, eventName) is { Length: > 0 and <= MaxLabel } f && IsItemSlug(f)):
                 return $"{eventName} needs a request id or commit of 1 to {MaxLabel} letters, digits and dashes";
             case "link" when !(row.Member("issue") is { IsNumber: true } n && n.AsNumber() >= 1 && n.AsNumber() == Math.Floor(n.AsNumber())):

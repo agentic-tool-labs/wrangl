@@ -764,7 +764,7 @@ internal static class DispatchClock
     private const double SilentHeldEveryMs = 60_000;
 
     /// <summary>How long after its last working write a member still counts as working when the check-in is decided.</summary>
-    private const double WorkingFreshMs = 120_000;
+    internal const double WorkingFreshMs = 120_000;
 
     /// <summary>Whether a member's last working write at <paramref name="workedAtMs"/> holds its check-in back: the write is fresh and the clock is under the busy ceiling past <paramref name="baseMs"/>.</summary>
     internal static bool WorkingHoldsCheckIn(double now, double workedAtMs, double baseMs) =>

@@ -382,7 +382,7 @@ internal static class QueueEvents
                     null,
                     "REPORT-WAITING",
                     $"ahd alarm: report-waiting — {who} reported {itemKey} {Minutes(now - HierarchyModule.ChecklistStateSinceMs(item))}m ago and it waits on you ({request ?? "no request"})",
-                    new JsonObject { ["request_id"] = request ?? $"item:{itemKey}", ["item"] = itemKey, ["member"] = who })
+                    new JsonObject { ["request_id"] = request ?? $"item:{itemKey}", ["item"] = itemKey, ["member"] = who, ["reported_at"] = HierarchyModule.ChecklistStateSinceMs(item) })
                 { Name = ReportWaitingName, Team = team.Name };
                 events.Add(reportEvent);
                 keyed[reportEvent] = key;

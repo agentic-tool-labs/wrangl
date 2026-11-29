@@ -45,7 +45,8 @@ internal static class QueueRule
             }
         }
 
-        var lines = HierarchyModule.ChecklistQueueLines(entries, dispatches, nowMs);
+        var viewer = s.Environment.GetVariable(MeshModule.MemberMarkerEnv);
+        var lines = HierarchyModule.ChecklistQueueLines(entries, dispatches, nowMs, viewer);
         if (lines.Count == 0)
         {
             return null;
@@ -53,7 +54,7 @@ internal static class QueueRule
 
         // An item blocks a Stop once per state: the same item in the same state is not asked about again, and a new state is.
         var keys = dispatches.Select(static d => "dispatch:" + d)
-            .Concat(HierarchyModule.ChecklistWaitingOnOrchestrator(entries, nowMs, 0).Select(static w => FormattableString.Invariant($"answer:{HierarchyModule.ChecklistKey(w)}:{w.Item.State}:{HierarchyModule.ChecklistStateSinceMs(w.Item):F0}:{w.Item.Todo}")))
+            .Concat(HierarchyModule.ChecklistWaitingOnOrchestrator(entries, nowMs, 0).Where(w => !HierarchyModule.ChecklistHeldBy(w, viewer)).Select(static w => FormattableString.Invariant($"answer:{HierarchyModule.ChecklistKey(w)}:{w.Item.State}:{HierarchyModule.ChecklistStateSinceMs(w.Item):F0}:{w.Item.Todo}")))
             .ToList();
         var fresh = new List<(string Line, string Key)>();
         for (var i = 0; i < lines.Count; i++)

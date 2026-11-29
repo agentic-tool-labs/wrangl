@@ -273,6 +273,14 @@ internal sealed partial class MeshSend(
             return new MeshParty("member", address, parts.Name, parts.Team, listed.AsObject().Get("role") is { IsTruthy: true } r ? JsConvert.ToJsString(r) : null);
         }
 
+        // ah2-745: the chief on leave holds chief@T, which no member row lists; to the deputy it put on duty it sends as the team's
+        // Orchestrator, any kind. Everything else it sends goes the removed-member way below, as before
+        if (address == HierarchyModule.ChiefAddress(parts.Team) && data.Member("duty")?.Member("deputy") is { IsText: true } deputy
+            && deputy.AsString().Length > 0 && Falsy(req.Get("to")) == $"{deputy.AsString()}@{parts.Team}" && OwnsByPredicate(data, reg))
+        {
+            return new MeshParty("orchestrator", address, parts.Name, parts.Team, "orchestrator");
+        }
+
         if (removedAt?.Invoke(path, parts.Name) is { } removed && clock.UtcNow - removed > RemovedWindow)
         {
             throw new MailboxError("removed_member", $"{address} was removed from its team more than 30 minutes ago");

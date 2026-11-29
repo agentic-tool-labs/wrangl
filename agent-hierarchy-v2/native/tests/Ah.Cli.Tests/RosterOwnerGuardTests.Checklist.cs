@@ -1,5 +1,6 @@
 using Ah.Abstractions;
 using Ah.Cli.Composition;
+using Ah.Core.Json;
 using Ah.Hierarchy;
 using Ah.Mesh;
 using Ah.Platform;
@@ -117,6 +118,20 @@ public sealed partial class RosterOwnerGuardTests
         Assert.Contains("--after last ignored", first.Stderr, StringComparison.Ordinal);
         Assert.Null(AfterOf(one));
         Assert.Equal(one, AfterOf(two));
+    }
+
+    [Fact]
+    public void AddWithATodoOver300CharactersSaysWhereLongerTextGoesAndOneOf300IsAdded()
+    {
+        TeamOwnedBy(Self);
+
+        var over = Run("checklist", "add", "Too long", "--todo", new string('t', 301), "--team", "tm");
+        var limit = Run("checklist", "add", "At the limit", "--todo", new string('t', 300), "--team", "tm");
+
+        Assert.NotEqual(0, over.Code);
+        Assert.Contains("longer text goes in `ah work record <item> --type description --title Description --body-file -`", over.Stderr + over.Stdout, StringComparison.Ordinal);
+        Assert.True(limit.Code == 0, limit.Stderr);
+        Assert.DoesNotContain("longer text goes in", limit.Stderr + limit.Stdout, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -458,7 +473,7 @@ public sealed partial class RosterOwnerGuardTests
     }
 
     /// <summary>The item <c>ah msg new</c> adds for a request sent without <c>--item</c>: the same events, through the same writer, with its ref.</summary>
-    private void AutoItem(string stream, string id, string requestId)
+    private void AutoItem(string stream, string id, string requestId, bool auto = true)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -467,9 +482,42 @@ public sealed partial class RosterOwnerGuardTests
 
         var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, new Dictionary<string, string?> { ["AH_TEST"] = "1", ["AH_HOME"] = _sandbox.AhHome, ["HOME"] = _sandbox.Home, ["WRANGL_HIERARCHY_DIR"] = Hierarchy }, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
         var graph = ServiceGraph.Build(PlatformModule.CreateIo(null), env, _runner, new FakeDaemonClient());
-        var written = graph.Hierarchy.Progress.RecordChecklist(Hierarchy, "tm", stream, "orchestrator@tm", [new PlanInput(id, "add", "Make UI"), HierarchyModule.ChecklistAutoMark(id), new PlanInput(id, "next"), new PlanInput(id, "ref", Ref: requestId)]);
+        var written = graph.Hierarchy.Progress.RecordChecklist(Hierarchy, "tm", stream, "orchestrator@tm", auto
+            ? [new PlanInput(id, "add", "Make UI"), HierarchyModule.ChecklistAutoMark(id), new PlanInput(id, "next"), new PlanInput(id, "ref", Ref: requestId)]
+            : [new PlanInput(id, "add", "Make UI"), new PlanInput(id, "next"), new PlanInput(id, "ref", Ref: requestId)]);
         Assert.False(written.Off);
         Assert.Null(written.Refused);
+    }
+
+    /// <summary>ah2-757: <c>stream-report --state done</c> closes the lane child's open auto items and names them; an item added by hand stays open.</summary>
+    [Fact]
+    public void StreamReportDoneClosesTheOpenAutoItemsAndNoHandAddedItem()
+    {
+        TeamOwnedBy(Self, "{\"s1\":{\"state\":\"open\"}},\"parent\":{\"team\":\"top\",\"stream\":\"s1\"}");
+        AutoItem("s1", "hand", "20261016-140002-abcd", auto: false);
+        AutoItem("s1", "auto-make-ui", "20261016-140001-abcd");
+
+        var (code, stdout, stderr) = Run("stream-report", "--state", "done", "--summary", "lane finished", "--team", "tm");
+
+        Assert.True(code == 0, stdout + stderr);
+        var closed = JsonText.Parse(stdout).Member("closed_auto_items")!.Value.AsArray().Select(v => v.AsString()).ToList();
+        Assert.Equal(["s1/auto-make-ui"], closed);
+        var log = ReadLogLines(LogOf("s1"));
+        Assert.Contains(log, l => l.Contains("\"item\":\"auto-make-ui\"", StringComparison.Ordinal) && l.Contains("\"event\":\"done\"", StringComparison.Ordinal));
+        Assert.DoesNotContain(log, l => l.Contains("\"item\":\"hand\"", StringComparison.Ordinal) && l.Contains("\"event\":\"done\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void NegativeStreamReportWorkingClosesNoAutoItem()
+    {
+        TeamOwnedBy(Self, "{\"s1\":{\"state\":\"open\"}},\"parent\":{\"team\":\"top\",\"stream\":\"s1\"}");
+        AutoItem("s1", "auto-make-ui", "20261016-140001-abcd");
+
+        var (code, stdout, stderr) = Run("stream-report", "--state", "working", "--summary", "halfway", "--team", "tm");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Null(JsonText.Parse(stdout).Member("closed_auto_items"));
+        Assert.DoesNotContain(ReadLogLines(LogOf("s1")), l => l.Contains("\"event\":\"done\"", StringComparison.Ordinal));
     }
 
     [Fact]
