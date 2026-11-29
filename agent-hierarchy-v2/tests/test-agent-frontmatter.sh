@@ -75,6 +75,10 @@ check "sub-orchestrator: body names the commands for STATUS, FRICTION, QUESTION 
 check "sub-orchestrator: body carries the request title rule" 'grep -qF "Every request gets --title: a few plain words, verb first, naming the outcome" "$A/sub-orchestrator.md"'
 check "sub-orchestrator: body is not the top of the chain" '! grep -qF "top of the chain" "$A/sub-orchestrator.md" && ! grep -qF "the one who talks to the user" "$A/sub-orchestrator.md"'
 check "sub-orchestrator: body carries no spec number or section sign" '! grep -qE "[Ss]pec [0-9]|§" "$A/sub-orchestrator.md"'
+# ---- deputy-chief: on duty it merges and tags as the chief does; off duty it does neither; pushing stays the chief's
+check "deputy-chief: on duty may merge a member's branch, fast-forward the default branch and tag; still never pushes; flags a contradicting brief first" 'grep -qF "On duty you may merge and tag as the chief does" "$A/deputy-chief.md" && grep -qF "You never push; the chief ships." "$A/deputy-chief.md" && grep -qF "When a brief contradicts this role, say so before acting, not after." "$A/deputy-chief.md" && ! grep -qF "never merge" "$A/deputy-chief.md"'
+check "deputy-chief: fast-forwards the default branch with git -C merge --ff-only, not checkout or switch" 'grep -qF "\`git -C <main checkout> merge --ff-only <branch>\`" "$A/deputy-chief.md"'
+check "deputy-chief: off duty merges and tags nothing (nearest non-match: the on-duty grant)" 'tr "\n" " " < "$A/deputy-chief.md" | sed "s/  */ /g" | grep -qF "**Off duty**, you are an ordinary member of the team: you run no owner verbs, merge no member'"'"'s branch and create no tag."'
 check "orchestrator: still not denied AskUserQuestion (nearest non-match for the sub-orchestrator denies)" '! fm orchestrator.md | grep -E "^disallowedTools:" | grep -qE "AskUserQuestion|PushNotification|SendUserFile|ExitPlanMode" && grep -qF "spawn-one sub-orchestrator --stream" "$A/orchestrator.md"'
 # task-runner is an allowlist agent: advisor must simply not be granted
 check "task-runner: tools allowlist does not grant advisor" '! fm task-runner.md | grep -E "^tools:" | grep -qw advisor'

@@ -853,3 +853,75 @@ test("ah2-456 N2: a vertical lane is taller for the title line only when one of 
   assert.ok(Math.abs(lane("Implement") - (24 + F.FLOW.card.h + F.FLOW.work)) < 1e-9, "the lane with the drawn title");
   assert.ok(Math.abs(lane("Review") - (24 + F.FLOW.card.h)) < 1e-9, "the idle lane has no extra height");
 });
+
+// ah2-750: the Map draws an end at the chief at the deputy while it holds orchestrator@<team> (Flow's onDuty rule), the chief's own line
+// to the deputy and every other end staying; after duty off the ends are back at the chief, the Map as with no duty block.
+test("ah2-750: on duty the Map's arcs and briefs at the Orchestrator end at the deputy; off duty they are back at the Orchestrator", () => {
+  const chief = "member:a1b2c3d4/ah2-tm4/@orchestrator";
+  const dep = "member:a1b2c3d4/ah2-tm4/architect";
+  const names = slices.get("flow:a1b2c3d4/ah2-tm4").body.names;
+  const [c, d] = [names.indexOf(chief), names.indexOf(dep)];
+  const mapOf = (s) => graphModel(s, "a1b2c3d4/ah2-tm4").groups[0].map;
+  const ends = (m) => m.arcs.map((a) => a.key.split("|").slice(0, 2).map(Number));
+  const t = slices.get("team:a1b2c3d4/ah2-tm4");
+  const on = new Map(slices);
+  on.set(t.id, { ...t, body: { ...t.body, duty: { deputy: "architect", since: "2026-11-08T20:00:00Z", cause: "user", member: dep } } });
+  const off = mapOf(slices);
+  assert.ok(ends(off).some(([a, b]) => (a === c || b === c) && a !== d && b !== d), "the fixture has an arc at the Orchestrator with someone else");
+  const duty = mapOf(on);
+  assert.ok(ends(duty).every(([a, b]) => !(a === c || b === c) || a === d || b === d), "on duty only the chief's line to the deputy stays at the chief");
+  assert.ok(ends(duty).some(([a, b]) => (a === d || b === d) && a !== c && b !== c), "the chief's other arcs end at the deputy");
+  assert.deepEqual(off.flights.map((f) => f.title), ["in flight: b337-idle-alarms (orchestrator → implementor)", "in flight: review-b337 (implementor → reviewer), review"]);
+  assert.deepEqual(duty.flights.map((f) => f.title), ["in flight: b337-idle-alarms (architect → implementor)", "in flight: review-b337 (implementor → reviewer), review"],
+    "the brief from the Orchestrator is drawn from the deputy; the review between members is unchanged");
+  assert.deepEqual(mapOf(new Map(slices)), off, "duty off: the Map as with no deputy");
+});
+
+// ah2-774 Amendment 1: on duty the chief's band is the top one and holds only the chief and its subagents and jobs; the deputy's band is
+// next, holding the deputy (a full card, idle or not), its own job and the team's members; no two boxes meet. Off duty as before.
+test("ah2-774: Flow on duty: the chief alone on top with its two subagents and two jobs, then the deputy's band, and no two boxes intersect", async () => {
+  const { flowLayout, flowColumn, FLOW } = await import("../../herdr-desktop/mods/ah2/flow-model.js");
+  const C = "member:d/t/@orchestrator";
+  const D = "member:d/t/dep";
+  const I = "member:d/t/impl";
+  const under = (kind, k, after) => ({ id: `${kind}:${k}`, role: "", name: k, lane: "", column: 0, after, item: { kind } });
+  const nodes = [{ id: C, role: "orchestrator", name: "orchestrator", lane: "", column: 0 },
+    { id: D, role: "architect", name: "dep", lane: "", column: flowColumn("architect", 1, true), duty: true },
+    { id: I, role: "implementor", name: "impl", lane: "", column: 2 },
+    under("subagent", "s1", C), under("subagent", "s2", C), under("job", "j1", C), under("job", "j2", C), under("job", "jd", D)];
+  const chiefs = [C, "subagent:s1", "subagent:s2", "job:j1", "job:j2"];
+  const meet = (p, q) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
+  for (const orient of ["horizontal", "vertical"]) {
+    const across = orient === "vertical" ? "x" : "y";
+    const len = orient === "vertical" ? "w" : "h";
+    for (const active of [new Set(), new Set([C, D])]) {
+      const { pos, bands } = flowLayout(nodes, active, orient);
+      const all = [...pos];
+      assert.equal(all.length, 8);
+      assert.deepEqual(all.flatMap(([a, p], i) => all.slice(i + 1).filter(([, q]) => meet(p, q)).map(([b]) => `${a} × ${b}`)), [], orient);
+      const end = Math.max(...chiefs.map((id) => pos.get(id)[across] + pos.get(id)[len]));
+      // no other card is level with or above the chief, and the chief's band ends before the deputy's band begins
+      for (const id of [D, I, "job:jd"]) assert.ok(pos.get(id)[across] >= end, `${id} is under the chief's band (${orient})`);
+      assert.ok(chiefs.every((id) => pos.get(id)[across] >= pos.get(C)[across]));
+      assert.equal(bands.length, 1);
+      const band = bands[0];
+      assert.equal(band.name, "dep · on duty");
+      assert.ok(band[across] >= end, "the deputy's band starts under the chief's cards");
+      for (const id of [D, I, "job:jd"]) assert.ok(pos.get(id)[across] >= band[across] && pos.get(id)[across] + pos.get(id)[len] <= band[across] + band[len], `${id} in the deputy's band`);
+      assert.ok(pos.get(D)[across] + pos.get(D)[len] <= pos.get("job:jd")[across], "the deputy's own job under its card");
+      assert.deepEqual([pos.get(D).w, pos.get(D).h], [FLOW.card.w, FLOW.card.h], "a full card, even idle");
+    }
+  }
+  // off duty the layout is as before: no band, the chief first, a deputy chief a row under it
+  const offNodes = nodes.map((n) => (n.id === D ? { ...n, role: "deputy-chief", duty: undefined } : n));
+  const off = flowLayout(offNodes, new Set(), "horizontal");
+  assert.equal(off.bands.length, 0);
+  assert.ok(off.pos.get(C).y < off.pos.get(D).y && off.pos.get(D).h === FLOW.row.h);
+  // a lane under the deputy's band shifts down by its height
+  const L = "member:d/t/sub";
+  const lane = [{ id: L, role: "sub-orchestrator", name: "sub", lane: L, column: 5 }, { id: "member:d/t/sub/impl", role: "implementor", name: "li", lane: L, column: 2 }];
+  const onL = flowLayout([...nodes, ...lane], new Set(), "horizontal");
+  const offL = flowLayout([...offNodes, ...lane], new Set(), "horizontal");
+  assert.deepEqual(onL.bands.map((b) => b.name), ["dep · on duty", "sub"]);
+  assert.ok(onL.bands[1].y >= onL.bands[0].y + onL.bands[0].h && onL.pos.get(L).y > offL.pos.get(L).y);
+});

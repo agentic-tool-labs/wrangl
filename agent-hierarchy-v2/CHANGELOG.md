@@ -4,6 +4,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.75] - 2026-11-29
+
+The Graph shows a deputy on duty, and a deputy on duty may merge and tag.
+
+### Changed
+
+- In the Graph's Flow view, while a deputy is on duty the chief Orchestrator is alone in the top band. The deputy has its own band below it, with a full card, its own subagents and jobs, and the team's members. Lanes follow. Off duty, the view is as before.
+- A deputy chief on duty may merge a member's branch, fast-forward the default branch and create a tag, as the chief does. It still never pushes. Off duty it merges and tags nothing. When a brief contradicts its role, it says so before acting.
+
+### Fixed
+
+- In the Graph's Map view, the lines at the Orchestrator move to the deputy while it is on duty. Before, only the Flow view moved them.
+
 ## [2.0.74] - 2026-11-29
 
 Fixes from a recorded demo run: deputy duty, lanes, false alarms, and several command rough edges.

@@ -12,7 +12,7 @@ export const COLUMNS = ["Lead", "Advise · design", "Implement", "Review", "Test
 export const TEST_COLUMN = 4;
 export const columnOf = (role, served) => (role === "qa" ? TEST_COLUMN : served);
 // ah2-373: the sub-orchestrators have a column of their own; a deputy chief, on duty or not, sits in Lead under the Orchestrator (and
-// so does a member of another role while it is the deputy on duty). Columns are drawn in chain-of-command order, only while a card is in them.
+// so does a member of another role while it is the deputy on duty; ah2-774: the deputy on duty is a card in a band of its own, under the Orchestrator's). Columns are drawn in chain-of-command order, only while a card is in them.
 export const SUB_COLUMN = 5;
 export const COLUMN_ORDER = [0, SUB_COLUMN, 1, 2, 3, TEST_COLUMN];
 export const flowColumn = (role, served, deputy = false) => (role === "sub-orchestrator" ? SUB_COLUMN : deputy || role === "deputy-chief" ? 0 : columnOf(role, served));
@@ -25,7 +25,7 @@ export const FLOW = { card: { w: 220, h: 64 }, row: { w: 200, h: 36 }, work: 20,
 // Cards positioned by column: {pos: id -> {x, y, w, h}, labels: [{text, x, y}], box}. Horizontal has the columns left to right; vertical has them
 // top to bottom, in COLUMN_ORDER, a column with no card left out (ah2-373 R6). A column's members keep name order, an orchestrator first;
 // the lead column is centred on the tallest one. With lanes (a node's `lane` is its leader's id) the cards form bands across the columns:
-// first the members in no lane, then one band per leader in name order, holding the leader and its lane's members; each card of a lane
+// first the members in no lane (on duty: the chief's band, then the deputy's; ah2-774), then one band per leader in name order, holding the leader and its lane's members; each card of a lane
 // carries `band`, its band's extent across the columns. With lanes or a deputy every card carries `routed`, which has flowLinks route
 // round them (laneRoutes).
 // k: the zoom the layout is drawn at; below WORK_MIN_K no card draws its work line, so none is taller for it (ah2-456 N1).
@@ -33,11 +33,18 @@ export function flowLayout(nodes, active, orient, k = 1) {
   const horizontal = orient !== "vertical";
   const byName = [...nodes].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const leaders = byName.filter((n) => n.lane === n.id);
-  const bandOf = new Map([["", 0], ...leaders.map((l, i) => [l.id, i + 1])]);
-  const bands = [[], ...leaders.map(() => [])];
-  byName.forEach((n) => bands[bandOf.get(n.lane || "") ?? 0].push(n));
+  // ah2-774: on duty the first band holds only the chief and its subagents and jobs; next, a band of the deputy's own, holding the deputy,
+  // its subagents and jobs and the members in no lane, whom it leads now; then the lanes. Off duty the first band holds the members in no lane.
+  const deputy = nodes.find((n) => n.duty === true && !n.after);
+  const chief = deputy && nodes.find((n) => n.role === "orchestrator" && !n.after && !n.lane);
+  const heads = [...(deputy ? [{ id: `duty:${deputy.id}`, name: `${shortName(deputy.id, deputy.name)} · on duty` }] : []), ...leaders.map((l) => ({ id: l.id, name: shortName(l.id, l.name) }))];
+  const shift = deputy ? 1 : 0;
+  const bandOf = new Map([["", shift], ...leaders.map((l, i) => [l.id, i + 1 + shift])]);
+  const bands = [[], ...heads.map(() => [])];
+  const ownBand = (n, m) => m && (n.id === m.id || n.after === m.id);
+  byName.forEach((n) => bands[ownBand(n, chief) ? 0 : ownBand(n, deputy) ? 1 : bandOf.get(n.lane || "") ?? shift].push(n));
   // a full test run in the Test column is a card; any other job or subagent a row (flowExtras)
-  const size = (n) => (n.item ? (n.after ? FLOW.row : n.item.kind === "job" && n.column === TEST_COLUMN ? FLOW.card : FLOW.row) : active.has(n.id) ? (drawsWork(n, active, k) ? { w: FLOW.card.w, h: FLOW.card.h + FLOW.work } : FLOW.card) : FLOW.row);
+  const size = (n) => (n.item ? (n.after ? FLOW.row : n.item.kind === "job" && n.column === TEST_COLUMN ? FLOW.card : FLOW.row) : active.has(n.id) ? (drawsWork(n, active, k) ? { w: FLOW.card.w, h: FLOW.card.h + FLOW.work } : FLOW.card) : n.duty ? FLOW.card : FLOW.row);
   const along = (n) => (horizontal ? size(n).h : size(n).w);
   const step = horizontal ? FLOW.card.w + FLOW.lane : FLOW.card.h + FLOW.lane;
   const pos = new Map();
@@ -56,7 +63,8 @@ export function flowLayout(nodes, active, orient, k = 1) {
     }
     const cols = COLUMNS.map(() => []);
     band.forEach((n) => !n.after && cols[colOf(n)].push(n));
-    cols[0].sort((a, b) => (b.role === "orchestrator") - (a.role === "orchestrator"));
+    const lead = (n) => (n.duty ? 0 : n.role === "orchestrator" ? 1 : 2);
+    cols[0].sort((a, b) => lead(a) - lead(b));
     // a job or subagent under its owner goes right after the owner and the owner's earlier ones
     band.forEach((n) => {
       if (!n.after) return;
@@ -66,7 +74,7 @@ export function flowLayout(nodes, active, orient, k = 1) {
     });
     const spans = cols.map((c) => c.reduce((sum, n) => sum + along(n) + FLOW.gap, -FLOW.gap));
     const tallest = Math.max(0, ...spans);
-    const leader = bi > 0 ? leaders[bi - 1] : null;
+    const head = bi > 0 ? heads[bi - 1] : null;
     cols.forEach((c, ci) => {
       let at = (ci === 0 ? (tallest - Math.max(0, spans[ci])) / 2 : 0) + FLOW.top + offset;
       const base = FLOW.left + slot.get(ci) * step;
@@ -78,12 +86,12 @@ export function flowLayout(nodes, active, orient, k = 1) {
         at += along(n) + FLOW.gap;
       });
     });
-    if (leader) {
+    if (head) {
       const start = FLOW.top + offset;
       const pad = FLOW.gap;
       const b = horizontal
-        ? { id: leader.id, name: shortName(leader.id, leader.name), x: FLOW.left - pad / 2, y: start - pad - FLOW.gap, w: reach + pad, h: tallest + 2 * pad + FLOW.gap }
-        : { id: leader.id, name: shortName(leader.id, leader.name), x: FLOW.left + offset - pad / 2, y: FLOW.top - pad - FLOW.gap, w: tallest + pad, h: reach + 2 * pad + FLOW.gap };
+        ? { id: head.id, name: head.name, x: FLOW.left - pad / 2, y: start - pad - FLOW.gap, w: reach + pad, h: tallest + 2 * pad + FLOW.gap }
+        : { id: head.id, name: head.name, x: FLOW.left + offset - pad / 2, y: FLOW.top - pad - FLOW.gap, w: tallest + pad, h: reach + 2 * pad + FLOW.gap };
       backdrops.push(b);
       const extent = horizontal ? [b.y, b.y + b.h] : [b.x, b.x + b.w];
       band.forEach((n) => (pos.get(n.id).band = extent));

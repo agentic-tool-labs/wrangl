@@ -38,7 +38,10 @@
 .r6 .fcard.reviewing { background: var(--tint-review); border-color: color-mix(in srgb, var(--review) 60%, var(--bg)); }
 .r6 .fcard.selected, .r6 .fcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .r6 .fcard .fhead { display: flex; gap: 8px; align-items: center; padding: 8px 10px; white-space: nowrap; }
-.r6 .fcard.active .fhead { border-bottom: 1px solid var(--line); }
+.r6 .fcard.full .fhead { border-bottom: 1px solid var(--line); }
+/* ah2-774: on the deputy's card its name never gives way (capped at the head's width); the duty badge and tag are cut instead */
+.r6 .fcard.deputy .fhead b { flex: none; max-width: 100%; }
+.r6 .fcard.deputy .duty-badge, .r6 .fcard.deputy .tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .r6 .fcard .fhead b, .r6 .fcard .fname { font-weight: 600; color: var(--role, var(--ink)); overflow: hidden; text-overflow: ellipsis; }
 .r6 .fcard .fname { font-weight: 400; color: var(--ink); }
 .r6 .fcard .glyph { color: var(--idle-mark); }
