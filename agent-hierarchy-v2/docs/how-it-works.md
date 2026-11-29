@@ -87,7 +87,7 @@ The roles under it:
 | Backlog-Groomer | keeps the project backlog tidy: ranks, merges duplicates, marks items done when a merge proves it; never edits code | sonnet |
 
 One more role, the **Deputy Chief** (sonnet), can run the team while the Chief Orchestrator is away. It never asks you
-anything and does not push or merge. A member of that role is put on duty with `ah roster duty on <member>`.
+anything and does not push; on duty it may merge and tag as the chief does. A member of that role is put on duty with `ah roster duty on <member>`.
 
 You can change the model, effort and other settings of each member in your roster with `/wrangl:agent-roster`;
 `/wrangl:agent-role` adds roles of your own. Reasoning and building roles run as separate live sessions

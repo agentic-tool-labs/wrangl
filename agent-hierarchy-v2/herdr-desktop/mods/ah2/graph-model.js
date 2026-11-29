@@ -283,7 +283,14 @@ export function mapOf(slices, team, id, members, head, size = MAP_PX, o = {}) {
   const byId = new Map(all.map((n) => [n.data.id, n]));
   const path = (a, b, kind) => bundle(sideways(a.path(b), a, b, kind, size), 0.85);
 
-  const names = head?.names ?? [];
+  // ah2-750: a deputy on duty holds orchestrator@<team>, so an end at the chief is drawn at the deputy, Flow's rule (onDuty, ah2-373
+  // R10); an end already at the deputy, and every other end, stays. Off duty nothing moves. `names` gains the deputy if it has no message.
+  const deputy = team.body.duty?.member ?? null;
+  const held = deputy ? [{ id: `member:${id}/@orchestrator`, role: "orchestrator" }, { id: deputy, duty: true }] : null;
+  const atDuty = (list) => (held ? onDuty(held, [], list).sparks : list);
+  const names = deputy && !(head?.names ?? []).includes(deputy) ? [...(head?.names ?? []), deputy] : head?.names ?? [];
+  const pairsAt = (list) => (held ? atDuty(list.map((p) => ({ ...p, from: names[p.a], to: names[p.b] })))
+    .map(({ from, to, ...p }) => ({ ...p, a: from === names[p.a] ? p.a : names.indexOf(from), b: to === names[p.b] ? p.b : names.indexOf(to) })) : list);
   // a name with no member here (it left the team) ends at the focus's centre, as the web's does at the root; zoomed, it is not drawn
   const nodeAt = (i) => byId.get(names[i]) ?? (top === root ? root : null);
   const merge = (list) => {
@@ -297,8 +304,8 @@ export function mapOf(slices, team, id, members, head, size = MAP_PX, o = {}) {
     }
     return both;
   };
-  const run = merge(pairsOfTotals(head ?? {}));
-  const shown = o.pairs ? merge(o.pairs) : run;
+  const run = merge(pairsAt(pairsOfTotals(head ?? {})));
+  const shown = o.pairs ? merge(pairsAt(o.pairs)) : run;
   const arcs = [];
   for (const [key, p] of new Map([...run, ...shown])) {
     const a = nodeAt(p.a);
@@ -311,7 +318,7 @@ export function mapOf(slices, team, id, members, head, size = MAP_PX, o = {}) {
   // a lane member's end lands on its lead (o.fold, ah2-690); arcs keep nodeAt
   const lookup = (id) => byId.get(id) ?? byId.get(o.fold?.get(id));
   const flights = [];
-  for (const s of (o.sparks ?? sparksOf(slices, team)).slice(0, MAX_SPARKS)) {
+  for (const s of atDuty(o.sparks ?? sparksOf(slices, team)).slice(0, MAX_SPARKS)) {
     const a = lookup(s.from);
     const b = lookup(s.to);
     if (!a || !b || a === b) continue;
@@ -322,7 +329,7 @@ export function mapOf(slices, team, id, members, head, size = MAP_PX, o = {}) {
   // a mark per report waiting to be read, on the report side of the bundle (a flight's is path(a, b, 0)). Over MAX_SPARKS (ah2-718):
   // the team's own reports first, then its lanes', each in their existing order (graphModel's o.reports), and the rest are dropped.
   const reports = [];
-  for (const s of (o.reports ?? []).slice(0, MAX_SPARKS)) {
+  for (const s of atDuty(o.reports ?? []).slice(0, MAX_SPARKS)) {
     const a = lookup(s.to);
     const b = lookup(s.from);
     if (!a || !b || a === b) continue;
@@ -582,7 +589,7 @@ export function flowModel(slices, team = null, orient = null, scale = 1, room = 
   // a lane's member reads its pane from its lane's summary, as the sidebar's row does (memberPane)
   const paneAt = (n) => memberPane(n.id, slices.get((n.team || teamId).replace(/^team:/, "team-summary:"))?.body.member_states?.[n.id]);
   const cards = members.filter((n) => layout.pos.has(n.id)).map((n) => ({ id: n.id, rect: rect(layout.pos.get(n.id)), card: flowCardOf(slices, n.team || teamId, n.id),
-    active: active.has(n.id), out: sparks.filter((s) => s.from === n.id).length, pane: paneAt(n) }));
+    active: active.has(n.id), full: active.has(n.id) || n.duty === true, out: sparks.filter((s) => s.from === n.id).length, pane: paneAt(n) }));
   const nameOf = (id) => shortName(id, slices.get(id)?.body.name ?? undefined);
   const unders = extras.filter((n) => layout.pos.has(n.id)).map((n) => ({ key: n.id, rect: rect(layout.pos.get(n.id)), item: n.item, role: n.role,
     card: !n.after && layout.pos.get(n.id).h > FLOW.row.h, run: runText(n.item, clock), tip: underTip(n.item, n.after ? nameOf(n.after) : null, clock) }));
@@ -640,7 +647,8 @@ export function mix(c, base, p) {
 export const isReviewing = (s, active) => Boolean(active) && s.role === "reviewer" && s.state === "working";
 // A Flow card's words, the one rule graph-view.js flowCard and preview/render.mjs flowStage draw: the state word, the duty mark,
 // the tag on the right, the stat cells ({value, unit} or {lead, value}), the spoken label and the tooltip. out: the briefs drawn
-// leaving it; ago: ageText of its last activity, "" with none. ah2-373 R9: the deputy on duty is named for its part, not its tool.
+// leaving it; ago: ageText of its last activity, "" with none. ah2-373 R9: the deputy on duty is named for its part, not its tool;
+// ah2-774: it is a card even when idle (flowModel's `full`), so it has its stats too.
 export function flowCardText(s, active, out, ago) {
   const deputy = s.duty === "on";
   const reviewing = isReviewing(s, active);
@@ -648,7 +656,7 @@ export function flowCardText(s, active, out, ago) {
   const duty = DUTY[s.duty] ?? null;
   const tag = active ? (deputy ? "deputy chief" : reviewing ? "reviewing" : s.running ? "running" : s.tool ?? s.model)
     : deputy ? "deputy chief" : s.state !== "idle" ? stateWord(s.state).toLowerCase() : !duty && ago ? ago : null;
-  const stats = active ? [
+  const stats = active || deputy ? [
     s.orchestrator || deputy ? { value: out, unit: "out" } : null,
     s.orchestrator && s.decisions !== null ? { value: s.decisions, unit: "dec" } : null,
     s.role === "implementor" && s.round ? { value: s.round } : null,

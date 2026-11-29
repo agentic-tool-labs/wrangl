@@ -28,6 +28,11 @@ public sealed class DeputyDirectiveTests
         Assert.Contains(DirectiveText.DeputyDutyLine, text, StringComparison.Ordinal);
         Assert.Contains("orders to the team come through you", text, StringComparison.Ordinal);
         Assert.Contains("ship batch", text, StringComparison.Ordinal);
+        // ah2-746: on duty it merges and tags as the chief does; it still never pushes; off duty it does neither
+        Assert.Contains("You may merge and tag as the chief does on the team's branches", text, StringComparison.Ordinal);
+        Assert.Contains("You never push", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("never push, merge, tag", text, StringComparison.Ordinal);
+        Assert.Contains("Off duty you are an ordinary member: you run no owner verbs, merge no member's branch and create no tag.", text, StringComparison.Ordinal);
         Assert.DoesNotContain("0. Handoff gate", text, StringComparison.Ordinal);
         Assert.DoesNotContain("10. Flow control", text, StringComparison.Ordinal);
         Assert.DoesNotContain("surface its verdict to the user", text, StringComparison.Ordinal);

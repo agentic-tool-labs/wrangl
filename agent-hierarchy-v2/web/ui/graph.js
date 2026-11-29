@@ -81,7 +81,7 @@ export class FlowCard extends Live {
     const active = isActive(s);
     // ah2-373 R9: the deputy on duty is drawn as a lead, in the Orchestrator's hue, named for its part rather than its tool
     const deputy = s.duty === "on";
-    const cls = `fcard${active ? " active" : " idle"}${reviewing ? " reviewing" : ""}${selected ? " selected" : ""}`;
+    const cls = `fcard${active ? " active" : " idle"}${active || deputy ? " full" : ""}${deputy ? " deputy" : ""}${reviewing ? " reviewing" : ""}${selected ? " selected" : ""}`;
     const place = { transform: `translate(${rect.x}px, ${rect.y}px)`, width: `${rect.w}px` };
     const open = (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect(id));
     const cell = (value, unit) => html`<span><b>${value}</b>${unit ? ` ${unit}` : ""}</span>`;
@@ -97,8 +97,8 @@ export class FlowCard extends Live {
     // ah2-450: what it works on: a card's own line between the head and the stats (G6), a row's head after the name
     const work = s.work ? html`<span class="fwork" title=${s.work}>${s.work}</span>` : null;
     return html`<div class=${cls} data-role=${deputy ? "orchestrator" : s.role || undefined} data-state=${s.state} data-id=${id} style=${place} tabindex="0" role="button" ...${hoverProps(store, id, "card")} aria-label=${`${s.name}, ${duty ? `${DUTY_TITLE[s.duty]}, ` : ""}${reviewing ? "reviewing" : stateWord(s.state, s.running)}${s.work ? `, on ${s.work}` : ""}`} onClick=${() => onSelect(id)} onKeyDown=${open}>
-      ${active
-        ? html`<div class="fhead"><span class="glyph" aria-hidden="true">${reviewing ? "◆" : "◐"}</span><b title=${s.full}>${s.name}</b>${badge}${tag ? html`<span class="tag">${tag}</span>` : null}</div>${work ? html`<div class="fline">${work}</div>` : null}${stats.length > 0 ? html`<div class="fstats">${stats}</div>` : null}`
+      ${active || deputy // ah2-774: the deputy on duty is a card even when idle, its glyph its state's
+        ? html`<div class="fhead"><span class="glyph" aria-hidden="true">${active ? (reviewing ? "◆" : "◐") : glyphOf(s.state)}</span><b title=${s.full}>${s.name}</b>${badge}${tag ? html`<span class="tag">${tag}</span>` : null}</div>${work ? html`<div class="fline">${work}</div>` : null}${stats.length > 0 ? html`<div class="fstats">${stats}</div>` : null}`
         : html`<div class="fhead"><span class="glyph" aria-hidden="true">${glyphOf(s.state)}</span><span class="fname" title=${s.full}>${s.name}</span>${work}${badge}${deputy ? html`<span class="tag">deputy chief</span>` : s.state !== "idle" ? html`<span class="tag">${stateWord(s.state).toLowerCase()}</span>` : !badge && s.lastAt > 0 ? html`<span class="tag" title="Last activity">${ageFrom(s.lastAt)}</span>` : null}</div>`}
     </div>`;
   }

@@ -751,7 +751,7 @@ function flowLegend(t, lt) {
     .child(div().flex_1().min_w(0).truncate().child("Idle members are one line; a time is the last activity"));
 }
 
-// One member, as the web's FlowCard: a card when it is working, blocked or running (its role's name, the tool or state on the right,
+// One member, as the web's FlowCard: a card when it is working, blocked or running, or is the deputy on duty (`full`, ah2-774) (its role's name, the tool or state on the right,
 // a hairline, then the stats left), else one row (glyph, name, the state or the last activity on the right). A field with no source
 // is not drawn. Colours and glyph: cardStyle; the glyph differs by state, so state never rests on colour alone.
 function flowCard(t, c, i, k, v, gr, lt, live) {
@@ -766,23 +766,24 @@ function flowCard(t, c, i, k, v, gr, lt, live) {
   // ah2-586 G2, ah2-588 C1: every head and work row takes the card's full width (a GPUI column does not stretch its children), so it
   // never lays out wider than the card and is not cut at both ends; the task (flex_1, basis 0) gives way first, then the name at its end
   const head = h_flex().flex_none().w_full().px(10 * k).py(8 * k).gap(8 * k).items_center().min_w(0)
-    .when(c.active, (el) => el.border_b(1).border_color(t.border))
+    .when(c.full, (el) => el.border_b(1).border_color(t.border))
     .child(div().flex_none().text_size(12 * k).text_color(st.mark ?? t.blocked).child(st.glyph))
-    .child(div().when(!work || c.active, (el) => el.flex_1()).min_w(0).truncate().text_size(12.5 * k).text_color(st.name ?? t.foreground).when(st.bold, (el) => el.font_semibold()).child(s.name))
-    .children(work && !c.active ? [workLine()] : [])
-    .children(duty ? [div().flex_none().text_size(11 * k).text_color(t.muted).child(duty)] : [])
-    .children(tag ? [div().flex_none().text_size(11 * k).text_color(st.tag ?? t.muted).child(tag)] : []);
+    // ah2-774: on the deputy's card its name never gives way; the duty mark and tag are cut instead (the card clips a name wider than itself)
+    .child(div().when((!work || c.full) && !deputy, (el) => el.flex_1()).when(deputy, (el) => el.flex_none()).min_w(0).truncate().text_size(12.5 * k).text_color(st.name ?? t.foreground).when(st.bold, (el) => el.font_semibold()).child(s.name))
+    .children(work && !c.full ? [workLine()] : [])
+    .children(duty ? [div().when(!deputy, (el) => el.flex_none()).when(deputy, (el) => el.min_w(0).truncate()).text_size(11 * k).text_color(t.muted).child(duty)] : [])
+    .children(tag ? [div().when(!deputy, (el) => el.flex_none()).when(deputy, (el) => el.min_w(0).truncate()).text_size(11 * k).text_color(st.tag ?? t.muted).child(tag)] : []);
   const bold = (value) => div().font_semibold().text_color(t.foreground).child(String(value));
   const stats = cells.map((x) => (x.lead ? h_flex().gap(4 * k).flex_none().child(x.lead).child(bold(x.value))
     : h_flex().gap(4 * k).flex_none().child(bold(x.value)).children(x.unit ? [x.unit] : [])));
   const rest = st.line ?? t.border;
   const at = opens(Button.new(`gfc-${i}`), t, v, c.id, rest, gr).flex().flex_col();
-  return at.absolute().left(r.x).top(r.y).w(r.w).h(r.h).when(!c.active, (el) => el.justify_center()).overflow_hidden()
+  return at.absolute().left(r.x).top(r.y).w(r.w).h(r.h).when(!c.full, (el) => el.justify_center()).overflow_hidden()
     .rounded(6).border(1).border_color(rest).bg(st.fill ?? t.raised)
     .when(s.state === "gone", (el) => el.opacity(0.4))
     .tooltip(`${tip} · peer session. Click for its details`).accessibility_label(`${said}, peer session. Show its details`)
     .child(head)
-    .when(c.active && Boolean(work), (el) => el.child(h_flex().flex_none().w_full().h(FLOW.work * k).px(10 * k).items_center().child(workLine())))
+    .when(c.full && Boolean(work), (el) => el.child(h_flex().flex_none().w_full().h(FLOW.work * k).px(10 * k).items_center().child(workLine())))
     .when(stats.length > 0, (el) => el.child(h_flex().px(10 * k).py(6 * k).gap(12 * k).items_center().text_size(11 * k).text_color(t.muted).children(stats)));
 }
 
