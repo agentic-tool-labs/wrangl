@@ -36,6 +36,9 @@ public sealed record MemberRegistrationLiveness(string SessionId, bool Live, str
 public sealed record TreeFacts(
     string Name, string? Role, bool Live, string? Tree, string? Stream, string? Owner, IReadOnlyList<string> CoTenants, string? CrossStream, bool WriterConflict);
 
+/// <summary>A registrations listing that can fail: <paramref name="Rows"/> is null when the store could not be listed, and <paramref name="Unparsable"/> counts entries that could not be read or parsed.</summary>
+public sealed record RegistrationsListing(IReadOnlyList<JsonObject>? Rows, int Unparsable);
+
 /// <summary>
 /// Member liveness from registrations, with process identity. It is the one place that decides whether a session is running:
 /// a pid that merely exists never counts.
@@ -57,6 +60,12 @@ public interface IMemberLiveness
 
     /// <summary>Every registration record the mailbox holds, as the mailbox reads them (the status rebuild).</summary>
     IReadOnlyList<JsonObject> Registrations() => [];
+
+    /// <summary>
+    /// <see cref="Registrations"/> read so that a failure shows: could not list, or how many entries could not be read or parsed.
+    /// This default, for an implementation with no mailbox, could not list.
+    /// </summary>
+    RegistrationsListing CheckedRegistrations() => new(null, 0);
 
     /// <summary>The one registration record of <paramref name="sessionId"/>, null when it has none (the status delta of a register).</summary>
     JsonObject? RegistrationOf(string sessionId) => null;

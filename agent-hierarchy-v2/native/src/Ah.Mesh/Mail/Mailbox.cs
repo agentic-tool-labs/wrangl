@@ -149,6 +149,13 @@ public interface IMailbox
     /// </summary>
     IReadOnlyList<JsonObject> EvidenceRegistrations() => AllRegistrations();
 
+    /// <summary>
+    /// <see cref="EvidenceRegistrations"/> read so that a failure shows, for a reader that must not mistake an unreadable store for an empty
+    /// one: rows null when the store could not be listed, and a count of entries that could not be read or parsed. Uncached.
+    /// This default, for a mailbox that cannot say, could not list.
+    /// </summary>
+    RegistrationsListing CheckedEvidenceRegistrations() => new(null, 0);
+
     /// <summary>Registrations whose session is alive.</summary>
     IReadOnlyList<JsonObject> LiveRegistrations();
 
@@ -770,9 +777,14 @@ internal sealed partial class Mailbox(
             var handled = ScanEntries(orchestratorDir).Rows.Count(r => After(r.Entry) && r.Entry.Member("id") is { IsText: true } id && orchestratorAcked(id.AsString()));
             var chiefAcked = AckedIn(box.Dir);
             var toChief = ScanEntries(box.Dir).Rows.Where(r => After(r.Entry)).ToList();
-            var waiting = toChief.Count(r => r.Entry.Member("id") is { IsText: true } id && !chiefAcked(id.AsString()));
-            lines.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Deputy on duty ({team}): {handled} handled, {toChief.Count} escalated, {waiting} waiting on you."));
-            counts.Add((teamFile, handled, toChief.Count, waiting));
+            static bool IsBrief(JsonValue e) => e.Member("kind") is { IsText: true } k && k.AsString() == "note"
+                && e.Member("text") is { IsText: true } t && t.AsString().StartsWith("BRIEF ", StringComparison.Ordinal);
+            var briefs = toChief.Count(r => IsBrief(r.Entry));
+            var escalated = toChief.Count - briefs;
+            var waiting = toChief.Count(r => !IsBrief(r.Entry) && r.Entry.Member("id") is { IsText: true } id && !chiefAcked(id.AsString()));
+            var briefClause = briefs switch { 0 => "", 1 => ", 1 brief", _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {briefs} briefs") };
+            lines.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Deputy on duty ({team}): {handled} handled, {escalated} escalated{briefClause}, {waiting} waiting on you."));
+            counts.Add((teamFile, handled, escalated, waiting));
         }
 
         if (lines.Count == 0)
@@ -1159,6 +1171,64 @@ internal sealed partial class Mailbox(
     private List<JsonObject>? _endedRegistrationRows;
 
     private long? _endedRegistrationsToken;
+
+    public RegistrationsListing CheckedEvidenceRegistrations()
+    {
+        var rows = new List<JsonObject>();
+        var unparsable = 0;
+
+        void Take(string? text)
+        {
+            if (text is not null && RegistrationOf(ParseOrNull(text)) is { } r)
+            {
+                rows.Add(r);
+            }
+            else
+            {
+                unparsable++;
+            }
+        }
+
+        try
+        {
+            if (sessions is { IsDatabase: true } store)
+            {
+                foreach (var row in store.ListStored().Concat(store.ListEnded()))
+                {
+                    Take(Utf8Text.Decode(row.Value.Span));
+                }
+
+                return new RegistrationsListing(rows, unparsable);
+            }
+
+            var directory = RegistrationsDirectory;
+            if (files.Stat(directory) is null)
+            {
+                return new RegistrationsListing(rows, 0);
+            }
+
+            foreach (var name in Names(directory).Where(static n => n.EndsWith(".json", StringComparison.Ordinal)))
+            {
+                string? text;
+                try
+                {
+                    text = files.ReadText(NodePath.Join(directory, name));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    text = null;
+                }
+
+                Take(text);
+            }
+
+            return new RegistrationsListing(rows, unparsable);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return new RegistrationsListing(null, 0);
+        }
+    }
 
     public IReadOnlyList<JsonObject> AllRegistrations()
     {

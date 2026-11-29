@@ -10,7 +10,7 @@ namespace Ah.Commands;
 internal static class DismissMany
 {
     /// <summary>What dropping a closed member reports about itself, as a single-name close does.</summary>
-    private static readonly string[] DroppedKeys = ["team_removed", "config"];
+    private static readonly string[] DroppedKeys = ["team_removed", "config", "cleanup"];
 
     internal static int Run(RosterContext c, IReadOnlyList<string> names)
     {

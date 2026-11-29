@@ -345,6 +345,9 @@ public static class StateDbModule
     /// <summary>The known-dirs index (<c>meta</c> rows) of the state database of <paramref name="ahHome"/>: each dir and its last-seen ISO time, oldest first.</summary>
     public static IReadOnlyList<KeyValuePair<string, string>> KnownDirs(string ahHome) => StateDbHomeRows.KnownDirs(ahHome);
 
+    /// <inheritdoc cref="StateDbHomeRows.KnownDirsChecked"/>
+    public static IReadOnlyList<string>? KnownDirsChecked(string ahHome) => StateDbHomeRows.KnownDirsChecked(ahHome);
+
     /// <summary>The decision logs (<c>decisions</c>, per-dir-files-to-db S9) of the state database of <paramref name="ahHome"/>.</summary>
     public static IDecisionSource CreateDecisions(string ahHome) => new StateDbDecisions(ahHome);
 

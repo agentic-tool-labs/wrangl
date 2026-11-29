@@ -104,4 +104,44 @@ public static partial class HierarchyModule
     /// <summary>The one line the Orchestrator is told when a groom is due.</summary>
     public static string BacklogDueLine(string reason) =>
         $"ah: backlog groom due ({reason}). Dispatch backlog-groomer (Agent, subagent_type wrangl:backlog-groomer); its decisions for the user land on Needs-you as waiting-user items.";
+
+    /// <summary>
+    /// The one line the Orchestrator is told when housekeeping is due, counted over the components of <paramref name="due"/> (a
+    /// <c>housekeeping-due.json</c>) whose own <c>due_since</c> is set (spec housekeeping Amendment 8): a part whose count is 0 is left
+    /// out, and null when every count is 0.
+    /// </summary>
+    public static string? HousekeepingDueLine(JsonValue due)
+    {
+        static bool Due(JsonValue row) => row.Member("due_since") is { Kind: JsonKind.Number };
+        static long Count(JsonValue row, string field) => row.Member(field) is { Kind: JsonKind.Number } n ? (long)n.AsNumber() : 0;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var parts = new List<string>();
+        var streams = due.Member("streams_due_since") is { Kind: JsonKind.Number } && due.Member("streams") is { IsArray: true } listed ? listed.AsArray().Count : 0;
+        if (streams > 0)
+        {
+            parts.Add(string.Create(inv, $"{streams} done streams"));
+        }
+
+        var trees = due.Member("worktrees") is { IsArray: true } list ? list.AsArray().Where(t => Due(t) && Count(t, "would_remove") > 0).ToList() : [];
+        if (trees.Count > 0)
+        {
+            parts.Add(string.Create(inv, $"{trees.Sum(t => Count(t, "would_remove"))} work trees in {trees.Count} repos"));
+        }
+
+        var scratch = due.Member("scratch") is { IsMap: true } s && Due(s) ? Count(s, "would_remove") : 0;
+        if (scratch > 0)
+        {
+            var bytes = Count(due.Member("scratch")!.Value, "bytes");
+            var size = bytes >= 1L << 30 ? string.Create(inv, $"{bytes / (double)(1L << 30):0.0} GB") : string.Create(inv, $"{bytes >> 20} MB");
+            parts.Add(string.Create(inv, $"{scratch} scratch dirs, {size}"));
+        }
+
+        if (parts.Count == 0)
+        {
+            return null;
+        }
+
+        var low = due.Member("low_disk") is { IsTruthy: true } ? ", low disk" : string.Empty;
+        return $"ah: housekeeping due ({string.Join(", ", parts)}{low}). Dispatch housekeeper (Agent, subagent_type wrangl:housekeeper); what it cannot prove safe lands on Needs-you as waiting-user items.";
+    }
 }

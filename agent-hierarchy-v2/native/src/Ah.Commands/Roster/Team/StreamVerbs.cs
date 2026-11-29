@@ -1100,6 +1100,12 @@ internal static class StreamVerbs
             result["warnings"] = Strings(warnings);
         }
 
+        // housekeeping Amendment 5: a done stream (first run or re-run) marks its repo's work-tree plan and the streams plan
+        if (!dryRun)
+        {
+            HousekeepingMarks.RaiseStream(c);
+        }
+
         c.Out(result);
         return 0;
     }

@@ -685,6 +685,34 @@ public sealed class MailboxRoutesTests
     }
 
     [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task TheCheckedRegistrationsListingTellsEmptyFromUnparsableFromCouldNotList()
+    {
+        var rig = new Rig();
+        var directory = rig.Root + "/ah/registrations";
+        Directory.CreateDirectory(directory);
+
+        var empty = rig.Fx.Mailbox.CheckedEvidenceRegistrations();
+        Assert.Equal((0, 0), (empty.Rows!.Count, empty.Unparsable));
+
+        Assert.Equal(200, (await rig.Call("POST /v1/register", body: Rig.RegisterBody("s1", "imp@tm", rig.BoxOf("imp"), teamFile: rig.TeamFile))).Status);
+        File.WriteAllText(directory + "/corrupt.json", "{not json");
+        var mixed = rig.Fx.Mailbox.CheckedEvidenceRegistrations();
+        Assert.Equal(("s1", 1), (Assert.Single(mixed.Rows!)["session_id"].AsString(), mixed.Unparsable));
+        Assert.Single(rig.Fx.Mailbox.AllRegistrations());
+
+        File.SetUnixFileMode(directory, UnixFileMode.None);
+        try
+        {
+            Assert.Null(rig.Fx.Mailbox.CheckedEvidenceRegistrations().Rows);
+        }
+        finally
+        {
+            File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
     public async Task ASettledRegistrationsDirectoryGivesTheSameRowsUntilAWrite()
     {
         var rig = new Rig();

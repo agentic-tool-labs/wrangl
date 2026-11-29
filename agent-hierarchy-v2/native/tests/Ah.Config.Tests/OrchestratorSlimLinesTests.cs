@@ -37,4 +37,14 @@ public sealed class OrchestratorSlimLinesTests
         Assert.Equal(line, slim[0]);
         Assert.DoesNotContain(slim, l => l.Contains("auto", StringComparison.Ordinal));
     }
+
+    /// <summary>hk-fix §1: the Deputy briefs and Housekeeping bullets are deferred; a bullet that only shares a word stays resident.</summary>
+    [Fact]
+    public void DeputyBriefsAndHousekeepingAreDeferred()
+    {
+        var (resident, deferred) = DirectiveText.SplitIdentity("- **Deputy briefs.** a\n- **Housekeeping.** b\n- **Housekeeping** c\n- **Deputy** d");
+
+        Assert.Equal("- **Deputy briefs.** a\n- **Housekeeping.** b", deferred);
+        Assert.Equal("- **Housekeeping** c\n- **Deputy** d", resident);
+    }
 }

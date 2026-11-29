@@ -339,4 +339,45 @@ public sealed class BareHostTests : IDisposable
 
         Assert.DoesNotContain("Live (bare)", host.Judge(team, members.Single(m => m.Name == "a")).Verdict.Why, StringComparison.Ordinal);
     }
+
+    private sealed class PlanRunner(ProcessResult answer) : IProcessRunner
+    {
+        internal ProcessRequest? Seen { get; private set; }
+
+        public ProcessResult Run(ProcessRequest request)
+        {
+            Seen = request;
+            return answer;
+        }
+    }
+
+    [Fact]
+    public void SweepPlanRunsTheScriptInPlanModeWithATimeoutAndReturnsAFailedOrCutRunAsAnError()
+    {
+        var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, new Dictionary<string, string?> { ["AH_TEST"] = "1", ["AH_HOME"] = _sandbox.AhHome, ["HOME"] = _sandbox.Home }, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
+        (string? Output, string? Error) Plan(ProcessResult answer, out ProcessRequest? seen)
+        {
+            var runner = new PlanRunner(answer);
+            var graph = ServiceGraph.Build(PlatformModule.CreateIo(null), env, runner, new FakeDaemonClient());
+            var result = new BareHost(graph, new StallHost(graph, _sandbox.AhHome, () => true, () => null)).SweepPlan("/r");
+            seen = runner.Seen;
+            return result;
+        }
+
+        ProcessResult Result(int? exit, bool timedOut = false, bool truncated = false) =>
+            new(exit, null, timedOut, truncated, System.Text.Encoding.UTF8.GetBytes("worktree would-remove /a\n"), ReadOnlyMemory<byte>.Empty);
+
+        Assert.Equal((null, $"branch-sweep.sh not found under the plugin root {_sandbox.PluginRoot}"), Plan(Result(0), out var none));
+        Assert.Null(none);
+
+        var script = Path.Combine(_sandbox.PluginRoot, "scripts", "branch-sweep.sh");
+        Directory.CreateDirectory(Path.GetDirectoryName(script)!);
+        File.WriteAllText(script, "exit 0\n");
+        Assert.Equal(("worktree would-remove /a\n", null), Plan(Result(0), out var seen));
+        Assert.Equal(["/bin/sh", script, "-C", "/r"], seen!.Argv); // plan mode: never --commit
+        Assert.Equal(TimeSpan.FromSeconds(120), seen.Timeout);
+        Assert.Equal((null, "branch-sweep.sh plan timed out after 120 s"), Plan(Result(null, timedOut: true), out _));
+        Assert.Equal((null, "branch-sweep.sh plan exited 2"), Plan(Result(2), out _));
+        Assert.Equal((null, "branch-sweep.sh plan output was cut at 4 MiB"), Plan(Result(0, truncated: true), out _));
+    }
 }

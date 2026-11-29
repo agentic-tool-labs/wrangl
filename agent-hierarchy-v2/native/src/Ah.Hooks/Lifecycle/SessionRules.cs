@@ -104,8 +104,15 @@ internal static class SessionRules
             return null;
         }
 
-        var declared = IsLaneSession(c, cwd, registry) || DeclaredSubOrchestrator.Is(c);
-        if (!declared && RoleOf(c, cwd, registry) is { } role)
+        // ah2-780: the deputy is no lane session; on duty it gets the chief's text, off duty a member's block
+        var deputy = DeclaredSubOrchestrator.IsDeputy(c);
+        if (deputy && !DeclaredSubOrchestrator.IsDeputyOnDuty(c))
+        {
+            return MemberOf(c, cwd, Ah.Config.ConfigModule.DeputyChiefRole, sessionId);
+        }
+
+        var declared = !deputy && (IsLaneSession(c, cwd, registry) || DeclaredSubOrchestrator.Is(c));
+        if (!declared && !deputy && RoleOf(c, cwd, registry) is { } role)
         {
             return MemberOf(c, cwd, role, sessionId);
         }

@@ -11,9 +11,32 @@ internal static class StateDbHomeRows
         StateDbRows.Run(connection, "SELECT body FROM qa_jobs ORDER BY seq", []).Select(static r => (string)r[0]!).ToList());
 
     /// <summary>The known dirs with their last-seen time, oldest first; none when the database cannot be read.</summary>
-    internal static IReadOnlyList<KeyValuePair<string, string>> KnownDirs(string ahHome) => Read(ahHome, connection =>
+    internal static IReadOnlyList<KeyValuePair<string, string>> KnownDirs(string ahHome) => Read(ahHome, KnownDirRows);
+
+    /// <summary>
+    /// The known dirs' paths, oldest first; null when the database was never created or cannot be read, for a reader that must not take
+    /// an unreadable index for an empty one (housekeeping Amendment 7 F2).
+    /// </summary>
+    internal static IReadOnlyList<string>? KnownDirsChecked(string ahHome)
+    {
+        if (StateDbAuthority.NeverCreated(ahHome))
+        {
+            return null;
+        }
+
+        try
+        {
+            return [.. StateDbStoreReads.Reading(ahHome, KnownDirRows).Select(static r => r.Key)];
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    private static List<KeyValuePair<string, string>> KnownDirRows(SqliteConnection connection) =>
         StateDbRows.Run(connection, "SELECT key, value FROM meta WHERE substr(key, 1, ?1) = ?2 ORDER BY value, key", [(long)AhPaths.KnownDirKeyPrefix.Length, AhPaths.KnownDirKeyPrefix])
-            .Select(static r => new KeyValuePair<string, string>(((string)r[0]!)[AhPaths.KnownDirKeyPrefix.Length..], (string)r[1]!)).ToList());
+            .Select(static r => new KeyValuePair<string, string>(((string)r[0]!)[AhPaths.KnownDirKeyPrefix.Length..], (string)r[1]!)).ToList();
 
     /// <summary>Every row of the <c>resources</c> table (schema 46), dead or alive, oldest first; none when the database cannot be read.</summary>
     internal static IReadOnlyList<Ah.Abstractions.ResourceRow> Resources(string ahHome) => Read(ahHome, connection =>

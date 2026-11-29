@@ -19,6 +19,8 @@ internal sealed class MemberLive(IMailbox mailbox, IProcessTable table, IProcess
 
     public IReadOnlyList<JsonObject> Registrations() => mailbox.EvidenceRegistrations();
 
+    public RegistrationsListing CheckedRegistrations() => mailbox.CheckedEvidenceRegistrations();
+
     // the record EvidenceRegistrations would hold for the session: one that names an address
     public JsonObject? RegistrationOf(string sessionId) =>
         mailbox.ReadRegistration(sessionId) is { } r && r.Get("address") is { IsText: true } ? r

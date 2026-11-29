@@ -57,8 +57,8 @@ internal sealed partial class MsgCommand
     private int QuestionPark(string dir)
     {
         var caller = ResolveDecisionCaller();
-        // ah2-32: the user parks too, which is how the admin session (ah admin grant) arrives
-        if (caller.Class.Kind is not (CutoverCallerKind.TopOrchestrator or CutoverCallerKind.User))
+        // ah2-32: the user parks too, which is how the admin session (ah admin grant) arrives; deputy-briefs D: so does the deputy on duty
+        if (caller.Class.Kind is not (CutoverCallerKind.TopOrchestrator or CutoverCallerKind.User or CutoverCallerKind.DeputyChief))
         {
             return Refuse("park_not_orchestrator", "Only a team's Orchestrator parks a question. A member sends its question to its parent.", "park");
         }

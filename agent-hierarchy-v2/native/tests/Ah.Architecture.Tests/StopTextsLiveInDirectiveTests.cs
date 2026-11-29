@@ -36,7 +36,7 @@ public sealed class StopTextsLiveInDirectiveTests
     {
         var text = File.ReadAllText(Path.Combine(Workspace.NativeRoot, "src", "Ah.Config", "Directive", "DirectiveText.cs"));
         Assert.Contains(
-            "Keep it current as part of every dispatch and every report: each `ah msg new --type request` names `--item <id>` (add the item first if it has none); each report you accept is reflected on its item (`done`, or `set` back to next/blocked with a note). ahd mails you `unlinked-dispatch` for any request the checklist does not track.",
+            "Keep it current with every dispatch and report: each `ah msg new --type request` names `--item <id>` (add the item first if it has none); each report you accept is reflected on its item (`done`, or `set` back to next/blocked with a note). ahd mails you `unlinked-dispatch` for any request the checklist does not track.",
             text,
             StringComparison.Ordinal);
         Assert.DoesNotContain("Keep it current: `ah roster checklist add|set|done`", text, StringComparison.Ordinal);

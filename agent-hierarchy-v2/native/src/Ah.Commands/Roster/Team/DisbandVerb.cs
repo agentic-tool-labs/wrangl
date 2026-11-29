@@ -197,19 +197,23 @@ internal static class DisbandVerb
         summary["team_files"] = read.Files;
         summary["sources"] = teardown.SourcesField(dir, TeardownSupport.ScopeOf(c), team, context);
         summary["pruned"] = TeardownSupport.Strings(reconciled.Pruned);
+        // each member's own cleanup block, keyed by name, as a dismiss reports it
+        var cleanup = new JsonObject();
         foreach (var pruned in reconciled.Pruned)
         {
             // the row is already gone: a store that cannot answer is a warning, so the rest of the teardown still runs
             string? releaseWarning;
+            TmpCleanup tmp = TmpCleanup.Absent;
             try
             {
-                releaseWarning = WorkTreeAssignment.Release(c, pruned);
+                releaseWarning = WorkTreeAssignment.Release(c, pruned, out tmp);
             }
             catch (Ah.Core.Json.StoreUnavailableException e)
             {
                 releaseWarning = $"the grants of {pruned} were not released: {e.Message}";
             }
 
+            cleanup[pruned] = tmp.Json(pruned);
             if (releaseWarning is not null)
             {
                 warnings.Add(releaseWarning);
@@ -222,11 +226,18 @@ internal static class DisbandVerb
             .Where(n => !reconciled.Pruned.Contains(n) && !verified.StillLive.Contains(n));
         foreach (var closedName in closedNames)
         {
-            if (MemberTmp.Dismiss(c, closedName) is { } tmpWarning)
+            var tmp = MemberTmp.Dismiss(c, closedName);
+            cleanup[closedName] = tmp.Json(closedName);
+            if (tmp.Warning is { } tmpWarning)
             {
                 warnings.Add(tmpWarning);
                 summary["warnings"] = TeardownSupport.Strings(warnings);
             }
+        }
+
+        if (cleanup.Count > 0)
+        {
+            summary["cleanup"] = cleanup;
         }
 
         // Every member that closed leaves its open briefs abandoned, as dismiss does; a role nobody left in the team holds also takes the
@@ -239,6 +250,12 @@ internal static class DisbandVerb
             var role = MemberPlanning.Text(member.Member("role"));
             var soleOfRole = role is { Length: > 0 } && !healed.Any(m => MemberPlanning.Text(m.Member("role")) == role && !gone.Contains(MemberPlanning.JsConvertText(m.Member("name"))));
             DismissVerb.AbandonOpenBriefs(c, dir, name, member, warnings, summary, soleOfRole, $"team {MemberPlanning.JsConvertText(team.Member("team_id"))} was disbanded", $"disband of {name}");
+        }
+
+        // housekeeping Amendment 5: a closed stream member may leave its done stream's tree archivable; one mark for the whole disband
+        if (healed.Any(m => gone.Contains(MemberPlanning.JsConvertText(m.Member("name"))) && MemberPlanning.Text(m.Member("stream")) is { Length: > 0 }))
+        {
+            HousekeepingMarks.RaiseStream(c);
         }
 
         var kept = new JsonArray();

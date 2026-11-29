@@ -92,6 +92,20 @@ public sealed class MsgQuestionAnswerTests : IDisposable
 
     private List<JsonValue> Asks() => [.. Log(AsksPath).Split('\n').Where(l => l.Length > 0).Select(l => JsonText.Parse(l))];
 
+    /// <summary>deputy-briefs D: the deputy on duty parks as the chief does; off duty it is classified a member and refused (the nearest non-match).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADeputyOnDutyParksAQuestionAndOffDutyIsRefused(bool onDuty)
+    {
+        (_caller, _detail) = onDuty ? (CutoverCallerKind.DeputyChief, "orchestrator@tm") : (CutoverCallerKind.Member, "the record of tm does not name this process as its Orchestrator");
+
+        var (exit, stdout, _) = Run("decision", "park", "--header", "Scope", "--question", "Ship it?", "--option", "Yes", "--option", "No", "--default", "d", "--class", "soon");
+
+        Assert.Equal(onDuty, exit == 0);
+        Assert.Equal(!onDuty, stdout.Contains("park_not_orchestrator", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void AParkedQuestionTellsTheOrchestratorToCarryOnAndTheUsersAnswerClosesIt()
     {

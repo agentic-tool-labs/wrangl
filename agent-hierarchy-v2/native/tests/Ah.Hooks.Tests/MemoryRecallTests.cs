@@ -12,10 +12,26 @@ public sealed class MemoryRecallTests
 
     private static string BigRow(int i) => LedgerRow.Replace("use A", $"decision {i} " + new string('x', 180), StringComparison.Ordinal);
 
-    private static string Context(string source, bool owner, bool withLedger = true, string[]? teams = null, bool big = false)
+    private static string Context(string source, bool owner, bool withLedger = true, string[]? teams = null, bool big = false, string? role = null)
     {
         teams ??= ["tm"];
         var rig = new HooksHostTests.Rig();
+        if (role is not null)
+        {
+            Ah.TestKit.TestHomeDocs.Put(rig.Sandbox.Root + "/ah", Ah.TestKit.TestHomeDocs.SessionRoles, $"{{\"version\":1,\"sessions\":{{\"sess-1\":{{\"role\":\"{role}\"}}}}}}");
+            // a lane child of tm with a ledger of its own: the top's digest shows it on a `lanes:` line
+            var lanePool = Ah.Hierarchy.HierarchyModule.ProgressPoolOf(rig.Services.Config.MainHierarchyDir(rig.Sandbox.Root + "/proj"), rig.Services.Config.HierarchyDir(rig.Sandbox.Root + "/proj"));
+            foreach (var (name, body) in new[] { ("tm", """{"team":"tm","streams":{"a":{"state":"open"}},"members":[]}"""), ("c1", """{"team":"c1","parent":{"team":"tm","stream":"a"},"members":[]}""") })
+            {
+                var path = rig.Services.Roster.TeamPath(lanePool, name);
+                _ = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, body);
+            }
+
+            _ = Directory.CreateDirectory(lanePool + "/progress/c1");
+            File.WriteAllLines(lanePool + "/progress/c1/ledger.jsonl", [LedgerRow.Replace("\"team\":\"tm\"", "\"team\":\"c1\"", StringComparison.Ordinal).Replace("use A", "lane decision", StringComparison.Ordinal)]);
+        }
+
         var dir = rig.Sandbox.Root + "/proj/.claude/ah2";
         _ = Directory.CreateDirectory(dir);
         File.WriteAllText(dir + "/agent-hierarchy.json", """{"version":1,"alwaysOrchestrator":true}""");
@@ -65,6 +81,19 @@ public sealed class MemoryRecallTests
         Assert.Contains("AH MEMORY (tn)", small, StringComparison.Ordinal);
         Assert.Contains("AH MEMORY (tm)", big, StringComparison.Ordinal);
         Assert.DoesNotContain("AH MEMORY (tn)", big, StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-780: a deputy on duty (it holds the decider box) recalls the lanes as the chief does; off duty it gets no block; a sub-orchestrator still sees no lanes.</summary>
+    [Theory]
+    [InlineData("deputy-chief", true, true)]
+    [InlineData("deputy-chief", false, false)]
+    [InlineData("sub-orchestrator", true, false)]
+    public void ADeputyOnDutyRecallsTheLanesOffDutyNothingAndASubOrchestratorNoLanes(string role, bool owner, bool lanes)
+    {
+        var context = Context("startup", owner, role: role);
+
+        Assert.Equal(owner, context.Contains("AH MEMORY (tm)", StringComparison.Ordinal));
+        Assert.Equal(lanes, context.Contains("lanes:", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -24,6 +24,7 @@
 #   3 prune     git worktree prune (it keeps locked entries)
 #   4 scratch    ah roster scratch-sweep --commit, when ah is on PATH
 #   5 probes     ${AH_BRANCH_SWEEP_TMP:-/tmp}/ahprobe.* owned by you, untouched for 72 h, holding no registered work tree
+# A --commit run that exits 0 writes the epoch seconds to <git common dir>/ah-branch-sweep-at (ahd's housekeeping check reads it).
 # Nothing is pushed: archive refs stay in this clone.
 # Live, never touched: golden's local name, every `git config --get-all ah.keepBranch` value, the main work tree's branch and
 # every branch checked out in any work tree. Tags are never touched. Nothing is ever forced.
@@ -211,6 +212,7 @@ branch_why() {
 }
 
 # every process's working directory, one `<pid> <path>` per line (Linux: /proc, elsewhere lsof); empty when it cannot be told
+# the same mechanism as the C# ProcessTable.Cwds (native/src/Ah.Platform/Exec/ProcessTable.cs); this script runs without ah, so it keeps its own
 # ponytail: a partial listing (lsof killed, another uid's process) counts as complete; `git worktree remove` is unforced, so dirty trees stay safe. Check the pipeline's exit if a clean tree in use is ever removed.
 process_cwds() {
   if [ -e /proc/self/cwd ]; then
@@ -360,4 +362,9 @@ for d in "$TMPROOT"/ahprobe.*; do
 done
 
 say "totals archived=$ARCHIVED pruned=$PRUNED probes=$PROBES kept=$KEPT committed=$COMMIT"
+# the stamp ahd's housekeeping check reads: a --commit run that got here writes it; plan mode writes nothing
+if [ "$COMMIT" -eq 1 ]; then
+  { STAMP_DIR=$(G rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && date +%s > "$STAMP_DIR/ah-branch-sweep-at"; } 2>/dev/null \
+    || echo "branch-sweep: could not write the ah-branch-sweep-at stamp" >&2
+fi
 exit 0

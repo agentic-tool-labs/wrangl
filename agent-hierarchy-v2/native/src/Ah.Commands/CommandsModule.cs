@@ -43,6 +43,24 @@ public static class CommandsModule
     /// <summary>The rename core <c>ah roster rename</c> and <c>POST /ui/v1/team-rename</c> run: <c>{dir, team, display_name, by}</c>, answering <c>{ok, team, display_name, previous}</c> or <c>{refused}</c>.</summary>
     public static Ah.Core.Json.JsonObject TeamRename(IRosterCliServices services, Ah.Core.Json.JsonObject input) => TeamRenameVerb.Apply(services, input);
 
+    /// <summary>The housekeeping re-plan mark of the scratch component (spec housekeeping Amendment 5).</summary>
+    public const string HousekeepingScratchMark = HousekeepingMarks.Scratch;
+
+    /// <summary>The housekeeping re-plan mark of the done-streams component.</summary>
+    public const string HousekeepingStreamsMark = HousekeepingMarks.Streams;
+
+    /// <summary>The housekeeping re-plan mark of <paramref name="teamHome"/>'s repo's work trees: <c>worktrees-</c> and 16 hex of the repo's real path.</summary>
+    public static string HousekeepingWorktreesMark(IFileReader files, string teamHome) => HousekeepingMarks.Worktrees(files, teamHome);
+
+    /// <summary>The repo <paramref name="teamHome"/>'s work-tree plan runs in: its main checkout, never a linked tree.</summary>
+    public static string HousekeepingRepo(string teamHome) => HousekeepingMarks.RepoOf(teamHome);
+
+    /// <summary>The file whose mtime is <paramref name="component"/>'s mark under <paramref name="teamHome"/>.</summary>
+    public static string HousekeepingMarkPath(string teamHome, string component) => HousekeepingMarks.PathOf(teamHome, component);
+
+    /// <summary>Touches <paramref name="component"/>'s mark under <paramref name="teamHome"/>; never throws.</summary>
+    public static void RaiseHousekeepingMark(string teamHome, string component) => HousekeepingMarks.Raise(teamHome, component);
+
     /// <summary>The daemon's retire, through the same marker write: why it could not write, or null.</summary>
     public static string? TeamRetire(IRosterCliServices services, string hierarchyDir, string team, long lastWorkMs) => TeamCloseVerb.Retire(services, hierarchyDir, team, lastWorkMs);
 

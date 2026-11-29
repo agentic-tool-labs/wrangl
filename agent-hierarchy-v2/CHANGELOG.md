@@ -4,6 +4,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.76] - 2026-11-29
+
+A housekeeper agent cleans up leftover files, a deputy chief on duty works as the chief does and briefs it in batches, and a review verdict reaches the Orchestrator on its own.
+
+### Added
+
+- A `housekeeper` agent is in charge of cleanup. The daemon only plans: it writes what is removable and the Orchestrator gets one "housekeeping due" line, as it does for a backlog groom, and dispatches the housekeeper. The housekeeper checks the plan against its safeguards, removes only through `ah roster scratch-sweep` and `scripts/branch-sweep.sh`, and reports what it removed and kept. It parks a case for you instead of deleting when a safeguard fails, when a delete would be large (more than 20 items and more than half), or when it cannot prove something unused.
+- Cleanup comes due when a stream is done, a stream member is dismissed, a release ships, a team retires, or free space is low (under 10 percent or 20 GB), and at least every 12 hours.
+- `ah roster scratch-sweep` finds orphaned member scratch that no team record names. A member's scratch is kept unless that member is proven dead, across every known team home, and the sweep does nothing when it cannot read the records. Orphans are removed only by `--commit --orphans`; the daemon never removes them.
+- A deputy chief on duty sends the chief briefs in batches, as quiet notes: what happened, what it decided, what waits on you and what the chief should tell you. Only a dangerous question, a team that cannot go on or an emergency stop interrupts the chief. The chief's duty tally counts briefs.
+
+### Changed
+
+- A deputy chief on duty is like the chief Orchestrator and stays subordinate to it. It may merge, tag, push, ship and run a pipeline, gets the Orchestrator's rules, is not held to the member-only work-tree rules, and can park a question with `ah msg decision park`. Tools that talk to you stay with the chief. Off duty it is an ordinary member.
+- `ah roster dismiss` and `disband` stop processes left running in a member's temp folder, remove the folder, and report the cleanup. A cleanup that fails never stops the dismiss.
+
+### Fixed
+
+- A Reviewer's verdict on a review an Implementor opened is delivered to the Orchestrator as a report. Before, it arrived only if the Implementor forwarded it. The Implementor's copy now points at the verdict.
+
 ## [2.0.75] - 2026-11-29
 
 The Graph shows a deputy on duty, and a deputy on duty may merge and tag.

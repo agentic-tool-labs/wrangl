@@ -756,6 +756,26 @@ public sealed partial class HooksHostTests
         Assert.Empty(SoftRows(orchestrator));
     }
 
+    /// <summary>ah2-780: a deputy on duty switches as the chief does; off duty (the nearest non-match) it bounces as any member.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WorktreePassesADeputyOnDutyAndBouncesItOffDuty(bool onDuty)
+    {
+        var sessions = new HarnessSessions();
+        var rig = new Rig(new() { ["WRANGL_TEAM_FILE"] = "/x/team.json", ["AH_MEMBER_NAME"] = "m1" }, processTable: sessions.Table);
+        rig.Writer.Executing = rig.Services.Hierarchy.StateDomains.Where(d => d.Name == "gates").ToList();
+        var path = rig.Services.Roster.TeamPath(HierDir(rig), "t1");
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var duty = onDuty ? "\"duty\":{\"deputy\":\"m1\"}," : string.Empty;
+        File.WriteAllText(path, $$"""{"version":1,{{duty}}"orchestrator":{"session_id":"chief"},"members":[{"name":"m1","role":"deputy-chief","pid":{{HarnessSessions.Pid}},"pid_start":"{{HarnessSessions.Start}}"}]}""");
+        var services = rig.Services with { Sessions = sessions, Process = rig.Services.Process with { ParentPid = HarnessSessions.Pid } };
+
+        var outcome = rig.Run("pretooluse-chain", BashAs("wrangl:deputy-chief", "git switch main"), services: () => services);
+
+        Assert.Equal(!onDuty, IsDenied(outcome));
+    }
+
     /// <summary>
     /// A reviewer session (or, with <paramref name="member"/>, an implementor member session) whose cwd <c>proj</c> is a checkout, with
     /// <c>link</c> pointing into it and <c>clone</c> a plain scratch clone outside it.

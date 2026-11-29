@@ -1288,6 +1288,317 @@ public sealed class RosterVerbTests : IDisposable
         Assert.True(Directory.Exists(unnamed));
     }
 
+    /// <summary>
+    /// Registrations as given: one whose session id is in <c>dead</c> is proven dead, any other is of unknown liveness (never proven live),
+    /// and a pid of <see cref="DeadPid"/> is proven dead. The checked listing could not list when <c>broken</c>, and counts <c>unparsable</c>.
+    /// </summary>
+    private sealed class OrphanLiveness(IReadOnlyList<JsonObject> registrations, IReadOnlySet<string> dead, bool broken = false, int unparsable = 0) : IMemberLiveness
+    {
+        internal const int DeadPid = 999_999;
+
+        public MemberRegistrationLiveness? ForMember(string memberName, string team) => null;
+
+        public MemberRegistrationLiveness? ForMember(string memberName, string team, IReadOnlyList<JsonObject> registrations) =>
+            registrations.Select(r => r.Get("session_id")!.Value.AsString()).FirstOrDefault() is { } id ? new MemberRegistrationLiveness(id, false, "test", ProvenDead: dead.Contains(id)) : null;
+
+        public IReadOnlyList<JsonObject> Registrations() => registrations;
+
+        public RegistrationsListing CheckedRegistrations() => new(broken ? null : registrations, unparsable);
+
+        public bool PidIdentityLive(int pid, string? recordedStart) => false;
+
+        public Ah.Core.Time.LivenessVerdict PidVerdict(int pid, string? recordedStart) =>
+            pid == DeadPid ? Ah.Core.Time.LivenessVerdict.ProvenDead : Ah.Core.Time.LivenessVerdict.Unknown;
+    }
+
+    /// <summary>The roster as given, plus one listed team whose record exists and reads as nothing (the store refuses to plant such a record).</summary>
+    public class UnreadableTeam : System.Reflection.DispatchProxy
+    {
+        private IRosterCore _inner = null!;
+        private string _team = string.Empty;
+        private string? _home;
+
+        /// <summary>The team is listed in every home, or only in <paramref name="home"/> when given.</summary>
+        internal static IRosterCore Wrap(IRosterCore inner, string team, string? home = null)
+        {
+            var proxy = Create<IRosterCore, UnreadableTeam>();
+            ((UnreadableTeam)(object)proxy)._inner = inner;
+            ((UnreadableTeam)(object)proxy)._team = team;
+            ((UnreadableTeam)(object)proxy)._home = home;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            var method = targetMethod!;
+            switch (method.Name)
+            {
+                case nameof(IRosterCore.ListTeamNames) or nameof(IRosterCore.ListTeamNamesChecked) when _home is null || args![0] as string == _home:
+                    return ((IReadOnlyList<string>)method.Invoke(_inner, args)!).Append(_team).ToList();
+                case nameof(IRosterCore.ReadTeamRecord) when args![1] as string == _team:
+                    return JsonValue.Null;
+                case nameof(IRosterCore.TeamExistsAt) when args![0] is string path && path.EndsWith($"/{_team}.json", StringComparison.Ordinal):
+                    return true;
+                default:
+                    return method.Invoke(_inner, args);
+            }
+        }
+    }
+
+    private string Scratch(string key, double ageHours)
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(_sandbox.AhHome, "t", key)).FullName;
+        File.WriteAllText(Path.Combine(dir, "f"), "x");
+        var at = DateTime.UtcNow.AddHours(-ageHours);
+        File.SetLastWriteTimeUtc(Path.Combine(dir, "f"), at);
+        Directory.SetLastWriteTimeUtc(dir, at);
+        return dir;
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private ScratchSweepReport SweepOrphans(IMemberLiveness? liveness, bool commit = true, IReadOnlyList<string>? knownDirs = null, Func<IRosterCore, IRosterCore>? roster = null, bool knownDirsUnread = false)
+    {
+        var io = PlatformModule.CreateIo(null);
+        var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, new Dictionary<string, string?> { ["AH_HOME"] = _sandbox.AhHome, ["HOME"] = _sandbox.Home });
+        var graph = ServiceGraph.Build(io, env, new FakeRunner(), _daemon);
+        return LaunchModule.SweepScratch(
+            PlatformModule.CreateScratch(io.Files, _sandbox.AhHome), new FakeTeardown(), roster?.Invoke(graph.Roster) ?? graph.Roster, io.Files, (_, _) => JsonValue.Null, Hierarchy, Hierarchy, DateTimeOffset.UtcNow, commit, liveness, knownDirsUnread ? null : knownDirs ?? []);
+    }
+
+    private static JsonObject Registration(string session, string address, string? teamFile)
+    {
+        var r = new JsonObject { ["session_id"] = session, ["address"] = address };
+        if (teamFile is not null)
+        {
+            r["team_file"] = teamFile;
+        }
+
+        return r;
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void TheOrphanPassKeepsATmpNamedOnlyBySecondHomesRecordAndListsOneWhoseHomeIsGone()
+    {
+        var second = Path.Combine(_sandbox.Root, "second", ".claude", "ah2");
+        Directory.CreateDirectory(second);
+        var namedThere = Scratch("abcd0001", 13);
+        _sandbox.PlantTeam(Path.Combine(second, "teams", "two.json"), $$"""{"team_id":"t-two","members":[{"name":"two-dead","role":"dev","tmp":"{{namedThere}}"}]}""");
+        var formerlyNamed = Scratch("abcd0002", 13);
+
+        var report = SweepOrphans(new OrphanLiveness([], new HashSet<string>()), commit: false, knownDirs: [second, Path.Combine(_sandbox.Root, "deleted", ".claude", "ah2")]);
+
+        Assert.Equal([(formerlyNamed, "would-remove")], report.Entries.Select(e => (e.Path, e.Action)));
+        Assert.DoesNotContain(report.Entries, e => e.Path == namedThere);
+        Assert.Equal([], report.OrphanCauses!);
+    }
+
+    [Fact]
+    public void TheCheckedKnownDirsReadIsNullForANeverCreatedOrUnreadableDatabaseAndAListForAGoodOne()
+    {
+        var good = Path.Combine(_sandbox.Root, "good-home");
+        DatabaseTemplate.CopyTo(good);
+        var bad = Path.Combine(_sandbox.Root, "bad-home");
+        DatabaseTemplate.CopyTo(bad);
+        foreach (var file in Directory.EnumerateFiles(bad, "*.db*", SearchOption.AllDirectories))
+        {
+            File.WriteAllText(file, "not a database");
+        }
+
+        Assert.NotNull(Ah.StateDb.StateDbModule.KnownDirsChecked(good));
+        Assert.Null(Ah.StateDb.StateDbModule.KnownDirsChecked(Directory.CreateDirectory(Path.Combine(_sandbox.Root, "no-db-home")).FullName));
+        Assert.Null(Ah.StateDb.StateDbModule.KnownDirsChecked(bad));
+        Assert.Empty(Ah.StateDb.StateDbModule.KnownDirs(bad));
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void TheOrphanPassTakesNothingWhenASecondKnownHomeCannotBeRead()
+    {
+        var second = Path.Combine(_sandbox.Root, "second", ".claude", "ah2");
+        Directory.CreateDirectory(second);
+        var idle = Scratch("abcd0003", 13);
+
+        var report = SweepOrphans(new OrphanLiveness([], new HashSet<string>()), knownDirs: [second], roster: r => UnreadableTeam.Wrap(r, "bad", home: second));
+
+        Assert.Empty(report.Entries);
+        Assert.Equal($"owners-unknown: team home {second} cannot be read", Assert.Single(report.Kept).Reason);
+        Assert.True(Directory.Exists(idle));
+
+        // the listing itself failing (a teams/ that exists but cannot be listed) is the same unknown
+        var unlistable = SweepOrphans(new OrphanLiveness([], new HashSet<string>()), knownDirs: [second], roster: r => UnlistableHome.Wrap(r, second));
+        Assert.Empty(unlistable.Entries);
+        Assert.Equal($"owners-unknown: team home {second} cannot be read", Assert.Single(unlistable.Kept).Reason);
+    }
+
+    /// <summary>The roster as given, except that the checked team listing of <c>home</c> fails (null); RosterCore's own null is covered in Ah.Roster.Tests.</summary>
+    public class UnlistableHome : System.Reflection.DispatchProxy
+    {
+        private IRosterCore _inner = null!;
+        private string _home = string.Empty;
+
+        internal static IRosterCore Wrap(IRosterCore inner, string home)
+        {
+            var proxy = Create<IRosterCore, UnlistableHome>();
+            ((UnlistableHome)(object)proxy)._inner = inner;
+            ((UnlistableHome)(object)proxy)._home = home;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod!.Name == nameof(IRosterCore.ListTeamNamesChecked) && args![0] as string == _home ? null : targetMethod.Invoke(_inner, args);
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void TheOrphanPassTakesNothingWhenTheKnownDirsOrOneRegistrationCannotBeRead()
+    {
+        var idle = Scratch("abcd0004", 13);
+
+        Assert.Empty(SweepOrphans(new OrphanLiveness([], new HashSet<string>()), commit: false, knownDirsUnread: true).Entries);
+        var report = SweepOrphans(new OrphanLiveness([], new HashSet<string>(), unparsable: 1), commit: false, knownDirs: []);
+
+        Assert.Empty(report.Entries);
+        Assert.StartsWith("owners-unknown: 1 registration(s) cannot be read or parsed", Assert.Single(report.Kept).Reason, StringComparison.Ordinal);
+        Assert.True(Directory.Exists(idle));
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void ANotProvenDeadRegistrationWithNoTeamFileMakesThePassInertNamingItAndAProvenDeadOneDoesNot()
+    {
+        var idle = Scratch("abcd0005", 13);
+        var garbled = new JsonObject { ["session_id"] = "s-garbled", ["address"] = "no-at-sign", ["pid"] = OrphanLiveness.DeadPid };
+
+        var inert = SweepOrphans(new OrphanLiveness([Registration("s-alive", "m@x", teamFile: null)], new HashSet<string>()), commit: false);
+        var ran = SweepOrphans(new OrphanLiveness([Registration("s-dead", "m@x", teamFile: null), garbled], new HashSet<string> { "s-dead" }), commit: false);
+
+        Assert.Equal(["registration s-alive has no team file"], inert.OrphanCauses!);
+        Assert.Empty(inert.Entries);
+        Assert.Equal([], ran.OrphanCauses!);
+        Assert.Equal([idle], ran.Entries.Select(e => e.Path));
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void TheOrphanPassTakesAnUnnamedDirectoryIdle13HoursAndKeeps11HoursRecentWhileANamedDeadTmpKeeps72Hours()
+    {
+        var idle = Scratch("bbbb0001", 13);
+        var recent = Scratch("bbbb0002", 11);
+        var named = Scratch("bbbb0003", 13);
+        WriteTeam("tm", $$"""{"team_id":"t-tm","members":[{"name":"tm-dead","role":"dev","tmp":"{{named}}"}]}""");
+
+        var report = SweepOrphans(new OrphanLiveness([], new HashSet<string>()));
+
+        var taken = Assert.Single(report.Entries);
+        Assert.Equal((idle, "removed", "orphan"), (taken.Path, taken.Action, taken.Pass));
+        Assert.Equal(
+            [(recent, "kept", "orphan", "recent"), (named, "kept", "member", "recent")],
+            report.Kept.Select(k => (k.Path, k.Action, k.Pass, k.Reason!)).OrderBy(k => k.Path, StringComparer.Ordinal));
+        Assert.False(Directory.Exists(idle));
+        Assert.True(Directory.Exists(recent));
+        Assert.True(Directory.Exists(named));
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void TheOrphanPassKeepsAnUnnamedDirectoryAnUnknownLivenessRegistrationHashesToAndTakesOneADeadRegistrationDoes()
+    {
+        // the record is another home's, so this sweep's own records do not name the directory
+        var teamFile = Path.Combine(_sandbox.Root, "otherhome", "teams", "other.json");
+        _sandbox.PlantTeam(teamFile, """{"team_id":"t-other","members":[]}""");
+        var liveKeys = LaunchModule.MemberTmpKeys("t-other", "alive");
+        var protectedDir = Scratch(liveKeys[1], 24 * 30);
+        var deadDir = Scratch(LaunchModule.MemberTmpKeys("t-other", "gone")[0], 24 * 30);
+        var liveness = new OrphanLiveness(
+            [Registration("s-alive", "alive@other", teamFile), Registration("s-gone", "gone@other", teamFile)],
+            new HashSet<string> { "s-gone" });
+
+        var report = SweepOrphans(liveness);
+
+        Assert.Equal([deadDir], report.Entries.Select(e => e.Path));
+        var kept = Assert.Single(report.Kept);
+        Assert.Equal((protectedDir, "live-registration"), (kept.Path, kept.Reason));
+        Assert.True(Directory.Exists(protectedDir));
+        Assert.False(Directory.Exists(deadDir));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void TheOrphanPassTakesNothingWhenALiveRegistrationsTeamFileOrTheRegistrationsCannotBeRead(bool listingFails)
+    {
+        var idle = Scratch("cccc0001", 24 * 30);
+        var other = Scratch("cccc0002", 24 * 30);
+        var liveness = new OrphanLiveness(
+            [Registration("s-1", "m@gone", Path.Combine(Hierarchy, "teams", "gone.json"))],
+            new HashSet<string>(),
+            broken: listingFails);
+
+        var report = SweepOrphans(liveness);
+
+        Assert.Empty(report.Entries);
+        Assert.Equal([idle, other], report.Kept.Select(k => k.Path).Order(StringComparer.Ordinal));
+        Assert.All(report.Kept, k => Assert.StartsWith("owners-unknown: ", k.Reason, StringComparison.Ordinal));
+        Assert.True(Directory.Exists(idle));
+        Assert.True(Directory.Exists(other));
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void TheOrphanPassTakesNothingWhenOneOfTheHomesTeamRecordsExistsButCannotBeRead()
+    {
+        var idle = Scratch("cccc0003", 24 * 30);
+        var io = PlatformModule.CreateIo(null);
+        var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, new Dictionary<string, string?> { ["AH_HOME"] = _sandbox.AhHome, ["HOME"] = _sandbox.Home });
+        var roster = UnreadableTeam.Wrap(ServiceGraph.Build(io, env, new FakeRunner(), _daemon).Roster, "bad");
+
+        var report = LaunchModule.SweepScratch(
+            PlatformModule.CreateScratch(io.Files, _sandbox.AhHome), new FakeTeardown(), roster, io.Files, (_, _) => JsonValue.Null, Hierarchy, Hierarchy, DateTimeOffset.UtcNow, commit: true, new OrphanLiveness([], new HashSet<string>()));
+
+        Assert.Empty(report.Entries);
+        Assert.StartsWith("owners-unknown: team home ", Assert.Single(report.Kept).Reason, StringComparison.Ordinal);
+        Assert.True(Directory.Exists(idle));
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void TheOrphanPassTakesNothingWithNoLivenessAndTakesAnIdleOneWhenOnlyADeadRegistrationsTeamFileIsMissing()
+    {
+        var idle = Scratch("dddd0001", 24 * 30);
+
+        Assert.Empty(SweepOrphans(null, commit: false).Entries);
+        var report = SweepOrphans(new OrphanLiveness([Registration("s-1", "m@gone", Path.Combine(Hierarchy, "teams", "gone.json"))], new HashSet<string> { "s-1" }), commit: false);
+
+        Assert.Equal((idle, "would-remove"), (Assert.Single(report.Entries).Path, report.Entries[0].Action));
+        Assert.True(Directory.Exists(idle));
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void TheOrphanPassLeavesALinkAndAFileInTheAliasRootUntouchedAndUnreported()
+    {
+        var target = Directory.CreateDirectory(Path.Combine(_sandbox.Root, "elsewhere")).FullName;
+        File.WriteAllText(Path.Combine(target, "keep"), "x");
+        Directory.CreateDirectory(Path.Combine(_sandbox.AhHome, "t"));
+        var link = Path.Combine(_sandbox.AhHome, "t", "eeee0001");
+        File.CreateSymbolicLink(link, target);
+        var file = Path.Combine(_sandbox.AhHome, "t", "eeee0002");
+        File.WriteAllText(file, "x");
+        foreach (var path in new[] { Path.Combine(target, "keep"), file })
+        {
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-30));
+        }
+
+        var report = SweepOrphans(new OrphanLiveness([], new HashSet<string>()));
+
+        Assert.Empty(report.Entries);
+        Assert.Empty(report.Kept);
+        Assert.True(File.Exists(Path.Combine(link, "keep")));
+        Assert.True(File.Exists(file));
+    }
+
     [Fact]
     public void TeamsListsEveryTeamFileWithItsLiveness()
     {

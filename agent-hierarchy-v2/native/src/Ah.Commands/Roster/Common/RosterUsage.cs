@@ -199,7 +199,7 @@ validation and reads/writes only, so validation lives in one place.
                       The user or the team's Orchestrator. Sets the team's display name (1 to 60 characters, no
                       control characters), a label only; the team's name, addresses and lookups do not change.
   ah roster reap    [--commit] [--cwd <path>]
-  ah roster scratch-sweep [--commit] [--cwd <path>]
+  ah roster scratch-sweep [--commit [--orphans]] [--cwd <path>]
                       (bare: lists orphaned team records — dead/null orchestrator pid,
                       age never a factor — and deletes nothing; --commit removes them.)
   ah roster history [--cwd <path>]

@@ -443,6 +443,63 @@ internal sealed class BareHost(ServiceGraph g, StallHost stall, Func<IReadOnlyLi
         return result.ExitCode == 0 ? Utf8Text.Decode(result.Stdout.Span) : null;
     }
 
+    public DateTimeOffset? SweepStamp(string repo)
+    {
+        var dir = g.Runner.Run(new ProcessRequest(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"], Timeout: TimeSpan.FromSeconds(15)));
+        if (dir.ExitCode != 0)
+        {
+            return null;
+        }
+
+        var path = Path.Combine(Utf8Text.Decode(dir.Stdout.Span).Trim(), "ah-branch-sweep-at");
+        try
+        {
+            return g.Io.Files.Exists(path) && long.TryParse(g.Io.Files.ReadText(path).Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var epoch)
+                ? DateTimeOffset.FromUnixTimeSeconds(epoch)
+                : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    public (string? Output, string? Error) SweepPlan(string repo)
+    {
+        var script = g.Environment.Plugin?.Root is { Length: > 0 } root ? Path.Combine(root, "scripts", "branch-sweep.sh") : null;
+        string? error = null;
+        ProcessResult? result = null;
+        if (script is null || !g.Io.Files.Exists(script))
+        {
+            error = $"branch-sweep.sh not found under the plugin root {g.Environment.Plugin?.Root ?? "(none)"}";
+        }
+        else
+        {
+            // plan mode only: the daemon never passes --commit (spec housekeeping §4); the child inherits the daemon's AH_HOME
+            result = g.Runner.Run(new ProcessRequest(["/bin/sh", script, "-C", repo], Timeout: TimeSpan.FromSeconds(120), OutputCapBytes: 4 << 20));
+            if (result.TimedOut)
+            {
+                error = "branch-sweep.sh plan timed out after 120 s";
+            }
+            else if (result.ExitCode != 0)
+            {
+                error = $"branch-sweep.sh plan exited {result.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "on signal " + result.Signal}";
+            }
+            else if (result.Truncated)
+            {
+                error = "branch-sweep.sh plan output was cut at 4 MiB";
+            }
+        }
+
+        if (error is not null)
+        {
+            stall.Log($"worktree-plan {repo}: {error}");
+            return (null, error);
+        }
+
+        return (Utf8Text.Decode(result!.Stdout.Span), null);
+    }
+
     public bool Verified(StallTeam team, BareRow row, int oldPid, string sessionId)
     {
         if (g.Roster.ReadTeamRecord(team.HierarchyDir, team.Name) is not { IsMap: true } record || record.AsObject().Get("members") is not { IsArray: true } list)

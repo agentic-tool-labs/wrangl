@@ -35,6 +35,9 @@
         "backlog-groomer": {
           "model": "sonnet"
         },
+        "housekeeper": {
+          "model": "sonnet"
+        },
         "sub-orchestrator": {
           "model": "sonnet"
         },

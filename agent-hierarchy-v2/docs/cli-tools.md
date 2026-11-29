@@ -70,7 +70,7 @@ words, and it runs them.
 | see what was spent | `ah spend` | what members counted, not a measurement. See [`ah spend`](#ah-spend-spend-counter) |
 | record a lesson for the next team | `ah lessons propose --lesson "<one line>" --when "<when it applies>" --pointer <commit\|item\|measurement>` | anyone may. A note, never a rule or a gate. `ah lessons list` shows them |
 | pause one member | ask the Orchestrator (`ah roster pause-member <member>`) | stops nudges, re-deliveries and alarms for it; closes nothing. `resume-member` ends it |
-| let a deputy run the team | ask the Orchestrator (`ah roster spawn-ad-hoc deputy-chief` spawns `<team>-deputy-chief` on the top team, `--stream` optional; then `ah roster duty on <member>`; the chief may send the deputy its brief before or after `duty on`) | `ah roster duty off` takes it back |
+| let a deputy run the team | ask the Orchestrator (`ah roster spawn-ad-hoc deputy-chief` spawns `<team>-deputy-chief` on the top team, `--stream` optional; then `ah roster duty on <member>`; the chief may send the deputy its brief before or after `duty on`; briefs: `<team home>/.claude/ah2/progress/<team>/briefs/`, `open.md` = the batch so far) | `ah roster duty off` takes it back |
 | give one session your rights | `ah admin grant <pid>` in a plain terminal, or type `/wrangl:admin` in the session | `ah admin revoke` or `/wrangl:admin off` ends it; `ah admin show` shows it. See [`ah admin`](#ah-admin) |
 | switch the member launch rules off or on | `ah allow off` · `ah allow on` | on by default. `ah allow list` shows the state |
 
@@ -86,6 +86,7 @@ words, and it runs them.
 | take over a team from a dead session | ask the Orchestrator of the new session (`ah roster adopt --orchestrator-pid <its pid> --team <name>`) | refuses a team another live session holds |
 | close one member | ask the Orchestrator (`ah roster dismiss <name>`) | closes a member with nothing unsaved at once, and refuses one with uncommitted or unmerged work |
 | close the whole team | `/wrangl:agent-team disband` | shows a plan and asks you first; conversations are kept |
+| see what scratch could be deleted | `ah roster scratch-sweep` | only lists it, with sizes. `--commit` deletes for good, and leaves directories no record names unless you add `--orphans`. See [Housekeeping](#housekeeping) |
 | mark a team closed, or open again | `ah roster close <team>` · `ah roster reopen <team>` | yours alone; deletes nothing. `--preview` shows what it would do |
 | find or stop a runaway process | `ah proc list --match <text>` · `ah proc stop <pid>` | only processes from your session or your teams |
 
@@ -1071,6 +1072,37 @@ The daemon writes the same marker with `by: "retired"` on a team that has stoppe
 
 Exit 3 = partial, read the JSON.
 
+#### Sweep member scratch
+
+```
+<ah> roster scratch-sweep [--commit [--orphans]] [--cwd <path>]
+```
+
+Without `--commit` it only lists what it would delete, in all three passes below, with or without `--orphans`. With `--commit` it deletes what the `legacy` and `member` passes list. The `orphan` pass deletes only with `--commit --orphans`. Deleted directories cannot be brought back. It prints JSON; there is no `--json` flag.
+
+| Pass | What it looks at | Goes when |
+|---|---|---|
+| `legacy` | the older `<team home>/tmp/` directories and their `_dismissed/` entries | idle 72 hours, and its owner is not live or unknown and its record can be read |
+| `member` | directories under `<ah home>/t` that a team record of this team home names | no record naming it shows a live or unknown member, and idle 72 hours |
+| `orphan` | directories under `<ah home>/t` that no team record on this machine names | idle 12 hours, and no registration that is not proven dead belongs to it |
+
+Idle means nothing in the directory changed for that long. Links are never followed, and nothing outside these two places is deleted.
+
+Output: `{committed, entries, count, bytes, retention_hours, kept, kept_bytes, orphan_pass, orphan_causes}`. `entries` and `kept` hold `{path, bytes, action, pass}`; `action` is `would-remove`, `removed` or `kept`. A `kept` row adds `reason`. After `--commit` without `--orphans`, the orphans stay in `entries` as `would-remove`, and `count` and `bytes` include them. `retention_hours` is the 72 of the first two passes; the orphan pass uses 12.
+
+| `reason` | Kept because |
+|---|---|
+| `live-owner` | a live member owns it |
+| `owner-unknown` | whether the owner is alive cannot be told |
+| `record-unreadable` | the team record that should list its owner cannot be read |
+| `recent` | something in it changed within the pass's retention |
+| `live-registration` | a registration that is not proven dead belongs to it |
+| `owners-unknown: <cause>` | the orphan pass cannot tell who owns what, so it takes nothing |
+
+`orphan_pass` is `ran` or `inert`. It is `inert` when `orphan_causes` is not empty: registrations or the list of known team homes cannot be read, one registration cannot be parsed or mapped to a member, or a team home or team record cannot be read. Fix the named cause and run it again.
+
+A `--commit --orphans` run that finishes writes the time to `<ah home>/run/scratch-sweep-at`; no other run does. If that write fails, one line goes to stderr and the exit code is unchanged. `branch-sweep.sh --commit` runs this command with `--commit` and without `--orphans`, when `ah` is on `PATH`, so it deletes no orphan.
+
 #### Disband a team
 
 plan: `<ah> roster disband [--plan] [--team <t>]` · close: `… disband --close [--team <t>]` (`--confirm`, `--plan-token <tok>` and `--allow-global` are accepted no-ops). Every plan and close result carries `sources`
@@ -1090,6 +1122,8 @@ Before it closes anything, `--close` runs the [release check](#release-check) on
 `--ignore-release <name>`, once per member, closes that held member too, with status `ignored` in `release.warnings`. Stream tabs: a stream's recorded herdr tab is closed only when every pane in it is one ah made (a current member's or the stream's `root_pane_id`) and none runs a harness; an unreadable pane list or process table counts as unsafe.
 
 The close summary adds `tabs_closed` (tab ids) and `tabs_kept` (`[{stream, tab, reason, pane}]`, reason one of `panes unknown`, `foreign pane`, `harness running`), each only when not empty — `disband` considers every stream, open or done.
+
+The close summary also adds `cleanup`, a map from member name to that member's [cleanup block](#what-a-close-cleans-up), left out when no member got one. `disband` prints no `left behind` line, so read the map. A cleanup that fails changes neither the exit code nor the other members' cleanup.
 
 #### Resync member locations
 
@@ -1195,7 +1229,7 @@ While the document is in mode `log` or `enforce`, an `implementor` whose work tr
 
 - Each Claude member whose team home is in a git repository also gets a private tmp, the real directory `<ah home>/t/<key>/` (mode 0700), outside every checkout; nothing is made in the repository. It is exported as `TMPDIR` (a Codex member's tmp is the adapter's own directory).
 - It is made with or without a grants document. An older version's link at that path is replaced by the directory; the link's target is left alone. A record an older version made keeps its `<team home>/tmp/<team>/<member>/` (or `<team home>/tmp/<member>/`) until the member is dismissed.
-- A verified dismissal removes it, and `scratch-sweep` takes one that a team record names when no live member's record does and nothing in it changed for 72 hours.
+- A verified dismissal removes it and first stops the processes working inside it (see [Dismiss one member](#dismiss-one-member)). What is left behind later is the [scratch sweep](#sweep-member-scratch)'s.
 
 The record keeps `tmp: {root, alias, kind}`.
 
@@ -1399,7 +1433,7 @@ A close that is not verified (the pane is still listed, the transport cannot be 
 
 A **plan** for a member with no pane (a `terminal`-transport team member, a null `transport_id`, or a live peer record with no `pane_id`) exits 0 with `expected: 0`, no `next`, `not_closable: [{name, reason: "no pane"}]` and a W8 warning; a member with a pane gets `not_closable: []` and no W8. `dismiss --close` on such a member is unchanged: exit 2, "no addressable pane", no JSON.
 
-With the worktree gate, the plan also prints `tmp: {path, kind, size_bytes}`; a verified close removes the member's tmp (only under the team's `tmp/`; a failure is a warning, never a refusal) and its alias, and a `_dismissed/` directory an older version left is deleted after 7 days by the next spawn or dismiss.
+With the worktree gate, the plan also prints `tmp: {path, kind, size_bytes}`.
 
 `--close` runs the [release check](#release-check) on the member: a held member is not closed, the result carries `held` and `release` and exits **3**; `--ignore-release <name>` closes it anyway, with a warning. A plan prints the member's release status in `release` and exits 0.
 
@@ -1412,6 +1446,28 @@ The token names the team and the sorted set of panes, so `… dismiss <a> <b> �
 Stream tabs: a stream's recorded herdr tab is closed only when every pane in it is one ah made (a current member's or the stream's `root_pane_id`) and none runs a harness; an unreadable pane list or process table counts as unsafe. The close summary adds `tabs_closed` (tab ids) and `tabs_kept` (`[{stream, tab, reason, pane}]`, reason one of `panes unknown`, `foreign pane`, `harness running`), each only when not empty.
 
 Only a done stream whose member it just closed counts.
+
+##### What a close cleans up
+
+A verified `dismiss --close` or `disband --close` removes the member's tmp, for good, and the result says what happened. A close that is not verified, is refused (`not-clean`) or holds the member cleans nothing and has no `cleanup`. A cleanup that fails never fails the dismiss.
+
+1. **Processes.** When the tmp is directly under `<ah home>/t`, every process whose working directory is inside it is sent TERM, and KILL if it is still running 3 s later. The `ah` process doing the close and its parents are left alone. A process whose working directory is in the member's work tree is listed, never signalled, because others may share the tree. Processes working anywhere else are neither touched nor listed. Jobs started with `ah proc` are stopped as before (`jobs_stopped`).
+2. **Tmp.** The tmp is removed, with the older alias link if there is one. A `_dismissed/` directory an older version left is deleted after 72 hours by the next spawn, dismiss or scratch sweep.
+
+```json
+"cleanup": {"tmp": "removed", "tmp_bytes": 123,
+            "stopped": [{"pid": 4242, "command": "godot --headless", "signal": "KILL"}],
+            "left_behind": [{"kind": "process", "pid": 4243, "path": "/path/to/work/tree", "why": "cwd in the member's work tree, which others may share"}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `tmp` | `removed`; `absent` (nothing recorded, or already gone); `not-ours` (a Codex member's tmp, or one outside the team's tmp directory; left in place); `failed <message>` |
+| `tmp_bytes` | size before removal, when it was measured |
+| `stopped` | `{pid, command, signal}` for each process stopped; `signal` is the last one sent |
+| `left_behind` | `{kind: "path", path, why}` for a tmp that stayed and needs attention; `{kind: "process", pid, path, why}` for a process in the work tree or one that could not be signalled; `{kind: "process", why: "cwd-unknown"}` when the processes could not be listed (nothing is stopped, the tmp is still removed) |
+
+When something is left behind, `dismiss` also prints one line on stderr: `dismiss: <name> closed; left behind: <items>`. A [several-member close](#dismiss-one-member) puts each member's `cleanup` in its `results` entry.
 
 #### Untrack (close nothing)
 
@@ -2635,6 +2691,62 @@ The daemon serves the same view documents as `ahd tui` to a browser, on a listen
 The listener answers only `GET /ui/` and `GET /ui/<file>` (the page's `.html .js .css .svg .woff2` files from `<plugin root>/web/ui/`), `GET /ui/v1/view` (the daemon's `GET /v1/view` handler with the same query) and `GET`/`POST /ui/v1/looks` and `POST /ui/v1/looks/merge` (the looks file). Everything else, `/v1/*` included, is 404. Every request is checked in this order, and the first failure ends it: `Host` is exactly `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` (421); `Origin`, if present, is exactly `http://` and one of those (403), on every request; `Sec-Fetch-Site`, if present, is `same-origin` or `none` (403); the route is in the list above (404; a wrong method is 405, and nothing is ever answered with `Access-Control-*`); a POST is `application/json` with an optional `; charset=utf-8` (415) and at most 4 KiB, 1 MiB on the looks routes (413). While the listener is closing every request is 503. Every response carries a strict `Content-Security-Policy`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`, and no `Server` header.
 
 The Host and Origin checks are what keep other web pages in the browser, and DNS rebinding, from driving the daemon through the listener. They do not keep out a local process that sets its own headers. The bridge executes no action: it serves view documents and nothing else.
+
+## Housekeeping
+
+Leftovers are removed in two ways. A fixed rule removes what recorded facts prove safe. Everything that needs judgement goes to the `housekeeper` agent, which the Orchestrator dispatches when the daemon says cleanup is due.
+
+### What is removed, and by whom
+
+| Leftover | Who removes it | When |
+|---|---|---|
+| a dismissed member's own tmp | ah, at `dismiss --close` or `disband --close` | at once, after the close is verified |
+| processes working inside that tmp | ah, at the same close | at once |
+| a tmp a team record names, whose member is proven dead | the daemon, hourly | idle 72 hours |
+| older `<team home>/tmp/` entries whose owner is gone | the daemon, hourly | idle 72 hours |
+| a scratch directory under `<ah home>/t` that no record names | `scratch-sweep --commit --orphans`: the housekeeper | idle 12 hours |
+| scratch whose owner cannot be told | nobody; the housekeeper asks you | idle over 7 days and 1 GB or larger |
+| a clean work tree, not in use, whose work is all in the target branch | `branch-sweep.sh --commit`: the housekeeper, or the Orchestrator in a pipeline run | its branch is older than 72 hours, or it is on no branch; other keep rules are in the script's header |
+| the tree of a done stream whose members are all gone | the housekeeper, by running `stream-done` again | when it is listed as due |
+| a work tree with uncommitted changes or unmerged commits | nobody; the housekeeper asks you about unmerged ones | idle over 14 days |
+| a local branch fully in the target branch and checked out nowhere | `branch-sweep.sh --commit`, which archives it under `refs/archive/` | older than 72 hours |
+| `/tmp/ahprobe.*` test directories you own | `branch-sweep.sh --commit` | idle 72 hours, holding no registered work tree |
+| stored QA results | the test runner (`tests/run-set.sh`), at the start of a run | older than 30 days |
+| old plugin versions in the plugin cache | nobody | |
+
+Of these, the daemon deletes only the two hourly rows. `scratch-sweep --commit` and `branch-sweep.sh --commit` delete those two too. The daemon never deletes an orphan, never removes a work tree and never moves a branch. Its log line is `scratch-sweep <team home>: removed <n> entries, <bytes> bytes; kept <k> (<reason>=<count>, …)`.
+
+### When cleanup comes due
+
+Every 5 minutes the daemon looks at each team home and plans, without removing anything. It writes the result to `<team home>/housekeeping-due.json`. It plans three parts: `worktrees` (`branch-sweep.sh -C <repo>` in plan mode against the default target, only when the repository has a linked work tree, 120 s limit), `scratch` (the three passes above, in plan mode) and `streams` (done streams whose work tree still exists and whose members are all gone).
+
+A part is planned the first time it is seen, and then:
+
+| Trigger | Parts planned |
+|---|---|
+| `stream-done` (not `--dry-run`), or a verified close of a stream member (`dismiss`, `disband`) | `streams`, `worktrees`; once the event is 5 minutes old |
+| the daemon retires a team | `scratch`; once the event is 5 minutes old |
+| a release shipped since the last plan | `worktrees` |
+| free space on the disk holding `<ah home>` is under 20 GiB or under 10% | all three, at most once an hour |
+| 12 hours since the last plan | that part |
+
+A part is due when its plan finds at least one thing to remove. While it is due, only the first two rows plan it again. A due `worktrees` part clears when `branch-sweep.sh --commit` finishes in that repository (it writes `ah-branch-sweep-at` under the git common directory); `scratch` clears when `scratch-sweep --commit --orphans` finishes; `streams` clears when a later plan lists no stream. A plan that fails is recorded in the file's `errors` and makes nothing due.
+
+When something is due, the Orchestrator (or the deputy chief) gets this line with its next prompt, once per session for each due period:
+
+```
+ah: housekeeping due (<s> done streams, <n> work trees in <r> repos, <k> scratch dirs, <size>). Dispatch housekeeper (Agent, subagent_type wrangl:housekeeper); what it cannot prove safe lands on Needs-you as waiting-user items.
+```
+
+A part with a count of 0 is left out, and `, low disk` is added when free space is low.
+
+Separately, the daemon still mails `worktrees-piling-up` when a repository reaches 30 linked work trees, and again only after the count has dropped below 20.
+
+### The housekeeper
+
+The housekeeper (`wrangl:housekeeper`) reads the due file, runs the sweeps in plan mode, checks each plan, and only then commits. It removes things only through `scratch-sweep --commit --orphans`, `branch-sweep.sh --commit` and a repeat `stream-done` on a stream that is already done. It never deletes files or work trees by hand, never forces and never kills a process.
+
+It does not commit a sweep when a path is outside where it should be, a work tree is dirty or in use, the plan changed since it was checked, or the plan would remove more than 20 entries and more than half of that category. It puts those cases, the two "asks you" cases in the table, and an `inert` orphan pass's directories that are over 7 days and 1 GB, on your waiting list with the choices `Remove` and `Keep`. No pass acts on your answer: if you choose `Remove`, remove it yourself. Its safeguards are checks the agent makes; the commands themselves do not enforce them.
 
 ## Machine load
 

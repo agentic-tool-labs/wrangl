@@ -59,6 +59,33 @@ public sealed class ScratchSweepJobTests : IDisposable
         Assert.Equal(1, services.SweepScratchHomes([main, main]));
     }
 
+    [Fact]
+    public void TheJobLeavesAnIdleOrphanInTheAliasRootAndLogsWhatItKept()
+    {
+        var env = new FakeEnv(
+            _sandbox.Home,
+            _sandbox.AhHome,
+            new Dictionary<string, string?> { ["AH_HOME"] = _sandbox.AhHome, ["HOME"] = _sandbox.Home },
+            new PluginInfo(_sandbox.PluginRoot, "wrangl", "0.0.0", "1"));
+        var graph = ServiceGraph.Build(PlatformModule.CreateIo(null), env, new FakeRunner(), new FakeDaemonClient());
+        var log = new List<string>();
+        var services = new DaemonServices(new Lazy<ServiceGraph>(graph), env, log.Add, tmuxTmpdir: Path.Combine(_sandbox.Home, "tmuxtmp"));
+        var orphan = Path.Combine(_sandbox.AhHome, "t", "ffff0001");
+        Directory.CreateDirectory(orphan);
+        File.WriteAllText(Path.Combine(orphan, "f"), "x");
+        var old = DateTime.UtcNow.AddDays(-10);
+        File.SetLastWriteTimeUtc(Path.Combine(orphan, "f"), old);
+        Directory.SetLastWriteTimeUtc(orphan, old);
+        var dir = Path.Combine(_sandbox.Root, "repo", ".claude", "ah2");
+        Directory.CreateDirectory(Path.Combine(dir, "tmp", "goneteam", "fresh"));
+
+        Assert.Equal(1, services.SweepScratchHomes([dir]));
+
+        Assert.True(Directory.Exists(orphan));
+        var line = Assert.Single(log, l => l.StartsWith("scratch-sweep ", StringComparison.Ordinal));
+        Assert.EndsWith(": removed 0 entries, 0 bytes; kept 1 (recent=1)", line, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(true, true, false, false)]
     [InlineData(true, true, false, true)]

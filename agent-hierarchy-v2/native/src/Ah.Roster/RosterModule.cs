@@ -34,6 +34,9 @@ public interface IRosterCore : ITeamFiles
 
     IReadOnlyList<string> ListTeamNames(string dir);
 
+    /// <summary><see cref="ListTeamNames"/>, or null when a <c>teams/</c> directory exists but cannot be listed; this default cannot tell and lists.</summary>
+    IReadOnlyList<string>? ListTeamNamesChecked(string dir) => ListTeamNames(dir);
+
     /// <summary>The team file's record, or <see cref="JsonValue.Null"/> when it is absent or holds no members array.</summary>
     JsonValue ReadTeamRecord(string dir, string? team = null);
 

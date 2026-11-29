@@ -563,9 +563,11 @@ internal static class WorkTreeAssignment
     /// Drops the member's work-tree record, and with it every grant it held, after removing its tmp.
     /// A team with no grants document is left alone.
     /// </summary>
-    internal static string? Release(RosterContext c, string member)
+    /// <remarks><paramref name="tmp"/> is what became of the member's tmp, set before the grants are touched.</remarks>
+    internal static string? Release(RosterContext c, string member, out TmpCleanup tmp)
     {
-        var tmpWarning = MemberTmp.Dismiss(c, member);
+        tmp = MemberTmp.Dismiss(c, member);
+        var tmpWarning = tmp.Warning;
         try
         {
             c.Services.Hierarchy.StateCalls.Grants("unassign", new JsonObject { ["dir"] = c.TeamHome, ["team"] = Team(c), ["member"] = member });

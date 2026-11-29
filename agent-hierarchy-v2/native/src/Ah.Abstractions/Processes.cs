@@ -109,7 +109,16 @@ public interface IProcessTable
 
     /// <summary>Every process in process group <paramref name="pgid"/>, wherever it sits in the tree, or null when the table cannot say.</summary>
     IReadOnlyList<ProcessNode>? InGroup(int pgid) => null;
+
+    /// <summary>
+    /// The working directory of every process the system lists, from one reading, or null when it cannot tell (the reader is
+    /// missing, timed out, or failed with nothing read). A reading that failed after listing some processes is returned as read.
+    /// </summary>
+    IReadOnlyList<ProcessCwd>? Cwds() => null;
 }
+
+/// <summary>A process and its working directory, as the system lists it.</summary>
+public sealed record ProcessCwd(int Pid, string Path);
 
 /// <summary>Who a caller is, as the process tree proves it.</summary>
 public enum PrincipalKind

@@ -338,7 +338,7 @@ internal sealed partial class MsgCommand
             if (Str(option) is { } value)
             {
                 request[field] = field != "ref" || value.Length == 0 || Path.IsPathRooted(value) ? value
-                    : !value.Contains('/') && Hier.Messages.IsMessageId(value) ? (Str("kind") == "note" ? ResolveNoteRef(value) : ResolveHandle(value, Str("kind") == "report" ? "response" : "request"))
+                    : !value.Contains('/') && Hier.Messages.IsMessageId(value) ? (Str("kind") switch { "note" => ResolveNoteRef(value), "report" => ReportRef(value), _ => ResolveHandle(value, "request") })
                     : Path.GetFullPath(value, _cwd);
             }
         }

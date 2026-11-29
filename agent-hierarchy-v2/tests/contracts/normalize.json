@@ -365,6 +365,22 @@
       }
     },
     {
+      "name": "replan-worktrees",
+      "applies_to": [
+        "file",
+        "path"
+      ],
+      "pattern": "(?<=housekeeping-replan-worktrees-)[0-9a-f]{16}\\b",
+      "replace": "<HASH:n>",
+      "example": {
+        "in": "proj/.claude/ah2/housekeeping-replan-worktrees-adb871801dd007fb",
+        "out": "proj/.claude/ah2/housekeeping-replan-worktrees-<HASH:1>"
+      },
+      "counterexample": {
+        "in": "housekeeping-replan-worktrees-adb871801dd007f and housekeeping-replan-streams-adb871801dd007fb and worktrees-adb871801dd007fb"
+      }
+    },
+    {
       "name": "pid-json",
       "applies_to": [
         "stdout",

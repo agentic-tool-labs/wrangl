@@ -448,6 +448,7 @@ public sealed partial class RosterTeamVerbTests
         Assert.False(Minted(plan));
         Assert.Equal(3, code);
         Assert.False(JsonText.Parse(stdout).Member("closed")!.Value.AsBool());
+        Assert.Null(JsonText.Parse(stdout).Member("cleanup"));
         Assert.False(Killed("%1"));
     }
 

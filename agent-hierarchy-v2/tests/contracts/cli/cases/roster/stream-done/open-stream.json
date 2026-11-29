@@ -25,6 +25,16 @@
           "path": "ah/state/ah.db.progress_logs.jsonl",
           "mode": "0644",
           "content": "{\"v\":1,\"at\":\"<ISO:2>\",\"kind\":\"train\",\"team\":\"tm\",\"stream\":\"s-one\",\"sha\":null,\"base\":\"main\",\"ref\":\"s-one\",\"verdict\":\"branch-missing\",\"slug\":null,\"into\":null,\"tag\":null,\"confirmed\":null,\"text\":\"stream s-one done: branch-missing\",\"source\":{\"type\":\"verb\",\"path\":null,\"verb\":\"stream-done\",\"tool_use_id\":null}}\n"
+        },
+        {
+          "path": "proj/.claude/ah2/housekeeping-replan-streams",
+          "mode": "0644",
+          "content": ""
+        },
+        {
+          "path": "proj/.claude/ah2/housekeeping-replan-worktrees-<HASH:1>",
+          "mode": "0644",
+          "content": ""
         }
       ],
       "removed": [],

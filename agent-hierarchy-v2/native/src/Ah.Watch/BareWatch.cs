@@ -185,6 +185,15 @@ public interface IBareHost
 
     /// <summary>The output of <c>git worktree list --porcelain</c> run in <paramref name="cwd"/>; null when git failed.</summary>
     string? WorktreeList(string cwd) => null;
+
+    /// <summary>When <c>branch-sweep.sh --commit</c> last exited 0 in <paramref name="repo"/> (its <c>ah-branch-sweep-at</c> stamp under the git common dir); null when missing or unreadable.</summary>
+    DateTimeOffset? SweepStamp(string repo) => null;
+
+    /// <summary>
+    /// The output of <c>branch-sweep.sh -C <paramref name="repo"/></c> in plan mode (never <c>--commit</c>), from the daemon's plugin root
+    /// with a 120 s timeout; on a missing script, a timeout or a non-zero exit, the error instead, also logged in one line.
+    /// </summary>
+    (string? Output, string? Error) SweepPlan(string repo) => (null, "no plan runner");
 }
 
 /// <summary>

@@ -46,6 +46,7 @@ public sealed partial class AhdSignalScanTests
         ["Ah.Commands/Roster/Common/IRosterCliServices.cs"] = (1, "the interface member behind the roster verbs' signal, a no-op by default"),
         ["Ah.Commands/Roster/Team/StopVerb.cs"] = (2, "roster stop: TERM then KILL to member sessions"),
         ["Ah.Commands/Roster/Team/DisbandVerb.cs"] = (1, "a flag named kill, no signal"),
+        ["Ah.Commands/Roster/Team/MemberTmp.cs"] = (2, "dismiss: TERM then KILL to processes whose cwd is inside the dismissed member's own tmp, sparing the caller and its ancestors (adr-50)"),
         ["Ah.Cli/Verbs/CheckVerb.cs"] = (1, "ah check: kills the test processes it started"),
         ["Ah.Cli/Verbs/ProcVerb.cs"] = (1, "ah proc stop: the user's or the lead's stop of a runaway process, by pid"),
         ["Ah.Cli/Verbs/AhdCtl/UiServiceVerb.cs"] = (1, "hands the platform call to the web page starter"),

@@ -1,9 +1,9 @@
-using System.Security.Cryptography;
 using System.Text;
 using Ah.Abstractions;
 using Ah.Codex;
 using Ah.Core.Json;
 using Ah.Core.Text;
+using Ah.Core.Time;
 
 namespace Ah.Commands;
 
@@ -45,13 +45,7 @@ internal static class MemberTmp
     internal static string AliasRoot(RosterContext c) => NodePath.Join(c.Services.Environment.AhHome, "t");
 
     /// <summary>The alias names a member's tmp may take, shortest first: 8, 12 and 16 hex characters of SHA-256(team id, 0, member).</summary>
-    internal static IReadOnlyList<string> Keys(string teamId, string member)
-    {
-        var bytes = new List<byte>(Encoding.UTF8.GetBytes(teamId)) { 0 };
-        bytes.AddRange(Encoding.UTF8.GetBytes(member));
-        var hex = Convert.ToHexStringLower(SHA256.HashData([.. bytes]));
-        return [hex[..8], hex[..12], hex[..16]];
-    }
+    internal static IReadOnlyList<string> Keys(string teamId, string member) => Ah.Launch.LaunchModule.MemberTmpKeys(teamId, member);
 
     private static string TeamId(RosterContext c)
     {
@@ -186,17 +180,18 @@ internal static class MemberTmp
     /// <summary>
     /// Dismisses <paramref name="member"/>'s tmp: removes its directory under the alias root, or for an older record a team-home tmp (never one outside the team's tmp root) and its alias while it still
     /// points there, and sweeps what was dismissed more than 72 hours ago. A Codex tmp is the adapter's and is left alone.
-    /// Returns a warning when something could not be done, else null.
+    /// Returns what became of it (<see cref="TmpCleanup"/>), with a warning when something could not be done.
     /// </summary>
-    internal static string? Dismiss(RosterContext c, string member)
+    internal static TmpCleanup Dismiss(RosterContext c, string member)
     {
         var services = c.Services;
         if (services.Scratch is not { } scratch)
         {
-            return null;
+            return TmpCleanup.Absent;
         }
 
         var top = TmpRoot(c);
+        string? judged = null;
         try
         {
             var realTop = services.Files.Exists(top) ? services.Files.RealPath(top) : top;
@@ -207,17 +202,29 @@ internal static class MemberTmp
                 ?? (services.Files.Exists(NodePath.Join(TeamRoot(c), member))
                     ? new Ah.Config.GrantTmp(spawned, Keys(TeamId(c), member).Select(k => NodePath.Join(AliasRoot(c), k)).FirstOrDefault(a => scratch.AliasTarget(a) == spawned) ?? string.Empty, "claude")
                     : RowTmp(c, member) == keyed ? new Ah.Config.GrantTmp(keyed, keyed, "claude") : null);
-            if (tmp is not { Kind: "claude" })
+            if (tmp is null || tmp.Kind == "none")
             {
-                return null;
+                return TmpCleanup.Absent;
+            }
+
+            judged = tmp.Root;
+
+            if (tmp.Kind != "claude")
+            {
+                return new TmpCleanup("not-ours", null, tmp.Root, null);
             }
 
             if (Path.GetDirectoryName(tmp.Root) == AliasRoot(c).TrimEnd('/'))
             {
-                scratch.RemoveMemberDirectory(AliasRoot(c), tmp.Root);
+                var (stopped, left) = StopProcesses(c, member, tmp.Root);
+                // measured before removal, and only for a real directory: a link is never walked
+                long? aliasBytes = services.Files.Stat(tmp.Root, followSymlinks: false) is { Kind: FileKind.Directory } ? scratch.Size(tmp.Root) : null;
+                var removed = scratch.RemoveMemberDirectory(AliasRoot(c), tmp.Root);
                 SweepAll(c, scratch);
-                return null;
+                return (removed ? new TmpCleanup("removed", aliasBytes, tmp.Root, null) : TmpCleanup.Absent) with { Stopped = stopped, Left = left };
             }
+
+            long? bytes = services.Files.Stat(tmp.Root, followSymlinks: false) is { Kind: FileKind.Directory } ? scratch.Size(tmp.Root) : null;
 
             var parent = Path.GetDirectoryName(tmp.Root);
             string? root = null;
@@ -235,7 +242,7 @@ internal static class MemberTmp
 
             if (root is null)
             {
-                return $"the tmp of {member} ({tmp.Root}) is not under {TeamRoot(c)}; it was left in place";
+                return new TmpCleanup("not-ours", null, tmp.Root, $"the tmp of {member} ({tmp.Root}) is not under {TeamRoot(c)}; it was left in place");
             }
 
             if (tmp.Alias.Length > 0 && scratch.AliasTarget(tmp.Alias) is { } target && target == tmp.Root)
@@ -243,13 +250,182 @@ internal static class MemberTmp
                 scratch.RemoveAlias(AliasRoot(c), tmp.Alias);
             }
 
-            scratch.Dismiss(c.TeamHome, root, member, services.Clock.UtcNow);
+            var dismissed = scratch.Dismiss(c.TeamHome, root, member, services.Clock.UtcNow);
             SweepAll(c, scratch);
-            return null;
+            return dismissed is not null ? new TmpCleanup("removed", bytes, tmp.Root, null) : TmpCleanup.Absent;
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
-            return $"the tmp of {member} was not dismissed: {e.Message}";
+            return new TmpCleanup($"failed {e.Message}", null, judged, $"the tmp of {member} was not dismissed: {e.Message}");
         }
+    }
+
+    private const int SigTerm = 15;
+
+    private const int SigKill = 9;
+
+    /// <summary>
+    /// Stops the processes whose working directory is inside the member's tmp <paramref name="tmpRoot"/> (private to it, 0700):
+    /// TERM, up to 3 s re-checking each by pid and start time, then KILL. One in the member's work tree is listed, never signalled;
+    /// one that cannot be signalled is listed, never retried. A listing that cannot be read stops nothing.
+    /// </summary>
+    private static (List<JsonObject> Stopped, List<JsonObject> Left) StopProcesses(RosterContext c, string member, string tmpRoot)
+    {
+        var stopped = new List<JsonObject>();
+        var left = new List<JsonObject>();
+        var callers = c.Services.Callers;
+        if (callers?.ProcessTable is not { } table || table.Cwds() is not { } cwds)
+        {
+            left.Add(new JsonObject { ["kind"] = "process", ["why"] = "cwd-unknown" });
+            return (stopped, left);
+        }
+
+        var tmp = RealDir(c, tmpRoot);
+        var tree = WorkTreeAssignment.RecordedRootOf(c, member) is { Length: > 0 } root ? RealDir(c, root) : null;
+        var self = Environment.ProcessId;
+        var spare = new HashSet<int>(table.Ancestors(self) ?? []) { self };
+        var targets = new Dictionary<int, (string? Start, string? Command, string Path)>();
+        foreach (var (pid, path) in cwds)
+        {
+            var cwd = path.TrimEnd('/') + "/";
+            if (spare.Contains(pid) || targets.ContainsKey(pid))
+            {
+                continue;
+            }
+
+            if (cwd.StartsWith(tmp, StringComparison.Ordinal))
+            {
+                // a process with no start time has exited since the listing: nothing to stop or report
+                if (table.StartTime(pid) is { } start)
+                {
+                    targets[pid] = (start, table.Command(pid), path);
+                }
+            }
+            else if (tree is not null && cwd.StartsWith(tree, StringComparison.Ordinal))
+            {
+                left.Add(new JsonObject { ["kind"] = "process", ["pid"] = pid, ["path"] = path, ["why"] = "cwd in the member's work tree, which others may share" });
+            }
+        }
+
+        bool Alive(int pid) => ProcessStart.IsSame(ProcessStart.Compare(table, pid, targets[pid].Start));
+        void Leave(int pid, string why) =>
+            left.Add(new JsonObject { ["kind"] = "process", ["pid"] = pid, ["path"] = targets[pid].Path, ["why"] = why });
+
+        var termed = new List<int>();
+        foreach (var pid in targets.Keys)
+        {
+            if (!Alive(pid))
+            {
+                Leave(pid, "its start time changed since the listing; not signalled");
+            }
+            else if (!callers.SignalProcess(pid, SigTerm))
+            {
+                Leave(pid, "TERM could not be sent");
+            }
+            else
+            {
+                termed.Add(pid);
+            }
+        }
+
+        var sleeper = c.Services.Panes?.Sleeper;
+        for (var waited = 0; waited < 3000 && termed.Any(Alive); waited += 250)
+        {
+            if (sleeper is not null)
+            {
+                sleeper.Sleep(TimeSpan.FromMilliseconds(250));
+            }
+            else
+            {
+                Thread.Sleep(250);
+            }
+        }
+
+        foreach (var pid in termed)
+        {
+            var signal = "TERM";
+            if (Alive(pid))
+            {
+                if (!callers.SignalProcess(pid, SigKill))
+                {
+                    Leave(pid, "it outlived TERM and KILL could not be sent");
+                    continue;
+                }
+
+                signal = "KILL";
+            }
+
+            stopped.Add(new JsonObject { ["pid"] = pid, ["command"] = targets[pid].Command is { } command ? command : JsonValue.Null, ["signal"] = signal });
+        }
+
+        return (stopped, left);
+    }
+
+    /// <summary>A directory's real path with one trailing slash, for a prefix match that <c>/a/b-other</c> does not pass.</summary>
+    private static string RealDir(RosterContext c, string path)
+    {
+        try
+        {
+            path = c.Services.Files.Exists(path) ? c.Services.Files.RealPath(path) : path;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // the recorded path is matched as written
+        }
+
+        return path.TrimEnd('/') + "/";
+    }
+}
+
+/// <summary>
+/// What a dismiss did with a member's tmp: <c>removed</c> (with its size before removal), <c>absent</c>, <c>not-ours</c> or
+/// <c>failed &lt;message&gt;</c>; <see cref="Path"/> is the tmp it judged, and <see cref="Warning"/> the warning the dismiss reports.
+/// </summary>
+internal sealed record TmpCleanup(string Tmp, long? Bytes, string? Path, string? Warning)
+{
+    internal static readonly TmpCleanup Absent = new("absent", null, null, null);
+
+    /// <summary>The processes stopped in the tmp before its removal: pid, command and the last signal sent.</summary>
+    internal IReadOnlyList<JsonObject> Stopped { get; init; } = [];
+
+    /// <summary>The processes found but not stopped (in the work tree, not signalable, or a listing that could not be read).</summary>
+    internal IReadOnlyList<JsonObject> Left { get; init; } = [];
+
+    /// <summary>Whether the tmp stays where it was for a reason the member did not choose (removal failed, or it lies outside the team's tmp root), or a process was left.</summary>
+    internal bool LeftBehind => Warning is not null || Left.Count > 0;
+
+    /// <summary>What was left behind, for the one plain-text line.</summary>
+    internal string LeftText(string member) =>
+        string.Join("; ", (Warning is not null ? [$"{Path ?? $"the tmp of {member}"} ({Tmp})"] : Array.Empty<string>())
+            .Concat(Left.Select(p => $"{(p.Get("pid") is { IsNull: false } pid ? $"pid {pid.AsNumber()}" : "processes")} ({p.Get("why")!.Value.AsString()})")));
+
+    /// <summary>The <c>cleanup</c> block of a dismiss result.</summary>
+    internal JsonObject Json(string member)
+    {
+        var json = new JsonObject { ["tmp"] = Tmp };
+        if (Bytes is { } bytes)
+        {
+            json["tmp_bytes"] = bytes;
+        }
+
+        var stopped = new JsonArray();
+        stopped.AddRange(Stopped.Select(static s => (JsonValue)s));
+        json["stopped"] = stopped;
+        var left = new JsonArray();
+        if (Warning is not null)
+        {
+            var entry = new JsonObject { ["kind"] = "path" };
+            if (Path is not null)
+            {
+                entry["path"] = Path;
+            }
+
+            entry["why"] = Warning;
+            left.Add(entry);
+        }
+
+        left.AddRange(Left.Select(static p => (JsonValue)p));
+        json["left_behind"] = left;
+        return json;
     }
 }

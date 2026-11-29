@@ -576,6 +576,7 @@ public sealed class PlanTransitionTests
     [InlineData("qa", true)]
     [InlineData("ultra-advisor", true)]
     [InlineData("backlog-groomer", true)]
+    [InlineData("housekeeper", true)]
     [InlineData("architect", false)]
     [InlineData("implementor", false)]
     [InlineData("my-custom-builder", false)]

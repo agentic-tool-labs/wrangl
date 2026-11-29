@@ -1,3 +1,4 @@
+using Ah.Core.Json;
 using Ah.Core.Time;
 
 namespace Ah.Watch;
@@ -63,4 +64,39 @@ internal sealed class WorktreeWatch(IAlarmEpisodes episodes, Func<DateTimeOffset
         episodes.Tell(key, Timestamps.ToIsoString(now()));
         return $"{repo}: {linked} work trees. Run Tidy C: branch-sweep.sh -C {repo} --target <integration branch>.";
     }
+
+    /// <summary>How long after a repo's last <c>branch-sweep.sh</c> plan the next one may run (spec housekeeping P3, Amendment 5).</summary>
+    public static readonly TimeSpan PlanEvery = TimeSpan.FromHours(12);
+
+    /// <summary>The lines of a <c>branch-sweep.sh</c> plan that would remove a work tree (its <c>worktree would-remove &lt;path&gt;</c> lines).</summary>
+    public static int WouldRemove(string plan) =>
+        plan.Split('\n').Count(static l => l.StartsWith("worktree would-remove ", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Plans <paramref name="repo"/>'s work-tree sweep: with at least one linked tree and no plan within <see cref="PlanEvery"/>, calls
+    /// <paramref name="plan"/> (the plan-mode output, or the error) and records the plan time whatever came back. Returns what it found,
+    /// or null when it did not call the plan. It mails nothing; its caller decides what is due. With <paramref name="force"/> the spacing
+    /// is not checked (the housekeeping job's own cadence decided); a repo with no linked tree is still not planned.
+    /// </summary>
+    public WorktreePlan? Plan(string repo, int linked, Func<(string? Output, string? Error)> plan, bool force = false)
+    {
+        var planKey = "worktree-plan|" + repo;
+        var at = now();
+        if (linked < 1
+            || (!force && episodes.Entry(planKey)?.Get("plan_at") is { IsText: true } ran
+                && DateTimeOffset.TryParse(ran.AsString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var planned)
+                && at - planned < PlanEvery))
+        {
+            return null;
+        }
+
+        var (output, error) = plan();
+        episodes.Put(planKey, new JsonObject { ["plan_at"] = Timestamps.ToIsoString(at) });
+        return output is null || error is not null
+            ? new WorktreePlan(repo, 0, at, error ?? "no plan output")
+            : new WorktreePlan(repo, WouldRemove(output), at, null);
+    }
 }
+
+/// <summary>One <c>branch-sweep.sh</c> plan of a repo: how many work trees it would remove and when it ran; <see cref="Error"/> set (and the count 0) when it failed.</summary>
+public sealed record WorktreePlan(string Repo, int WouldRemove, DateTimeOffset PlanAt, string? Error);
