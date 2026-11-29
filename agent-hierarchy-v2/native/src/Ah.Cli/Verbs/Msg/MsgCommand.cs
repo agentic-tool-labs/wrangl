@@ -827,6 +827,10 @@ internal sealed partial class MsgCommand
         if (!amend && !part)
         {
             ChecklistReplied(id, FilledText(body!));
+            if (reqKnown)
+            {
+                VerdictToOrchestrator(id, req, FilledText(body!), res.Get("path"));
+            }
         }
 
         if (_plain)

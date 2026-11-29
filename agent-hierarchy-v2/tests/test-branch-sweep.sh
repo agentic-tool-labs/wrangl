@@ -64,7 +64,9 @@ git -C "$r" tag v1.0
 before=$(git -C "$r" for-each-ref)
 out=$(sweep -C "$r")
 check "default lists and changes nothing" '[ "$before" = "$(git -C "$r" for-each-ref)" ] && echo "$out" | grep -q "^branch would-archive shipped refs/archive/"'
+check "plan mode writes no sweep stamp" '[ ! -e "$r/.git/ah-branch-sweep-at" ]'
 out=$(sweep -C "$r" --commit)
+check "--commit exit 0 stamps the git common dir" 'grep -qx "[0-9][0-9]*" "$r/.git/ah-branch-sweep-at"'
 check "shipped old branch is archived" '! has_ref "$r" refs/heads/shipped && has_ref "$r" "refs/archive/$(date +%Y-%m-%d)/shipped"'
 check "branch with + lines is unshipped and untouched" 'echo "$out" | grep -q "^branch kept wip unshipped 1" && has_ref "$r" refs/heads/wip'
 check "branch made just now is too-new" 'echo "$out" | grep -q "^branch kept fresh too-new" && has_ref "$r" refs/heads/fresh'
@@ -107,13 +109,15 @@ check "golden unresolved: scratch step skipped" 'sweep -C "$r" | grep -q "^scrat
 # ---- work trees with ah's stream listing (D14) and the HEAD guard (B1)
 AHBIN="$SCAN/ahbin"; mkdir -p "$AHBIN"
 for f in "$NOAH"/*; do ln -sf "$(readlink "$f")" "$AHBIN/${f##*/}"; done
-printf '#!/bin/sh\ncase "$2" in stream-list) [ -f "$FAKE_LISTING" ] && cat "$FAKE_LISTING"; exit "${FAKE_LISTING_RC:-0}" ;;\n  teams) d=$5; [ "$3" = --worktrees ] || exit 9; [ -f "$d/.claude/ah2/fake-teams-fail" ] && exit 1; f="$d/.claude/ah2/fake-teams"; [ -f "$f" ] || f="$FAKE_TEAMS"; if [ -f "$f" ]; then cat "$f"; else printf "{\\n  \\"teams\\": []\\n}\\n"; fi; exit "${FAKE_TEAMS_RC:-0}" ;; esac\nexit 0\n' > "$AHBIN/ah"; chmod +x "$AHBIN/ah"
-sweep_ah() { PATH="$AHBIN" AH_BRANCH_SWEEP_TMP="$SCAN/tmp-$n" FAKE_LISTING="$SCAN/listing-$n" FAKE_TEAMS="$SCAN/teams-$n" sh "$SWEEP" "$@"; }
+printf '#!/bin/sh\ncase "$2" in scratch-sweep) echo "$*" >> "$FAKE_ARGS"; exit 0 ;;\n  stream-list) [ -f "$FAKE_LISTING" ] && cat "$FAKE_LISTING"; exit "${FAKE_LISTING_RC:-0}" ;;\n  teams) d=$5; [ "$3" = --worktrees ] || exit 9; [ -f "$d/.claude/ah2/fake-teams-fail" ] && exit 1; f="$d/.claude/ah2/fake-teams"; [ -f "$f" ] || f="$FAKE_TEAMS"; if [ -f "$f" ]; then cat "$f"; else printf "{\\n  \\"teams\\": []\\n}\\n"; fi; exit "${FAKE_TEAMS_RC:-0}" ;; esac\nexit 0\n' > "$AHBIN/ah"; chmod +x "$AHBIN/ah"
+sweep_ah() { PATH="$AHBIN" AH_BRANCH_SWEEP_TMP="$SCAN/tmp-$n" FAKE_LISTING="$SCAN/listing-$n" FAKE_TEAMS="$SCAN/teams-$n" FAKE_ARGS="$SCAN/args-$n" sh "$SWEEP" "$@"; }
 
 repo; old_branch "$r" gone1; git -C "$r" worktree add -q "$SCAN/wt-gone1-$n" gone1
 git -C "$r" worktree add -q --detach "$SCAN/wt-det-$n"
 : > "$SCAN/listing-$n"
 out=$(sweep_ah -C "$r" --commit)
+# hk-fix §3: the orphan pass commits only under --orphans, so this commit leaves an orphan in place
+check "commit runs scratch-sweep --commit without --orphans" 'echo "$out" | grep -q "^scratch swept ah" && grep -q "scratch-sweep --commit" "$SCAN/args-$n" && ! grep -q -- "--orphans" "$SCAN/args-$n"'
 check "listed: shipped branch in a clean work tree is removed and archived" 'echo "$out" | grep -q "^worktree removed .*/wt-gone1-$n" && echo "$out" | grep -q "^branch archived gone1 " && [ ! -d "$SCAN/wt-gone1-$n" ] && ! has_ref "$r" refs/heads/gone1'
 check "listed: clean detached work tree at golden is removed" 'echo "$out" | grep -q "^worktree removed .*/wt-det-$n" && [ ! -d "$SCAN/wt-det-$n" ]'
 

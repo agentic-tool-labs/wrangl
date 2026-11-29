@@ -158,6 +158,9 @@ public interface IRosterScratch : IScratchDirectories
 
     /// <summary>Whether <paramref name="repoDir"/> is in a git repository (<c>git rev-parse --git-dir</c> exits 0); nothing is written.</summary>
     bool InGitRepository(string repoDir);
+
+    /// <summary>The machine's known hierarchy dirs (the known-dirs index); null when the index cannot be read, which this default cannot.</summary>
+    IReadOnlyList<string>? KnownHierarchyDirs() => null;
 }
 
 /// <summary>The caller of an owner-only verb as the audit row records it: its pid and start time, the ancestor chain, and the command line.</summary>

@@ -123,7 +123,7 @@ When it prints any `would-remove`, `would-archive` or `would-prune` line, run it
 script keeps every tree that is dirty, unmerged or in use; every tree a live or held team uses (its Orchestrator's or a
 member's tree, or the tree its hierarchy dir lives in); and branches younger than 72 h. It never forces. A removed tree takes its
 ignored files with it, `.claude/ah2` included: a finished team's files are reaped with its tree. Put the totals
-line in the tick's log. Do not act on `kept` lines. Run it once per qualifying tick (Tidy step), not on every tick.
+line in the tick's log. Do not act on `kept` lines. Run it once per qualifying tick (Tidy step), not on every tick. Outside a run the `housekeeper` agent does it (`ah: housekeeping due`; docs/cli-tools.md § Housekeeping).
 
 ## Plan complete: the final tick
 

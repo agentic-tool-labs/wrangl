@@ -10,11 +10,79 @@ namespace Ah.Platform;
 /// The process table as the system <c>ps</c> reports it, asked by absolute path so the caller's PATH cannot decide who a process's
 /// ancestors are. Inside a <see cref="ProcessSnapshotScope"/> every question is answered from one <c>ps -ax</c> reading.
 /// </summary>
-internal sealed class ProcessTable(IProcessRunner runner, TimeSpan? psLimit = null) : IProcessTable
+internal sealed class ProcessTable(IProcessRunner runner, TimeSpan? psLimit = null, TimeSpan? cwdLimit = null) : IProcessTable
 {
     private const int HopLimit = 64;
 
     private readonly TimeSpan _psLimit = psLimit ?? TimeSpan.FromSeconds(2);
+
+    private readonly TimeSpan _cwdLimit = cwdLimit ?? TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Every process's working directory: the <c>/proc/&lt;pid&gt;/cwd</c> links where the system has them, else one
+    /// <c>lsof -d cwd -Fn</c>. The same mechanism as <c>scripts/branch-sweep.sh</c> <c>process_cwds</c>, which cannot call this.
+    /// </summary>
+    public IReadOnlyList<ProcessCwd>? Cwds() =>
+        Directory.Exists("/proc/self/cwd") ? ProcCwds() : LsofCwds(runner, File.Exists(Lsof) ? Lsof : null, _cwdLimit);
+
+    private const string Lsof = "/usr/sbin/lsof";
+
+    private static List<ProcessCwd> ProcCwds()
+    {
+        var found = new List<ProcessCwd>();
+        foreach (var dir in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(dir), NumberStyles.None, CultureInfo.InvariantCulture, out var pid))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (new DirectoryInfo(Path.Combine(dir, "cwd")).LinkTarget is { } target)
+                {
+                    found.Add(new ProcessCwd(pid, target));
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // another user's process, or one that exited: not listed, as the script's readlink skips it
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The <c>p&lt;pid&gt;</c> / <c>n&lt;path&gt;</c> records of one <c>lsof -d cwd -Fn</c>; null when <paramref name="lsof"/> is missing, timed out, or failed with no records.</summary>
+    internal static IReadOnlyList<ProcessCwd>? LsofCwds(IProcessRunner runner, string? lsof, TimeSpan limit)
+    {
+        if (lsof is null)
+        {
+            return null;
+        }
+
+        var result = runner.Run(new ProcessRequest([lsof, "-d", "cwd", "-Fn"], Environment: PsEnvironment, Timeout: limit, OutputCapBytes: 16 << 20));
+        if (result.TimedOut)
+        {
+            return null;
+        }
+
+        var found = new List<ProcessCwd>();
+        int? pid = null;
+        foreach (var line in Encoding.UTF8.GetString(result.Stdout.Span).Split('\n'))
+        {
+            if (line.StartsWith('p'))
+            {
+                pid = int.TryParse(line.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var p) ? p : null;
+            }
+            else if (line.StartsWith('n') && pid is { } owner && line.Length > 1)
+            {
+                found.Add(new ProcessCwd(owner, line[1..]));
+            }
+        }
+
+        return result.ExitCode == 0 || found.Count > 0 ? found : null;
+    }
 
     private static readonly string[] PsCandidates = ["/bin/ps", "/usr/bin/ps"];
 

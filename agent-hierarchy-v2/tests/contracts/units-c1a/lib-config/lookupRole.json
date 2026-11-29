@@ -83,6 +83,10 @@
               "model": "sonnet",
               "routes": "Grooming the project backlog through ah backlog: triage, ranking, dedupe, proven-done items and the groom record"
             },
+            "housekeeper": {
+              "model": "sonnet",
+              "routes": "Housekeeping when it is due: checks the scratch and work-tree sweep plans against the safeguards, removes only through the sweep verbs, parks what it cannot prove safe"
+            },
             "sub-orchestrator": {
               "model": "sonnet",
               "dispatch": "peer",
@@ -112,6 +116,7 @@
             "ux-engineer": "default",
             "task-runner": "default",
             "backlog-groomer": "default",
+            "housekeeper": "default",
             "sub-orchestrator": "default",
             "deputy-chief": "default",
             "ui-role": "project"
@@ -193,6 +198,10 @@
               "model": "sonnet",
               "routes": "Grooming the project backlog through ah backlog: triage, ranking, dedupe, proven-done items and the groom record"
             },
+            "housekeeper": {
+              "model": "sonnet",
+              "routes": "Housekeeping when it is due: checks the scratch and work-tree sweep plans against the safeguards, removes only through the sweep verbs, parks what it cannot prove safe"
+            },
             "sub-orchestrator": {
               "model": "sonnet"
             },
@@ -210,6 +219,7 @@
             "ux-engineer": "default",
             "task-runner": "default",
             "backlog-groomer": "default",
+            "housekeeper": "default",
             "sub-orchestrator": "default",
             "deputy-chief": "default"
           },
@@ -277,6 +287,10 @@
               "model": "sonnet",
               "routes": "Grooming the project backlog through ah backlog: triage, ranking, dedupe, proven-done items and the groom record"
             },
+            "housekeeper": {
+              "model": "sonnet",
+              "routes": "Housekeeping when it is due: checks the scratch and work-tree sweep plans against the safeguards, removes only through the sweep verbs, parks what it cannot prove safe"
+            },
             "sub-orchestrator": {
               "model": "sonnet"
             },
@@ -294,6 +308,7 @@
             "ux-engineer": "default",
             "task-runner": "default",
             "backlog-groomer": "default",
+            "housekeeper": "default",
             "sub-orchestrator": "default",
             "deputy-chief": "default"
           },
@@ -390,6 +405,10 @@
               "model": "sonnet",
               "routes": "Grooming the project backlog through ah backlog: triage, ranking, dedupe, proven-done items and the groom record"
             },
+            "housekeeper": {
+              "model": "sonnet",
+              "routes": "Housekeeping when it is due: checks the scratch and work-tree sweep plans against the safeguards, removes only through the sweep verbs, parks what it cannot prove safe"
+            },
             "sub-orchestrator": {
               "model": "sonnet"
             },
@@ -407,6 +426,7 @@
             "ux-engineer": "default",
             "task-runner": "default",
             "backlog-groomer": "default",
+            "housekeeper": "default",
             "sub-orchestrator": "default",
             "deputy-chief": "default"
           },

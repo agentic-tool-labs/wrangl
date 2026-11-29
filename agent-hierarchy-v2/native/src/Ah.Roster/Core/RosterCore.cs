@@ -94,8 +94,17 @@ internal sealed partial class RosterCore(
         return record.IsNull ? null : JsonText.ToUtf8(record, 0);
     }
 
-    public IReadOnlyList<string> ListTeamNames(string dir)
+    public IReadOnlyList<string> ListTeamNames(string dir) => ListTeamNames(dir, out _);
+
+    public IReadOnlyList<string>? ListTeamNamesChecked(string dir)
     {
+        var names = ListTeamNames(dir, out var failed);
+        return failed ? null : names;
+    }
+
+    private List<string> ListTeamNames(string dir, out bool failed)
+    {
+        failed = false;
         var names = new List<string>();
         var seenDirs = new List<string>();
         foreach (var d in new[] { TeamHomeDir(dir), dir })
@@ -117,8 +126,10 @@ internal sealed partial class RosterCore(
             {
                 entries = files.List(NodePath.Join(d, "teams"));
             }
-            catch (Exception)
+            catch (Exception e)
             {
+                // a dir with no teams/ has no teams; any other error means the listing is unknown
+                failed |= e is not (DirectoryNotFoundException or FileNotFoundException);
                 continue;
             }
 

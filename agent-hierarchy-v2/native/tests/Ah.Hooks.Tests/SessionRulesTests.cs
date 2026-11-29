@@ -149,6 +149,26 @@ public sealed class SessionRulesTests
         Assert.DoesNotContain("ah rules add", text, StringComparison.Ordinal);
     }
 
+    /// <summary>ah2-780: a deputy on duty gets the chief's text; off duty (the nearest non-match), a member's block, never the sub-orchestrator text.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADeputyOnDutyGetsTheChiefsTextAndOffDutyAMembersBlock(bool onDuty)
+    {
+        var f = Member(AlwaysOn);
+        var s = f.Rig.Services;
+        var path = s.Roster.TeamPath(s.Config.HierarchyDir(f.Rig.Sandbox.Root + "/proj"), "t1");
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var duty = onDuty ? "\"duty\":{\"deputy\":\"m1\"}," : string.Empty;
+        File.WriteAllText(path, $$"""{"version":1,{{duty}}"orchestrator":{"session_id":"chief"},"members":[{"name":"m1","role":"deputy-chief","pid":{{HarnessSessions.Pid}},"pid_start":"{{HarnessSessions.Start}}"}]}""");
+
+        var text = Start(f, e => e["agent_type"] = "wrangl:deputy-chief");
+
+        Assert.Equal(onDuty, Assert.Single(_asked).Orchestrator);
+        Assert.Equal(onDuty, text.Contains("ah rules add", StringComparison.Ordinal));
+        Assert.DoesNotContain("to your parent", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void APeerGetsOnlyTheBlockAsItsRole()
     {

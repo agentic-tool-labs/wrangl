@@ -41,6 +41,16 @@ public static partial class WatchModule
     public static void RegisterBareWatch(IJobRegistry jobs, IBareHost host, TimeSpan period, Func<DateTimeOffset> now, Action<string>? stamp = null, ILoadWatch? load = null, IAlarmEpisodes? episodes = null) =>
         new BareWatch(host, period, now, stamp, load: load, worktrees: episodes is null ? null : new WorktreeWatch(episodes, now)).Register(jobs);
 
+    /// <summary>
+    /// Plans the work-tree sweep of the repo <paramref name="cwd"/> belongs to (spec housekeeping P3): <c>git worktree list</c> through
+    /// <paramref name="host"/>, then <c>branch-sweep.sh</c> in plan mode when the repo has a linked tree and its last plan is
+    /// <c>WorktreeWatch.PlanEvery</c> old. Null when the plan was not run; a failed listing or plan comes back with its error.
+    /// </summary>
+    public static WorktreePlan? PlanWorktreeSweep(IBareHost host, IAlarmEpisodes episodes, Func<DateTimeOffset> now, string cwd, bool force = false) =>
+        host.WorktreeList(cwd) is not { } text || WorktreeWatch.Parse(text) is not { } parsed
+            ? new WorktreePlan(cwd, 0, now(), "git worktree list failed")
+            : new WorktreeWatch(episodes, now).Plan(parsed.Repo, parsed.Linked, () => host.SweepPlan(parsed.Repo), force);
+
     /// <summary>Makes the daemon's machine-load monitor over <paramref name="source"/>.</summary>
     public static ILoadWatch CreateLoadWatch(ILoadSource source, Func<DateTimeOffset> now) => new LoadWatch(source, now);
 

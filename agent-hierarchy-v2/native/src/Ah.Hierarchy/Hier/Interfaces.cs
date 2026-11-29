@@ -367,6 +367,9 @@ public interface IHierarchyPeers
     /// <summary>The backlog groom due line for an Orchestrator session's prompt, once per due episode; null when nothing is due or it was said.</summary>
     string? TakeBacklogDueLine(string dir, JsonValue? sessionId);
 
+    /// <summary>The housekeeping due line for an Orchestrator session's prompt from the daemon's <paramref name="dueFile"/>, once per due episode; null when nothing is due, it was said, or the file does not read.</summary>
+    string? TakeHousekeepingDueLine(string dueFile, JsonValue? sessionId);
+
     void RecordPeerRow(JsonValue record);
 
     /// <summary>

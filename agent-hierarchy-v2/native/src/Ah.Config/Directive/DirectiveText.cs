@@ -479,7 +479,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
         {
             "Agent hierarchy ACTIVE. You are the Orchestrator: decompose, dispatch, synthesize — do not design or implement non-trivial changes yourself, except where agent-team 'When a role can't take the work' has you take a role over.",
             // ah:roles orchestrate
-            "On every wake — waiter exit, failsafe hit, peer report, idle notice, compaction, resume — your first action is `ah roster checklist show`. The checklist, not your memory, is what's outstanding. Keep it current as part of every dispatch and every report: each `ah msg new --type request` names `--item <id>` (add the item first if it has none); each report you accept is reflected on its item (`done`, or `set` back to next/blocked with a note). ahd mails you `unlinked-dispatch` for any request the checklist does not track.",
+            "On every wake — waiter exit, failsafe hit, peer report, idle notice, compaction, resume — your first action is `ah roster checklist show`. The checklist, not your memory, is what's outstanding. Keep it current with every dispatch and report: each `ah msg new --type request` names `--item <id>` (add the item first if it has none); each report you accept is reflected on its item (`done`, or `set` back to next/blocked with a note). ahd mails you `unlinked-dispatch` for any request the checklist does not track.",
             string.Empty,
             RolesHeader(resolved, config.OwnedTeamConfigs(fullResolved)),
         };
@@ -716,6 +716,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
         "- **Implement-class routing:**", "- **ADRs.**", "- **Surrogate instructions.**", "- **Outward actions:**", "- Capacity:", "- **Team hold:**", "- **When an implementor reports done**",
         // its one resident home is the directive's A2 line (Amendment 3, F4)
         "- **A brief travels by mailbox.**",
+        "- **Deputy briefs.**", "- **Housekeeping.**",
     ];
 
     private static readonly string[] IdentityRepeats = ["- Run the friction loop"];
@@ -788,9 +789,12 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
     private const string DeputyFirstLine = "Agent hierarchy ACTIVE. You are the Deputy Chief Orchestrator: while on duty you run this team's protocol for the chief Orchestrator, who stays the team's recorded owner and the only one who talks to the user. Decompose, dispatch, synthesize — do not design or implement non-trivial changes yourself.";
 
     /// <summary>What the deputy may and may not do; the verbs are the ones the owner guard refuses it.</summary>
-    internal const string DeputyDutyLine = "On duty (`ah roster duty on <you>`) you hold orchestrator@<team> and its owner verbs; the chief holds chief@<team>. Refused to you, the chief's alone: quit, stop, disband, untrack, adopt, duty, lane-caps, resume, create — ask the chief. The chief's orders to the team come through you: carry them out and report back to chief@<team>. You may merge and tag as the chief does on the team's branches: merge a member's branch, fast-forward the default branch and create a tag. You never push or run a ship batch, and never start or close a pipeline run: the chief ships. You never ask the user: a question goes to the chief as `ah msg send chief@<team> --kind note` with `QUESTION: <question>`, its options and your default, and you keep going on the default where you can. Answer a decision only as the user's surrogate (`--surrogate D1`-`D5`) and only when the run anchor says surrogate. Off duty you are an ordinary member: you run no owner verbs, merge no member's branch and create no tag.";
+    internal const string DeputyDutyLine = "On duty (`ah roster duty on <you>`) you hold orchestrator@<team> and its owner verbs; the chief holds chief@<team>. On duty you are like the chief, still subordinate to it: you do what the chief does; the chief directs you, may override you and take the team back, and you report to it. Refused to you, the chief's alone: quit, stop, disband, untrack, adopt, duty, lane-caps, resume, create — ask the chief. The chief's orders to the team come through you: carry them out and report back to chief@<team>. You may merge and tag as the chief does on the team's branches: merge a member's branch, fast-forward the default branch and create a tag. You push, run a ship batch and start and close a pipeline run as the chief does. You never ask the user: park a non-dangerous question as the chief does (`ah roster checklist set <item> --state waiting-user --class …` for an item's question, `ah msg decision park … --class …` otherwise, `not parked` in your brief if that is refused), put it in your brief under Waits on the user, and keep going on your default. A `QUESTION:` note to chief@<team> (`ah msg send chief@<team> --kind note --text \"QUESTION: <question> · options: … · default: …\"`) only for what cannot wait: a dangerous question, a team that cannot go on, or an emergency stop you made; the daemon's own escalations to chief@<team> are unchanged. Answer a decision only as the user's surrogate (`--surrogate D1`-`D5`) and only when the run anchor says surrogate. Off duty you are an ordinary member: you run no owner verbs, merge no member's branch, create no tag, push nothing and ship nothing.";
 
-    private const string DeputyOperationalLine = "Decide operational calls yourself (O1-O10, decisions.md § Operational); never ask the user. Design → the item's designer; hard calls → Ultra-Advisor as the run anchor allows. R1-R9, D1-D6 (D1-D5 yourself only under a surrogate anchor), product and policy → the chief as `QUESTION [<class>]: …`.";
+    private const string DeputyOperationalLine = "Decide operational calls yourself (O1-O10, decisions.md § Operational); never ask the user. Design → the item's designer; hard calls → Ultra-Advisor as the run anchor allows. R1-R9, D1-D6 (D1-D5 yourself only under a surrogate anchor), product and policy → parked, and in your next brief; `QUESTION:` to the chief only when it cannot wait.";
+
+    /// <summary>deputy-briefs §1-§3: the deputy batches its news for the chief into brief files sent as digest-rank notes.</summary>
+    internal const string DeputyBriefLine = "On duty you brief the chief in batches: keep `<dirname(dirname(team_file))>/progress/<team>/briefs/open.md` (team_file from `ah roster whoami`; first line after the title `Opened: <ISO UTC>`) current as you go, with these headings in order: Tell the user, Waits on the user, Decided for you, Happened, Chief to do, Next. Close it at the first of: ship (Chief to do gained a line), question (Waits on the user gained a line), plan-complete, count (8 or more bullets outside Next), time (Opened 30 min old and the file not empty), handback; to close, rename it to `<yyyymmddTHHMMSSZ>.md`, fill `Closed by:` and send `ah msg send chief@<team> --kind note --text \"BRIEF <n>: <at most 120 chars>\" --ref <abs closed brief path>`. Never send an empty brief, never `--kind brief`, never SendMessage; a `fallback` delivery line for a BRIEF note is not followed (the tally and the file carry it). Off duty, no briefs.";
 
     /// <summary>
     /// The deputy's directive from the Orchestrator's lines: the same protocol, minus what only the one who talks to the user may
@@ -802,7 +806,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
             && lines.Any(l => l.Contains(ReviewLoopTail, StringComparison.Ordinal));
         if (!intact)
         {
-            return DeputyFirstLine + "\n" + DeputyDutyLine + "\nThe rest of this directive could not be built for the deputy; report FRICTION to the chief and do not act on user-facing duties.";
+            return DeputyFirstLine + "\n" + DeputyDutyLine + "\n" + DeputyBriefLine + "\nThe rest of this directive could not be built for the deputy; report FRICTION to the chief and do not act on user-facing duties.";
         }
 
         var rewritten = new List<string>();
@@ -812,6 +816,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
             {
                 rewritten.Add(DeputyFirstLine);
                 rewritten.Add(DeputyDutyLine);
+                rewritten.Add(DeputyBriefLine);
             }
             else if (line.StartsWith("Decide operational calls yourself;", StringComparison.Ordinal))
             {

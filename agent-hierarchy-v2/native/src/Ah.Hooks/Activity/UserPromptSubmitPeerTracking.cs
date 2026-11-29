@@ -272,6 +272,12 @@ internal static partial class UserPromptSubmitPeerTracking
                     parts.Add(backlogDue);
                 }
 
+                // housekeeping P5: one file the daemon's plan job writes; no git, no process
+                if (s.Hierarchy.Peers.TakeHousekeepingDueLine(Path.Combine(s.Roster.TeamHome(s.Config.HierarchyDir(c.Cwd())), "housekeeping-due.json"), JsonValue.FromString(sessionId)) is { } housekeepingDue)
+                {
+                    parts.Add(housekeepingDue);
+                }
+
                 // The daemon's findings come from the store, never from a path named in the prompt.
                 var found = peers.UnconsumedWatchEvents(sessionId);
                 if (found.Count > 0)

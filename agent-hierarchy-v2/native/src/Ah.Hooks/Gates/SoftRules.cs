@@ -356,7 +356,8 @@ internal static partial class SoftRules
             : [];
         var asked = c.ToolName() == "EnterWorktree" || switches.Count > 0;
         // ah2-561 A3: a QA member moving its own run-set clone to another commit is no tree or branch switch.
-        if (!asked || !IsMember(c)
+        // ah2-780: a deputy on duty switches as the chief does
+        if (!asked || !IsMember(c) || DeclaredSubOrchestrator.IsDeputyOnDuty(c)
             || (switches.Count > 0 && (IsLegworkRunner(c) || (Role(c) == "qa" && switches.All(RunSetClone))) && OutsideWorkTree(c, switches)))
         {
             return null;

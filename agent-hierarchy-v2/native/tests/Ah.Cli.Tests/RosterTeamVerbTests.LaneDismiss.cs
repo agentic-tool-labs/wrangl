@@ -97,6 +97,7 @@ public sealed partial class RosterTeamVerbTests
 
         Assert.NotEqual(0, code);
         Assert.Contains("not-clean", stdout + stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"cleanup\"", stdout, StringComparison.Ordinal);
         Assert.False(Killed("%1"));
     }
 

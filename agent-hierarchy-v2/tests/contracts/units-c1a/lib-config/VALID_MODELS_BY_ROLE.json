@@ -61,6 +61,13 @@
           "inherit",
           "haiku"
         ],
+        "housekeeper": [
+          "opus",
+          "sonnet",
+          "fable",
+          "inherit",
+          "haiku"
+        ],
         "sub-orchestrator": [
           "opus",
           "sonnet",

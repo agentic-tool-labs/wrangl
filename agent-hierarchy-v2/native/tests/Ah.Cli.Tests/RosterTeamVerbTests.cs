@@ -293,6 +293,8 @@ public sealed partial class RosterTeamVerbTests : IDisposable
 
         public bool PidIdentityLive(int pid, string? recordedStart) => processes.PidAlive(pid);
 
+        public Ah.Hierarchy.RegistrationsListing CheckedRegistrations() => inner.CheckedRegistrations();
+
         /// <summary>The graph's own process seam when a test asks for it; otherwise the pid alone, as <see cref="PidIdentityLive"/>.</summary>
         public bool PidRunning(int pid, string? recordedStart, Ah.Core.Time.LivenessPolicy policy, bool claudeHarness = true) =>
             realPidRunning ? inner.PidRunning(pid, recordedStart, policy, claudeHarness) : pid > 0 && processes.PidAlive(pid);
@@ -1613,6 +1615,27 @@ public sealed partial class RosterTeamVerbTests : IDisposable
         Assert.EndsWith(".json", named!.Value.AsString(), StringComparison.Ordinal);
         Assert.Contains("\"members\"", SnapshotText(named.Value.AsString()), StringComparison.Ordinal);
         Assert.DoesNotContain("were not released", stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DisbandCloseReportsEachMembersOwnCleanup()
+    {
+        WriteTeam("proj", LiveTeamJson("tmux", TwoPeers));
+        var a = Directory.CreateDirectory(Path.Combine(_sandbox.AhHome, "t", "aaaa0001")).FullName;
+        var b = Directory.CreateDirectory(Path.Combine(_sandbox.AhHome, "t", "aaaa0002")).FullName;
+        WriteGrants(
+            "enforce",
+            $$$$"""{"proj-implementor":{"work_root":"{{{{Project}}}}","stream":null,"role":"implementor","extra":[],"tmp":{"root":"{{{{a}}}}","alias":"{{{{a}}}}","kind":"claude"}},"proj-reviewer":{"work_root":"{{{{Project}}}}","stream":null,"role":"reviewer","extra":[],"tmp":{"root":"{{{{b}}}}","alias":"{{{{b}}}}","kind":"claude"}}}""");
+        var token = TokenOf(Roster("disband", "--ignore-release", "--team", "proj").Stdout);
+        _callers = new RecordingCallers { ProcessTable = new CwdTable([]) };
+
+        var (code, stdout, stderr) = Roster("disband", "--close", "--confirm", "--ignore-release", "--plan-token", token, "--team", "proj");
+
+        Assert.True(code == 0, stderr);
+        var cleanup = JsonText.Parse(stdout).Member("cleanup")!.Value;
+        Assert.Equal("removed", cleanup.Member("proj-implementor")!.Value.Member("tmp")!.Value.AsString());
+        Assert.Equal("removed", cleanup.Member("proj-reviewer")!.Value.Member("tmp")!.Value.AsString());
+        Assert.False(Directory.Exists(a) || Directory.Exists(b));
     }
 
     [Fact]
@@ -4132,6 +4155,65 @@ public sealed partial class RosterTeamVerbTests : IDisposable
     }
 
     [Fact]
+    public void ScratchSweepKeepsItsFieldsAddsKeptAndCommitsOrphansOnlyWithTheOrphansFlag()
+    {
+        string Scratch(string key, int ageHours)
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(_sandbox.AhHome, "t", key)).FullName;
+            File.WriteAllText(Path.Combine(dir, "f"), "xyz");
+            var at = DateTime.UtcNow.AddHours(-ageHours);
+            File.SetLastWriteTimeUtc(Path.Combine(dir, "f"), at);
+            Directory.SetLastWriteTimeUtc(dir, at);
+            return dir;
+        }
+
+        // hk-fix §3: 13 hours is past the orphan retention (12 h) only
+        var idle = Scratch("abab0001", 13);
+        var recent = Scratch("abab0002", 1);
+        var stamp = Path.Combine(_sandbox.AhHome, "run", "scratch-sweep-at");
+
+        var (code, stdout, _) = Roster("scratch-sweep");
+
+        Assert.Equal(0, code);
+        var plan = JsonText.Parse(stdout).AsObject();
+        Assert.False(plan["committed"].AsBool());
+        Assert.Equal(72, plan["retention_hours"].AsNumber());
+        Assert.Equal(1, plan["count"].AsNumber());
+        Assert.Equal(3, plan["bytes"].AsNumber());
+        var entry = Assert.Single(plan["entries"].AsArray()).AsObject();
+        Assert.Equal((idle, 3d, "would-remove", "orphan"), (entry["path"].AsString(), entry["bytes"].AsNumber(), entry["action"].AsString(), entry["pass"].AsString()));
+        var kept = Assert.Single(plan["kept"].AsArray()).AsObject();
+        Assert.Equal((recent, 3d, "kept", "recent"), (kept["path"].AsString(), kept["bytes"].AsNumber(), kept["action"].AsString(), kept["reason"].AsString()));
+        Assert.Equal(3, plan["kept_bytes"].AsNumber());
+        Assert.Equal(("ran", 0), (plan["orphan_pass"].AsString(), plan["orphan_causes"].AsArray().Count));
+        Assert.True(Directory.Exists(idle));
+        Assert.False(File.Exists(stamp));
+
+        // --orphans without --commit is plan mode; --commit without --orphans removes no orphan and writes no stamp
+        (code, stdout, _) = Roster("scratch-sweep", "--orphans");
+
+        Assert.Equal(0, code);
+        Assert.False(JsonText.Parse(stdout).AsObject()["committed"].AsBool());
+        Assert.True(Directory.Exists(idle));
+        Assert.False(File.Exists(stamp));
+
+        (code, stdout, _) = Roster("scratch-sweep", "--commit");
+
+        Assert.Equal(0, code);
+        Assert.Equal("would-remove", Assert.Single(JsonText.Parse(stdout).AsObject()["entries"].AsArray()).AsObject()["action"].AsString());
+        Assert.True(Directory.Exists(idle));
+        Assert.False(File.Exists(stamp));
+
+        (code, stdout, _) = Roster("scratch-sweep", "--commit", "--orphans");
+
+        Assert.Equal(0, code);
+        Assert.True(JsonText.Parse(stdout).AsObject()["committed"].AsBool());
+        Assert.False(Directory.Exists(idle));
+        Assert.True(Directory.Exists(recent));
+        Assert.True(long.Parse(File.ReadAllText(stamp).Trim(), CultureInfo.InvariantCulture) > 0);
+    }
+
+    [Fact]
     public void DismissLeavesAnAliasThatNowPointsElsewhereAndAnotherMembersTmpAlone()
     {
         WriteTeam("proj", LiveTeamJson("tmux", TwoPeers));
@@ -4187,12 +4269,126 @@ public sealed partial class RosterTeamVerbTests : IDisposable
             "enforce",
             $$$$"""{"proj-implementor":{"work_root":"{{{{Project}}}}","stream":null,"role":"implementor","extra":[],"tmp":{"root":"{{{{dir}}}}","alias":"{{{{dir}}}}","kind":"claude"}}}""");
         var token = TokenOf(Roster("dismiss", "proj-implementor", "--plan", "--team", "proj").Stdout);
+        _callers = new RecordingCallers { ProcessTable = new CwdTable([]) };
 
-        var (code, _, err) = Roster("dismiss", "proj-implementor", "--close", "--confirm", "--plan-token", token, "--team", "proj");
+        var (code, stdout, err) = Roster("dismiss", "proj-implementor", "--close", "--confirm", "--plan-token", token, "--team", "proj");
 
         Assert.True(code == 0, err);
         Assert.False(Directory.Exists(dir));
         Assert.True(Directory.Exists(other));
+        var cleanup = JsonText.Parse(stdout).Member("cleanup")!.Value;
+        Assert.Equal("removed", cleanup.Member("tmp")!.Value.AsString());
+        Assert.True(cleanup.Member("tmp_bytes")!.Value.AsNumber() > 0);
+        Assert.Empty(cleanup.Member("left_behind")!.Value.AsArray());
+        Assert.DoesNotContain("left behind", err, StringComparison.Ordinal);
+    }
+
+    /// <summary>A fake process table: each pid's cwd, alive (a start time) until a signal it does not ignore ends it.</summary>
+    private sealed class CwdTable(IReadOnlyList<ProcessCwd>? cwds, params int[] ignoresTerm) : IProcessTable
+    {
+        internal HashSet<int> Dead { get; } = [];
+
+        internal List<(int Pid, int Signal)> Sent { get; } = [];
+
+        internal bool Signal(int pid, int signal)
+        {
+            Sent.Add((pid, signal));
+            if (signal == 9 || !ignoresTerm.Contains(pid))
+            {
+                Dead.Add(pid);
+            }
+
+            return true;
+        }
+
+        public IReadOnlyList<ProcessCwd>? Cwds() => cwds;
+
+        public IReadOnlyList<int>? Ancestors(int pid) => [];
+
+        public bool? HasAncestor(int pid, int candidate) => false;
+
+        public string? StartTime(long pid) => cwds?.Any(p => p.Pid == pid) == true && !Dead.Contains((int)pid) ? "Sun Nov 29 13:00:00 2026" : null;
+
+        public string? Command(int pid) => $"godot --headless {pid}";
+    }
+
+    [Fact]
+    public void ADismissalStopsTheProcessesInTheMembersTmpAndOnlyListsOneInItsWorkTree()
+    {
+        WriteTeam("proj", LiveTeamJson("tmux", TwoPeers));
+        var dir = Directory.CreateDirectory(Path.Combine(_sandbox.AhHome, "t", "aaaa0001")).FullName;
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        var real = RealPathOf(dir);
+        WriteGrants(
+            "enforce",
+            $$$$"""{"proj-implementor":{"work_root":"{{{{Project}}}}","stream":null,"role":"implementor","extra":[],"tmp":{"root":"{{{{dir}}}}","alias":"{{{{dir}}}}","kind":"claude"}}}""");
+        var token = TokenOf(Roster("dismiss", "proj-implementor", "--plan", "--team", "proj").Stdout);
+        // 901 in the tmp, 902 at it and ignoring TERM, 903 at a sibling that shares the prefix, 904 in the work tree
+        var table = new CwdTable(
+            [new(901, Path.Combine(real, "sub")), new(902, real), new(903, real + "-other"), new(904, Path.Combine(RealPathOf(Project), "src"))],
+            902);
+        _callers = new RecordingCallers { ProcessTable = table, Signal = table.Signal };
+
+        var (code, stdout, err) = Roster("dismiss", "proj-implementor", "--close", "--confirm", "--plan-token", token, "--team", "proj");
+
+        Assert.True(code == 0, err);
+        var cleanup = JsonText.Parse(stdout).Member("cleanup")!.Value;
+        var stopped = cleanup.Member("stopped")!.Value.AsArray().Select(s => ((int)s.Member("pid")!.Value.AsNumber(), s.Member("signal")!.Value.AsString())).ToList();
+        Assert.Equal([(901, "TERM"), (902, "KILL")], stopped);
+        Assert.Equal([(901, 15), (902, 15), (902, 9)], table.Sent);
+        var left = Assert.Single(cleanup.Member("left_behind")!.Value.AsArray());
+        Assert.Equal(904, (int)left.Member("pid")!.Value.AsNumber());
+        Assert.Contains("left behind: pid 904", err, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADismissalWhoseProcessListingCannotBeReadStopsNothingAndSaysSo()
+    {
+        WriteTeam("proj", LiveTeamJson("tmux", TwoPeers));
+        var dir = Directory.CreateDirectory(Path.Combine(_sandbox.AhHome, "t", "aaaa0001")).FullName;
+        WriteGrants(
+            "enforce",
+            $$$$"""{"proj-implementor":{"work_root":"{{{{Project}}}}","stream":null,"role":"implementor","extra":[],"tmp":{"root":"{{{{dir}}}}","alias":"{{{{dir}}}}","kind":"claude"}}}""");
+        var token = TokenOf(Roster("dismiss", "proj-implementor", "--plan", "--team", "proj").Stdout);
+        var table = new CwdTable(null);
+        _callers = new RecordingCallers { ProcessTable = table, Signal = table.Signal };
+
+        var (code, stdout, err) = Roster("dismiss", "proj-implementor", "--close", "--confirm", "--plan-token", token, "--team", "proj");
+
+        Assert.True(code == 0, err);
+        Assert.Empty(table.Sent);
+        var cleanup = JsonText.Parse(stdout).Member("cleanup")!.Value;
+        Assert.Equal("removed", cleanup.Member("tmp")!.Value.AsString());
+        Assert.Equal("cwd-unknown", Assert.Single(cleanup.Member("left_behind")!.Value.AsArray()).Member("why")!.Value.AsString());
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void ADismissalWhoseTmpCannotBeRemovedReportsFailedAndExitsAsASuccessDoes()
+    {
+        WriteTeam("proj", LiveTeamJson("tmux", TwoPeers));
+        var dir = Directory.CreateDirectory(Path.Combine(_sandbox.AhHome, "t", "aaaa0001")).FullName;
+        var locked = Directory.CreateDirectory(Path.Combine(dir, "locked")).FullName;
+        File.WriteAllText(Path.Combine(locked, "f"), "x");
+        WriteGrants(
+            "enforce",
+            $$$$"""{"proj-implementor":{"work_root":"{{{{Project}}}}","stream":null,"role":"implementor","extra":[],"tmp":{"root":"{{{{dir}}}}","alias":"{{{{dir}}}}","kind":"claude"}}}""");
+        var token = TokenOf(Roster("dismiss", "proj-implementor", "--plan", "--team", "proj").Stdout);
+        File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var (code, stdout, err) = Roster("dismiss", "proj-implementor", "--close", "--confirm", "--plan-token", token, "--team", "proj");
+
+            Assert.True(code == 0, err);
+            var cleanup = JsonText.Parse(stdout).Member("cleanup")!.Value;
+            Assert.StartsWith("failed ", cleanup.Member("tmp")!.Value.AsString(), StringComparison.Ordinal);
+            Assert.Equal("path", cleanup.Member("left_behind")!.Value.AsArray()[0].Member("kind")!.Value.AsString());
+            Assert.Contains("dismiss: proj-implementor closed; left behind:", err, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
     [Fact]

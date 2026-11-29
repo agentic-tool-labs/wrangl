@@ -451,9 +451,10 @@ internal static class DismissVerb
         summary["untracked"] = true;
         // the row is already gone: a store that cannot answer is a warning, so the caller still stops the member's jobs
         string? releaseWarning;
+        TmpCleanup tmp = TmpCleanup.Absent;
         try
         {
-            releaseWarning = WorkTreeAssignment.Release(c, name);
+            releaseWarning = WorkTreeAssignment.Release(c, name, out tmp);
         }
         catch (Ah.Core.Json.StoreUnavailableException e)
         {
@@ -464,6 +465,18 @@ internal static class DismissVerb
         {
             warnings.Add(releaseWarning);
             summary["warnings"] = TeardownSupport.Strings(warnings);
+        }
+
+        summary["cleanup"] = tmp.Json(name);
+        if (tmp.LeftBehind)
+        {
+            c.Stderr.WriteLine($"dismiss: {name} closed; left behind: {tmp.LeftText(name)}");
+        }
+
+        // housekeeping Amendment 5: a stream member's close may leave its done stream's tree archivable; a non-stream member marks nothing
+        if (MemberPlanning.Text(target.Member("stream")) is { Length: > 0 })
+        {
+            HousekeepingMarks.RaiseStream(c);
         }
 
         if (c.Opts.IsTrue("also-config"))

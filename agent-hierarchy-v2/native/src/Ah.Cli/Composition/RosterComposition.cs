@@ -138,7 +138,7 @@ internal sealed class RosterComposition(ServiceGraph graph, IClock clock, IAhEnv
     private IRosterScratch? _scratch;
 
     /// <summary>The member tmp operations over the real file system, and git's answer on whether a path is ignored.</summary>
-    public IRosterScratch? Scratch => _scratch ??= new GitScratch(PlatformModule.CreateScratch(_files, environment.AhHome), graph.Runner);
+    public IRosterScratch? Scratch => _scratch ??= new GitScratch(PlatformModule.CreateScratch(_files, environment.AhHome), graph.Runner, environment.AhHome);
 
     /// <summary>The hook-error log, for the verbs that leave a row where a hook would.</summary>
     public IHookErrorLog? HookErrors => graph.Io.HookErrors;
@@ -177,14 +177,18 @@ internal sealed class RosterComposition(ServiceGraph graph, IClock clock, IAhEnv
         return new BriefSent(entryId, lines.FirstOrDefault(l => l.StartsWith("delivery:", StringComparison.Ordinal)));
     }
 
-    private sealed class GitScratch(IScratchDirectories inner, IProcessRunner runner) : IRosterScratch
+    private sealed class GitScratch(IScratchDirectories inner, IProcessRunner runner, string ahHome) : IRosterScratch
     {
+        public IReadOnlyList<string>? KnownHierarchyDirs() => Ah.StateDb.StateDbModule.KnownDirsChecked(ahHome);
+
         public string MakeMemberDirectory(string aliasRoot, IReadOnlyList<string> keys) => inner.MakeMemberDirectory(aliasRoot, keys);
 
         public bool RemoveMemberDirectory(string aliasRoot, string path) => inner.RemoveMemberDirectory(aliasRoot, path);
 
-        public ScratchSweepReport SweepMemberDirectories(IReadOnlyCollection<string> paths, DateTimeOffset now, TimeSpan olderThan, bool commit) =>
-            inner.SweepMemberDirectories(paths, now, olderThan, commit);
+        public ScratchSweepReport SweepMemberDirectories(IReadOnlyCollection<string> paths, DateTimeOffset now, TimeSpan olderThan, bool commit, IReadOnlyDictionary<string, string>? keep = null, string pass = "member") =>
+            inner.SweepMemberDirectories(paths, now, olderThan, commit, keep, pass);
+
+        public IReadOnlyList<string> MemberDirectories() => inner.MemberDirectories();
 
         public string? AliasTarget(string link) => inner.AliasTarget(link);
 

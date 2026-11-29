@@ -570,7 +570,7 @@ public static partial class HierarchyModule
     }
 
     /// <summary>The roles whose report at the dispatch's base sha means there is nothing to ship. An allowlist, because a custom role can commit.</summary>
-    private static readonly HashSet<string> NothingToShipRoles = new(StringComparer.Ordinal) { "reviewer", QaRole, "ultra-advisor", "backlog-groomer" };
+    private static readonly HashSet<string> NothingToShipRoles = new(StringComparer.Ordinal) { "reviewer", QaRole, "ultra-advisor", "backlog-groomer", "housekeeper" };
 
     /// <summary>Whether a DONE's <paramref name="reported"/> sha is recorded: at the item's base it proves nothing from any other role, so the ack approves rather than closes.</summary>
     private static bool RecordsSha(PlanItem item, string reported, string? role) =>

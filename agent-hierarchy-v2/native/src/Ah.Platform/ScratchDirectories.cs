@@ -58,12 +58,31 @@ internal sealed class ScratchDirectories(IFileReader files, string ahHome) : ISc
         return true;
     }
 
-    public ScratchSweepReport SweepMemberDirectories(IReadOnlyCollection<string> paths, DateTimeOffset now, TimeSpan olderThan, bool commit)
+    public ScratchSweepReport SweepMemberDirectories(IReadOnlyCollection<string> paths, DateTimeOffset now, TimeSpan olderThan, bool commit, IReadOnlyDictionary<string, string>? keep = null, string pass = "member")
     {
-        var found = paths.Distinct(StringComparer.Ordinal)
-            .Where(p => DirectlyUnderAliasRoot(p) && files.Stat(p, followSymlinks: false) is { Kind: FileKind.Directory } && now - NewestModification(p) > olderThan)
-            .Select(p => new ScratchSweepEntry(p, Size(p)))
-            .ToList();
+        var found = new List<ScratchSweepEntry>();
+        var kept = new List<ScratchSweepEntry>();
+        foreach (var p in paths.Distinct(StringComparer.Ordinal))
+        {
+            if (!DirectlyUnderAliasRoot(p) || files.Stat(p, followSymlinks: false) is not { Kind: FileKind.Directory })
+            {
+                continue;
+            }
+
+            if (keep is not null && keep.TryGetValue(p, out var reason))
+            {
+                kept.Add(new ScratchSweepEntry(p, null, "kept", pass, reason));
+            }
+            else if (now - NewestModification(p) > olderThan)
+            {
+                found.Add(new ScratchSweepEntry(p, Size(p), commit ? "removed" : "would-remove", pass));
+            }
+            else
+            {
+                kept.Add(new ScratchSweepEntry(p, null, "kept", pass, "recent"));
+            }
+        }
+
         if (commit)
         {
             foreach (var entry in found)
@@ -72,7 +91,17 @@ internal sealed class ScratchDirectories(IFileReader files, string ahHome) : ISc
             }
         }
 
-        return new ScratchSweepReport(found, commit);
+        return new ScratchSweepReport(found, commit) { Kept = kept };
+    }
+
+    public IReadOnlyList<string> MemberDirectories()
+    {
+        if (files.Stat(AliasRoot, followSymlinks: false) is not { Kind: FileKind.Directory })
+        {
+            return [];
+        }
+
+        return [.. files.List(AliasRoot).Select(n => Path.Combine(AliasRoot, n)).Where(p => DirectlyUnderAliasRoot(p) && files.Stat(p, followSymlinks: false) is { Kind: FileKind.Directory })];
     }
 
     private bool DirectlyUnderAliasRoot(string path) =>
@@ -198,13 +227,37 @@ internal sealed class ScratchDirectories(IFileReader files, string ahHome) : ISc
             return new ScratchSweepReport(found, false);
         }
 
+        var kept = new List<ScratchSweepEntry>();
+        var action = commit ? "removed" : "would-remove";
+
         bool Idle(string path) => now - NewestModification(path) > olderThan;
+
+        void Keep(string path, string reason) => kept.Add(new ScratchSweepEntry(path, null, "kept", "legacy", reason));
 
         void TakeMember(string? team, string path, string member)
         {
-            if (ownerOf(team, member) != ScratchOwner.Live && Idle(path))
+            switch (ownerOf(team, member))
             {
-                found.Add(new ScratchSweepEntry(path, Size(path)));
+                case ScratchOwner.Live:
+                    Keep(path, "live-owner");
+                    break;
+                case ScratchOwner.Unknown:
+                    Keep(path, "owner-unknown");
+                    break;
+                case ScratchOwner.Unreadable:
+                    Keep(path, "record-unreadable");
+                    break;
+                default:
+                    if (Idle(path))
+                    {
+                        found.Add(new ScratchSweepEntry(path, Size(path), action, "legacy"));
+                    }
+                    else
+                    {
+                        Keep(path, "recent");
+                    }
+
+                    break;
             }
         }
 
@@ -229,9 +282,16 @@ internal sealed class ScratchDirectories(IFileReader files, string ahHome) : ISc
 
         foreach (var (root, team) in roots)
         {
-            foreach (var entry in Dismissed(teamHome, root).Where(d => now - d.At > olderThan && Idle(d.Path)))
+            foreach (var entry in Dismissed(teamHome, root))
             {
-                found.Add(new ScratchSweepEntry(entry.Path, entry.Size));
+                if (now - entry.At > olderThan && Idle(entry.Path))
+                {
+                    found.Add(new ScratchSweepEntry(entry.Path, entry.Size, action, "legacy"));
+                }
+                else
+                {
+                    Keep(entry.Path, "recent");
+                }
             }
 
             if (team is null)
@@ -257,7 +317,7 @@ internal sealed class ScratchDirectories(IFileReader files, string ahHome) : ISc
             }
         }
 
-        return new ScratchSweepReport(found, commit);
+        return new ScratchSweepReport(found, commit) { Kept = kept };
     }
 
     /// <summary>The newest modification time of <paramref name="path"/> or anything below it; links are not followed.</summary>

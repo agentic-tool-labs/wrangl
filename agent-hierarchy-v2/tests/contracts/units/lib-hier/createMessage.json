@@ -781,7 +781,7 @@
       },
       "now": "2026-06-01T12:00:00Z",
       "expectThrows": true,
-      "expectError": "--to must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|sub-orchestrator|deputy-chief, got \"wizard\""
+      "expectError": "--to must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|housekeeper|sub-orchestrator|deputy-chief, got \"wizard\""
     },
     {
       "id": "bad-from",
@@ -801,7 +801,7 @@
       },
       "now": "2026-06-01T12:00:00Z",
       "expectThrows": true,
-      "expectError": "--from must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|sub-orchestrator|deputy-chief, got \"wizard\""
+      "expectError": "--from must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|housekeeper|sub-orchestrator|deputy-chief, got \"wizard\""
     },
     {
       "id": "to-undefined",
@@ -820,7 +820,7 @@
       },
       "now": "2026-06-01T12:00:00Z",
       "expectThrows": true,
-      "expectError": "--to must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|sub-orchestrator|deputy-chief, got undefined"
+      "expectError": "--to must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|housekeeper|sub-orchestrator|deputy-chief, got undefined"
     },
     {
       "id": "slug-uppercase",
@@ -1640,7 +1640,7 @@
       },
       "now": "2026-06-01T12:00:00Z",
       "expectThrows": true,
-      "expectError": "--to must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|sub-orchestrator|deputy-chief|scribe, got \"bogus\""
+      "expectError": "--to must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|housekeeper|sub-orchestrator|deputy-chief|scribe, got \"bogus\""
     },
     {
       "id": "request-from-unknown-role-lists-the-configured-ones",
@@ -1661,7 +1661,7 @@
       },
       "now": "2026-06-01T12:00:00Z",
       "expectThrows": true,
-      "expectError": "--from must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|sub-orchestrator|deputy-chief|scribe, got \"bogus\""
+      "expectError": "--from must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|housekeeper|sub-orchestrator|deputy-chief|scribe, got \"bogus\""
     },
     {
       "id": "request-from-a-custom-role-without-the-config",
@@ -1681,7 +1681,7 @@
       },
       "now": "2026-06-01T12:00:00Z",
       "expectThrows": true,
-      "expectError": "--from must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|sub-orchestrator|deputy-chief, got \"scribe\""
+      "expectError": "--from must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|housekeeper|sub-orchestrator|deputy-chief, got \"scribe\""
     },
     {
       "id": "request-to-is-an-object",
@@ -1706,7 +1706,7 @@
       },
       "now": "2026-06-01T12:00:00Z",
       "expectThrows": true,
-      "expectError": "--to must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|sub-orchestrator|deputy-chief, got {\"a\":1,\"b\":[2]}"
+      "expectError": "--to must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|housekeeper|sub-orchestrator|deputy-chief, got {\"a\":1,\"b\":[2]}"
     },
     {
       "id": "request-from-is-an-array",
@@ -1729,7 +1729,7 @@
       },
       "now": "2026-06-01T12:00:00Z",
       "expectThrows": true,
-      "expectError": "--from must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|sub-orchestrator|deputy-chief, got [\"x\",1]"
+      "expectError": "--from must be one of orchestrator|chief|ultra-advisor|architect|reviewer|implementor|docs-writer|qa|ux-engineer|task-runner|backlog-groomer|housekeeper|sub-orchestrator|deputy-chief, got [\"x\",1]"
     },
     {
       "id": "request-slug-is-a-number",

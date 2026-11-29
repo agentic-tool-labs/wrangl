@@ -258,6 +258,32 @@ internal sealed class DaemonServices
     {
         var g = _graph.Value;
         var scratch = PlatformModule.CreateScratch(g.Io.Files, _environment.AhHome);
+        var swept = 0;
+        foreach (var (home, dir) in SweptHomes(hierarchyDirs, log: true))
+        {
+            swept++;
+            try
+            {
+                // housekeeping Amendment 2: only the first two passes run here; the orphan pass deletes only under `scratch-sweep --commit --orphans`
+                var (report, _) = LaunchModule.SweepScratchHome(scratch, g.Launch.Teardown, g.Roster, g.Io.Files, (op, args) => g.Hierarchy.StateCalls.Grants(op, args), dir, home, g.Io.Clock.UtcNow, commit: true);
+                LogSweep(home, report);
+            }
+            catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                _log($"scratch-sweep {home} failed: {e.Message}");
+            }
+        }
+
+        return swept;
+    }
+
+    /// <summary>
+    /// The team homes <paramref name="hierarchyDirs"/> resolve to, each with the first dir that reached it, without those a daemon whose
+    /// <c>AH_HOME</c> is not the default home leaves to the default home's daemon (logged when <paramref name="log"/>).
+    /// </summary>
+    private List<(string Home, string Dir)> SweptHomes(IEnumerable<string> hierarchyDirs, bool log)
+    {
+        var g = _graph.Value;
         var homes = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var dir in hierarchyDirs)
         {
@@ -271,31 +297,185 @@ internal sealed class DaemonServices
         var cmp = OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         bool InsideRealHome(string home) =>
             Real(home) is not { } real || string.Equals(real, realHome, cmp) || real.StartsWith(realHome + "/", cmp);
-        var swept = 0;
+        var swept = new List<(string, string)>();
         foreach (var (home, dir) in homes)
         {
             if (foreign && InsideRealHome(home))
             {
-                _log($"scratch-sweep {home} skipped: AH_HOME {_environment.AhHome} is not the default home, and this team home is inside the real HOME or has no real path");
+                if (log)
+                {
+                    _log($"scratch-sweep {home} skipped: AH_HOME {_environment.AhHome} is not the default home, and this team home is inside the real HOME or has no real path");
+                }
+
                 continue;
             }
 
-            swept++;
-            try
-            {
-                var report = LaunchModule.SweepScratch(scratch, g.Launch.Teardown, g.Roster, g.Io.Files, (op, args) => g.Hierarchy.StateCalls.Grants(op, args), dir, home, g.Io.Clock.UtcNow, commit: true);
-                if (report.Entries.Count > 0)
-                {
-                    _log($"scratch-sweep {home}: removed {report.Entries.Count} entries, {report.Bytes} bytes");
-                }
-            }
-            catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
-            {
-                _log($"scratch-sweep {home} failed: {e.Message}");
-            }
+            swept.Add((home, dir));
         }
 
         return swept;
+    }
+
+    private readonly Dictionary<string, JsonObject> _housekeeping = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// One <c>housekeeping-plan</c> tick (spec housekeeping P5): for each team home the scratch sweep reaches, plans what its marks, the
+    /// 12 h catch-all, a new ship or low free space call for, and writes <c>&lt;team home&gt;/housekeeping-due.json</c> when it changed.
+    /// Plans only: the work-tree plan is <c>branch-sweep.sh</c> plan mode and the scratch plan is the sweep with <c>commit: false</c>.
+    /// </summary>
+    internal void PlanHousekeeping(IEnumerable<string> hierarchyDirs, IBareHost host, IAlarmEpisodes episodes, (long Free, long Total)? disk)
+    {
+        var g = _graph.Value;
+        var services = new RosterComposition(g, g.Io.Clock, _environment);
+        var now = g.Io.Clock.UtcNow;
+        var low = disk is { } d && HousekeepingPlan.IsLow(d.Free, d.Total);
+        DateTimeOffset? Mtime(string path) => File.Exists(path) ? new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero) : null;
+        DateTimeOffset? Epoch(string path)
+        {
+            try
+            {
+                return File.Exists(path) && long.TryParse(File.ReadAllText(path).Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var s) ? DateTimeOffset.FromUnixTimeSeconds(s) : null;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
+            {
+                return null;
+            }
+        }
+
+        foreach (var (home, dir) in SweptHomes(hierarchyDirs, log: false))
+        {
+            // the home's main checkout, as the mark key is: the first dir that reached the home may be a linked tree
+            var repo = Ah.Commands.CommandsModule.HousekeepingRepo(home);
+            var facts = new HousekeepingFacts(
+                repo,
+                Ah.Commands.CommandsModule.HousekeepingWorktreesMark(g.Io.Files, home),
+                component => Mtime(Ah.Commands.CommandsModule.HousekeepingMarkPath(home, component)),
+                () => host.SweepStamp(repo),
+                () => Epoch(Path.Join(_environment.AhHome, "run", "scratch-sweep-at")),
+                () => LastShipOf(services, g, dir, repo),
+                low,
+                () => WatchModule.PlanWorktreeSweep(host, episodes, () => g.Io.Clock.UtcNow, repo, force: true),
+                () => PlanScratch(services, g, dir, home),
+                () => PlanStreams(services, g, dir));
+            var path = Path.Join(home, HousekeepingPlan.DueFile);
+            try
+            {
+                JsonValue prior = _housekeeping.TryGetValue(home, out var held) ? held : File.Exists(path) && JsonText.TryParse(File.ReadAllBytes(path), out var read) ? read : JsonValue.Null;
+                var next = HousekeepingPlan.Tick(prior, facts, now);
+                _housekeeping[home] = next;
+                var text = JsonText.Stringify(next, 0);
+                if (!File.Exists(path) || File.ReadAllText(path) != text)
+                {
+                    HousekeepingPlan.WriteAtomically(path, text);
+                }
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                _log($"housekeeping-plan {home}: {path} not written: {e.Message}");
+            }
+        }
+    }
+
+    private static DateTimeOffset? LastShipOf(RosterComposition services, ServiceGraph g, string dir, string repo)
+    {
+        DateTimeOffset? newest = null;
+        foreach (var team in g.Roster.ListTeamNames(dir))
+        {
+            try
+            {
+                var (ship, _) = Ah.Commands.CommandsModule.ChecklistAudit(services, dir, repo, team, g.Checklists.Of, g.Checklists.LastShip);
+                // a ship is "<at> <ref>"
+                if (ship?.Split(' ')[0] is { } at && DateTimeOffset.TryParse(at, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var when) && (newest is null || when > newest))
+                {
+                    newest = when;
+                }
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // no ship read: the catch-all still plans
+            }
+        }
+
+        return newest;
+    }
+
+    private static (int Count, long Bytes, string? Error) PlanScratch(RosterComposition services, ServiceGraph g, string dir, string home)
+    {
+        try
+        {
+            if (services.Scratch is not { } scratch)
+            {
+                return (0, 0, "the scratch store is not composed");
+            }
+
+            // all three passes, plan mode: the daemon never runs the orphan pass with commit (housekeeping Amendment 2)
+            var report = LaunchModule.SweepScratch(scratch, g.Launch.Teardown, g.Roster, g.Io.Files, (op, args) => g.Hierarchy.StateCalls.Grants(op, args), dir, home, g.Io.Clock.UtcNow, commit: false, g.Hierarchy.Core.Liveness, scratch.KnownHierarchyDirs());
+            return (report.Entries.Count, report.Bytes, null);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return (0, 0, e.Message);
+        }
+    }
+
+    /// <summary>The done streams of <paramref name="dir"/>'s teams whose recorded work tree still exists and every member of which is gone (dismissed or proven dead).</summary>
+    internal static (IReadOnlyList<string> Streams, string? Error) PlanStreams(RosterComposition services, ServiceGraph g, string dir)
+    {
+        try
+        {
+            var found = new List<string>();
+            var launch = services.Launch!;
+            foreach (var teamName in g.Roster.ListTeamNames(dir))
+            {
+                var team = g.Roster.ReadTeamRecord(dir, teamName);
+                var streams = launch.Streams.StreamsOf(team);
+                foreach (var name in streams.Keys)
+                {
+                    if (streams.Get(name) is not { } record)
+                    {
+                        continue;
+                    }
+
+                    if (record.Member("state") is { IsText: true } state && state.AsString() == "done"
+                        && record.Member("worktree") is { IsText: true } tree && tree.AsString().Length > 0 && g.Io.Files.Exists(tree.AsString())
+                        && launch.Streams.StreamMembers(team, name).All(m => launch.Teardown.MemberLiveness(dir, m, teamName).Get("liveness") is { IsText: true } l && l.AsString() == "proven_dead"))
+                    {
+                        found.Add(name);
+                    }
+                }
+            }
+
+            return (found, null);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return ([], e.Message);
+        }
+    }
+
+    /// <summary>Free and total bytes of the volume holding <paramref name="path"/>; null when it cannot be read.</summary>
+    internal static (long Free, long Total)? FreeSpace(string path)
+    {
+        try
+        {
+            var drive = new DriveInfo(path);
+            return (drive.AvailableFreeSpace, drive.TotalSize);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private void LogSweep(string home, ScratchSweepReport report)
+    {
+        if (report.Entries.Count == 0 && report.Kept.Count == 0)
+        {
+            return;
+        }
+
+        var reasons = string.Join(", ", report.Kept.GroupBy(k => k.Reason, StringComparer.Ordinal).Select(r => $"{r.Key}={r.Count()}"));
+        _log($"scratch-sweep {home}: removed {report.Entries.Count} entries, {report.Bytes} bytes; kept {report.Kept.Count}{(reasons.Length > 0 ? $" ({reasons})" : string.Empty)}");
     }
 
     /// <summary>How often the daemon retires old teams. It acts only while a client is connected, so a short period means a team the client still shows goes soon.</summary>
@@ -362,7 +542,20 @@ internal sealed class DaemonServices
             var g = _graph.Value;
             var services = new RosterComposition(g, g.Io.Clock, _environment);
             var pass = WatchModule.TeamsToRetire(model, g.Io.Clock.UtcNow.ToUnixTimeMilliseconds(), (dir, team) => g.Roster.TeamIsOrphaned(g.Roster.ReadTeamRecord(dir, team)));
-            _ = ApplyRetirePass(pass, (dir, team, lastWorkMs) => Ah.Commands.CommandsModule.TeamRetire(services, dir, team, lastWorkMs), path => File.Exists(path) && g.Roster.ReadTeamFileAt(path).IsNull);
+            _ = ApplyRetirePass(
+                pass,
+                (dir, team, lastWorkMs) =>
+                {
+                    var error = Ah.Commands.CommandsModule.TeamRetire(services, dir, team, lastWorkMs);
+                    if (error is null)
+                    {
+                        // housekeeping Amendment 5: the retired record named its members' tmps, which are now orphans
+                        Ah.Commands.CommandsModule.RaiseHousekeepingMark(g.Roster.TeamHome(dir), Ah.Commands.CommandsModule.HousekeepingScratchMark);
+                    }
+
+                    return error;
+                },
+                path => File.Exists(path) && g.Roster.ReadTeamFileAt(path).IsNull);
         }), cancellation));
         jobs.Meter("team-retire", retireCpu.Take);
 
@@ -571,6 +764,18 @@ internal sealed class DaemonServices
             job => new TickStamps(_graph.Value).Stamp(job),
             _load.Value,
             stallHost.Episodes);
+
+        // housekeeping-plan (spec housekeeping P5): plans and writes each team home's housekeeping-due.json; it never removes anything.
+        // ponytail: one job runs the work-tree plans one after another; a second daemon on another AH_HOME is not serialised with it.
+        var housekeepingCpu = PlatformModule.CreateCpuMeter();
+        jobs.Add("housekeeping-plan", HousekeepingPlan.Period, cancellation => Task.Run(() => housekeepingCpu.Measure(() =>
+        {
+            if (Volatile.Read(ref _hierarchyDirs) is { } dirs)
+            {
+                PlanHousekeeping(dirs(), bareHost, stallHost.Episodes, FreeSpace(_environment.AhHome));
+            }
+        }), cancellation));
+        jobs.Meter("housekeeping-plan", housekeepingCpu.Take);
 
         var backups = Ah.StateDb.StateDbModule.CreateBackups();
         jobs.Add("db-backup", TimeSpan.FromMinutes(10), cancellation =>

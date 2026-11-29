@@ -215,6 +215,7 @@ internal static partial class ConfigRegistry
         ("ux-engineer", "implement", "UX-Engineer", "opus", null, "Web UI work: CSS, markup, visual tokens, layout, interaction and accessibility under web/ (not daemon, data or protocol work)", "opus", "2.5.0", false),
         ("task-runner", "legwork", "Task-Runner", "haiku", "task-gopher", null, null, null, false),
         ("backlog-groomer", "legwork", "Backlog-Groomer", "sonnet", null, "Grooming the project backlog through ah backlog: triage, ranking, dedupe, proven-done items and the groom record", null, "2.5.0", true),
+        ("housekeeper", "legwork", "Housekeeper", "sonnet", null, "Housekeeping when it is due: checks the scratch and work-tree sweep plans against the safeguards, removes only through the sweep verbs, parks what it cannot prove safe", null, "2.5.0", true),
         ("sub-orchestrator", "orchestrate", "Sub-Orchestrator", "sonnet", null, null, "sonnet", "2.5.0", false),
         (DeputyChiefRole, "orchestrate", "Deputy-Chief", "sonnet", null, null, "sonnet", "2.5.0", false),
     ];

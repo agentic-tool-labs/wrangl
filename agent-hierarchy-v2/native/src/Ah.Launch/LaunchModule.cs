@@ -125,8 +125,19 @@ public static class LaunchModule
     public static TimeSpan ScratchRetention => ScratchSweep.Retention;
 
     /// <inheritdoc cref="ScratchSweep.Run"/>
-    public static ScratchSweepReport SweepScratch(IScratchDirectories scratch, ITeardown teardown, Ah.Roster.IRosterCore roster, IFileReader files, Func<string, JsonObject, JsonValue> grants, string dir, string teamHome, DateTimeOffset now, bool commit) =>
-        ScratchSweep.Run(scratch, teardown, roster, files, grants, dir, teamHome, now, commit);
+    public static ScratchSweepReport SweepScratch(IScratchDirectories scratch, ITeardown teardown, Ah.Roster.IRosterCore roster, IFileReader files, Func<string, JsonObject, JsonValue> grants, string dir, string teamHome, DateTimeOffset now, bool commit, Ah.Hierarchy.IMemberLiveness? liveness = null, IReadOnlyList<string>? knownDirs = null, bool commitOrphans = true) =>
+        ScratchSweep.Run(scratch, teardown, roster, files, grants, dir, teamHome, now, commit, liveness, knownDirs, commitOrphans);
+
+    /// <inheritdoc cref="ScratchSweep.Home"/>
+    public static (ScratchSweepReport Report, IReadOnlyList<string>? Named) SweepScratchHome(IScratchDirectories scratch, ITeardown teardown, Ah.Roster.IRosterCore roster, IFileReader files, Func<string, JsonObject, JsonValue> grants, string dir, string teamHome, DateTimeOffset now, bool commit) =>
+        ScratchSweep.Home(scratch, teardown, roster, files, grants, dir, teamHome, now, commit);
+
+    /// <inheritdoc cref="ScratchSweep.Orphans"/>
+    public static ScratchSweepReport SweepOrphanScratch(IScratchDirectories scratch, Ah.Roster.IRosterCore roster, IFileReader files, Ah.Hierarchy.IMemberLiveness? liveness, IReadOnlyCollection<string> named, IReadOnlyList<string>? knownDirs, bool ownersKnown, string teamHome, DateTimeOffset now, bool commit) =>
+        ScratchSweep.Orphans(scratch, roster, files, liveness, named, knownDirs, ownersKnown, teamHome, now, commit);
+
+    /// <inheritdoc cref="ScratchSweep.MemberTmpKeys"/>
+    public static IReadOnlyList<string> MemberTmpKeys(string teamId, string member) => ScratchSweep.MemberTmpKeys(teamId, member);
 
     /// <summary>
     /// The member-row and team-record field holding a Claude member's <c>CLAUDE_CONFIG_DIR</c>: a path sets it, an empty string unsets it,

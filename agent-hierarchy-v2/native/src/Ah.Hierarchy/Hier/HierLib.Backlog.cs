@@ -77,29 +77,60 @@ internal sealed partial class HierLib
     /// The due line for an Orchestrator session's prompt, once per due episode: an episode is keyed by its <c>due_since</c>, recorded as a
     /// <c>backlog-due</c> peer row of the session (as the CLI root line is). Null when no groom is due or the session was already told.
     /// </summary>
-    public string? TakeBacklogDueLine(string dir, JsonValue? sessionId)
+    public string? TakeBacklogDueLine(string dir, JsonValue? sessionId) =>
+        BacklogHealthOf(dir) is { Due: true, DueSinceMs: { } since } health && FirstOfEpisode("backlog-due", sessionId, since)
+            ? HierarchyModule.BacklogDueLine(health.Reason)
+            : null;
+
+    /// <summary>
+    /// The housekeeping due line for an Orchestrator session's prompt, once per episode of <paramref name="dueFile"/>'s <c>due_since</c>
+    /// (a <c>housekeeping-due</c> peer row of the session). Null when the file is missing, unreadable or unparsable, or nothing is due.
+    /// </summary>
+    public string? TakeHousekeepingDueLine(string dueFile, JsonValue? sessionId)
     {
-        if (sessionId is not { IsText: true } sid || sid.AsString().Length == 0 || BacklogHealthOf(dir) is not { Due: true, DueSinceMs: { } since } health)
+        JsonValue due;
+        try
+        {
+            due = _files.Exists(dueFile) ? JsonText.Parse(_files.ReadText(dueFile)) : JsonValue.Null;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             return null;
         }
 
-        var key = since.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var rows = SessionRows(sid, "backlog-due");
-        if (rows.Any(r => r.Member("type") is { IsText: true } t && t.AsString() == "backlog-due" && r.Member("due_since") is { IsText: true } d && d.AsString() == key))
+        return due.Member("due_since") is { Kind: JsonKind.Number } since && HierarchyModule.HousekeepingDueLine(due) is { } line
+            && FirstOfEpisode("housekeeping-due", sessionId, (long)since.AsNumber())
+            ? line
+            : null;
+    }
+
+    /// <summary>
+    /// Whether session <paramref name="sessionId"/> has not yet been told the <paramref name="type"/> episode that began at <paramref name="since"/>;
+    /// true also records it as a peer row of that type, so the next prompt of the same episode is false.
+    /// </summary>
+    private bool FirstOfEpisode(string type, JsonValue? sessionId, long since)
+    {
+        if (sessionId is not { IsText: true } sid || sid.AsString().Length == 0)
         {
-            return null;
+            return false;
+        }
+
+        var key = since.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var rows = SessionRows(sid, type);
+        if (rows.Any(r => r.Member("type") is { IsText: true } t && t.AsString() == type && r.Member("due_since") is { IsText: true } d && d.AsString() == key))
+        {
+            return false;
         }
 
         try
         {
-            AppendPeerRecordRouted(new JsonObject { ["type"] = "backlog-due", ["session_id"] = sid, ["due_since"] = key, ["ts"] = IsoNowString() }, TimeSpan.FromMilliseconds(150));
+            AppendPeerRecordRouted(new JsonObject { ["type"] = type, ["session_id"] = sid, ["due_since"] = key, ["ts"] = IsoNowString() }, TimeSpan.FromMilliseconds(150));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             // the record keeps the line to once per episode; failing to write it only risks saying it again
         }
 
-        return HierarchyModule.BacklogDueLine(health.Reason);
+        return true;
     }
 }

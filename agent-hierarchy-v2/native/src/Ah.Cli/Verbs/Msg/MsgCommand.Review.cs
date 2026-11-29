@@ -92,4 +92,55 @@ internal sealed partial class MsgCommand
         _out.Json(res);
         return 0;
     }
+
+    /// <summary>
+    /// ah2-784: a review-class role's response with a <c>VERDICT</c> line, on a request an implement-class role opened, goes to the Orchestrator of the
+    /// responder's team as one report, as <c>fill --review</c> sends one. A send that fails leaves the filled response as it is.
+    /// </summary>
+    private void VerdictToOrchestrator(string id, string req, string text, JsonValue? responsePath)
+    {
+        var slot = KeyPart(req, 1);
+        var line = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("VERDICT ", StringComparison.Ordinal));
+        if (line is null || slot is null || Ah.Config.ConfigModule.BuiltinRoleClass(slot) != "review" || responsePath is not { IsText: true } path
+            || Hier.Core.ReadMsgFile(req).Member("fm")?.Member("from") is not { IsText: true } opener
+            || Ah.Config.ConfigModule.BuiltinRoleClass(opener.AsString()) != "implement"
+            || Me(write: true).FirstOrDefault(b => BoxRole(b) == slot) is not { } box)
+        {
+            return;
+        }
+
+        var team = box.Address[(box.Address.IndexOf('@', StringComparison.Ordinal) + 1)..];
+        var report = new JsonObject
+        {
+            ["to"] = HierarchyModule.OrchestratorAddress(team),
+            ["from"] = box.Address,
+            ["session_id"] = WritingSession is { } sid ? sid : JsonValue.Null,
+            ["id"] = _graph.Mailbox.NewId(),
+            ["kind"] = "report",
+            ["ref"] = path,
+            ["verdict"] = $"verdict on {id}: {line}",
+        };
+        AddContext(report, _graph.Callers.RequestContext(Where));
+        // the files path, as FillReview: /v1/send drops `verdict`
+        _ = _graph.Sender.Send(report, null, TimeSpan.FromMilliseconds(LockWaitMs));
+    }
+
+    /// <summary>
+    /// ah2-784: the file <c>send --kind report --ref &lt;id&gt;</c> names. From the link receiver that filed <c>fill --review</c> on request
+    /// <paramref name="id"/>, that verdict; otherwise the request's response, as before.
+    /// </summary>
+    private string ReportRef(string id)
+    {
+        if (Hier.Core.ResolveMsgId(id, "request", HierarchyDir, null, null).Key is { } req
+            && LinkReceiverBox(id, req) is { } box && BoxRole(box) is { } role && Hier.Core.ParseMsgFilename(req)?.Slug is { } slug)
+        {
+            var review = Path.Combine(Path.GetDirectoryName(req)!, $"{id}--{role}--{slug}--note.md");
+            if (Hier.Core.MsgExists(review))
+            {
+                return review;
+            }
+        }
+
+        return ResolveHandle(id, "response");
+    }
 }

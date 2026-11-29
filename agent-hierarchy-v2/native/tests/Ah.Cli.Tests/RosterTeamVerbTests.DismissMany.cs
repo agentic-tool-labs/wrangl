@@ -74,6 +74,7 @@ public sealed partial class RosterTeamVerbTests
         var result = JsonText.Parse(stdout);
         Assert.True(result.Member("closed")!.Value.AsBool());
         Assert.Equal(3, result.Member("results")!.Value.AsArray().Count);
+        Assert.All(result.Member("results")!.Value.AsArray(), row => Assert.True(row.Member("cleanup") is { IsMap: true }, row.ToString()));
         Assert.True(_sandbox.TeamExists(TeamPath("proj")));
     }
 

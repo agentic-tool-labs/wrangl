@@ -17,7 +17,7 @@
   },
   "expect": {
     "stdout": "",
-    "stderr": "roster.mjs: --role must be one of ultra-advisor, architect, reviewer, implementor, docs-writer, qa, ux-engineer, task-runner, backlog-groomer, sub-orchestrator, deputy-chief, got undefined\n",
+    "stderr": "roster.mjs: --role must be one of ultra-advisor, architect, reviewer, implementor, docs-writer, qa, ux-engineer, task-runner, backlog-groomer, housekeeper, sub-orchestrator, deputy-chief, got undefined\n",
     "exit": 2,
     "tree_diff": {
       "added": [],

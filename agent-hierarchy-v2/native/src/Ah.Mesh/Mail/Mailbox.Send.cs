@@ -574,7 +574,9 @@ internal sealed partial class Mailbox
         var sender = Js(entry.Get("from"));
         if (kind == "report")
         {
-            return FindReport(dir, Js(entry.Get("ref")), realRef, from => from == sender, Js(entry.Get("ref_sha256")));
+            // ah2-784: a verdict report ah already delivered (fill --review, or a reviewer's filed verdict) is not told again by another sender's forward of it
+            return FindReport(dir, Js(entry.Get("ref")), realRef, from => from == sender, Js(entry.Get("ref_sha256")))
+                ?? FindReport(dir, Js(entry.Get("ref")), realRef, _ => true, Js(entry.Get("ref_sha256")), e => e.Get("verdict") is { IsText: true });
         }
 
         if (kind is not ("note" or "event"))
@@ -604,13 +606,13 @@ internal sealed partial class Mailbox
     /// The <c>report</c> entry of <paramref name="dir"/>, acked or not, whose ref is <paramref name="reference"/> (or the same real path),
     /// whose sender satisfies <paramref name="fromOk"/> and, when <paramref name="digest"/> is given, whose digest equals it.
     /// </summary>
-    internal JsonObject? FindReport(string dir, string reference, string? realRef, Func<string, bool> fromOk, string? digest)
+    internal JsonObject? FindReport(string dir, string reference, string? realRef, Func<string, bool> fromOk, string? digest, Func<JsonObject, bool>? entryOk = null)
     {
         var real = realRef ?? RealPath(reference);
         foreach (var v in ReadEntries(dir).Entries)
         {
             var e = v.AsObject();
-            if (e.Get("kind") is { IsText: true } kind && kind.AsString() == "report"
+            if (e.Get("kind") is { IsText: true } kind && kind.AsString() == "report" && (entryOk is null || entryOk(e))
                 && (digest is null || (e.Get("ref_sha256") is { IsText: true } d && d.AsString() == digest))
                 && e.Get("from") is { IsText: true } from && fromOk(from.AsString())
                 && e.Get("ref") is { IsText: true } stored

@@ -260,6 +260,66 @@ public sealed class DeputyDutyTests
         Assert.Null(_fx.Mailbox.DeputyTally(ChiefSession));
     }
 
+    /// <summary>The chief's box after duty on with one note per text, all created at <paramref name="created"/>; returns the told tally.</summary>
+    private string? TallyOfChiefNotes(string created, params string[] texts)
+    {
+        Team(Self, GonePid);
+        RegisterDeputy(Self);
+        var chief = _fx.Mailbox.BoxDirFor(_teamFile, "chief");
+        Assert.True(_fx.Mailbox.WriteRegistration(new RegistrationWrite(ChiefSession, [new BoxRef("chief@tm", chief)], _teamFile, "claude", Self, PidStart: _fx.OwnStart, Bound: true)));
+        for (var i = 0; i < texts.Length; i++)
+        {
+            Assert.True(_fx.Mailbox.AppendEntry(chief, new JsonObject { ["v"] = 1, ["id"] = $"c-{i}", ["kind"] = "note", ["from"] = Deputy, ["to"] = "chief@tm", ["created"] = created, ["text"] = texts[i], ["route"] = "fallback" }).Ok);
+        }
+
+        return _fx.Mailbox.DeputyTally(ChiefSession);
+    }
+
+    [Fact]
+    public void ABriefNoteIsCountedAsABriefAndNotAsEscalatedOrWaiting() =>
+        Assert.Equal("Deputy on duty (tm): 0 handled, 1 escalated, 1 brief, 1 waiting on you.", TallyOfChiefNotes("2026-03-01T12:00:00+00:00", "BRIEF 1: 2 done, 0 waits, ship no", "QUESTION: x"));
+
+    [Fact]
+    public void TwoBriefNotesArePlural() =>
+        Assert.Equal("Deputy on duty (tm): 0 handled, 0 escalated, 2 briefs, 0 waiting on you.", TallyOfChiefNotes("2026-03-01T12:00:00+00:00", "BRIEF 1: a", "BRIEF 2: b"));
+
+    [Theory]
+    [InlineData("brief 1: lower case")]
+    [InlineData("BRIEFING 1: no space after BRIEF")]
+    [InlineData("BRIEF")]
+    public void NegativeANoteNotStartingExactlyBriefSpaceIsEscalated(string text) =>
+        Assert.Equal("Deputy on duty (tm): 0 handled, 1 escalated, 1 waiting on you.", TallyOfChiefNotes("2026-03-01T12:00:00+00:00", text));
+
+    [Fact]
+    public void NegativeABriefTextOfAnotherKindIsEscalated()
+    {
+        _ = TallyOfChiefNotes("2026-03-01T12:00:00+00:00");
+        var chief = _fx.Mailbox.BoxDirFor(_teamFile, "chief");
+        Assert.True(_fx.Mailbox.AppendEntry(chief, new JsonObject { ["v"] = 1, ["id"] = "k-1", ["kind"] = "brief", ["from"] = Deputy, ["to"] = "chief@tm", ["created"] = "2026-03-01T12:00:00+00:00", ["text"] = "BRIEF 1: a", ["route"] = "fallback" }).Ok);
+
+        Assert.Equal("Deputy on duty (tm): 0 handled, 1 escalated, 1 waiting on you.", _fx.Mailbox.DeputyTally(ChiefSession));
+    }
+
+    [Fact]
+    public void ABriefSentWithNoPollOnTheChiefBoxRoutesFallbackAndIsStillCountedOnce()
+    {
+        _ = TallyOfChiefNotes("2026-03-01T12:00:00+00:00");
+        var hier = Path.GetDirectoryName(Path.GetDirectoryName(_teamFile))!;
+        var brief = Path.Combine(hier, "brief-1.md");
+        File.WriteAllText(brief, "# Brief 1\n");
+
+        var sent = _fx.Mailbox.Send(new JsonObject { ["to"] = "chief@tm", ["from"] = Deputy, ["cwd"] = _project, ["hierarchy_dir"] = hier, ["kind"] = "note", ["text"] = "BRIEF 1: x", ["ref"] = brief });
+
+        Assert.True(sent.Ok);
+        Assert.Equal("fallback", sent.Value!.Get("delivery")?.AsString());
+        Assert.Equal("Deputy on duty (tm): 0 handled, 0 escalated, 1 brief, 0 waiting on you.", _fx.Mailbox.DeputyTally(ChiefSession));
+        Assert.Null(_fx.Mailbox.DeputyTally(ChiefSession));
+    }
+
+    [Fact]
+    public void NegativeABriefCreatedBeforeDutySinceIsNotCounted() =>
+        Assert.Equal("Deputy on duty (tm): 0 handled, 0 escalated, 0 waiting on you.", TallyOfChiefNotes("2026-03-01T11:59:59+00:00", "BRIEF 1: before duty"));
+
     [Fact]
     public void TheDoorbellServesAChiefBoxAndNotAPlainMemberBox()
     {
