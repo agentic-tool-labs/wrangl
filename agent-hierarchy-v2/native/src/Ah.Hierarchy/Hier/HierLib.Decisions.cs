@@ -1629,7 +1629,18 @@ internal sealed partial class HierLib : IHierarchyDecisions
         }
         catch (Exception)
         {
-            return new JsonObject { ["error"] = $"--input must be inside {wanted}, which doesn't exist" };
+            // outside a pipeline run the run directory does not exist: the caller's $TMPDIR is accepted instead (ah2-761)
+            try
+            {
+                // the root itself is never a $TMPDIR: it would admit every file
+                runDir = _environment.GetVariable("TMPDIR") is { Length: > 0 } tmp && tmp[0] == '/' && _files.RealPath(tmp).TrimEnd('/') is { Length: > 0 } tmpDir
+                    ? tmpDir
+                    : throw new DirectoryNotFoundException(wanted);
+            }
+            catch (Exception)
+            {
+                return new JsonObject { ["error"] = $"--input must be inside {wanted}, which doesn't exist" };
+            }
         }
 
         try

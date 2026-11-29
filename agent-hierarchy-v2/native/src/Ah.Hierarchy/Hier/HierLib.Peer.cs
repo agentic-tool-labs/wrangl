@@ -630,8 +630,8 @@ internal sealed partial class HierLib : IHierarchyPeers
     public Func<JsonValue?, bool> ReportAckedFor(JsonValue? sessionId, IReadOnlyCollection<string>? teams = null) =>
         ReportAckedBy(session => sessionId is { IsText: true } sid && sid.AsString() == session, teams);
 
-    public Func<JsonValue?, bool> ReportAckedBy(Func<string, bool> counts, IReadOnlyCollection<string>? teams = null) =>
-        PeerReach(_core.PeerRecordsWhere(new PeerQuery(Types: TypeSet("reopened", "report-acked", "sent"))), MemoizedRealPath()).AckedBy(counts, teams);
+    public Func<JsonValue?, bool> ReportAckedBy(Func<string, bool> counts, IReadOnlyCollection<string>? teams = null, double? sinceMs = null) =>
+        PeerReach(_core.PeerRecordsWhere(new PeerQuery(Types: TypeSet("reopened", "report-acked", "sent"))), MemoizedRealPath()).AckedBy(counts, teams, sinceMs);
 
     public Func<JsonValue?, bool> ReportShownFor(JsonValue? sessionId) => ReportShownFor(sessionId, SessionRows(sessionId, "seen", "surfaced"));
 

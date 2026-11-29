@@ -116,8 +116,43 @@ internal static class StreamReportVerb
                 next["workstream"] = workstream;
                 return TeamFileOutcome.Write(next);
             });
-        c.Out(new JsonObject { ["team"] = name, ["workstream"] = workstream });
+        var output = new JsonObject { ["team"] = name, ["workstream"] = workstream };
+        if (state == "done")
+        {
+            var closed = new JsonArray();
+            closed.AddRange(CloseAutoItems(c).Select(k => (JsonValue)k));
+            output["closed_auto_items"] = closed;
+        }
+
+        c.Out(output);
         return 0;
+    }
+
+    /// <summary>
+    /// ah2-757: the lane is done, so the child team's open items that <c>ah msg new</c> added are closed; an item added by hand is never
+    /// touched. Returns the keys it closed; a refused close is warned about and left open.
+    /// </summary>
+    private static List<string> CloseAutoItems(RosterContext c)
+    {
+        var progress = c.Services.Hierarchy.Progress;
+        var by = HierarchyModule.OrchestratorAddress(c.ProgressTeam);
+        var cause = new Ah.Hierarchy.PlanCause(HierarchyModule.ChecklistCauseVerb, "stream-report", HierarchyModule.ChecklistEventTime(c.Services.Clock.UtcNow));
+        var closed = new List<string>();
+        foreach (var entry in HierarchyModule.ChecklistEntries(progress, c.ProgressPool, c.ProgressTeam)
+                     .Where(e => HierarchyModule.ChecklistIsAuto(e.Item) && e.Item.State is not ("done" or "dropped")))
+        {
+            var key = HierarchyModule.ChecklistKey(entry);
+            var result = progress.RecordChecklist(c.ProgressPool, c.ProgressTeam, entry.Stream, by, [new Ah.Hierarchy.PlanInput(entry.Item.Item, "done") { Cause = cause }], c.Proved().SessionId);
+            if (result.Off || result.Refused is not null)
+            {
+                c.Warn($"stream-report: auto item {key} could not be closed ({result.Refused ?? "progress is off"}); close it: ah roster checklist done {key}");
+                continue;
+            }
+
+            closed.Add(key);
+        }
+
+        return closed;
     }
 
     /// <summary>

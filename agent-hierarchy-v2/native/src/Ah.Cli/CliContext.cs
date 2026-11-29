@@ -15,7 +15,8 @@ internal sealed record CliContext(
     Lazy<Composition.ServiceGraph>? Services = null,
     Func<Composition.DecisionCaller?>? DecisionCaller = null,
     Func<bool>? UiAnswerCaller = null,
-    bool StdoutIsTerminal = false)
+    bool StdoutIsTerminal = false,
+    bool StdinIsTerminal = false)
 {
     /// <summary><paramref name="path"/> with its final link followed, or <paramref name="path"/> itself when it is no link or cannot be read.</summary>
     internal static string RealPath(string path)

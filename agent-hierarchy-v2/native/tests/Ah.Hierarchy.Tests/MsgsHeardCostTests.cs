@@ -33,6 +33,20 @@ public sealed class MsgsHeardCostTests
         return reply.Member("heard")!.Value.AsObject();
     }
 
+    // ah2-757: a report-waiting alarm counts only an ack stamped after the report it is about; a round-1 ack does not cover round 2
+    [Fact]
+    public void AnAckCountsSinceAnInstantOnlyWhenStampedAfterIt()
+    {
+        var rig = HierarchyReadOpsTests.Make();
+        JsonValue[] rows = [JsonValue.FromObject(new JsonObject { ["type"] = "report-acked", ["session_id"] = "s-orch", ["request_id"] = "r1", ["ts"] = Iso(10) })];
+        var reach = rig.Services.Peers.PeerReach(rows, static p => p);
+
+        Assert.True(reach.AckedBy(static s => s == "s-orch")("r1"));
+        Assert.True(reach.AckedBy(static s => s == "s-orch", sinceMs: Ms(5))("r1"));
+        // negative: the report landed again after the ack
+        Assert.False(reach.AckedBy(static s => s == "s-orch", sinceMs: Ms(15))("r1"));
+    }
+
     [Fact]
     public void EachIdIsAnsweredFromItsOwnLatestDispatchAndTheLatestWordOfThatAddresseeToThatSession()
     {

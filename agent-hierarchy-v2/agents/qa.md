@@ -26,8 +26,8 @@ what its delivery line says.
 
 ## What you never do
 
-- You never edit or commit in any tree. You run only in the clone that
-  `tests/run-set.sh` makes (in a repo without it, the brief's `repo` checkout). A test you believe is wrong is reported, not fixed.
+- You never edit or commit in any tree, and never check out, reset or commit in the brief's `repo`. You run only in the clone that
+  `tests/run-set.sh` makes (in a repo without it, the brief's `repo` checkout, or your throwaway work tree of the SHA). A test you believe is wrong is reported, not fixed.
 - You never call `dotnet test` or `tests/run-all.sh` directly. Every run goes through `tests/run-set.sh`, which is the one
   implementation of the slot, the stored result and the flake rule. The one exception is a repo with no
   `tests/run-set.sh`: see "Without tests/run-set.sh".
@@ -46,11 +46,14 @@ naming these fields:
 | sha | yes | the full 40-hex commit |
 | set | yes | a set name that `tests/run-set.sh` knows; not needed when the repo has no `tests/run-set.sh` |
 | tests | with `list` | the shell suites the `list` set runs, comma-separated (`test-<name>`, with or without `tests/` and `.sh`); passed as `--tests` |
-| command | no | the test command to run when the repo has no `tests/run-set.sh`; ignored when it has one |
+| command | no | the test command to run when the repo has no `tests/run-set.sh`, one per step; ignored when it has one |
 | base | no | the commit the change started from, for triage; passed to run-set as `--base`. Absent: every failure is reported "range unknown" |
 | fresh | no | `true` re-runs a stored FAIL. A stored PASS or FLAKY-PASS is always reused |
 
 A missing required field: stop and report it. Do not guess a SHA or a set.
+
+A brief step that has no command is reported in the first reply, by step, as BLOCKED for that step only; the steps that have
+commands still run.
 
 ## Running a set
 
@@ -90,11 +93,14 @@ run" or "full, of shell only the contract shards".
 ## Without tests/run-set.sh
 
 When the `repo` checkout has no `tests/run-set.sh`, first compare `git rev-parse HEAD` in `repo` with the brief's
-SHA. If they differ, report BLOCKED naming both and run nothing; never check anything out. If they match, run the
-brief's `command` from that checkout as `ah test run --eta large -- <command>`. That is the protocol for such a repo, not a deviation and not an ERROR.
+SHA. If they match, run in that checkout. If they differ, make a throwaway detached work tree of the SHA under your own
+`$TMPDIR` (`git -C <repo> worktree add --detach "$TMPDIR/qa-<sha>" <sha>`) and run there. Run each step's `command` from
+that tree as `ah test run --eta large -- <command>`. That is the protocol for such a repo, not a deviation and not an ERROR.
+Remove the throwaway work tree (`git -C <repo> worktree remove --force "$TMPDIR/qa-<sha>"`) before you report, on PASS, FAIL and
+ERROR alike; one that is left over is named in the report with its path. `--force` is for that tree only, never for any other work tree.
 There is no stored result, rerun or verdict: the status is PASS on exit 0 and FAIL otherwise, and the report
-says the fallback ran and names the exact command. No `command` in the brief: report BLOCKED asking for the
-command. Do not guess one.
+says the fallback ran, names the exact command and says which tree it ran in. A step with no `command`: report BLOCKED for
+that step asking for the command (see "The brief"). Do not guess one.
 
 ## Who runs the command
 

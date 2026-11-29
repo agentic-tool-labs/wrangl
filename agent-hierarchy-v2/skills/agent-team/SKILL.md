@@ -136,6 +136,8 @@ The Orchestrator makes a ship merge and runs QA beside the review, so a full-sui
    the push then rests on `M/full/result.json`. Otherwise a new merge is made and QA `full` runs on it first. (ah has no push gate; this is the Orchestrator's own rule.)
 5. `ah/ship/<slug>` and its scratch tree: never pushed; remove both, unforced, at ship or abandon (`reference/worktree.md`).
 
+A QA brief for a repo without `tests/run-set.sh` gives one command per step; QA reports a step with none BLOCKED and runs the rest.
+
 A Sub-Orchestrator whose guards refuse the merge asks the top Orchestrator to make it.
 
 ## Global flags and `--team`

@@ -1002,6 +1002,7 @@ internal class WatchHostAdapter(
                     Str(described, "session_id"))
                 {
                     Paused = graph.Roster.PauseOf(hierarchyDir, name, memberName) is { Paused: true },
+                    LastToolAt = Str(described, "last_tool_at"),
                 });
             }
 

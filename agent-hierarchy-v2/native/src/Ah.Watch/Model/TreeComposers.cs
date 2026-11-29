@@ -263,7 +263,10 @@ internal static class TreeData
         }
 
         // A member registers as <name>@<team>; a record written with the bare name is still its own.
-        string[] wanted = member == TreeIds.Orchestrator ? [TreeIds.ReservedName + "@" + team.Name] : [member + "@" + team.Name, member];
+        // ah2-749: while a deputy is on duty it holds orchestrator@<team>, so the Orchestrator's row stands for the chief's own chief@<team> registration.
+        string[] wanted = member != TreeIds.Orchestrator ? [member + "@" + team.Name, member]
+            : Ah.Roster.RosterModule.DutyOf(team.Value) is null ? [TreeIds.ReservedName + "@" + team.Name]
+            : ["chief@" + team.Name];
         return (LaneParts.Text(registration, "address") is { } own && wanted.Contains(own))
             || (registration.Member("addresses") is { IsArray: true } addresses && AnyTextIn(addresses.AsArray(), wanted));
     }

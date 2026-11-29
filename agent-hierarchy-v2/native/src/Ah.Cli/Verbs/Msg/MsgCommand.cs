@@ -26,6 +26,7 @@ internal sealed partial class MsgCommand
     private readonly TextWriter _stderr;
     private readonly string _cwd;
     private readonly bool _plain;
+    private readonly bool _stdinIsTerminal;
     private readonly Func<Stream> _stdin;
     private readonly Func<DecisionCaller?>? _decisionCaller;
     private readonly Func<bool>? _uiAnswerCaller;
@@ -61,6 +62,7 @@ internal sealed partial class MsgCommand
         _stdin = stdin ?? (context.ReadStdin is { } read ? () => new MemoryStream(read().ToArray()) : Console.OpenStandardInput);
         _cwd = opts.Text("cwd") ?? Directory.GetCurrentDirectory();
         _plain = opts.Has("plain");
+        _stdinIsTerminal = context.StdinIsTerminal;
     }
 
     private IConfigCore Config => _graph.Config;
@@ -290,7 +292,7 @@ internal sealed partial class MsgCommand
     {
         var resolved = Config.ResolveConfig(_cwd, new ResolveOptions(Team: _teamArg));
         return Hier.Messages.ReviewIntentGap(path, resolved) is { IsArray: true } missing && missing.AsArray().Count > 0
-            ? Hier.Messages.ReviewIntentReason(path, missing.AsArray(), "send it")
+            ? $"warning: {Hier.Messages.ReviewIntentReason(path, missing.AsArray(), "send it").AsSpan("ah: ".Length)} The brief was written and can be sent."
             : null;
     }
 
@@ -1774,6 +1776,12 @@ internal sealed partial class MsgCommand
         var dir = HierarchyDir;
         if (sub == "add")
         {
+            // the object is a --json value, an --input file or stdin, never a positional; a terminal stdin would wait forever (ah2-759)
+            if (!_opts.Has("json") && (_opts.Positional.Count > 1 || (!_opts.Has("input") && _stdinIsTerminal)))
+            {
+                throw _out.Fail("usage: " + DecisionAddUsage);
+            }
+
             var anchor = Hier.Decisions.OpenRunAnchor(dir, _teamArg is null ? JsonValue.Null : _teamArg);
             JsonValue input = JsonValue.Null;
             string runId;
@@ -1954,8 +1962,10 @@ internal sealed partial class MsgCommand
         }
 
         throw _out.Fail(
-            "usage: ah msg decision add [--team <name>] [--json '<object>' | --input <path>] (one JSON object from the argument or the file, else stdin) | decision answer <id> --choice <a|b|c|d|other:<text>> [--team <name>] | decision list [--team <name>] [--run <anchor id>] [--item <slug>] [--summary] | decision list --line (--run <anchor id> | --since <instant> [--until <instant>])");
+            $"usage: {DecisionAddUsage} | decision answer <id> --choice <a|b|c|d|other:<text>> [--team <name>] | decision list [--team <name>] [--run <anchor id>] [--item <slug>] [--summary] | decision list --line (--run <anchor id> | --since <instant> [--until <instant>])");
     }
+
+    private const string DecisionAddUsage = "ah msg decision add [--team <name>] [--json '<object>' | --input <path>] (one JSON object from the argument or the file, else stdin)";
 
     /// <summary>The pseudo-run whose log holds a team's operational lines written outside a pipeline run.</summary>
     private string TeamDecisionRun() => $"team-{_teamArg ?? "default"}";

@@ -13,7 +13,7 @@ public sealed class QueueEventsTests
 
     private static double Ms(double minutesAfterT0) => T0.AddMinutes(minutesAfterT0).ToUnixTimeMilliseconds();
 
-    private static ChecklistEntry Item(string id, string state = "next", string role = "implementor", double queuedAt = 0, double? updatedAt = null, string? holder = null, string? todo = null, string[]? refs = null) =>
+    private static ChecklistEntry Item(string id, string state = "next", string? role = "implementor", double queuedAt = 0, double? updatedAt = null, string? holder = null, string? todo = null, string[]? refs = null) =>
         new("_run", new PlanItem(id, id, state, Iso(queuedAt), null, null, [], null, null, null, Role: role, Holder: holder, Todo: todo, Refs: refs, UpdatedAt: Iso(updatedAt ?? queuedAt), StateSince: Iso(queuedAt)));
 
     private static MemberView Member(string name, string role = "implementor", string activity = "idle", double idleAt = 0, bool? live = null, bool dismissed = false) =>
@@ -56,6 +56,18 @@ public sealed class QueueEventsTests
         // negative: A done, so B no longer waits and is told
         var after = Tick(13, Item("a", state: "done"), After(Item("b"), "_run/a"));
         Assert.Equal("_run/b", Assert.Single(after, static e => e.Name == "queue-stall-unstaffed").Data.Str("item"));
+    }
+
+    [Fact]
+    public void ARoleLessRunItemDrawsNoStaffingAlarmButARoleLessItemOfAnotherStreamDoes()
+    {
+        var runNote = Item("friction-1", role: null);
+        var laneNote = runNote with { Stream = "web" };
+
+        Assert.DoesNotContain(Unstaffed(11, [runNote], []), static e => e.Name == "queue-stall-unstaffed");
+        // negative: the same role-less item in another stream, and a run item with a role, are still told
+        Assert.Equal("web/friction-1", Assert.Single(Unstaffed(11, [laneNote], []), static e => e.Name == "queue-stall-unstaffed").Data.Str("item"));
+        Assert.Equal("_run/a", Assert.Single(Unstaffed(11, [Item("a")], []), static e => e.Name == "queue-stall-unstaffed").Data.Str("item"));
     }
 
     [Fact]

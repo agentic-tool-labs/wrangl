@@ -833,6 +833,119 @@ public sealed class MailSingleCarrierTests
         Assert.True(ToldFailed(mail));
     }
 
+    /// <summary>
+    /// ah2-758: a live Orchestrator whose mod is quiet past the remind limit is woken in the pane its registration holds; the wake is
+    /// carried, so the claim is not released and nothing escalates. Negative: a registration with no pane escalates as before.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AQuietOrchestratorIsWokenInItsRegisteredPaneAndNegativeWithNoPaneEscalates(bool pane)
+    {
+        var rig = MailClaimTests.Create();
+        var box = rig.Fx.Mailbox.BoxDirFor(rig.TeamFile, "orchestrator");
+        Assert.True(rig.Fx.Mailbox.WriteRegistration(new RegistrationWrite("o1", [new BoxRef("orchestrator@tm", box)], rig.TeamFile, "claude", Environment.ProcessId, PaneId: pane ? "%7" : null)));
+        var (ladder, mail, panes) = LadderOf(rig);
+        await PollAndPass(rig, ladder, box, TimeSpan.Zero);
+        rig.Send("e1", to: "orchestrator@tm");
+
+        await PassSteadily(rig, ladder, TimeSpan.Zero, TimeSpan.FromMinutes(32));
+
+        Assert.Equal(!pane, Escalated(rig, box));
+        Assert.Equal(!pane, ToldFailed(mail));
+        Assert.Equal(pane, ClaimMachine.StateOf(rig.Claim("e1", box)!) != ClaimStates.Released);
+        Assert.Equal(pane, panes.Payloads.Count > 0 && panes.Payloads.All(p => !p.Contains("e1", StringComparison.Ordinal)));
+    }
+
+    /// <summary>ah2-776: only a live chief moved to chief@T is a handover; a session moved anywhere else, an absent one, or a member box is not.</summary>
+    [Fact]
+    public void AToSessionIsHandedOverOnlyWhenItsLiveChiefNowHoldsChiefOfTheSameTeam()
+    {
+        var rig = MailClaimTests.Create();
+        var entry = JsonValue.FromObject(new JsonObject { ["id"] = "e1", ["to_session"] = "o1" });
+        var mb = rig.Fx.Mailbox;
+        BoxRef Ref(string name) => new($"{name}@tm", mb.BoxDirFor(rig.TeamFile, name));
+
+        Assert.False(mb.ToSessionHandedOver(entry, "orchestrator@tm"));
+        Assert.True(mb.WriteRegistration(new RegistrationWrite("o1", [Ref("orchestrator")], rig.TeamFile, "claude", Environment.ProcessId)));
+        Assert.False(mb.ToSessionHandedOver(entry, "orchestrator@tm"));
+        Assert.True(mb.WriteRegistration(new RegistrationWrite("o1", [Ref("b")], rig.TeamFile, "claude", Environment.ProcessId)));
+        Assert.False(mb.ToSessionHandedOver(entry, "orchestrator@tm"));
+        Assert.True(mb.WriteRegistration(new RegistrationWrite("o1", [Ref("chief")], rig.TeamFile, "claude", Environment.ProcessId)));
+        Assert.True(mb.ToSessionHandedOver(entry, "orchestrator@tm"));
+        Assert.False(mb.ToSessionHandedOver(entry, "b@tm"));
+    }
+
+    private sealed class DeputyLive : Ah.Hierarchy.IMemberLiveness
+    {
+        public Ah.Hierarchy.MemberRegistrationLiveness? ForMember(string memberName, string team) => memberName == "dep" ? new("d1", true, "test") : null;
+
+        public bool PidIdentityLive(int pid, string? recordedStart) => true;
+    }
+
+    /// <summary>
+    /// ah2-776: an entry held by the chief's fresh doorbell heartbeat keeps its hold when a deputy goes on duty (both registrations
+    /// rewritten, as <c>duty on</c> does) and the deputy's mod polls the box only a few minutes later: no release, no delivery-failed.
+    /// Negative: when neither session polls the box any more, it escalates as before.
+    /// </summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("o1", true)]
+    [InlineData(null, false)]
+    [InlineData("o1", false)]
+    public async Task AHeldOrchestratorEntryKeepsItsHoldThroughADutyHandoverAndNegativeWithNoPollerItEscalates(string? toSession, bool deputyPolls)
+    {
+        var rig = MailClaimTests.Create();
+        var box = OrchestratorSession(rig);
+        var chiefBox = rig.Fx.Mailbox.BoxDirFor(rig.TeamFile, "chief");
+        var (ladder, mail, _) = LadderOf(rig);
+        await PollAndPass(rig, ladder, box, TimeSpan.Zero);
+        var request = new JsonObject { ["to"] = "orchestrator@tm", ["from"] = "a@tm", ["id"] = "e1", ["text"] = "hello e1", ["cwd"] = rig.Hierarchy, ["hierarchy_dir"] = rig.Hierarchy, ["session_id"] = "s-a" };
+        if (toSession is not null)
+        {
+            request["to_session"] = toSession;
+        }
+
+        Assert.True(rig.Fx.Mailbox.Send(request).Ok);
+        for (var m = 1; m <= 5; m++)
+        {
+            await PollAndPass(rig, ladder, box, TimeSpan.FromMinutes(m));
+        }
+
+        // duty on: the record names a live deputy, the chief now holds chief@tm, the deputy orchestrator@tm
+        File.WriteAllText(rig.TeamFile, File.ReadAllText(rig.TeamFile).Replace("\"orchestrator\":", "\"duty\":{\"deputy\":\"dep\",\"since\":\"2026-01-01T12:05:00.000Z\"},\"orchestrator\":", StringComparison.Ordinal));
+        rig.Fx.Hierarchy.Core.Liveness = new DeputyLive();
+        Assert.True(rig.Fx.Mailbox.WriteRegistration(new RegistrationWrite("o1", [new BoxRef("chief@tm", chiefBox)], rig.TeamFile, "claude", Environment.ProcessId)));
+        Assert.True(rig.Fx.Mailbox.WriteRegistration(new RegistrationWrite("d1", [new BoxRef("orchestrator@tm", box)], rig.TeamFile, "claude", Environment.ProcessId)));
+        for (var m = 6; m <= 30; m++)
+        {
+            rig.Fx.Clock.UtcNow = Instant + TimeSpan.FromMinutes(m);
+            rig.Fx.Mailbox.WriteHeartbeat(chiefBox, "claude-mod", "o1", 5000);
+            if (deputyPolls && m >= 9)
+            {
+                rig.Fx.Mailbox.WriteHeartbeat(box, "claude-mod", "d1", 5000);
+            }
+
+            await Pass(rig, ladder, TimeSpan.FromMinutes(m));
+            if (m == 8 && deputyPolls)
+            {
+                // the handover gap: neither session has polled the box for three minutes
+                Assert.NotEqual(ClaimStates.Released, ClaimMachine.StateOf(rig.Claim("e1", box)!));
+            }
+        }
+
+        Assert.Equal(!deputyPolls, Escalated(rig, box));
+        Assert.Equal(!deputyPolls, ToldFailed(mail));
+        Assert.Equal(!deputyPolls, ClaimMachine.StateOf(rig.Claim("e1", box)!) == ClaimStates.Released);
+
+        // the session serving the box now is the one that is shown it, at its next prompt
+        var bell = MeshModule.CreateMailDoorbell(rig.Fx.Mailbox, rig.Fx.Core, rig.Fx.Files, rig.Fx.Environment);
+        var now = (Instant + TimeSpan.FromMinutes(30)).ToUnixTimeMilliseconds();
+        Assert.Contains(bell.DigestEntries("d1", now), d => d.Id == "e1");
+        Assert.DoesNotContain(bell.DigestEntries("o1", now), d => d.Id == "e1");
+        Assert.Equal("e1", Assert.Single(rig.Fx.Mailbox.AckIds(box, ["e1"], "digest", "d1").Fresh));
+    }
+
     [Fact]
     public async Task TheHoldEndsOnlyOnceTheHeartbeatIsOlderThanALimit()
     {

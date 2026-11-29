@@ -54,7 +54,8 @@ internal static class DismissNudge
                         var name = Text(m.Member("name"));
                         var session = Text(m.Member("session_id"));
                         var record = session.Length > 0 ? s.Hierarchy.Status.ReadActivityRecord(dir, session) : JsonValue.Null;
-                        if (name.Length > 0 && record.IsMap && Text(record.Member("activity")) == "idle"
+                        // ah2-747: the session's own row (the on-duty deputy's) is never nudged to dismiss itself
+                        if (name.Length > 0 && session != sessionId && record.IsMap && Text(record.Member("activity")) == "idle"
                             && Text(record.Member("state_since")) is { Length: > 0 } since && !skip.Contains($"{name}\0{since}"))
                         {
                             spells[name] = since;

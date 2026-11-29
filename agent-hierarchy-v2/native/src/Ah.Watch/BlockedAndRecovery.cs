@@ -22,6 +22,9 @@ public sealed record MemberView(string Name, JsonObject Row, bool? Live, string?
 {
     /// <summary>Whether the member is paused (b456, <c>roster pause-member</c>): no alarm names it as idle or waiting.</summary>
     public bool Paused { get; init; }
+
+    /// <summary>When the member last used a tool, as its activity record says (<c>last_tool_at</c>), or null.</summary>
+    public string? LastToolAt { get; init; }
 }
 
 /// <summary>A team an Orchestrator session owns: its name (null for the default team), document and described members.</summary>
@@ -325,11 +328,16 @@ internal static partial class BlockedEvents
                 // ah2-74 B1: every tick a blocked hook record holds, the screen is read once (the wake below reuses the read) and decides the
                 // sidebar's marks: a readable Claude screen with no prompt (the b458 case) sets screen_clear_at and removes screen_prompt_at; a
                 // recognised prompt or an unreadable screen does the reverse (ah2-102 E1). The wake's own timing is unchanged.
+                // ah2-751: herdr shows the member working, or it used a tool within WorkingFreshMs: what an unread screen cannot outweigh.
+                // herdr's own "blocked" is evidence of a prompt, so a fresh tool stamp (written just before any prompt) never outweighs it.
+                var busy = herdrStatus != "blocked" && (herdrStatus == "working"
+                    || (m.LastToolAt is { } toolAt && Timestamps.TryParseMs(toolAt, out var toolMs) && now - toolMs <= DispatchClock.WorkingFreshMs));
                 PromptRead? read = null;
                 if (readable && m.Activity == "blocked")
                 {
                     read = promptCore(row, team.Doc);
-                    screenClear.Add((m.SessionId!, read.Screen.Trim().Length > 0 && string.IsNullOrEmpty(read.Recognized)));
+                    var shown = read.Screen.Trim().Length > 0;
+                    screenClear.Add((m.SessionId!, (shown && string.IsNullOrEmpty(read.Recognized)) || (!shown && busy)));
                 }
 
                 if (st.Polls < PollsToWake || st.Woke)
@@ -369,6 +377,14 @@ internal static partial class BlockedEvents
                     }
                 }
 
+                // ah2-74: with no screen to read, the only evidence is the hook record, which a notice that merely mentions
+                // "permission" also writes while the member is running tools. ah2-751: a busy member is not reported on it.
+                var unconfirmed = excerpt.StartsWith("(screen not available)", StringComparison.Ordinal);
+                if (unconfirmed && busy)
+                {
+                    continue;
+                }
+
                 var baseMs = dispatchBaseMs(m.Name);
                 var again = hash is not null && ledger.Any(g =>
                     g.Str("type") == "blocked-wake"
@@ -387,9 +403,6 @@ internal static partial class BlockedEvents
                 var cancel = $"{rosterCommand} answer {Quote(m.Name)} --cancel --screen-hash {hashText} --cwd {Quote(NodePath.Dirname(NodePath.Dirname(dir)))}{teamFlag}";
                 var roleText = role ?? "undefined";
                 var age = DispatchClock.FmtAge(Math.Max(0, (now - st.Since.Value) / 1000));
-                // ah2-74: with no screen to read, the only evidence is the hook record, which a notice that merely mentions
-                // "permission" also writes while the member is running tools. Say so instead of stating it as fact.
-                var unconfirmed = excerpt.StartsWith("(screen not available)", StringComparison.Ordinal);
                 // b79: an unrecognised screen keeps the sidebar's screen-clear mark (working), so the mail hedges too
                 var head = unconfirmed
                     ? $"ah: {roleText} \"{m.Name}\" MAY be blocked at a prompt ({blockedBy}) for {age}. UNCONFIRMED: its screen could not be read, and a member that is only running tools can look like this. Check its pane before telling the user it is blocked."
@@ -411,7 +424,8 @@ internal static partial class BlockedEvents
                     action.Add($"Cancel it (one Esc) only if the user tells you to → {cancel}");
                 }
 
-                if (again && kind == "claude")
+                // ah2-751: a screen never read (an empty one hashes too) proves no second time at the same prompt
+                if (again && kind == "claude" && !unconfirmed)
                 {
                     action.Add($"Second time at the same prompt: SendMessage {m.Name} to stop retrying and report BLOCKED with what it needed.");
                 }

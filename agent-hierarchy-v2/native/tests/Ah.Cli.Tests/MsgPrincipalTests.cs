@@ -531,6 +531,9 @@ public sealed class MsgPrincipalTests : IDisposable
         Assert.True(review == 0, reviewErr);
         Assert.Contains("Missing: goal, acceptance", reviewErr, StringComparison.Ordinal);
         Assert.Contains("Minimal accepted shape", reviewErr, StringComparison.Ordinal);
+        var warning = reviewErr.Split('\n').Single(l => l.Contains("Missing:", StringComparison.Ordinal));
+        Assert.StartsWith("warning: a Reviewer brief needs its intent.", warning, StringComparison.Ordinal);
+        Assert.EndsWith("The brief was written and can be sent.", warning, StringComparison.Ordinal);
         Assert.True(impl == 0, implErr);
         Assert.DoesNotContain("Missing:", implErr, StringComparison.Ordinal);
     }

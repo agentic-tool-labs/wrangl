@@ -167,7 +167,9 @@ internal static partial class CleanClose
             return ($"open request {string.Join(", ", queued)}", entry);
         }
 
-        if (stream.Length > 0 && streamState != "done")
+        // ah2-755: in a lane's child team only the manager closes the stream, so a member is clean once its work is on the lane branch
+        var laneBranch = LaneBranchOf(c, subject.Team);
+        if (stream.Length > 0 && streamState != "done" && laneBranch is null)
         {
             return ($"stream {stream} is not done", entry);
         }
@@ -185,6 +187,11 @@ internal static partial class CleanClose
         if (reading.Dirty)
         {
             return ("work tree is dirty", entry);
+        }
+
+        if (laneBranch is not null)
+        {
+            return (OffLaneBranch(c, tree, laneBranch), entry);
         }
 
         var unshipped = Unshipped(c, tree);
@@ -278,6 +285,25 @@ internal static partial class CleanClose
 
             yield return id.AsString();
         }
+    }
+
+    /// <summary>The branch of the lane whose child team <paramref name="team"/> is, as its manager records it; null for any other team, or a lane with no branch.</summary>
+    private static string? LaneBranchOf(RosterContext c, JsonValue team) =>
+        team.Member("parent") is { IsMap: true } link
+        && MemberPlanning.Text(link.Member("team")) is { } manager && MemberPlanning.Text(link.Member("stream")) is { } ws
+            ? MemberPlanning.Text(SubOrchestratorCarve.ReadTeam(c, manager).Member("streams")?.Member(ws)?.Member("branch")) is { Length: > 0 } branch ? branch : null
+            : null;
+
+    /// <summary>Why the tree's HEAD holds a commit the lane branch cannot reach, or null when it holds none; a git error is not clean.</summary>
+    private static string? OffLaneBranch(RosterContext c, string tree, string laneBranch)
+    {
+        var count = ReleaseGate.Git(c, tree, "rev-list", "--count", "HEAD", "--not", "refs/heads/" + laneBranch);
+        if (!count.Ok || !int.TryParse(count.Stdout.Trim(), out var n))
+        {
+            return $"cannot tell if merged: {count.Detail}";
+        }
+
+        return n == 0 ? null : $"unmerged commits ({n} not on the lane branch {laneBranch})";
     }
 
     /// <summary>

@@ -74,6 +74,57 @@ public sealed partial class TreeLanesTests
         Assert.Null(orchestrator.Member("turn_open"));
     }
 
+    // ah2-749: on duty the Orchestrator's row serves the chief's own (chief@) registration, the deputy's row the deputy's; off duty unchanged.
+    private static string? PaneOf(TreeReader reader, string member)
+    {
+        var (model, _) = SeededWithActivity(reader);
+        using var owner = model;
+        return Summary(model).Member("member_states")!.Value.Member(MemberId(model, member))!.Value.Member("pane_id") is { IsText: true } p ? p.AsString() : null;
+    }
+
+    private static TreeReader ChiefAndDeputy(bool onDuty, bool chiefRegistered = true)
+    {
+        var reader = FiveStates();
+        reader.Teams[TeamPath] = reader.Teams[TeamPath].Replace("\"members\":[", "\"duty\":{\"deputy\":\"" + (onDuty ? "dev" : "nobody") + "\"},\"members\":[", StringComparison.Ordinal);
+        // the deputy holds orchestrator@ and its member box, newer than the chief's registration
+        reader.Registrations["s-dev"] = (Reg("s-dev", "dev@default", 42, "2026-06-01T10:05:00Z").Replace("\"addresses\":[", "\"pane_id\":\"p-deputy\",\"addresses\":[\"orchestrator@default\",", StringComparison.Ordinal), [TeamPath]);
+        reader.Registrations["so"] = chiefRegistered
+            ? (Reg("so", "chief@default", 1, "2026-06-01T10:00:30Z").Replace("\"addresses\":[", "\"pane_id\":\"p-chief\",\"addresses\":[", StringComparison.Ordinal), [TeamPath])
+            : (Reg("so", "stranger@elsewhere", 1, "2026-06-01T10:00:30Z"), []);
+        return reader;
+    }
+
+    [Fact]
+    public void OnDutyTheOrchestratorsRowServesTheChiefsPaneAndTheDeputysRowItsOwn()
+    {
+        Assert.Equal("p-chief", PaneOf(ChiefAndDeputy(onDuty: true), TreeIds.Orchestrator));
+        Assert.Equal("p-deputy", PaneOf(ChiefAndDeputy(onDuty: true), "dev"));
+    }
+
+    [Fact]
+    public void NegativeOffDutyTheOrchestratorsRowServesTheOrchestratorRegistrationAsBefore()
+    {
+        // a stale duty (deputy not a member) is off duty: the newest orchestrator@ registration, here the would-be deputy's, stands
+        Assert.Equal("p-deputy", PaneOf(ChiefAndDeputy(onDuty: false), TreeIds.Orchestrator));
+        Assert.Equal("p-deputy", PaneOf(ChiefAndDeputy(onDuty: false), "dev"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheTeamSliceNamesTheDeputyOnDutyAndServesNoDutyBlockOffDuty(bool onDuty)
+    {
+        var (model, _) = SeededWithActivity(ChiefAndDeputy(onDuty));
+        using var owner = model;
+
+        var duty = Slice(model, TeamSliceId).Member("duty");
+        Assert.Equal(onDuty ? MemberId(model, "dev") : null, duty is { IsMap: true } d ? Text(d, "member") : null);
+    }
+
+    [Fact]
+    public void NegativeOnDutyWithNoChiefRegistrationTheOrchestratorsRowServesNoPane() =>
+        Assert.Null(PaneOf(ChiefAndDeputy(onDuty: true, chiefRegistered: false), TreeIds.Orchestrator));
+
     /// <summary>How long before the composers' clock the processes lane stamped its table reading.</summary>
     private static long LaneBehindByMs;
 

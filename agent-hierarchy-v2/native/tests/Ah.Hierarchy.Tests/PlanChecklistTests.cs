@@ -286,6 +286,23 @@ public sealed class PlanTransitionTests
 
     private static string? Slug(string id) => id is Req or ReviewReq ? "x" : null;
 
+    // ah2-747: the on-duty deputy viewing the checklist sees no line for its own reply; the chief (no member name) still does
+    [Theory]
+    [InlineData("tm-dep", false)]
+    [InlineData(null, true)] // negative: the chief
+    [InlineData("tm-impl", true)] // negative: another member viewing
+    public void AnAnswerLineHeldByTheViewerIsDropped(string? viewer, bool shown)
+    {
+        var board = Board(
+            Row("2026-11-01T10:20:00Z", "a", "assign", ",\"holder\":\"tm-dep\""),
+            Row("2026-11-01T10:30:00Z", "a", "wait-orch", ",\"note\":\"answer tm-dep\""),
+            Row("2026-11-01T10:30:00Z", "a", "todo", ",\"todo\":\"answer tm-dep: report\""));
+
+        var lines = HierarchyModule.ChecklistQueueLines(board, [], DateTimeOffset.Parse("2026-11-01T11:00:00Z", System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds(), viewer);
+
+        Assert.Equal(shown, lines.Any(static l => l.StartsWith("answer tm-dep (report, ", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void TheQueueMayHaveItemsOnlyWhenAnItemIsNext()
     {

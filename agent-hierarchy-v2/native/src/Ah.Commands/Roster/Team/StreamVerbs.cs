@@ -569,7 +569,7 @@ internal static class StreamVerbs
         var wantWorktree = existed ? prior.Member("worktree") is { IsNull: false } : !c.Opts.IsTrue("no-worktree");
         var branch = existed ? MemberPlanning.Text(prior.Member("branch")) ?? string.Empty : branchFlag is { Length: > 0 } bf ? bf : name;
         string? baseSource = baseFlag is { Length: > 0 } ? "--base" : null;
-        if (!team.IsNull && c.Proved().Carve is not null)
+        if (!team.IsNull && c.Proved().Carve is { } carve && !SubOrchestratorCarve.OnDutyDeputy(c, carve))
         {
             baseFlag = CheckLane(c, team, name, branchFlag, baseFlag, !existed || reopened);
             baseSource = "lane";

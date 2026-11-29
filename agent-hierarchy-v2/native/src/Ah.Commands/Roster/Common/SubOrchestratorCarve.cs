@@ -203,7 +203,7 @@ internal static class SubOrchestratorCarve
     /// The carved member is the deputy on duty for the team the command acts on: its own team, whose <c>duty.deputy</c> names it. The
     /// carve itself was proved from this command's process ancestry, so the deputy's row is held by a running process.
     /// </summary>
-    private static bool OnDutyDeputy(RosterContext c, SoCarve carve) =>
+    internal static bool OnDutyDeputy(RosterContext c, SoCarve carve) =>
         carve.Child is null && c.TeamFile == carve.Team && DutyDeputyOf(ReadTeam(c, carve.Team)) == carve.Member;
 
     private static string? DutyDeputyOf(JsonValue team) => MemberPlanning.Text(team.Member("duty")?.Member("deputy"));

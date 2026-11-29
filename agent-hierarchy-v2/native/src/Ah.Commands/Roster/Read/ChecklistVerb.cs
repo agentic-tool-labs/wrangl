@@ -49,7 +49,7 @@ internal static partial class ChecklistVerb
             case "show" when words.Count == 1 && (c.Opts.Text("state") is not null || c.Opts.IsTrue("stale") || c.Opts.Text("since") is not null):
                 return ShowFiltered(c, progress, entries, nowMs);
             case "show" when words.Count == 1:
-                var queue = HierarchyModule.ChecklistQueueLines(entries, StallLines(c, nowMs), nowMs);
+                var queue = HierarchyModule.ChecklistQueueLines(entries, StallLines(c, nowMs), nowMs, c.Env(Ah.Mesh.MeshModule.MemberMarkerEnv));
                 if (!c.Opts.IsTrue("plain"))
                 {
                     c.Out(ShowJson(c, entries, queue));

@@ -227,6 +227,63 @@ public sealed class BlockedEventsAdviceTests
         Assert.Contains("UNCONFIRMED: its screen could not be read", Assert.Single(second.Events).Text, StringComparison.Ordinal);
     }
 
+    // ah2-751: the empty read the demo's three false alarms carried (its hash is SHA-256 of "")
+    private const string EmptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+    private static (List<SessionOutcome> Outcomes, int Reads) UnreadTicks(string? lastToolAt, string? herdrStatus = null)
+    {
+        IReadOnlyList<JsonObject> agents = herdrStatus is null ? [] : [new JsonObject { ["pane_id"] = "t14s", ["agent_status"] = herdrStatus }];
+        var row = new JsonObject { ["name"] = "m1", ["transport_id"] = "t14s", ["herdr_flavour"] = "core" };
+        var team = new OwnedTeam(null, new JsonObject { ["transport"] = JsonValue.Null }, [new MemberView("m1", row, true, "blocked", "permission", "2026-11-17T13:10:00.000Z", "s1") { LastToolAt = lastToolAt }]);
+        // an earlier episode at the same (empty) screen, since cleared: what made the demo's alarm add the "second time" step
+        JsonObject[] gates =
+        [
+            new() { ["type"] = "blocked-wake", ["session_id"] = "sess", ["team"] = JsonValue.Null, ["member"] = "m1", ["screen_hash"] = EmptyHash, ["ts"] = "1970-01-01T00:00:00.500Z" },
+            new() { ["type"] = "blocked-clear", ["session_id"] = "sess", ["team"] = JsonValue.Null, ["member"] = "m1" },
+        ];
+        var episodes = new BlockedEpisodes();
+        var reads = 0;
+        var outcomes = new List<SessionOutcome>();
+        for (var i = 0; i < 2; i++)
+        {
+            outcomes.Add(BlockedEvents.Evaluate(
+                "sess", "/w", 1_000_000, "/w/.claude/ah2", "/r/bin/ah roster", [team], gates, () => agents, (_, _) =>
+                {
+                    reads++;
+                    return new PromptRead(EmptyHash, string.Empty, null);
+                },
+                _ => "claude", (_, _) => null, _ => 0, episodes));
+        }
+
+        return (outcomes, reads);
+    }
+
+    [Fact]
+    public void AnUnreadScreenOfAMemberThatJustUsedAToolRaisesNoAlarmAndMarksItsScreenClear()
+    {
+        var (outcomes, reads) = UnreadTicks("1970-01-01T00:16:00.000Z");  // 40 s before now
+
+        Assert.Equal(2, reads);
+        Assert.All(outcomes, static o => Assert.Empty(o.Events));
+        Assert.All(outcomes, static o => Assert.Equal(("s1", true), Assert.Single(o.ScreenClear!)));
+    }
+
+    // negative: no recent tool use (none, or older than WorkingFreshMs), or herdr itself saying blocked over a fresh tool stamp,
+    // still raises the unconfirmed alarm, without the stop step
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("1970-01-01T00:13:00.000Z", null)]
+    [InlineData("1970-01-01T00:16:00.000Z", "blocked")]
+    public void AnUnreadScreenOfAnIdleMemberStillRaisesTheUnconfirmedAlarmWithoutTheStopStep(string? lastToolAt, string? herdrStatus)
+    {
+        var (outcomes, _) = UnreadTicks(lastToolAt, herdrStatus);
+
+        var text = Assert.Single(outcomes[1].Events).Text;
+        Assert.Contains("UNCONFIRMED: its screen could not be read", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("stop retrying", text, StringComparison.Ordinal);
+        Assert.Equal(("s1", false), Assert.Single(outcomes[1].ScreenClear!));
+    }
+
     [Fact]
     public void AnUnreadableClaudeScreenStillRaisesTheBlockedEventOnTheRecordAlone()
     {

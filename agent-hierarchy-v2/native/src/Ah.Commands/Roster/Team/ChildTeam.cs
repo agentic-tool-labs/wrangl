@@ -3,7 +3,7 @@ using Ah.Core.Json;
 namespace Ah.Commands;
 
 /// <summary>The parent team and stream a <c>create --parent &lt;team&gt; --stream &lt;ws&gt;</c> names, and what the new team takes from them.</summary>
-internal sealed record ChildTeamSpec(string Parent, string Stream, JsonValue StreamRecord, string? ParentTeamId = null);
+internal sealed record ChildTeamSpec(string Parent, string Stream, JsonValue StreamRecord, string? ParentTeamId = null, string? Existing = null);
 
 /// <summary>
 /// <c>create --parent --stream</c>: the team of a sub-orchestrator. The parent team's stream is copied into it, it is born
@@ -47,6 +47,12 @@ internal static class ChildTeam
         if (c.Proved().Carve is not null && roster.FindChildTeam(dir, parent, stream) is { } existing)
         {
             var child = roster.ReadTeamRecord(dir, existing);
+            // ah2-753: the lead's own child team, made at the lane's start, means this step is already done
+            if ((c.TeamArg is null || c.TeamArg == existing) && roster.IsTeamOwnedBy(child, c.Invoker()))
+            {
+                return new ChildTeamSpec(parent, stream, found, MemberPlanning.Text(team.Member("team_id")), existing);
+            }
+
             var fix = roster.TeamIsOrphaned(child) && !(child.Member("members") is { IsArray: true } members && members.AsArray().Count > 0)
                 ? $"; it is orphaned with no members: take it over with `ah roster adopt --team {existing}`"
                 : string.Empty;
