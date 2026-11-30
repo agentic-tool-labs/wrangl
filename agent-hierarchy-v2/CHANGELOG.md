@@ -4,6 +4,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.78] - 2026-11-30
+
+Starting a member in the Herdr terminal app no longer fails on the pane it has just opened.
+
+### Fixed
+
+- **In the Herdr terminal app, `ah roster spawn-one` and `spawn-ad-hoc` no longer fail with "pane is busy" on a pane they have just opened.** The check that the pane runs only its shell was read once, while the shell could still be starting. It is now read again for up to 5 seconds before the launch gives up. A pane that really runs something else is refused as before
+
 ## [2.0.77] - 2026-11-29
 
 The Wrangl pane in Herdr nests the team under a deputy chief on duty, and the tour video on the documentation site is a new 58-second cut with footage of a real run.

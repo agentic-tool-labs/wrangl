@@ -312,6 +312,76 @@ public sealed class ClaudeEnvironmentLaunchTests
         Assert.DoesNotContain(rig.Mux.Calls, c => c.StartsWith("herdr pane run", StringComparison.Ordinal));
     }
 
+    /// <summary>A TUI rig whose pane 1-2 reads busy (vim in the foreground) for its first <paramref name="busyReads"/> process-info reads, then only its shell.</summary>
+    private static ScenarioRig BusyThenShell(int busyReads)
+    {
+        var rig = Rig();
+        rig.Mux.Panes.Add("1-2");
+        rig.Mux.Rects["1-2"] = (100, 0, 100, 50);
+        rig.Mux.Foreground["1-2"] = [(FakeMux.ShellPid, ["-zsh"]), (4321, ["vim"])];
+        var reads = 0;
+        rig.Mux.Override = request =>
+        {
+            if (request.Argv is ["herdr", "pane", "process-info", ..] && ++reads > busyReads)
+            {
+                _ = rig.Mux.Foreground.Remove("1-2");
+            }
+
+            return request.Argv is ["herdr", "pane", "run", ..] ? FakeMux.Out("{}") : null;
+        };
+        return rig;
+    }
+
+    private const string BusyText = "pane 1-2 is busy: something other than its shell runs in it, so the Claude environment line was not typed and nothing was launched";
+
+    [Fact]
+    public void ATuiPaneStillStartingItsShellIsTypedIntoOnceItSettles()
+    {
+        var rig = BusyThenShell(2);
+        var member = Shaped(rig, Odd, "herdr");
+        member["transport_id"] = "1-2";
+
+        _ = rig.Launcher.LaunchMemberCore(member, "herdr", rig.Context);
+
+        Assert.Equal(3, rig.Mux.Calls.Count(c => c.StartsWith("herdr pane process-info", StringComparison.Ordinal)));
+        Assert.Equal([MemberLauncher.PaneShellPoll, MemberLauncher.PaneShellPoll], rig.Sleeper.Sleeps);
+        var export = rig.Mux.Calls.FindIndex(c => c.StartsWith("herdr pane run 1-2 export CLAUDE_CONFIG_DIR", StringComparison.Ordinal));
+        var start = rig.Mux.Calls.FindIndex(c => c.Contains("herdr agent start", StringComparison.Ordinal));
+        Assert.True(export >= 0 && start > export, string.Join(" | ", rig.Mux.Calls));
+    }
+
+    [Fact]
+    public void ATuiPaneThisLaunchOwnsThatStaysBusyFailsAsBusyAndIsClosed()
+    {
+        var rig = BusyThenShell(int.MaxValue);
+        var member = Shaped(rig, Odd, "herdr");
+        member["transport_id"] = "1-2";
+
+        var result = rig.Launcher.LaunchMemberCore(member, "herdr", rig.Context);
+
+        Assert.Equal("pane-busy", result.Get("launch_result")?.Member("reason")?.AsString());
+        Assert.Equal(BusyText, result.Get("launch_result")?.Member("detail")?.AsString());
+        Assert.Equal(BusyText, result.Get("error")?.AsString());
+        Assert.Equal(MemberLauncher.PaneShellWait, rig.Sleeper.Sleeps.Aggregate(TimeSpan.Zero, (a, b) => a + b));
+        Assert.Contains("herdr pane close 1-2", rig.Mux.Calls);
+        Assert.DoesNotContain(rig.Mux.Calls, c => c.StartsWith("herdr pane run", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ATuiPaneTheLaunchWasAnchoredOnThatStaysBusyFailsAsBusyAndIsKept()
+    {
+        var rig = BusyThenShell(int.MaxValue);
+        var member = Shaped(rig, Odd, "herdr");
+
+        var batch = rig.Launcher.LayoutAndLaunch(rig.Cwd, [member], "herdr", "split", rig.Cwd, "spawn-one", rig.Context, new LayoutOptions(Anchor: new PlacementAnchor("1-2", null), DeferRegistration: true));
+
+        Assert.Null(batch.Fail);
+        var result = Assert.Single(batch.Members);
+        Assert.Equal("pane-busy", result.Get("launch_result")?.Member("reason")?.AsString());
+        Assert.Equal(BusyText, result.Get("error")?.AsString());
+        Assert.DoesNotContain(rig.Mux.Calls, c => c.StartsWith("herdr pane close", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void TheCallersOwnPaneIsNeverTypedInto()
     {
