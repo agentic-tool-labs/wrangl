@@ -217,3 +217,27 @@ test("soOnce drops the parent's row for a lane's Sub-Orchestrator and names the 
   const solo = slicesOf(summary("ah2", { "d1/ah2/@orchestrator": live("working"), "d1/ah2/implementor": live("idle") }));
   assert.deepEqual(teamTree(soOnce(sidebarModel(solo, NOW).teams, solo)[0]), teamTree(sidebarModel(solo, NOW).teams[0]));
 });
+
+// ah2-820: on duty the deputy's row follows the chief's and holds what the Graph draws in its band (flow-model.js dutyBand), then the lanes (Amendment 1)
+const dutyTeam = (duty) => new Map([...slicesOf(
+  summary("ah2", { "d1/ah2/@orchestrator": live("idle"), "d1/ah2/ah2-deputy-chief": { ...live("working"), role: "deputy-chief" }, "d1/ah2/@implementor": live("working"), "d1/ah2/@reviewer": live("blocked") }),
+  summary("lane-a", { "d1/lane-a/@orchestrator": live("idle") }, "ah2"),
+), ...(duty ? [["team:d1/ah2", { id: "team:d1/ah2", body: { name: "ah2", duty: { deputy: "ah2-deputy-chief", member: duty } } }]] : [])]);
+const dutyShape = (n) => [n.kind === "lane" ? n.team.name : n.name, n.depth, n.children.map(dutyShape)];
+
+test("on duty the members in no lane nest under the deputy, after the chief; counts, keys and folding hold", () => {
+  const [tm] = sidebarModel(dutyTeam("d1/ah2/ah2-deputy-chief"), NOW).teams;
+  assert.deepEqual(teamTree(tm).map(dutyShape), [
+    ["orchestrator", 0, []],
+    ["ah2-deputy-chief", 0, [["implementor", 1, []], ["reviewer", 1, []], ["lane-a", 1, [["orchestrator", 2, []]]]]],
+  ]);
+  const [off] = sidebarModel(dutyTeam(null), NOW).teams;
+  assert.deepEqual([tm.working, tm.blocked, tm.needsYou], [off.working, off.blocked, off.needsYou]);
+  // folding the deputy hides its members and keeps its row
+  assert.deepEqual(treeRows(teamTree(tm), (n) => n.key !== "d1/ah2/ah2-deputy-chief").map((r) => r.node.name ?? r.node.team.name), ["orchestrator", "ah2-deputy-chief"]);
+});
+
+test("off duty, or a duty naming no member of the team, the tree is as before", () => {
+  const before = [["orchestrator", 0, [["ah2-deputy-chief", 1, []], ["implementor", 1, []], ["reviewer", 1, []], ["lane-a", 1, [["orchestrator", 2, []]]]]]];
+  for (const duty of [null, "d1/ah2/@gone"]) assert.deepEqual(teamTree(sidebarModel(dutyTeam(duty), NOW).teams[0]).map(dutyShape), before);
+});

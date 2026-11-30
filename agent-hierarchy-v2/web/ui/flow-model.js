@@ -22,6 +22,11 @@ export const UNDER_INDENT = 20;
 // ah2-450 G6: a working card with a work title is `work` taller, the title on its own line between the head and the stats.
 export const FLOW = { card: { w: 220, h: 64 }, row: { w: 200, h: 36 }, work: 20, gap: 16, band: 64, lane: 100, top: 90, left: 40 };
 
+// ah2-774: which on-duty band a node is in: 0, the chief's (the chief and its jobs and subagents); 1, the deputy's (the deputy, its own
+// and every other node in no lane); null in a lane's band or off duty. ah2-820: the Wrangl pane's tree (model.js teamTree) nests by it too.
+const ownBand = (n, m) => m && (n.id === m.id || n.after === m.id);
+export const dutyBand = (n, chief, deputy) => (!deputy ? null : ownBand(n, chief) ? 0 : ownBand(n, deputy) || !n.lane ? 1 : null);
+
 // Cards positioned by column: {pos: id -> {x, y, w, h}, labels: [{text, x, y}], box}. Horizontal has the columns left to right; vertical has them
 // top to bottom, in COLUMN_ORDER, a column with no card left out (ah2-373 R6). A column's members keep name order, an orchestrator first;
 // the lead column is centred on the tallest one. With lanes (a node's `lane` is its leader's id) the cards form bands across the columns:
@@ -41,8 +46,7 @@ export function flowLayout(nodes, active, orient, k = 1) {
   const shift = deputy ? 1 : 0;
   const bandOf = new Map([["", shift], ...leaders.map((l, i) => [l.id, i + 1 + shift])]);
   const bands = [[], ...heads.map(() => [])];
-  const ownBand = (n, m) => m && (n.id === m.id || n.after === m.id);
-  byName.forEach((n) => bands[ownBand(n, chief) ? 0 : ownBand(n, deputy) ? 1 : bandOf.get(n.lane || "") ?? shift].push(n));
+  byName.forEach((n) => bands[dutyBand(n, chief, deputy) ?? bandOf.get(n.lane || "") ?? shift].push(n));
   // a full test run in the Test column is a card; any other job or subagent a row (flowExtras)
   const size = (n) => (n.item ? (n.after ? FLOW.row : n.item.kind === "job" && n.column === TEST_COLUMN ? FLOW.card : FLOW.row) : active.has(n.id) ? (drawsWork(n, active, k) ? { w: FLOW.card.w, h: FLOW.card.h + FLOW.work } : FLOW.card) : n.duty ? FLOW.card : FLOW.row);
   const along = (n) => (horizontal ? size(n).h : size(n).w);
