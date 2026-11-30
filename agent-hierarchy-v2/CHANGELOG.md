@@ -4,6 +4,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.77] - 2026-11-29
+
+The Wrangl pane in Herdr nests the team under a deputy chief on duty, and the tour video on the documentation site is a new 58-second cut with footage of a real run.
+
+### Changed
+
+- **While a deputy chief is on duty, the Wrangl pane in Herdr nests the team under the deputy.** Its row follows the chief's and holds the members and the lanes; the chief keeps only its own subagents and jobs. The Graph already showed the deputy's members in the deputy's band. Off duty, the pane is as before.
+- **The tour video on the documentation site's landing page, linked from the README, now shows a real run.** After the roles, one request and the pipeline, it follows a team building a small app in Herdr and the web page: a question answered in Q&A, briefs going out, lanes working in parallel, a review that asks for changes, a deputy chief on duty, and the shipped app. It replaces the mocked views of the 43-second cut.
+
 ## [2.0.76] - 2026-11-29
 
 A housekeeper agent cleans up leftover files, a deputy chief on duty works as the chief does and briefs it in batches, and a review verdict reaches the Orchestrator on its own.

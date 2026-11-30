@@ -6,7 +6,7 @@ import { itemDescId, roleOf } from "./plans-model.js";
 import { paneOf } from "./target-model.js";
 import { askerLabel, goalOf, ownGoal, memberLabel, teamLabel, realNameNote, displayNameOf, sparksOf, reportsBack } from "./select.js";
 import "./intl-shim.js"; // before flow-model.js's graph-world.js, which needs Intl when it loads
-import { activityId, jobsUnder, subagentsUnder, underOf } from "./flow-model.js";
+import { activityId, dutyBand, jobsUnder, subagentsUnder, underOf } from "./flow-model.js";
 
 // State words and glyphs, as the web UI says them (web/ui/select.js STATE_WORD). `tone` is the Herdr theme() token.
 export const STATES = {
@@ -102,14 +102,17 @@ export function teamTree(tm, depth = 0, lane = Boolean(tm.parent)) {
   const extras = (key, d) => (tm.under?.get(key) ?? []).map((x) => ({ kind: x.kind, key: x.key, depth: d, role: x.role ?? "", item: x, alerts: [], children: [] }));
   // `as` (soOnce): a lane's lead row reads as the parent's member name; its tooltip still says Sub-Orchestrator
   const node = (mb, d) => ({ kind: "member", ...mb, depth: d, ...memberLabel(mb.key, mb.name, roleIn(mb, lane, tm.name), lane ? tm.name : null), ...(mb.as ? { label: mb.as } : {}), alerts: tm.alerts.filter((a) => a.member === mb.key), children: extras(mb.key, d + 1) });
-  const under = (d) => [
-    ...tm.members.filter((mb) => mb !== orch).map((mb) => node(mb, d)),
-    ...tm.lanes.map((l) => ({ kind: "lane", key: `lane:${l.id}`, depth: d, team: l, children: teamTree(l, d + 1, true) })),
-  ];
+  // ah2-820: while a deputy is on duty its row follows the chief's, holding the members the Graph draws in its band (flow-model.js dutyBand)
+  const dep = tm.members.find((mb) => mb.key === tm.duty && mb !== orch);
+  const led = (mb) => Boolean(dep) && dutyBand({ id: mb.key }, orch && { id: orch.key }, { id: dep.key }) === 1;
+  const lanes = (d) => tm.lanes.map((l) => ({ kind: "lane", key: `lane:${l.id}`, depth: d, team: l, children: teamTree(l, d + 1, true) }));
+  // ah2-820 Amendment 1: on duty the lanes nest under the deputy too, after its members: the pane's one difference from the Graph, where lanes keep their own bands
+  const deputy = dep ? [{ ...node(dep, depth), children: [...extras(dep.key, depth + 1), ...tm.members.filter((mb) => mb !== dep && led(mb)).map((mb) => node(mb, depth + 1)), ...lanes(depth + 1)] }] : [];
+  const under = (d) => [...tm.members.filter((mb) => mb !== orch && !led(mb)).map((mb) => node(mb, d)), ...(dep ? [] : lanes(d))];
   const stray = extras(`team:${tm.id}`, depth);
-  if (!orch) return [...stray, ...under(depth)];
+  if (!orch) return [...stray, ...deputy, ...under(depth)];
   const root = node(orch, depth);
-  return [...stray, { ...root, children: [...root.children, ...under(depth + 1)] }];
+  return [...stray, { ...root, children: [...root.children, ...under(depth + 1)] }, ...deputy];
 }
 
 // The rows a tree draws, in order, with what the connectors need: a row at depth d > 0 draws d columns, its `rails` (one per level
@@ -211,7 +214,8 @@ export { inert } from "./select.js";
 // ah2-225: the jobs: and subagents: slices of every running team, the tree's one added subscription (Amendment 1).
 export const activitySubs = (slices) => runningTeams(slices).flatMap(({ id }) => [activityId("jobs", id), activityId("subagents", id)]);
 // ah2-239: what the tree's dots read, slices the Graph already polls (graph-model.js graphSubs): the open list, and the topology (reviews).
-export const dotSubs = (slices) => runningTeams(slices).flatMap(({ id }) => [`list:open:team:${id}`, `topology:${id}`]);
+// ah2-820: and the team slice, whose `duty` nests the deputy's members under it (teamTree)
+export const dotSubs = (slices) => runningTeams(slices).flatMap(({ id }) => [`list:open:team:${id}`, `topology:${id}`, `team:${id}`]);
 
 // Running teams of every dir, in list order, with their summary body; closed and ended teams left out.
 function runningTeams(slices) {
@@ -239,7 +243,7 @@ export function sidebarModel(slices, now) {
     const alerts = (b.alerts ?? []).filter((a) => a.audience !== "orchestrator").map((a) => ({ key: `${a.kind}|${a.since ?? a.text ?? a.title}`, kind: a.kind, text: a.text || a.title, age: since(a.since, now), at: Date.parse(a.since ?? "") || 0, member: a.member ?? null }));
     // ah2-53: only the team's own goal; a lane's inherited one is already on its parent's row above
     const own = ownGoal(goalOf(b), b.name ?? t.name);
-    teams.push({ id, dir: t.dir_id, name: b.name ?? t.name, label: teamLabel({ ...b, name: b.name ?? t.name }), real: realNameNote({ ...b, name: b.name ?? t.name }), parent: b.lane?.parent_team ?? null, needsYou: b.waiting_on_you ?? 0, blockers: b.waiting_blockers ?? 0, working: b.working ?? 0, blocked: b.blocked ?? 0, members, alerts, lanes: [], goal: own?.text ?? null, goalFull: own?.full ?? null });
+    teams.push({ id, dir: t.dir_id, name: b.name ?? t.name, label: teamLabel({ ...b, name: b.name ?? t.name }), real: realNameNote({ ...b, name: b.name ?? t.name }), parent: b.lane?.parent_team ?? null, needsYou: b.waiting_on_you ?? 0, blockers: b.waiting_blockers ?? 0, working: b.working ?? 0, blocked: b.blocked ?? 0, members, alerts, lanes: [], duty: body(slices, `team:${id}`)?.duty?.member ?? null, goal: own?.text ?? null, goalFull: own?.full ?? null });
   }
   // ah2-225: every team's jobs and subagents under their owners' keys (one global map: a member's key names its team), a stray one
   // under its team's header key; a run in a lane's slice and its parent's is drawn once, in the lane (flow-model.js subagentsUnder)
