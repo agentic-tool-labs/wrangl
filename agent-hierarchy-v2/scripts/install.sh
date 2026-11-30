@@ -19,6 +19,9 @@
 #                     the script starts nothing: it never restarts a running daemon, whatever its version or the binary's
 #                     change, and never starts a stopped one (for CI and sandboxes). A newer ah client may still replace an
 #                     older daemon, and a client that finds no daemon starts one
+#   --doctor          check every layer of the install against the newest installed plugin, one line each, writing nothing;
+#                     with --apply, repair what it can (`ah doctor [--fix]` runs this). Exit 1 while a layer is still behind
+#   --restart-daemon  with --doctor --apply: also restart a running daemon older than the plugin (interrupts live teams)
 #   --quiet           print nothing but errors
 #   --allow-lifecycle     add allow rules for the Orchestrator's lifecycle commands, every ah command and SendMessage
 #                         (`ah roster permissions rules` lists them) to your Claude Code user settings, without asking;
@@ -88,9 +91,12 @@ FRONTEND_DESIGN_COMMIT=dbd4588f9e1033efb41dad4bef2f7947c8993d44
 FRONTEND_DESIGN_FILES="SKILL.md:d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3 LICENSE.txt:0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
 
 usage() {
-    sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,57p' "$0" | sed 's/^# \{0,1\}//'
 }
 
+doctor=false
+restart_daemon=false
+orig_args=("$@")
 while [ $# -gt 0 ]; do
     case "$1" in
         --apply) apply=true; shift ;;
@@ -108,6 +114,8 @@ while [ $# -gt 0 ]; do
         --no-auto-rebuild) auto_rebuild=false; shift ;;
         --rebuild-only) rebuild_only=true; shift ;;
         --no-daemon-restart) no_daemon_restart=true; shift ;;
+        --doctor) doctor=true; shift ;;
+        --restart-daemon) restart_daemon=true; shift ;;
         --quiet) quiet=true; shift ;;
         --allow-lifecycle) [ "$lifecycle" = remove ] && lifecycle_conflict=true; lifecycle=add; shift ;;
         --no-allow-lifecycle) [ "$lifecycle" = add ] && lifecycle_conflict=true; lifecycle=remove; shift ;;
@@ -132,6 +140,12 @@ if $lifecycle_conflict; then
     echo "error: --allow-lifecycle and --no-allow-lifecycle contradict each other; give one" >&2
     exit 2
 fi
+if $restart_daemon && ! { $doctor && $apply; }; then
+    echo "error: --restart-daemon goes only with --doctor --apply" >&2
+    exit 2
+fi
+# The doctor prints its own rows; the installer steps it shares stay silent.
+$doctor && quiet=true
 
 # The environment legs of the verb's own session refusal (LifecyclePermissions.SessionRefusal); the verb stays authoritative
 # after the build and also reads the process ancestry, which a shell cannot.
@@ -527,6 +541,385 @@ fi
 if [ -z "$contract" ]; then
     say "note: $cutover_json has no contract; building with contract 0"
     contract=0
+fi
+
+# --- Steps shared by the install and the doctor: the stable ah link (step 8b) and the daemon (step 9) ---
+ah_link="$prefix/ah"
+ah_link_want="$plugin_root/bin/ah"
+
+plugin_name_of() {
+    sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1/.claude-plugin/plugin.json" 2>/dev/null | head -1
+}
+
+# Prints "ours" when the link target is a directory of this plugin beside the one being installed (or the one it replaced).
+ah_link_state() {
+    local cur dir parent_new parent_cur name_new name_cur
+    if [ ! -e "$ah_link" ] && [ ! -L "$ah_link" ]; then echo absent; return; fi
+    [ -L "$ah_link" ] || { echo "not a link"; return; }
+    cur=$(readlink "$ah_link")
+    case "$cur" in /*) ;; *) cur="$(dirname "$ah_link")/$cur" ;; esac
+    [ "$(basename "$cur")" = ah ] && [ "$(basename "$(dirname "$cur")")" = bin ] || { echo "it leads to $cur, which is not a plugin's bin/ah"; return; }
+    dir=$(dirname "$(dirname "$cur")")
+    if [ -d "$dir" ]; then
+        dir=$(physical_dir "$dir")
+        [ "$dir" = "$(physical_dir "$plugin_root")" ] && { echo current; return; }
+        name_cur=$(plugin_name_of "$dir")
+        name_new=$(plugin_name_of "$plugin_root")
+        [ -n "$name_cur" ] && [ "$name_cur" = "$name_new" ] || { echo "it leads to $dir, which is not a directory of $name_new"; return; }
+    else
+        # A pruned older version: it is named like a version directory (release, prerelease or dogfood build).
+        printf '%s' "$(basename "$dir")" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+([-+.][0-9A-Za-z.+-]*)?$' ||
+            { echo "it leads to $dir, which is gone and is not named like a version directory of this plugin"; return; }
+    fi
+    parent_new=$(dirname "$(physical_dir "$plugin_root")")
+    parent_cur=$(physical_dir "$(dirname "$dir")") || parent_cur=$(dirname "$dir")
+    [ "$parent_cur" = "$parent_new" ] && echo ours || echo "it leads to $dir, which is not beside $plugin_root"
+}
+
+norm_dir() {
+    local d="$1"
+    while [ "${#d}" -gt 1 ] && [ "${d%/}" != "$d" ]; do d="${d%/}"; done
+    physical_dir "$d" || printf '%s' "$d"
+}
+
+# The link's state as step 8b judges it: "prefix" when --prefix is not the default, else ah_link_state.
+ah_link_step_state() {
+    if [ "$(norm_dir "$prefix")" = "$(norm_dir "${HOME:-}/.local/bin")" ]; then
+        ah_link_state
+    else
+        echo prefix
+    fi
+}
+
+# Step 8b: re-points the link only in the absent and ours states. $1 = ah_link_step_state.
+ah_link_step() {
+    case "$1" in
+        prefix) say "The stable ah path ${HOME:-}/.local/bin/ah is not in use: --prefix is $prefix, so permission rules name $ah_link_want." ;;
+        current) say "$ah_link already leads to $ah_link_want; nothing to do." ;;
+        absent|ours)
+            if $apply; then
+                tmp_link="$ah_link.tmp.$$"
+                if mkdir -p "$prefix" && rm -f "$tmp_link" && ln -s "$ah_link_want" "$tmp_link" && mv -f "$tmp_link" "$ah_link"; then
+                    say "Linked $ah_link -> $ah_link_want"
+                else
+                    rm -f "$tmp_link"
+                    say "Could not link $ah_link; permission rules fall back to $ah_link_want."
+                fi
+            else
+                would "link $ah_link -> $ah_link_want (atomically, through a temporary link and a rename)"
+            fi
+            ;;
+        *) say "Not touching $ah_link: $1; permission rules fall back to $ah_link_want." ;;
+    esac
+}
+
+# Step 9 under --apply: restarts a running daemon older than the plugin, or running a replaced binary, and starts a stopped one
+# unless $1 is no-start (the doctor never starts one).
+daemon_step() {
+    local start=true
+    [ "${1:-}" = no-start ] && start=false
+    status_json=$("$target" status 2>/dev/null || true)
+    running_version=$(printf '%s' "$status_json" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' | head -1)
+    daemon_action=""
+    case "$status_json" in
+        *'"up":true'*)
+            if [ -n "$running_version" ] && [ "$running_version" != "$plugin_version" ]; then
+                if [ "$(ah_version_cmp "$running_version" "$plugin_version")" = -1 ]; then
+                    say "Restarting the daemon ($running_version < $plugin_version)"
+                    daemon_action=restart
+                fi
+            elif $binary_changed; then
+                # the same version can be a different build: a daemon still running the replaced binary is drained and replaced
+                say "Restarting the daemon (the installed binary changed)"
+                daemon_action=restart
+            fi
+            ;;
+        *)
+            if $start; then
+                say "The daemon is not running; starting it"
+                daemon_action=start
+            fi
+            ;;
+    esac
+    if [ -n "$daemon_action" ]; then
+        daemon_err=$(mktemp "${TMPDIR:-/tmp}/ah-daemon-action.XXXXXX") || daemon_err=/dev/null
+        if "$target" "$daemon_action" --plain 2>"$daemon_err"; then
+            after=$("$target" status 2>/dev/null || true)
+        else
+            after=""
+        fi
+        daemon_said=""
+        if [ "$daemon_err" != /dev/null ]; then
+            daemon_said=$(cat "$daemon_err")
+            rm -f "$daemon_err"
+        fi
+        daemon_problem="the daemon did not come up after '$target $daemon_action'; start it with $target start"
+        daemon_refused=false
+        case "$daemon_said" in
+            # the explanation below stands in for the daemon's own error line
+            *drain_refused*) daemon_refused=true; daemon_problem="'$target $daemon_action' was refused (drain_refused), so the old daemon keeps running until the first ah verb from a registered session replaces it" ;;
+            ?*) printf '%s\n' "$daemon_said" >&2 ;;
+        esac
+        case "$after" in
+            refused) ;;
+            *'"up":true'*)
+                say "The daemon is up: pid $(printf '%s' "$after" | sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' | head -1), version $(printf '%s' "$after" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' | head -1)."
+                ;;
+            *)
+                # the background rebuild at SessionStart must not fail the session over a daemon that stayed down; a refused
+                # restart fails no install, since the next ah verb replaces the old daemon
+                if $rebuild_only || $daemon_refused; then
+                    say "warning: $daemon_problem"
+                else
+                    say "error: $daemon_problem"
+                    daemon_failed=true
+                fi
+                ;;
+        esac
+    fi
+}
+
+# The newest installed plugin as the installed binary reports it (`ahd where`, ah2-850): sets newest_root and newest_version,
+# both empty when there is no binary, it cannot answer, it is older than the field, or there is no install record.
+newest_installed() {
+    local where_json=""
+    newest_root=""
+    newest_version=""
+    [ -x "$target" ] || return 0
+    where_json=$("$target" where 2>/dev/null) || return 0
+    newest_root=$(printf '%s' "$where_json" | sed -n 's/.*"newest":{"root":"\([^"]*\)".*/\1/p' | head -1)
+    newest_version=$(printf '%s' "$where_json" | sed -n 's/.*"newest":{"root":"[^"]*","version":"\([^"]*\)".*/\1/p' | head -1)
+}
+
+# --- Doctor (--doctor): every layer against the newest installed plugin, one row each; repairs only with --apply (ah2-850) ---
+if $doctor; then
+    doctor_from="${AH_DOCTOR_FROM:-}"
+    unset AH_DOCTOR_FROM
+    newest_installed
+    # The hand-over: an older root runs the newest root's doctor instead, once (the newest root's run carries AH_DOCTOR_FROM).
+    if [ -z "$doctor_from" ] && [ -n "$newest_root" ] && [ -f "$newest_root/scripts/install.sh" ] \
+        && [ "$(physical_dir "$newest_root")" != "$(physical_dir "$plugin_root")" ] \
+        && [ "$(ah_version_cmp "$plugin_version" "${newest_version:-0}")" = -1 ]; then
+        export AH_DOCTOR_FROM="$plugin_root"
+        exec bash "$newest_root/scripts/install.sh" "${orig_args[@]+"${orig_args[@]}"}"
+    fi
+
+    doctor_behind=false
+    doctor_changed=false
+    doctor_log="$ah_home/logs/rebuild.log"
+    binary_changed=false
+    daemon_failed=false
+    # row <state> <layer> <detail> [fix]: one line, and an indented fix line for a row still behind.
+    row() {
+        printf '%-8s%s: %s\n' "$1" "$2" "$3"
+        [ -n "${4:-}" ] && printf '        fix: %s\n' "$4"
+        case "$1" in
+            behind) doctor_behind=true ;;
+            fixed) doctor_changed=true ;;
+        esac
+        return 0
+    }
+    # The path a file leads to once every link is followed, or the path itself.
+    doctor_real() {
+        local p="$1" l hop
+        for hop in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            [ -L "$p" ] || break
+            l=$(readlink "$p") || break
+            case "$l" in /*) p=$l ;; *) p=$(dirname "$p")/$l ;; esac
+        done
+        printf '%s/%s' "$(physical_dir "$(dirname "$p")" || dirname "$p")" "$(basename "$p")"
+    }
+    # Why ahd is behind the plugin, or nothing: a binary missing, the stamp's contract differing, or its version older.
+    doctor_ahd_problem() {
+        local have_version have_contract
+        have_version=$(stamp_field version)
+        have_contract=$(stamp_raw_field contract | tr -d '"')
+        if [ ! -x "$target" ] || [ ! -x "$ah_home/bin/ahd-tui" ]; then
+            echo "ahd or ahd-tui is missing from $ah_home/bin"
+        elif [ "$have_contract" != "$contract" ]; then
+            echo "built for contract $have_contract, the plugin's is $contract"
+        elif [ "$(ah_version_cmp "$have_version" "$plugin_version")" = -1 ]; then
+            echo "$have_version, older than the plugin's $plugin_version"
+        fi
+    }
+
+    # 1. newest plugin
+    if [ -n "$doctor_from" ]; then
+        row ok "newest plugin" "$plugin_name $plugin_version at $plugin_root (handed over from $doctor_from)"
+    elif [ -z "$newest_root" ]; then
+        row info "newest plugin" "$plugin_name $plugin_version at $plugin_root; could not check for a newer installed version"
+    else
+        row ok "newest plugin" "$plugin_name $plugin_version at $plugin_root"
+    fi
+
+    # 2. install stamp: without one nothing else is checked; the doctor never does a first install.
+    stamp_version=$(stamp_field version)
+    if [ -z "$stamp_version" ]; then
+        row behind "install stamp" "$stamp is missing or unreadable, so ah is not installed here" "/wrangl:hierarchy install, or sh $plugin_root/scripts/install.sh --apply"
+    else
+        row ok "install stamp" "$stamp"
+
+        # 3. ahd, ahd-tui: the --rebuild-only steps, only when behind; that run also re-points the ah link (step 8b).
+        link_before=$(ah_link_step_state)
+        ahd_problem=$(doctor_ahd_problem)
+        if [ -z "$ahd_problem" ]; then
+            row ok ahd "$stamp_version, contract $contract"
+        elif ! $apply; then
+            row behind ahd "$ahd_problem" "ah doctor --fix"
+        else
+            mkdir -p "$ah_home/logs"
+            rebuild_out=$(mktemp "${TMPDIR:-/tmp}/ah-doctor-rebuild.XXXXXX") || rebuild_out=""
+            if [ -n "$rebuild_out" ]; then
+                bash "$script_dir/install.sh" --apply --rebuild-only --no-daemon-restart --prefix "$prefix" </dev/null >"$rebuild_out" 2>&1
+                cat "$rebuild_out" >> "$doctor_log"
+            fi
+            ahd_after=$(doctor_ahd_problem)
+            if [ -z "$ahd_after" ]; then
+                row fixed ahd "rebuilt $stamp_version -> $plugin_version"
+            elif [ -n "$rebuild_out" ] && grep -q '^rebuild already running$' "$rebuild_out"; then
+                row behind ahd "rebuild already running; $ahd_after" "wait for it to finish (log: $doctor_log), then ah doctor --fix"
+            else
+                rebuild_why=""
+                [ -n "$rebuild_out" ] && rebuild_why=$(sed -n 's/^error: //p' "$rebuild_out" | tail -1)
+                case "$rebuild_why" in
+                    *"no .NET 10 SDK found"*) rebuild_fix="sh $plugin_root/scripts/install.sh --apply   (at a terminal: it offers to install the .NET SDK privately; log: $doctor_log)" ;;
+                    *) rebuild_fix="sh $plugin_root/scripts/install.sh --apply   (log: $doctor_log)" ;;
+                esac
+                row behind ahd "${rebuild_why:-the rebuild did not finish}; $ahd_after" "$rebuild_fix"
+            fi
+            [ -n "$rebuild_out" ] && rm -f "$rebuild_out"
+        fi
+
+        # 4. last rebuild: a failure of this version stands while ahd is still behind.
+        last_rebuild=$(stamp_raw_field last_rebuild)
+        last_version=$(printf '%s' "$last_rebuild" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
+        case "$last_rebuild" in
+            *'"state":"failed"'*)
+                if [ "$last_version" != "$plugin_version" ]; then
+                    row ok "last rebuild" "the failed one was for $last_version"
+                elif [ -n "$(doctor_ahd_problem)" ]; then
+                    row behind "last rebuild" "the background rebuild of $plugin_version failed" "see $doctor_log"
+                else
+                    row info "last rebuild" "the background rebuild of $plugin_version failed, but ahd is current"
+                fi
+                ;;
+            *) row ok "last rebuild" "$(printf '%s' "$last_rebuild" | sed -n 's/.*"state":"\([^"]*\)".*/\1/p' | grep . || echo none)" ;;
+        esac
+
+        # 5. ah link: step 8b, which re-points only an absent link or one of ours.
+        link_state=$(ah_link_step_state)
+        case "$link_state" in
+            absent|ours)
+                if $apply; then
+                    ah_link_step "$link_state"
+                    link_state=$(ah_link_step_state)
+                fi
+                ;;
+        esac
+        case "$link_state" in
+            current)
+                case "$link_before" in
+                    absent|ours) row fixed "ah link" "$ah_link -> $ah_link_want" ;;
+                    *) row ok "ah link" "$ah_link -> $ah_link_want" ;;
+                esac
+                ;;
+            prefix) row info "ah link" "--prefix is $prefix, so the stable path ${HOME:-}/.local/bin/ah is not in use" ;;
+            absent|ours) row behind "ah link" "$ah_link does not lead to $ah_link_want" "ah doctor --fix" ;;
+            *) row behind "ah link" "$ah_link: $link_state" "ln -sfn $ah_link_want $ah_link" ;;
+        esac
+
+        # 6. ah on PATH
+        ah_on_path=$(command -v ah 2>/dev/null || true)
+        if [ -z "$ah_on_path" ]; then
+            row behind "ah on PATH" "no ah on PATH" "add $prefix to PATH"
+        elif [ "$ah_on_path" = "$ah_link" ] || [ "$(doctor_real "$ah_on_path")" = "$(doctor_real "$ah_link_want")" ]; then
+            row ok "ah on PATH" "$ah_on_path"
+        else
+            row behind "ah on PATH" "$ah_on_path comes first on PATH, not $ah_link" "put $prefix before $(dirname "$ah_on_path") on PATH, or remove $ah_on_path"
+        fi
+
+        # 7. ahd link: as --rebuild-only, never touched here.
+        ahd_link=$(stamp_field link)
+        if [ -z "$ahd_link" ]; then
+            row info "ahd link" "none recorded in $stamp"
+        elif [ -L "$ahd_link" ] && [ "$(readlink "$ahd_link")" = "$target" ]; then
+            row ok "ahd link" "$ahd_link -> $target"
+        else
+            row behind "ahd link" "$ahd_link does not lead to $target" "sh $plugin_root/scripts/install.sh --apply"
+        fi
+
+        # 8. running daemon: restarted only with --restart-daemon; a stopped one is never started.
+        daemon_status=""
+        [ -x "$target" ] && daemon_status=$("$target" status 2>/dev/null || true)
+        daemon_version=$(printf '%s' "$daemon_status" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' | head -1)
+        case "$daemon_status" in
+            *'"up":true'*)
+                if [ -n "$daemon_version" ] && [ "$(ah_version_cmp "$daemon_version" "$plugin_version")" = -1 ]; then
+                    if $restart_daemon; then
+                        daemon_step no-start
+                        daemon_now=$("$target" status 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' | head -1)
+                        if [ -n "$daemon_now" ] && [ "$(ah_version_cmp "$daemon_now" "$plugin_version")" != -1 ]; then
+                            row fixed "running daemon" "restarted $daemon_version -> $daemon_now"
+                        else
+                            row behind "running daemon" "the running daemon is still ${daemon_now:-$daemon_version}; ${daemon_problem:-the restart did not take}" "ahd restart   (interrupts live teams)"
+                        fi
+                    else
+                        row behind "running daemon" "the running daemon is $daemon_version" "ahd restart   (interrupts live teams; or: ah doctor --fix --restart-daemon)"
+                    fi
+                else
+                    row ok "running daemon" "${daemon_version:-up}"
+                fi
+                ;;
+            *) row ok "running daemon" "not running" ;;
+        esac
+
+        # 9. herdr mod: only one ah installed (a marker), updated by the existing verb from this root after rows 3 and 5.
+        case "${HERDR_APP_HOME:-}" in
+            "") herdr_home="$HOME/.config/herdr-app" ;;
+            /*) herdr_home="$HERDR_APP_HOME" ;;
+            *) herdr_home="" ;;
+        esac
+        herdr_marker="$herdr_home/mods/ah2/.ah2-owned"
+        if [ -z "$herdr_home" ]; then
+            row info "herdr mod" "HERDR_APP_HOME ($HERDR_APP_HOME) is not an absolute path; nothing checked or written"
+        elif [ -f "$herdr_marker" ]; then
+            mod_version=$(head -1 "$herdr_marker")
+            if [ "$(ah_version_cmp "$mod_version" "$plugin_version")" != -1 ]; then
+                row ok "herdr mod" "$mod_version"
+            elif ! $apply; then
+                row behind "herdr mod" "$mod_version, older than the plugin's $plugin_version" "ah doctor --fix"
+            else
+                herdr_rc=0
+                herdr_out=$(AH_HOME="$ah_home" "$target" --plugin-root "$plugin_root" ah herdr install 2>&1) || herdr_rc=$?
+                herdr_kept=$(printf '%s\n' "$herdr_out" | grep -c 'was kept')
+                if [ "$herdr_rc" -eq 0 ]; then
+                    kept_note=""
+                    [ "$herdr_kept" -gt 0 ] && kept_note=" ($herdr_kept edited file(s) kept)"
+                    row fixed "herdr mod" "$mod_version -> $(head -1 "$herdr_marker" 2>/dev/null)$kept_note"
+                    printf '%s\n' "$herdr_out" | grep 'was kept' | sed 's/^/        /'
+                else
+                    row behind "herdr mod" "$(printf '%s\n' "$herdr_out" | grep . | tail -1)" "ah herdr install"
+                fi
+            fi
+        elif [ -d "$herdr_home/mods/ah2" ]; then
+            row info "herdr mod" "$herdr_home/mods/ah2 was not installed by ah; left alone"
+        else
+            row info "herdr mod" "not installed; nothing to do"
+        fi
+    fi
+
+    # 10. live sessions
+    if $doctor_behind || $doctor_changed; then
+        row info "live sessions" "sessions started before the update keep the old plugin until restarted or /reload-plugins"
+    fi
+    $doctor_behind && exit 1
+    exit 0
+fi
+
+# A plain install from a root that is not the newest installed one goes on as asked, and says so (ah2-850).
+newest_installed
+if [ -n "$newest_root" ] && [ "$(ah_version_cmp "$plugin_version" "${newest_version:-0}")" = -1 ]; then
+    say "note: a newer installed version, $plugin_name $newest_version, is at $newest_root; this run installs $plugin_version. To repair from the newest: ah doctor --fix"
 fi
 
 # The auto_rebuild answer is needed for the stamp; a flag pins it, otherwise a terminal is asked.
@@ -1336,68 +1729,9 @@ fi
 
 # --- 8b. The stable ah link ---
 # Agents and permission rules name $prefix/ah, which must lead to this plugin directory. The stamp is already written, so a
-# crash before the re-point leaves the link on the old directory, which the gates refuse.
-ah_link="$prefix/ah"
-ah_link_want="$plugin_root/bin/ah"
-
-plugin_name_of() {
-    sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1/.claude-plugin/plugin.json" 2>/dev/null | head -1
-}
-
-# Prints "ours" when the link target is a directory of this plugin beside the one being installed (or the one it replaced).
-ah_link_state() {
-    local cur dir parent_new parent_cur name_new name_cur
-    if [ ! -e "$ah_link" ] && [ ! -L "$ah_link" ]; then echo absent; return; fi
-    [ -L "$ah_link" ] || { echo "not a link"; return; }
-    cur=$(readlink "$ah_link")
-    case "$cur" in /*) ;; *) cur="$(dirname "$ah_link")/$cur" ;; esac
-    [ "$(basename "$cur")" = ah ] && [ "$(basename "$(dirname "$cur")")" = bin ] || { echo "it leads to $cur, which is not a plugin's bin/ah"; return; }
-    dir=$(dirname "$(dirname "$cur")")
-    if [ -d "$dir" ]; then
-        dir=$(physical_dir "$dir")
-        [ "$dir" = "$(physical_dir "$plugin_root")" ] && { echo current; return; }
-        name_cur=$(plugin_name_of "$dir")
-        name_new=$(plugin_name_of "$plugin_root")
-        [ -n "$name_cur" ] && [ "$name_cur" = "$name_new" ] || { echo "it leads to $dir, which is not a directory of $name_new"; return; }
-    else
-        # A pruned older version: it is named like a version directory (release, prerelease or dogfood build).
-        printf '%s' "$(basename "$dir")" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+([-+.][0-9A-Za-z.+-]*)?$' ||
-            { echo "it leads to $dir, which is gone and is not named like a version directory of this plugin"; return; }
-    fi
-    parent_new=$(dirname "$(physical_dir "$plugin_root")")
-    parent_cur=$(physical_dir "$(dirname "$dir")") || parent_cur=$(dirname "$dir")
-    [ "$parent_cur" = "$parent_new" ] && echo ours || echo "it leads to $dir, which is not beside $plugin_root"
-}
-
-norm_dir() {
-    local d="$1"
-    while [ "${#d}" -gt 1 ] && [ "${d%/}" != "$d" ]; do d="${d%/}"; done
-    physical_dir "$d" || printf '%s' "$d"
-}
-
-if [ "$(norm_dir "$prefix")" = "$(norm_dir "${HOME:-}/.local/bin")" ]; then
-    state=$(ah_link_state)
-else
-    state="prefix"
-fi
-case "$state" in
-    prefix) say "The stable ah path ${HOME:-}/.local/bin/ah is not in use: --prefix is $prefix, so permission rules name $ah_link_want." ;;
-    current) say "$ah_link already leads to $ah_link_want; nothing to do." ;;
-    absent|ours)
-        if $apply; then
-            tmp_link="$ah_link.tmp.$$"
-            if mkdir -p "$prefix" && rm -f "$tmp_link" && ln -s "$ah_link_want" "$tmp_link" && mv -f "$tmp_link" "$ah_link"; then
-                say "Linked $ah_link -> $ah_link_want"
-            else
-                rm -f "$tmp_link"
-                say "Could not link $ah_link; permission rules fall back to $ah_link_want."
-            fi
-        else
-            would "link $ah_link -> $ah_link_want (atomically, through a temporary link and a rename)"
-        fi
-        ;;
-    *) say "Not touching $ah_link: $state; permission rules fall back to $ah_link_want." ;;
-esac
+# crash before the re-point leaves the link on the old directory, which the gates refuse. The step is ah_link_step, shared with
+# the doctor.
+ah_link_step "$(ah_link_step_state)"
 
 # --- 9. Daemon ---
 if $no_daemon_restart; then
@@ -1406,63 +1740,7 @@ if $no_daemon_restart; then
 else
     step "Daemon"
     if $apply; then
-        status_json=$("$target" status 2>/dev/null || true)
-        running_version=$(printf '%s' "$status_json" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' | head -1)
-        daemon_action=""
-        case "$status_json" in
-            *'"up":true'*)
-                if [ -n "$running_version" ] && [ "$running_version" != "$plugin_version" ]; then
-                    if [ "$(ah_version_cmp "$running_version" "$plugin_version")" = -1 ]; then
-                        say "Restarting the daemon ($running_version < $plugin_version)"
-                        daemon_action=restart
-                    fi
-                elif $binary_changed; then
-                    # the same version can be a different build: a daemon still running the replaced binary is drained and replaced
-                    say "Restarting the daemon (the installed binary changed)"
-                    daemon_action=restart
-                fi
-                ;;
-            *)
-                say "The daemon is not running; starting it"
-                daemon_action=start
-                ;;
-        esac
-        if [ -n "$daemon_action" ]; then
-            daemon_err=$(mktemp "${TMPDIR:-/tmp}/ah-daemon-action.XXXXXX") || daemon_err=/dev/null
-            if "$target" "$daemon_action" --plain 2>"$daemon_err"; then
-                after=$("$target" status 2>/dev/null || true)
-            else
-                after=""
-            fi
-            daemon_said=""
-            if [ "$daemon_err" != /dev/null ]; then
-                daemon_said=$(cat "$daemon_err")
-                rm -f "$daemon_err"
-            fi
-            daemon_problem="the daemon did not come up after '$target $daemon_action'; start it with $target start"
-            daemon_refused=false
-            case "$daemon_said" in
-                # the explanation below stands in for the daemon's own error line
-                *drain_refused*) daemon_refused=true; daemon_problem="'$target $daemon_action' was refused (drain_refused), so the old daemon keeps running until the first ah verb from a registered session replaces it" ;;
-                ?*) printf '%s\n' "$daemon_said" >&2 ;;
-            esac
-            case "$after" in
-                refused) ;;
-                *'"up":true'*)
-                    say "The daemon is up: pid $(printf '%s' "$after" | sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' | head -1), version $(printf '%s' "$after" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' | head -1)."
-                    ;;
-                *)
-                    # the background rebuild at SessionStart must not fail the session over a daemon that stayed down; a refused
-                    # restart fails no install, since the next ah verb replaces the old daemon
-                    if $rebuild_only || $daemon_refused; then
-                        say "warning: $daemon_problem"
-                    else
-                        say "error: $daemon_problem"
-                        daemon_failed=true
-                    fi
-                    ;;
-            esac
-        fi
+        daemon_step
     else
         would "restart a running daemon of a lower version with $target restart, or start a stopped one with $target start"
     fi

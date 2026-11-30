@@ -16,6 +16,8 @@ public sealed class HerdrVerbTests : IDisposable
 
     private string _shippedLayout = "{}";
 
+    private string _sourceVersion = "3.1.4";
+
     private string HerdrHome => Path.Combine(_sandbox.Home, "herdr-home");
 
     private string Layout => Path.Combine(HerdrHome, "layouts", "wrangl.json");
@@ -30,6 +32,7 @@ public sealed class HerdrVerbTests : IDisposable
         File.WriteAllText(Path.Combine(source, "mods", "ah2", "lib", "a.js"), "// test placeholder");
         Directory.CreateDirectory(Path.Combine(source, "layouts"));
         File.WriteAllText(Path.Combine(source, "layouts", "wrangl.json"), _shippedLayout);
+        _sandbox.Write("plugin/.claude-plugin/plugin.json", $"{{\"name\":\"wrangl\",\"version\":\"{_sourceVersion}\"}}");
         var variables = new Dictionary<string, string?> { ["HOME"] = _sandbox.Home, ["HERDR_APP_HOME"] = HerdrHome };
         IAhEnvironment env = wrap is null
             ? new FakeEnv(_sandbox.Home, _sandbox.AhHome, variables, new PluginInfo(_sandbox.PluginRoot, "wrangl", "9.9.9", "1"))
@@ -51,12 +54,57 @@ public sealed class HerdrVerbTests : IDisposable
         Assert.True(File.Exists(Path.Combine(HerdrHome, "layouts", "wrangl.json")));
     }
 
+    private void Newest(string version) =>
+        _sandbox.Write("home/.claude/plugins/installed_plugins.json", $"{{\"plugins\":{{\"wrangl@m\":[{{\"installPath\":\"{_sandbox.PluginRoot}\",\"version\":\"{version}\",\"scope\":\"user\"}}]}}}}");
+
+    [Fact]
+    public void BehindTheNewestRecordItInstallsAsBeforeAndSaysSoOnStderr()
+    {
+        _sandbox.Write("plugin/bin/ah-hook", "//\n");
+        Newest("4.0.0");
+
+        var (code, err) = Run("install");
+
+        Assert.Equal(0, code);
+        Assert.Contains("ah is behind the installed plugin (0.0.0-dev < 4.0.0); run ah doctor --fix, which also updates this mod\n", err, StringComparison.Ordinal);
+        Assert.StartsWith("3.1.4\n", File.ReadAllText(Path.Combine(HerdrHome, "mods", "ah2", HerdrVerb.Marker)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ASourceOlderThanTheBinaryIsTheVersionTheLineNames()
+    {
+        _sourceVersion = "0.0.0-alpha";
+        _sandbox.Write("plugin/bin/ah-hook", "//\n");
+        Newest("4.0.0");
+
+        var (code, err) = Run("install");
+
+        Assert.Equal(0, code);
+        Assert.Contains("ah is behind the installed plugin (0.0.0-alpha < 4.0.0);", err, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARecordNoNewerThanTheBinaryAndTheSourceIsNotBehind()
+    {
+        // the nearest input that must not match: a record exists, at the binary's own version, older than the source's 3.1.4
+        _sandbox.Write("plugin/bin/ah-hook", "//\n");
+        Newest("0.0.0-dev");
+
+        var (code, err) = Run("install");
+
+        Assert.Equal(0, code);
+        Assert.DoesNotContain("behind", err, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void InstallCopiesAndMarksThenReinstallUpgradesThenUninstallRemovesBoth()
     {
-        Assert.Equal(0, Run("install").Code);
+        var first = Run("install");
+        Assert.Equal(0, first.Code);
+        Assert.DoesNotContain("behind", first.Err, StringComparison.Ordinal);
         var marker = File.ReadAllText(Path.Combine(HerdrHome, "mods", "ah2", HerdrVerb.Marker));
-        Assert.StartsWith("9.9.9\n", marker, StringComparison.Ordinal);
+        // ah2-850: the source folder's version (3.1.4), not the binary's (the environment's 9.9.9)
+        Assert.StartsWith("3.1.4\n", marker, StringComparison.Ordinal);
         Assert.Contains("mods/ah2/lib/a.js sha256 ", marker, StringComparison.Ordinal);
         Assert.Contains("layouts/wrangl.json sha256 ", marker, StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(HerdrHome, "mods", "ah2", "lib", "a.js")));

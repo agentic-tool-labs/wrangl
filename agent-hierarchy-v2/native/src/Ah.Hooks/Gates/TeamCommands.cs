@@ -13,7 +13,14 @@ namespace Ah.Hooks.Gates;
 /// </summary>
 internal static class TeamCommands
 {
-    internal const string RuleCommand = "ah rules show peer-roster";
+    internal static string RuleCommand(GateContext c) => $"{c.Services.Config.AhCommandPath()} rules show peer-roster --cwd {c.Cwd()}";
+
+    /// <summary>The brief commands, by absolute path (ah2-863): `&lt;ah&gt; msg new` then `&lt;ah&gt; msg send`, each with --cwd.</summary>
+    private static string BriefCommands(GateContext c, string joiner)
+    {
+        var msg = c.Services.Config.CliCommand(CliTool.Msg);
+        return $"`{msg} new … --cwd {c.Cwd()}` {joiner} `{msg} send … --cwd {c.Cwd()}`";
+    }
 
     /// <summary>Amendment 3: the note is written before the call runs, so it says only that it does not hold it.</summary>
     internal const string NoHold = "This note does not hold the call.";
@@ -82,17 +89,17 @@ internal static class TeamCommands
             if (mode is "peers" or "prefer-peers" && ChainRole(c, resolved, agentType) is { } role)
             {
                 text = mode == "peers"
-                    ? $"ah: {role} runs as a peer session here (dispatch: peers), not as a subagent. Start it with `{SpawnCommand(c, resolved, role)}`, then brief it with `ah msg new` and `ah msg send`. {NoHold} Team commands: `{RuleCommand}`."
-                    : $"ah: peer sessions are the default here (dispatch: prefer-peers); a subagent for {role} is your call: state it in one line. The peer: `{SpawnCommand(c, resolved, role)}`. {NoHold} Team commands: `{RuleCommand}`.";
+                    ? $"ah: {role} runs as a peer session here (dispatch: peers), not as a subagent. Start it with `{SpawnCommand(c, resolved, role)}`, then brief it with {BriefCommands(c, "and")}. {NoHold} Team commands: `{RuleCommand(c)}`."
+                    : $"ah: peer sessions are the default here (dispatch: prefer-peers); a subagent for {role} is your call: state it in one line. The peer: `{SpawnCommand(c, resolved, role)}`. {NoHold} Team commands: `{RuleCommand(c)}`.";
             }
         }
         else if (mux)
         {
-            text = $"ah: members are started with `{SpawnCommand(c, resolved, "<role>")}`, not with herdr or tmux commands. {NoHold} Team commands: `{RuleCommand}`.";
+            text = $"ah: members are started with `{SpawnCommand(c, resolved, "<role>")}`, not with herdr or tmux commands. {NoHold} Team commands: `{RuleCommand(c)}`.";
         }
         else
         {
-            text = $"ah: before starting, reshaping or closing members, read the team commands: `{RuleCommand}`. {NoHold}";
+            text = $"ah: before starting, reshaping or closing members, read the team commands: `{RuleCommand(c)}`. {NoHold}";
         }
 
         return text is null ? null : Once(c, text);
@@ -266,7 +273,7 @@ internal static class TeamCommands
         {
             "subagents" => $"To start a subagent for {role} (dispatch: subagents): {agent}.",
             "prefer-subagents" => $"To start a subagent for {role} (dispatch: prefer-subagents, the default): {agent}; a peer for it instead: `{SpawnCommand(c, resolved, role)}`.",
-            _ => $"To start a peer for {role}: `{SpawnCommand(c, resolved, role)}`, once per member; brief each with `ah msg new` then `ah msg send`. Not the Agent tool and not herdr commands.",
+            _ => $"To start a peer for {role}: `{SpawnCommand(c, resolved, role)}`, once per member; brief each with {BriefCommands(c, "then")}. Not the Agent tool and not herdr commands.",
         };
     }
 

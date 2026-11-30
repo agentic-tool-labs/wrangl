@@ -46,10 +46,11 @@ public static class HooksModule
 
     /// <summary>
     /// <c>roster doctor --fix</c> for the <c>ahd-build</c> row: starts the rebuild through <paramref name="host"/> the way SessionStart
-    /// does, overriding its automatic holds. Returns the <c>fix</c> entry, or null when current or not installed.
+    /// does, overriding its automatic holds. Returns the <c>fix</c> entry, or null when current or not installed. The started line
+    /// tells the user to run <paramref name="recheck"/> again.
     /// </summary>
-    public static string? AhdBuildFix(IInstallStampHost host, IAhEnvironment env, IFileReader files, string pluginVersion, DateTimeOffset now) =>
-        InstallStampNotice.Fix(host, env, files, pluginVersion, now);
+    public static string? AhdBuildFix(IInstallStampHost host, IAhEnvironment env, IFileReader files, string pluginVersion, DateTimeOffset now, string recheck = "ah roster doctor") =>
+        InstallStampNotice.Fix(host, env, files, pluginVersion, now, recheck);
 
     /// <summary>The context line SessionStart adds when the herdr desktop mod's marker is older than the plugin (zero or one). Never throws.</summary>
     public static IReadOnlyList<string> HerdrModLines(GateServices services, string pluginVersion) =>

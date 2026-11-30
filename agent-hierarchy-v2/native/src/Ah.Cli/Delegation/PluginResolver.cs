@@ -29,7 +29,7 @@ internal static class PluginResolver
 
         if (FromInstalled(env, pluginName) is { } installed)
         {
-            return new ResolvedPlugin(installed, "installed");
+            return new ResolvedPlugin(installed.Root, "installed");
         }
 
         return stampPluginRoot is not null && HasMarker(stampPluginRoot)
@@ -62,7 +62,22 @@ internal static class PluginResolver
 
     internal static bool HasMarker(string root) => File.Exists(Path.Combine(root, "bin", "ah-hook"));
 
-    private static string? FromInstalled(IAhEnvironment env, string pluginName)
+    /// <summary>
+    /// The newest installed plugin (ah2-850): the install record <see cref="Resolve"/> picks when no option or override is given, with
+    /// its recorded version. Null when there is no record for this plugin.
+    /// </summary>
+    internal static (string Root, string? Version)? Newest(IAhEnvironment env, string pluginName) => FromInstalled(env, pluginName);
+
+    /// <summary>
+    /// True when <paramref name="newestVersion"/> is known and the binary's or the running root's version is older than it. A version
+    /// that is not known is not counted as older.
+    /// </summary>
+    internal static bool Behind(string? newestVersion, string? binaryVersion, string? rootVersion) =>
+        newestVersion is not null
+        && ((binaryVersion is not null && DaemonClientModule.CompareVersions(binaryVersion, newestVersion) < 0)
+            || (rootVersion is not null && DaemonClientModule.CompareVersions(rootVersion, newestVersion) < 0));
+
+    private static (string Root, string? Version)? FromInstalled(IAhEnvironment env, string pluginName)
     {
         string text;
         try
@@ -120,7 +135,7 @@ internal static class PluginResolver
             }
         }
 
-        return best;
+        return best is null ? null : (best, bestVersion);
     }
 
     private static string? Text(JsonElement element, string name) =>

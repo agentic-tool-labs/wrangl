@@ -378,7 +378,7 @@ public sealed class InstallStampNoticeTests
         var before = File.ReadAllText(rig.StampPath);
 
         Assert.Equal(
-            ("warn", "stamp 0.1.0 contract 1, plugin 0.2.0 contract 1; no background rebuild has started yet; the next session start starts one; run /wrangl:hierarchy update or ah roster doctor --fix"),
+            ("warn", "stamp 0.1.0 contract 1, plugin 0.2.0 contract 1; no background rebuild has started yet; the next session start starts one; run ah doctor --fix or ah roster doctor --fix"),
             rig.Doctor());
         Assert.Equal(before, File.ReadAllText(rig.StampPath));
         Assert.Empty(rig.Host.Rebuilds);
@@ -394,7 +394,7 @@ public sealed class InstallStampNoticeTests
 
         Assert.Equal("warn", level);
         Assert.Contains("auto_rebuild is off", detail, StringComparison.Ordinal);
-        Assert.EndsWith("run /wrangl:hierarchy update or ah roster doctor --fix", detail, StringComparison.Ordinal);
+        Assert.EndsWith("run ah doctor --fix or ah roster doctor --fix", detail, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -405,7 +405,7 @@ public sealed class InstallStampNoticeTests
             """{"version":"0.1.0","contract":1,"auto_rebuild":true,"last_rebuild":{"version":"0.2.0","at":"2026-10-11T11:00:00.000Z","state":"failed"}}""");
 
         Assert.Equal(
-            ("warn", $"stamp 0.1.0 contract 1, plugin 0.2.0 contract 1; the background rebuild failed 1h ago; see \"{rig.Home}/logs/rebuild.log\"; run /wrangl:hierarchy update or ah roster doctor --fix"),
+            ("warn", $"stamp 0.1.0 contract 1, plugin 0.2.0 contract 1; the background rebuild failed 1h ago; see \"{rig.Home}/logs/rebuild.log\"; run ah doctor --fix or ah roster doctor --fix"),
             rig.Doctor());
     }
 

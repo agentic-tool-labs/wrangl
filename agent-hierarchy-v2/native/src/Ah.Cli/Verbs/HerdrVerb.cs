@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Ah.Cli.Delegation;
 
 namespace Ah.Cli.Verbs;
 
@@ -79,7 +80,17 @@ internal static partial class HerdrVerb
                 return 0;
             }
 
-            var source = context.Env.Plugin?.Root is { Length: > 0 } root ? Path.Combine(root, "herdr-desktop") : null;
+            var sourceRoot = context.Env.Plugin?.Root is { Length: > 0 } root ? root : null;
+            var source = sourceRoot is null ? null : Path.Combine(sourceRoot, "herdr-desktop");
+            // ah2-850: the marker names the version of the folder the files come from, not the binary's.
+            var sourceVersion = sourceRoot is null ? null : WhereVerb.ReadField(Path.Combine(sourceRoot, ".claude-plugin", "plugin.json"), "version");
+            if (PluginResolver.Newest(context.Env, BuildInfo.PluginName)?.Version is { } newest
+                && PluginResolver.Behind(newest, BuildInfo.Version, sourceVersion))
+            {
+                var have = sourceVersion is not null && Ah.DaemonClient.DaemonClientModule.CompareVersions(sourceVersion, BuildInfo.Version) < 0 ? sourceVersion : BuildInfo.Version;
+                stderr.WriteLine($"ah is behind the installed plugin ({have} < {newest}); run ah doctor --fix, which also updates this mod");
+            }
+
             var sourceMod = source is null ? null : Path.Combine(source, "mods", "ah2");
             var sourceLayout = source is null ? null : Path.Combine(source, "layouts", "wrangl.json");
             if (sourceMod is null || sourceLayout is null || !Directory.Exists(sourceMod) || !File.Exists(sourceLayout))
@@ -137,7 +148,7 @@ internal static partial class HerdrVerb
 
             Directory.CreateDirectory(mod);
             var tmp = Path.Combine(mod, MarkerTmp);
-            File.WriteAllText(tmp, $"{context.Env.Plugin?.Version ?? "unknown"}\n{string.Concat(entries.Select(e => $"{e.Key} sha256 {e.Value}\n"))}");
+            File.WriteAllText(tmp, $"{sourceVersion ?? "unknown"}\n{string.Concat(entries.Select(e => $"{e.Key} sha256 {e.Value}\n"))}");
             File.Move(tmp, marker, overwrite: true);
             foreach (var (rel, from) in write)
             {

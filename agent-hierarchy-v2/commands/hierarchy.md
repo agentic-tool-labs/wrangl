@@ -1,6 +1,6 @@
 ---
 description: Enable/disable the hierarchy and its handoff flow, or inspect it. Model/roster assignment lives in /wrangl:agent-roster.
-argument-hint: "[init|status|on|off|always-on [on|off]|flow [auto|confirm]|qa [item|batch]|dispatch [peers|subagents|prefer-peers|prefer-subagents]|usage [day|week|month|all]|msgs [open|closed|all|off|required]|peers|sweep [days]|install|update|uninstall]"
+argument-hint: "[init|status|on|off|always-on [on|off]|flow [auto|confirm]|qa [item|batch]|dispatch [peers|subagents|prefer-peers|prefer-subagents]|usage [day|week|month|all]|msgs [open|closed|all|off|required]|peers|sweep [days]|install|doctor|update|uninstall]"
 ---
 
 `<ah>` = the `ah` command in your context's `ah CLI root` line (newest wins).
@@ -476,19 +476,36 @@ write is asked about first and nothing is written until the plan has been shown.
 Exit 1 means a step failed (the output says which); exit 2 means the home guard refused. Do not retry with
 different flags to get around a refusal.
 
+## `doctor`
+
+Check the install against the newest installed plugin version, writing nothing. Run:
+
+```
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/install.sh" --doctor
+```
+
+Show its output: one row per layer (`ok`, `fixed`, `behind`, `info`), each `behind` row followed by a `fix:` line. When
+this session's plugin is not the newest installed one, the script hands over to the newest one's and says so. Exit 0:
+nothing is behind; exit 1: a row is behind; exit 2: the home guard refused. When a row is behind, offer the repair with
+AskUserQuestion (repair, or leave it), and on a yes run the same command with `--apply` and show the result. It never
+restarts the daemon: if the user asks for that too, add `--restart-daemon` (it interrupts live teams). Do not retry with
+other flags to get around a refusal.
+
 ## `update`
 
-Rebuild the native binaries for the installed plugin version, with no questions. For after a plugin update when the
+Repair the install from the newest installed plugin version, with no questions. For after a plugin update when the
 background rebuild did not start. Run:
 
 ```
-sh "${CLAUDE_PLUGIN_ROOT}/scripts/install.sh" --apply --rebuild-only
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/install.sh" --doctor --apply
 ```
 
-It builds and places both binaries and updates the install stamp and the `ah` link. It never touches the `ahd` link,
-PATH, shell startup files or the login item, so it asks nothing: do not use AskUserQuestion. Show the result. Exit 1
-means a step failed (the output says which); exit 2 means the home guard refused. With no install stamp
-(`~/.claude/ah2/install.json` missing), say so and point at `install`.
+A session still on an older plugin hands over to the newest installed version's installer, so the newest version is
+built, never the older one. It rebuilds both binaries only when they are behind, updates the install stamp, the `ah`
+link and an already installed herdr mod. It never touches the `ahd` link, PATH, shell startup files or the login item,
+and never restarts the daemon, so it asks nothing: do not use AskUserQuestion. Show the result. Exit 1 means a row is
+still behind (its `fix:` line says what to run); exit 2 means the home guard refused. With no install stamp
+(`~/.claude/ah2/install.json` missing), the output says so: point at `install`.
 
 ## `uninstall`
 
@@ -503,5 +520,5 @@ neither is the default. Nothing else under `~/.claude/ah2` is touched.
 ## anything else
 
 Show the usage line:
-`/hierarchy [init|status|on|off|always-on [on|off]|flow [auto|confirm]|dispatch [peers|subagents|prefer-peers|prefer-subagents]|usage [day|week|month|all]|msgs [open|closed|all|off|required]|peers|sweep [days]|install|update|uninstall]`,
+`/hierarchy [init|status|on|off|always-on [on|off]|flow [auto|confirm]|dispatch [peers|subagents|prefer-peers|prefer-subagents]|usage [day|week|month|all]|msgs [open|closed|all|off|required]|peers|sweep [days]|install|doctor|update|uninstall]`,
 then run `status`.

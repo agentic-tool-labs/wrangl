@@ -18,7 +18,7 @@ public sealed class MsgSendFallbackTests : IDisposable
 
     public void Dispose() => _sandbox.Dispose();
 
-    private (int Exit, string Out, string Err, List<(string Verb, string Reason)> Fallbacks) Send(DaemonReply reply)
+    private (int Exit, string Out, string Err, List<(string Verb, string Reason)> Fallbacks) Send(DaemonReply reply, string format = "--json")
     {
         var hierarchy = Path.Combine(_sandbox.Root, "hier");
         var teamFile = Path.Combine(hierarchy, "teams", "tm.json");
@@ -43,7 +43,7 @@ public sealed class MsgSendFallbackTests : IDisposable
         var stderr = new StringWriter();
         var exit = MsgVerb.Run(
             context,
-            ["send", "tm-implementor@tm", "--text", "hello", "--id", "e-fallback", "--json", "--cwd", _sandbox.Root],
+            ["send", "tm-implementor@tm", "--text", "hello", "--id", "e-fallback", format, "--cwd", _sandbox.Root],
             stdout,
             stderr);
         return (exit, stdout.ToString(), stderr.ToString(), daemon.Fallbacks);
@@ -80,5 +80,20 @@ public sealed class MsgSendFallbackTests : IDisposable
 
         Assert.Equal("ah msg: warning: ahd unavailable (http 503 busy); using files\n", stderr);
         Assert.Equal([("send", "http 503 busy")], fallbacks);
+    }
+
+    /// <summary>ah2-863: the fallback delivery line names the absolute ah path with --cwd, even when the daemon gave a bare command.</summary>
+    [Fact]
+    public void TheFallbackDeliveryLineIsTheCanonicalCall()
+    {
+        var body = System.Text.Encoding.UTF8.GetBytes(
+            "{\"entry\":{\"id\":\"e-fallback\"},\"address\":\"tm-implementor@tm\",\"delivery\":\"fallback\",\"deliver\":{\"member\":\"tm-implementor\",\"command\":\"ah roster deliver tm-implementor\"}}");
+
+        var (exit, stdout, stderr, _) = Send(new DaemonReply(200, body), "--plain");
+
+        Assert.True(exit == 0, stdout + stderr);
+        var line = stdout.Split('\n').Single(l => l.StartsWith("delivery: fallback — ", StringComparison.Ordinal))["delivery: fallback — ".Length..];
+        Assert.True(Path.IsPathRooted(line.Split(' ')[0].Trim('"')), line);
+        Assert.EndsWith($"roster deliver tm-implementor --cwd {_sandbox.Root}", line, StringComparison.Ordinal);
     }
 }

@@ -87,9 +87,10 @@ internal static class TolerantAhCall
     /// <c>~/</c> (expanded with the environment's home directory): the shell resolves those before the program runs, so the parser,
     /// which reads absolute paths only, would otherwise deny a form the owner-verb gate matches. Nothing is trusted from the
     /// substitution: the parsed path still has to resolve under the plugin's own root (<see cref="AhCli.ScriptUnderRoot"/>), so an
-    /// <c>ah</c> elsewhere is refused there.
+    /// <c>ah</c> elsewhere is refused there. An empty or relative <c>PATH</c> entry before the hit leaves the word unresolved: the shell
+    /// could then find a different <c>ah</c> than the one checked here, and a leading <c>cd</c> would change which (lane-spawn R1).
     /// </summary>
-    private static string WithResolvedCliWord(GateServices s, string command)
+    internal static string WithResolvedCliWord(GateServices s, string command)
     {
         var start = command.Length - command.TrimStart(' ', '\t').Length;
         var end = command.IndexOfAny([' ', '\t'], start);
@@ -97,10 +98,15 @@ internal static class TolerantAhCall
         string? resolved = null;
         if (word == "ah")
         {
-            foreach (var dir in (s.Environment.GetVariable("PATH") ?? string.Empty).Split(':', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var dir in (s.Environment.GetVariable("PATH") ?? string.Empty).Split(':'))
             {
+                if (!dir.StartsWith('/'))
+                {
+                    break;
+                }
+
                 var candidate = dir.TrimEnd('/') + "/ah";
-                if (dir.StartsWith('/') && s.Files.Exists(candidate) && s.Files.IsExecutable(candidate))
+                if (s.Files.Exists(candidate) && s.Files.IsExecutable(candidate))
                 {
                     resolved = candidate;
                     break;

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Ah.Abstractions;
+using Ah.Core.Shell;
 using Ah.Core.Text;
 using Ah.Hooks.Plumbing;
 
@@ -22,28 +23,160 @@ internal static partial class AhCliGate
         }
 
         var s = c.Services;
-        var parsed = AhCli.Parse(c.Command());
-        if (parsed is null || AhCli.IsCloseCommand(parsed))
+        if (c.Command() is not { } command)
         {
             return HookEmit.Silent;
         }
 
-        if (!AhCli.ScriptUnderRoot(parsed.ScriptPath, s.Environment.Plugin?.Root, s.Files))
+        // lane-spawn R1: a bare `ah` or `~/…` first word is resolved as the shell would before the grammar reads it.
+        var parsed = AhCli.Parse(TolerantAhCall.WithResolvedCliWord(s, command));
+        if (parsed is null)
+        {
+            return AhOnlyCompound(c, command) ?? HookEmit.Silent;
+        }
+
+        if (AhCli.IsCloseCommand(parsed) || !AhCli.ScriptUnderRoot(parsed.ScriptPath, s.Environment.Plugin?.Root, s.Files))
         {
             return HookEmit.Silent;
         }
 
+        Record(c, parsed, null);
+        return HookEmit.Decision("allow", $"ah: plugin-shipped CLI — {CallName(parsed)}");
+    }
+
+    private static string CallName(AhCommand parsed) =>
+        $"{NativeName(parsed.Script)} {(string.IsNullOrEmpty(parsed.Verb) ? "(no verb)" : parsed.Verb)}";
+
+    /// <summary>The two dispatch records an allowed call writes; a failure is logged, never a block.</summary>
+    private static void Record(GateContext c, AhCommand parsed, string? baseCwd)
+    {
         try
         {
-            RecordDeliver(c, parsed);
-            RecordMsgSend(c, parsed);
+            RecordDeliver(c, parsed, baseCwd);
+            RecordMsgSend(c, parsed, baseCwd);
         }
         catch (Exception e)
         {
             c.LogError(e);
         }
+    }
 
-        return HookEmit.Decision("allow", $"ah: plugin-shipped CLI — {NativeName(parsed.Script)} {(string.IsNullOrEmpty(parsed.Verb) ? "(no verb)" : parsed.Verb)}");
+    [GeneratedRegex(@"(^|[\s;&|/])ah(\s|$)", RegexOptions.CultureInvariant)]
+    private static partial Regex AhWordCandidate();
+
+    private static readonly string[] GrepFlags = ["i", "v", "n", "c", "E", "F", "o", "w", "x"];
+
+    /// <summary>
+    /// lane-spawn R2: a command that is not one call is allowed when it is only ah calls (each one this unit would allow alone), joined
+    /// by <c>;</c>, <c>&amp;&amp;</c>, <c>||</c> or newlines, optionally after one leading <c>cd &lt;dir&gt;</c>, with at most one stdin
+    /// filter piped from each call. Null (silent) otherwise; nothing is denied, rewritten or stripped.
+    /// </summary>
+    private static HookOutcome? AhOnlyCompound(GateContext c, string command)
+    {
+        if (command.Length > 4096 || !AhWordCandidate().IsMatch(command))
+        {
+            return null;
+        }
+
+        var s = c.Services;
+        var segments = Ah.Core.CoreModule.ShellCommandsChecked(command, out var unreadable);
+        if (unreadable || TokenizerGaveUp(command) || CompoundAllowGate.RawTextRefused(command, out _)
+            || CompoundAllowGate.Gaps(command, segments) is not { } gaps || segments.Count == 0)
+        {
+            return null;
+        }
+
+        string? cdTarget = null;
+        var calls = new List<AhCommand>();
+        var afterCall = false;
+        var filtered = false;
+        for (var k = 0; k < segments.Count; k++)
+        {
+            var g = segments[k];
+            if (!PlainSegment(g))
+            {
+                return null;
+            }
+
+            var args = CompoundAllowGate.ArgsOf(g);
+            if (g.ProgramName == "cd")
+            {
+                if (k != 0 || segments.Count < 2 || gaps[1] is not (CompoundAllowGate.Sep.And or CompoundAllowGate.Sep.Seq)
+                    || args.Count != 1 || !(args[0].StartsWith('/') || args[0].StartsWith("./", StringComparison.Ordinal) || args[0].StartsWith("../", StringComparison.Ordinal)))
+                {
+                    return null;
+                }
+
+                cdTarget = args[0].StartsWith('/') ? args[0] : c.Input.Text("cwd") is { Length: > 0 } hookCwd ? Path.GetFullPath(Path.Combine(hookCwd, args[0])) : null;
+                continue;
+            }
+
+            if (k > 0 && gaps[k] == CompoundAllowGate.Sep.Pipe)
+            {
+                // A stdin filter, only directly after an ah call, at most one per call.
+                if (!afterCall || !StdinFilter(g, args))
+                {
+                    return null;
+                }
+
+                afterCall = false;
+                filtered = true;
+                continue;
+            }
+
+            if (TolerantAhCall.Parse(s, command, g, out _) is not { } call || AhCli.IsCloseCommand(call)
+                || !AhCli.ScriptUnderRoot(call.ScriptPath, s.Environment.Plugin?.Root, s.Files))
+            {
+                return null;
+            }
+
+            calls.Add(call);
+            afterCall = true;
+        }
+
+        // A filter program is a bare name the shell finds on PATH: an empty or relative entry could find one in the cd directory.
+        if (calls.Count == 0 || (filtered && (s.Environment.GetVariable("PATH") ?? string.Empty).Split(':').Any(d => !d.StartsWith('/'))))
+        {
+            return null;
+        }
+
+        foreach (var call in calls)
+        {
+            Record(c, call, cdTarget);
+        }
+
+        return HookEmit.Decision("allow", $"ah: plugin-shipped CLI — {string.Join(", ", calls.Select(CallName))}");
+    }
+
+    private static bool PlainSegment(CommandSegment g) =>
+        !g.Nested && !g.Derived && g.Reliable && g.Wrappers.Count == 0 && g.Assigned.Count == 0 && g.Program < g.Words.Count;
+
+    /// <summary>
+    /// <c>head</c>/<c>tail</c> with only a line count, <c>wc</c> with only <c>-l</c>/<c>-w</c>/<c>-c</c>, or <c>grep</c> with flags only from
+    /// <c>-i -v -n -c -E -F -o -w -x</c> and then exactly one pattern: no other argument, so no file operand.
+    /// </summary>
+    private static bool StdinFilter(CommandSegment g, List<string> args)
+    {
+        if (g.Words[g.Program] != g.ProgramName)
+        {
+            return false;
+        }
+
+        static bool Count(string text) => text.Length > 0 && text.All(char.IsAsciiDigit);
+        return g.ProgramName switch
+        {
+            "head" or "tail" => args switch
+            {
+                [var a] => (a.StartsWith('-') && Count(a[1..])) || (a.StartsWith("-n", StringComparison.Ordinal) && Count(a[2..])),
+                ["-n", var n] => Count(n),
+                _ => false,
+            },
+            "wc" => args.Count > 0 && args.All(a => a is "-l" or "-w" or "-c"),
+            // The pattern word is quote-removed, so an expanding character in it may have been unquoted: the shell would turn it into file operands.
+            "grep" => args.Count > 0 && !args[^1].StartsWith('-') && args[^1].IndexOfAny(['*', '?', '[', '{', '~']) < 0
+                && args.Take(args.Count - 1).All(a => a.Length > 1 && a[0] == '-' && a[1..].All(f => GrepFlags.Contains(f.ToString()))),
+            _ => false,
+        };
     }
 
     /// <summary>The command a role runs for a parsed script, in the native form the allow reason names.</summary>
@@ -110,7 +243,7 @@ internal static partial class AhCliGate
     /// record it as this session's dispatch, the same row a SendMessage dispatch gets, so the Orchestrator's Stop-hook
     /// check-ins cover pane work. Written before the command runs.
     /// </summary>
-    private static void RecordDeliver(GateContext c, AhCommand parsed)
+    private static void RecordDeliver(GateContext c, AhCommand parsed, string? baseCwd)
     {
         var s = c.Services;
         if (s.Config.IsSubagent(c.Input) || parsed.Script != "roster" || parsed.Verb != "deliver")
@@ -124,7 +257,7 @@ internal static partial class AhCliGate
         }
 
         var sessionId = c.Input.Text("session_id") ?? string.Empty;
-        var path = ResolvedPath(c, parsed, req);
+        var path = ResolvedPath(c, parsed, req, baseCwd);
         var meta = s.Hierarchy.Core.ParseMsgFilename(path);
         if (sessionId.Length > 0 && meta is { Type: "request" })
         {
@@ -137,7 +270,7 @@ internal static partial class AhCliGate
     /// SendMessage dispatch gets, with the request's path and the address. Only a send that names an existing request file records;
     /// a bare id resolves with the verb's <c>--pool</c>, <c>--to</c> and <c>--kind</c>. Written before the command runs, so a send that then fails still leaves the row.
     /// </summary>
-    private static void RecordMsgSend(GateContext c, AhCommand parsed)
+    private static void RecordMsgSend(GateContext c, AhCommand parsed, string? baseCwd)
     {
         var s = c.Services;
         if (s.Config.IsSubagent(c.Input) || parsed.Script != "msg" || parsed.Verb != "send")
@@ -156,11 +289,11 @@ internal static partial class AhCliGate
 
         // ah2-296: a bare id resolves as `msg send` resolves it (MsgCommand.Mail), so `--ref <id>` records its dispatch too;
         // a report's `--ref` names a response, which records nothing
-        var pool = parsed.FlagText("pool") is { Length: > 0 } p ? ResolvedPath(c, parsed, p) : null;
+        var pool = parsed.FlagText("pool") is { Length: > 0 } p ? ResolvedPath(c, parsed, p, baseCwd) : null;
         var path = !reference.Contains('/') && s.Hierarchy.Messages.IsMessageId(reference)
             ? s.Hierarchy.Core.ResolveMsgId(reference, parsed.FlagText("kind") == "report" ? "response" : "request",
-                s.Config.HierarchyDir(parsed.FlagText("cwd") ?? c.Cwd()), pool, parsed.FlagText("to")).Key
-            : ResolvedPath(c, parsed, reference);
+                s.Config.HierarchyDir(parsed.FlagText("cwd") ?? baseCwd ?? c.Cwd()), pool, parsed.FlagText("to")).Key
+            : ResolvedPath(c, parsed, reference, baseCwd);
         var meta = path is null ? null : s.Hierarchy.Core.ParseMsgFilename(path);
         if (sessionId.Length > 0 && path is not null && meta is { Type: "request" } && s.Hierarchy.Core.MsgExists(path))
         {
@@ -168,15 +301,15 @@ internal static partial class AhCliGate
         }
     }
 
-    /// <summary>A path the command names, made absolute against the command's <c>--cwd</c> and else the hook input's cwd.</summary>
-    internal static string ResolvedPath(GateContext c, AhCommand parsed, string path)
+    /// <summary>A path the command names, made absolute against the command's <c>--cwd</c>, else <paramref name="baseCwd"/> (a compound's leading <c>cd</c>), else the hook input's cwd.</summary>
+    internal static string ResolvedPath(GateContext c, AhCommand parsed, string path, string? baseCwd = null)
     {
         if (Path.IsPathRooted(path))
         {
             return path;
         }
 
-        var cwd = parsed.FlagText("cwd") ?? c.Input.Text("cwd");
+        var cwd = parsed.FlagText("cwd") ?? baseCwd ?? c.Input.Text("cwd");
         return string.IsNullOrEmpty(cwd) ? path : Path.GetFullPath(Path.Combine(cwd, path));
     }
 }

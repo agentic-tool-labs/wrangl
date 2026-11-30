@@ -32,7 +32,7 @@ public sealed partial class HooksHostTests
         Assert.DoesNotContain("permissionDecision", Text(first), StringComparison.Ordinal);
         Assert.Contains("ah: architect runs as a peer session here (dispatch: peers)", Text(first), StringComparison.Ordinal);
         Assert.Contains("spawn-ad-hoc architect", Text(first), StringComparison.Ordinal);
-        Assert.Contains("`ah rules show peer-roster`", Text(first), StringComparison.Ordinal);
+        Assert.Contains(" rules show peer-roster --cwd ", Text(first), StringComparison.Ordinal);
 
         Assert.Equal(string.Empty, Chain(rig, AgentAs(Orchestrator, "wrangl:reviewer")));
     }
@@ -122,8 +122,17 @@ public sealed partial class HooksHostTests
     }
 
     [Fact]
-    public void NegativeUnderPeersThePromptNoteStillRulesOutTheAgentTool() =>
-        Assert.StartsWith("To start a peer for reviewer: `", PromptNoteFor(DispatchRig("peers"), "spawn two reviewers")!, StringComparison.Ordinal);
+    public void NegativeUnderPeersThePromptNoteStillRulesOutTheAgentTool()
+    {
+        var note = PromptNoteFor(DispatchRig("peers"), "spawn two reviewers")!;
+        Assert.StartsWith("To start a peer for reviewer: `", note, StringComparison.Ordinal);
+
+        // ah2-863: the command starts with the absolute ah path and carries --cwd; no bare `ah msg` is left in the note.
+        var command = note["To start a peer for reviewer: `".Length..].Split('`')[0];
+        Assert.True(Path.IsPathRooted(command.Split(' ')[0].Trim('"')), command);
+        Assert.Contains(" --cwd ", command, StringComparison.Ordinal);
+        Assert.DoesNotContain("`ah ", note, StringComparison.Ordinal);
+    }
 
     [Fact]
     public void NegativeAPromptWithNoStartVerbGetsNoNote() =>
@@ -144,7 +153,8 @@ public sealed partial class HooksHostTests
         var rig = DispatchRig(null);
         Assert.Equal(string.Empty, Chain(rig, BashAs(Orchestrator, "ah roster status")));
         var first = Chain(rig, BashAs(Orchestrator, "ah roster spawn-ad-hoc reviewer --cwd /w"));
-        Assert.Contains("ah: before starting, reshaping or closing members, read the team commands: `ah rules show peer-roster`.", first, StringComparison.Ordinal);
+        Assert.Contains("ah: before starting, reshaping or closing members, read the team commands: `", first, StringComparison.Ordinal);
+        Assert.Contains(" rules show peer-roster --cwd ", first, StringComparison.Ordinal);
         Assert.DoesNotContain("permissionDecision", first, StringComparison.Ordinal);
         Assert.Equal(string.Empty, Chain(rig, BashAs(Orchestrator, "ah roster spawn-ad-hoc architect --cwd /w")));
     }

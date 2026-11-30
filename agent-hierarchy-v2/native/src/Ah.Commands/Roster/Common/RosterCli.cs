@@ -108,14 +108,15 @@ internal static class RosterCli
         var code = Guarded(context, handler, command, stderr);
         if (code is not (0 or 3) && command is "spawn-one" or "spawn-ad-hoc" or "create")
         {
-            stderr.Write(TeamCommandsLine + "\n");
+            stderr.Write(TeamCommandsLine(context) + "\n");
         }
 
         return code;
     }
 
     /// <summary>ah2-216 D4: the line a refused or failed <c>spawn-one</c>, <c>spawn-ad-hoc</c> or <c>create</c> ends with; not on exit 3, a partial result whose output is JSON (Amendment 4).</summary>
-    internal const string TeamCommandsLine = "Team commands: `ah rules show peer-roster`.";
+    internal static string TeamCommandsLine(RosterContext c) =>
+        $"Team commands: `{RosterContext.ArgWord(c.Services.Config.AhCommandPath())} rules show peer-roster --cwd {RosterContext.ArgWord(c.Cwd)}`.";
 
     private static int Guarded(RosterContext context, Func<RosterContext, int> handler, string command, TextWriter stderr)
     {

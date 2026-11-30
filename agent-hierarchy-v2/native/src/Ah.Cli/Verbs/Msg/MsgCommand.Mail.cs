@@ -472,7 +472,20 @@ internal sealed partial class MsgCommand
     }
 
     /// <summary>One mailbox send: the daemon when it is up, the files when it is not. An id minted here makes either path safe to repeat.</summary>
-    private JsonObject SendEntry(JsonObject request)
+    private JsonObject SendEntry(JsonObject request) => CanonicalDeliver(SendEntryRaw(request));
+
+    /// <summary>ah2-863: the fallback delivery command, as printed, is the absolute ah path with --cwd, whichever process built it.</summary>
+    private JsonObject CanonicalDeliver(JsonObject result)
+    {
+        if (result.Get("deliver") is { IsMap: true } deliver && deliver.Member("member") is { IsText: true } member)
+        {
+            deliver.AsObject()["command"] = $"{Config.CliCommand(Ah.Config.CliTool.Roster)} deliver {member.AsString()} --cwd {_cwd}";
+        }
+
+        return result;
+    }
+
+    private JsonObject SendEntryRaw(JsonObject request)
     {
         var trace = new DaemonTrace();
         if (ViaDaemon("POST", "/v1/send", request, ILockProvider.DaemonWait, trace) is { IsMap: true } sent)
