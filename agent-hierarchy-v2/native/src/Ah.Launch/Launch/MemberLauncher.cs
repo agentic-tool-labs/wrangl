@@ -644,9 +644,16 @@ public sealed record MemberLauncher(
         {
             // The line is for the pane's shell: a pane running anything but its shell (or the caller's own) would take it as input. A pane
             // whose processes cannot be read is typed into as before.
-            if (paneId.AsString() == Ah.Core.Mux.HerdrFlavour.SessionPaneId(Environment.GetVariable) || PaneRunsOnlyItsShell(paneId.AsString()) == false)
+            var ownPane = paneId.AsString() == Ah.Core.Mux.HerdrFlavour.SessionPaneId(Environment.GetVariable);
+            if (ownPane || !PaneSettlesToItsShell(paneId.AsString()))
             {
                 var busy = $"pane {paneId.AsString()} is busy: something other than its shell runs in it, so the Claude environment line was not typed and nothing was launched";
+                if (!ownPane && !_panePreexisted.Value)
+                {
+                    // a pane this launch owns (not one it was anchored on) is closed as any failed start's is; the result keeps today's fields
+                    _ = CloseOrphanPane(member);
+                }
+
                 return With(member, ("launch_status", "failed"), ("launch_result", new JsonObject { ["reason"] = "pane-busy", ["detail"] = busy }), ("retried", false), ("error", busy));
             }
 
@@ -1116,6 +1123,30 @@ public sealed record MemberLauncher(
         {
             // an unreadable herdr changes nothing; the launch is retried and refused as before
         }
+    }
+
+    /// <summary>How long a pane reading busy is re-read before the launch fails pane-busy: a shell still starting can briefly show another foreground process.</summary>
+    internal static readonly TimeSpan PaneShellWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>The pause between reads of a pane that reads busy.</summary>
+    internal static readonly TimeSpan PaneShellPoll = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>False when <paramref name="pane"/> still reads busy (<see cref="PaneRunsOnlyItsShell"/> false) after <see cref="PaneShellWait"/>; true once it reads its shell or unreadable.</summary>
+    private bool PaneSettlesToItsShell(string pane)
+    {
+        var deadline = Clock.UtcNow + PaneShellWait;
+        while (PaneRunsOnlyItsShell(pane) == false)
+        {
+            var left = deadline - Clock.UtcNow;
+            if (left <= TimeSpan.Zero)
+            {
+                return false;
+            }
+
+            Sleeper.Sleep(left < PaneShellPoll ? left : PaneShellPoll);
+        }
+
+        return true;
     }
 
     /// <summary>
