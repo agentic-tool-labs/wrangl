@@ -147,9 +147,14 @@ case "\$1" in
       *"permissions rules"*) printf '%s\n' "\${FAKE_RULES-Bash(/p/bin/ah roster one:*)
 Bash(/p/bin/ah roster two:*)
 Bash(/p/bin/ah roster three:*)}" ;;
+      *"herdr install"*)
+        hv=\$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' "\$2/.claude-plugin/plugin.json")
+        mkdir -p "\$HERDR_APP_HOME/mods/ah2"
+        printf '%s\nmods/ah2/main.js sha256 0\n' "\$hv" > "\$HERDR_APP_HOME/mods/ah2/.ah2-owned"
+        echo "ah herdr: \$HERDR_APP_HOME/mods/ah2/edited.js was modified after install and was kept (edited, or not written by ah)" >&2 ;;
     esac ;;
   serve) mkdir -p "\$AH_HOME/run"; : > "\$AH_HOME/run/ahd.json"; trap 'exit 0' TERM; while :; do sleep 0.1; done ;;
-  where) echo '{"binary":{"path":"x","version":"$ver","contract":$con,"plugin_name":"$name"},"plugin":null,"node":null,"compatible":false,"stamp":null,"login":"off"}' ;;
+  where) echo '{"binary":{"path":"x","version":"$ver","contract":$con,"plugin_name":"$name"},"plugin":null,"node":null,"compatible":false,"stamp":null,"login":"off","newest":'"\${FAKE_NEWEST:-null}"'}' ;;
   start|restart)
     if [ "\${FAKE_START_FAIL:-}" = refused ]; then
       case " \$* " in
@@ -159,9 +164,11 @@ Bash(/p/bin/ah roster three:*)}" ;;
     fi
     [ "\${FAKE_START_FAIL:-}" = other ] && echo "error: start failed: other" >&2
     [ -n "\${FAKE_START_FAIL:-}" ] && exit 1
+    [ -n "\${FAKE_RESTART_TO:-}" ] && echo "\$FAKE_RESTART_TO" > "\$AH_HOME/fake-daemon-version"
     : > "\$AH_HOME/fake-daemon-up" ;;
   status)
-    if [ -n "\${FAKE_STATUS:-}" ]; then rm -f "\$AH_HOME/fake-daemon-up"; printf '%s\n' "\$FAKE_STATUS"
+    if [ -f "\$AH_HOME/fake-daemon-version" ]; then printf '{"up":true,"pid":4242,"version":"%s"}\n' "\$(cat "\$AH_HOME/fake-daemon-version")"
+    elif [ -n "\${FAKE_STATUS:-}" ]; then rm -f "\$AH_HOME/fake-daemon-up"; printf '%s\n' "\$FAKE_STATUS"
     elif [ -f "\$AH_HOME/fake-daemon-up" ]; then rm -f "\$AH_HOME/fake-daemon-up"; echo '{"up":true,"pid":4242,"version":"1.2.3"}'
     else echo '{"up":false}'; fi ;;
   tui)
@@ -1194,5 +1201,91 @@ herdr_out=$(HC_TERMINAL_ID=t1 in_repo --apply --prefix "$T/bin" </dev/null 2>&1)
 check "H-1 in herdr desktop without a terminal the mod is named and never installed" bash -c 'printf "%s" "$1" | grep -q "ah herdr install" && ! grep -q "ah herdr install" "$2"' _ "$herdr_out" "$FAKE_LOG"
 herdr_out=$(HC_TERMINAL_ID= in_repo --apply --prefix "$T/bin" </dev/null 2>&1)
 check "H-2 outside herdr desktop the installer does not mention it" bash -c '! printf "%s" "$1" | grep -q "herdr desktop"' _ "$herdr_out"
+
+# --- the doctor: install.sh --doctor [--apply] against the newest installed version (ah2-850) -------------------------
+DC="$T/dcache/agent-hierarchy"
+for v in 1.0.0 2.0.0; do
+  mkdir -p "$DC/$v"; cp -R "$PLUGIN_COPY/." "$DC/$v/"
+  printf '{"name":"agent-hierarchy","version":"%s"}\n' "$v" > "$DC/$v/.claude-plugin/plugin.json"
+  printf '#!/bin/sh\n' > "$DC/$v/bin/ah"; chmod +x "$DC/$v/bin/ah"
+done
+export AH_HOME="$T/doctor-home"
+export HERDR_APP_HOME="$T/herdr"
+DLB="$HOME/.local/bin"
+NEWEST2="{\"root\":\"$DC/2.0.0\",\"version\":\"2.0.0\"}"
+# doc <root version> <args...>: the doctor from that root; ah is on PATH only through the stable link; the binary names 2.0.0 newest
+doc() { local v="$1"; shift; PATH="$DLB:$FAKEBIN:/usr/bin:/bin" FAKE_NEWEST="$NEWEST2" bash "$DC/$v/scripts/install.sh" --doctor "$@" 2>&1; }
+dsnap() { snapshot "$T/doctor-home"; snapshot "$HOME/.local"; snapshot "$T/herdr"; }
+rows() { printf '%s\n' "$2" | grep -c "^$1 "; }
+# stale: a plugin update to 2.0.0 that nothing acted on: ahd, stamp and ah link on 1.0.0, the herdr mod at 1.0.0, no daemon
+stale() {
+  rm -f "$T/doctor-home/fake-daemon-version" "$T/doctor-home/fake-daemon-up"
+  FAKE_BUILD_ID=40 bash "$DC/1.0.0/scripts/install.sh" --apply --rebuild-only --no-daemon-restart >/dev/null 2>&1
+  mkdir -p "$T/herdr/mods/ah2"; printf '1.0.0\nmods/ah2/main.js sha256 0\n' > "$T/herdr/mods/ah2/.ah2-owned"
+}
+
+stale
+before=$(dsnap)
+out=$(doc 2.0.0); rc=$?
+check "D-1 a stale install: ahd behind, exit 1" both 1 "$rc" '^behind  ahd: 1.0.0, older than the plugin' "$out"
+check "D-1 ... the ah link behind too" has "$out" "^behind  ah link: $DLB/ah does not lead to $DC/2.0.0/bin/ah"
+check "D-1 ... every behind row has its fix: line" test "$(printf '%s\n' "$out" | grep -A1 '^behind' | grep -c '^        fix: ')" -eq "$(rows behind "$out")"
+check "D-1 ... and nothing was written" same "$before" "$(dsnap)"
+
+: > "$FAKE_LOG"
+out=$(FAKE_STATUS='{"up":true,"version":"1.0.0"}' doc 2.0.0 --apply); rc=$?
+check "D-2 --fix: ahd rebuilt, the stamp and the ah link on 2.0.0" sh -c 'grep -q "\"version\":\"2.0.0\"" "$1" && [ "$(readlink "$2")" = "$3" ] && printf %s "$4" | grep -q "^fixed   ahd: rebuilt 1.0.0 -> 2.0.0"' _ "$AH_HOME/install.json" "$DLB/ah" "$DC/2.0.0/bin/ah" "$out"
+check "D-2 ... the herdr mod updated, its marker naming 2.0.0, the kept file relayed" sh -c '[ "$(head -1 "$1")" = 2.0.0 ] && printf %s "$2" | grep -q "^fixed   herdr mod: 1.0.0 -> 2.0.0 (1 edited file(s) kept)" && printf %s "$2" | grep -q "^        .*edited.js was modified"' _ "$T/herdr/mods/ah2/.ah2-owned" "$out"
+check "D-2 ... the older daemon left running and the only row behind: exit 1" sh -c '[ "$1" -eq 1 ] && [ "$(printf "%s\n" "$2" | grep -c "^behind")" -eq 1 ] && printf %s "$2" | grep -q "^behind  running daemon: the running daemon is 1.0.0"' _ "$rc" "$out"
+check "D-2 ... and not restarted" test -z "$(grep -E '^ahd (start|restart)' "$FAKE_LOG")"
+check "D-2 ... and the live-sessions line is printed" has "$out" "^info    live sessions: "
+
+stale
+out=$(FAKE_STATUS='{"up":true,"version":"1.0.0"}' FAKE_RESTART_TO=2.0.0 doc 2.0.0 --apply --restart-daemon); rc=$?
+check "D-2 with --restart-daemon the daemon is restarted too and nothing is behind: exit 0" both 0 "$rc" '^fixed   running daemon: restarted 1.0.0 -> 2.0.0' "$out"
+rm -f "$T/doctor-home/fake-daemon-version" "$T/doctor-home/fake-daemon-up"
+
+stale
+out=$(doc 1.0.0 --apply); rc=$?
+check "D-3 the doctor started from the old root hands over and repairs to 2.0.0, exit 0" sh -c '[ "$1" -eq 0 ] && printf %s "$2" | grep -qF "newest plugin: agent-hierarchy 2.0.0 at $3 (handed over from $4)" && grep -q "\"version\":\"2.0.0\"" "$5"' _ "$rc" "$out" "$DC/2.0.0" "$DC/1.0.0" "$AH_HOME/install.json"
+check "D-3 ... saying so once" test "$(printf '%s\n' "$out" | grep -c 'handed over')" -eq 1
+
+before=$(dsnap)
+out=$(doc 2.0.0); rc=$?
+check "D-5 a current install: nothing behind or fixed, exit 0, nothing written (nearest non-match of D-1)" sh -c '[ "$1" -eq 0 ] && ! printf "%s\n" "$2" | grep -qE "^(behind|fixed) " && [ "$3" = "$4" ]' _ "$rc" "$out" "$before" "$(dsnap)"
+: > "$FAKE_LOG"
+out=$(doc 2.0.0 --apply --restart-daemon); rc=$?
+check "D-5 --fix --restart-daemon on a current install with no daemon: no build, nothing started, exit 0" test "$rc" -eq 0 -a "$(publishes)" -eq 0 -a -z "$(grep -E '^ahd (start|restart)' "$FAKE_LOG")"
+check "D-5 ... the stopped daemon reported as not running" has "$out" "^ok      running daemon: not running"
+out=$(doc 2.0.0 --restart-daemon); rc=$?
+check "D-6 --restart-daemon without --apply is a usage error" test "$rc" -eq 2
+out=$(HERDR_APP_HOME="$T/herdr-none" doc 2.0.0 --apply); rc=$?
+check "D-7 a herdr mod never installed: info, its home not created" sh -c 'printf %s "$1" | grep -q "^info    herdr mod: not installed; nothing to do" && [ ! -e "$2" ]' _ "$out" "$T/herdr-none"
+mkdir -p "$T/herdr-foreign/mods/ah2"
+out=$(HERDR_APP_HOME="$T/herdr-foreign" doc 2.0.0 --apply); rc=$?
+check "D-7 a mod folder without a marker is left alone" sh -c 'printf %s "$1" | grep -q "^info    herdr mod: .* was not installed by ah; left alone" && [ -z "$(ls -A "$2")" ]' _ "$out" "$T/herdr-foreign/mods/ah2"
+
+stale
+printf '{"pid":1,"at":%s,"nonce":"held"}' "$(( $(date +%s) * 1000 ))" > "$AH_HOME/bin/.rebuild.lock"
+: > "$FAKE_LOG"
+out=$(doc 2.0.0 --apply); rc=$?
+check "D-8 a rebuild holding the lock: 'rebuild already running', ahd behind, no second build, exit 1" sh -c '[ "$1" -eq 1 ] && printf %s "$2" | grep -q "^behind  ahd: rebuild already running" && [ "$3" -eq 0 ]' _ "$rc" "$out" "$(publishes)"
+rm -f "$T/doctor-home/bin/.rebuild.lock"
+
+mv "$AH_HOME/install.json" "$T/doctor-stamp.bak"
+: > "$FAKE_LOG"
+out=$(doc 2.0.0 --apply); rc=$?
+check "D-9 no stamp: the install row behind with the install command, nothing built, exit 1" sh -c '[ "$1" -eq 1 ] && printf %s "$2" | grep -q "^behind  install stamp: " && printf %s "$2" | grep -q "fix: /wrangl:hierarchy install" && [ "$3" -eq 0 ]' _ "$rc" "$out" "$(publishes)"
+mv "$T/doctor-stamp.bak" "$AH_HOME/install.json"
+
+out=$(FAKE_NEWEST="$NEWEST2" bash "$DC/1.0.0/scripts/install.sh" 2>&1)
+check "D-10 a plain install from an older root goes on and names the newer root" has "$out" "note: a newer installed version, agent-hierarchy 2.0.0, is at $DC/2.0.0"
+out=$(FAKE_NEWEST="$NEWEST2" bash "$DC/2.0.0/scripts/install.sh" 2>&1)
+check "D-10 ... and from the newest root says nothing of it (nearest non-match)" sh -c '! printf %s "$1" | grep -q "a newer installed version"' _ "$out"
+
+rm -f "$T/doctor-home/bin/ahd"
+out=$(doc 2.0.0); rc=$?
+check "D-4 with no binary the doctor still runs: could not check, ahd behind, exit 1" sh -c '[ "$1" -eq 1 ] && printf %s "$2" | grep -q "could not check for a newer installed version" && printf %s "$2" | grep -q "^behind  ahd: ahd or ahd-tui is missing"' _ "$rc" "$out"
+unset HERDR_APP_HOME
 
 [ "$FAIL" -eq 0 ]

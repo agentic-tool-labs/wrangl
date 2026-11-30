@@ -328,6 +328,9 @@ internal sealed partial class RosterContext
     /// <summary>The command line that runs this CLI, as the commands it prints name it.</summary>
     internal string SelfCommand => Services.Config.CliCommand(CliTool.Roster);
 
+    /// <summary>ah2-863: a printed roster command in the canonical form: the absolute path, <paramref name="args"/>, then <c>--cwd</c>.</summary>
+    internal string Canonical(string args) => $"{SelfCommand} {args} --cwd {ArgWord(Cwd)}";
+
     /// <summary>One word of a printed command line: as it is when it is safe, else single-quoted for <c>/bin/sh</c>.</summary>
     internal static string ArgWord(string word) => SafeWord().IsMatch(word) ? word : ShQuote(word);
 

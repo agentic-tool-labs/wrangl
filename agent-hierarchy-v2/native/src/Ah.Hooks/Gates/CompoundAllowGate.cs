@@ -123,6 +123,98 @@ internal static partial class CompoundAllowGate
         return g.ProgramName == "node" && g.Words.Skip(g.Program + 1).Any(w => Regex.IsMatch(w, @"(^|/)hooks/(roster|msg|ahd-ctl)\.mjs$", RegexOptions.CultureInvariant));
     }
 
+    // ---- Raw text and separators, shared with AhCliGate's ah-only compound (lane-spawn R2) ------------------------------------
+
+    /// <summary>
+    /// Rules 2-4: true when the text holds <c>$</c> (other than <c>$?</c>), a backtick, <c>(</c>, <c>)</c>, <c>#</c>, <c>&lt;</c>, a line
+    /// continuation, a control character, a <c>&gt;</c> other than the three redirect tokens, or a lone <c>&amp;</c>.
+    /// <paramref name="deleted"/> is how many redirect tokens the text holds.
+    /// </summary>
+    internal static bool RawTextRefused(string command, out int deleted)
+    {
+        deleted = 0;
+        for (var i = 0; i < command.Length; i++)
+        {
+            var ch = command[i];
+            if ((ch == '$' && (i + 1 >= command.Length || command[i + 1] != '?')) || ch is '`' or '(' or ')' or '#' or '<'
+                || (ch == '\\' && i + 1 < command.Length && command[i + 1] == '\n')
+                || (char.IsControl(ch) && ch is not ('\n' or '\t')))
+            {
+                return true;
+            }
+        }
+
+        var count = 0;
+        var rest = RedirectToken().Replace(command, _ =>
+        {
+            count++;
+            return " ";
+        });
+        deleted = count;
+        if (rest.Contains('>', StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return rest.Replace("&&", " ", StringComparison.Ordinal).Contains('&', StringComparison.Ordinal);
+    }
+
+    // Separators (S6.8 G2)
+
+    internal enum Sep { And, Seq, Pipe, Or }
+
+    /// <summary>The separator before each segment (index 0 unused); null when the text between two segments is anything else.</summary>
+    internal static Sep[]? Gaps(string command, IReadOnlyList<CommandSegment> segments)
+    {
+        var result = new Sep[segments.Count];
+        var prev = 0;
+        for (var k = 0; k < segments.Count; k++)
+        {
+            var g = segments[k];
+            if (g.Start < prev || g.End < g.Start || g.End > command.Length)
+            {
+                return null;
+            }
+
+            var gap = StripTokens(command[prev..g.Start]);
+            if (k == 0)
+            {
+                if (gap.Length > 0)
+                {
+                    return null;
+                }
+            }
+            else if (Classify(gap) is { } sep)
+            {
+                result[k] = sep;
+            }
+            else
+            {
+                return null;
+            }
+
+            prev = g.End;
+        }
+
+        var tail = StripTokens(command[prev..]);
+        return tail.Length == 0 || tail.All(ch => ch is ';' or '\n') ? result : null;
+    }
+
+    private static string StripTokens(string text) =>
+        RedirectToken().Replace(text, " ").Replace(" ", string.Empty, StringComparison.Ordinal).Replace("\t", string.Empty, StringComparison.Ordinal);
+
+    private static Sep? Classify(string gap) => gap switch
+    {
+        "&&" => Sep.And,
+        "||" => Sep.Or,
+        "|" => Sep.Pipe,
+        { Length: > 0 } when gap.All(ch => ch is ';' or '\n') => Sep.Seq,
+        _ => null,
+    };
+
+    /// <summary>The words of a segment after its program, without the three redirect tokens.</summary>
+    internal static List<string> ArgsOf(CommandSegment g) => g.Words.Skip(g.Program + 1).Where(w => !RedirectTokens.Contains(w)).ToList();
+
     // ---- S6.2.4-6 and S6.3: the allow ------------------------------------------------------------------------------------------
 
     private sealed class Judge
@@ -174,7 +266,7 @@ internal static partial class CompoundAllowGate
             root = realRoot;
 
             // Raw-text rules 2-4 run before any parsing.
-            if (RawTextRefused(out var deletedRedirects))
+            if (RawTextRefused(command, out var deletedRedirects))
             {
                 return null;
             }
@@ -190,7 +282,7 @@ internal static partial class CompoundAllowGate
                 return null;
             }
 
-            var gaps = Gaps();
+            var gaps = Gaps(command, segments);
             if (gaps is null)
             {
                 return null;
@@ -215,37 +307,6 @@ internal static partial class CompoundAllowGate
             }
 
             return HookEmit.Decision("allow", $"ah: read-only compound ({string.Join(", ", programs)})");
-        }
-
-        // Rules 2-4 ------------------------------------------------------------------------------------------------------------
-
-        private bool RawTextRefused(out int deleted)
-        {
-            deleted = 0;
-            for (var i = 0; i < command.Length; i++)
-            {
-                var ch = command[i];
-                if ((ch == '$' && (i + 1 >= command.Length || command[i + 1] != '?')) || ch is '`' or '(' or ')' or '#' or '<'
-                    || (ch == '\\' && i + 1 < command.Length && command[i + 1] == '\n')
-                    || (char.IsControl(ch) && ch is not ('\n' or '\t')))
-                {
-                    return true;
-                }
-            }
-
-            var count = 0;
-            var rest = RedirectToken().Replace(command, _ =>
-            {
-                count++;
-                return " ";
-            });
-            deleted = count;
-            if (rest.Contains('>', StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            return rest.Replace("&&", " ", StringComparison.Ordinal).Contains('&', StringComparison.Ordinal);
         }
 
         // Rule 9 inputs ----------------------------------------------------------------------------------------------------------
@@ -448,59 +509,6 @@ internal static partial class CompoundAllowGate
             return false;
         }
 
-        // Separators (S6.8 G2) -----------------------------------------------------------------------------------------------------
-
-        private enum Sep { And, Seq, Pipe, Or }
-
-        /// <summary>The separator before each segment (index 0 unused); null when the text between two segments is anything else.</summary>
-        private Sep[]? Gaps()
-        {
-            var result = new Sep[segments.Count];
-            var prev = 0;
-            for (var k = 0; k < segments.Count; k++)
-            {
-                var g = segments[k];
-                if (g.Start < prev || g.End < g.Start || g.End > command.Length)
-                {
-                    return null;
-                }
-
-                var gap = StripTokens(command[prev..g.Start]);
-                if (k == 0)
-                {
-                    if (gap.Length > 0)
-                    {
-                        return null;
-                    }
-                }
-                else if (Classify(gap) is { } sep)
-                {
-                    result[k] = sep;
-                }
-                else
-                {
-                    return null;
-                }
-
-                prev = g.End;
-            }
-
-            var tail = StripTokens(command[prev..]);
-            return tail.Length == 0 || tail.All(ch => ch is ';' or '\n') ? result : null;
-        }
-
-        private static string StripTokens(string text) =>
-            RedirectToken().Replace(text, " ").Replace(" ", string.Empty, StringComparison.Ordinal).Replace("\t", string.Empty, StringComparison.Ordinal);
-
-        private static Sep? Classify(string gap) => gap switch
-        {
-            "&&" => Sep.And,
-            "||" => Sep.Or,
-            "|" => Sep.Pipe,
-            { Length: > 0 } when gap.All(ch => ch is ';' or '\n') => Sep.Seq,
-            _ => null,
-        };
-
         // Rule 6 and the table -------------------------------------------------------------------------------------------------------
 
         private static bool PlainSegment(CommandSegment g) =>
@@ -511,7 +519,7 @@ internal static partial class CompoundAllowGate
         private string? JudgeSegment(CommandSegment g, int k, Sep[] gaps, ref string cur)
         {
             var program = g.ProgramName;
-            var args = g.Words.Skip(g.Program + 1).Where(w => !RedirectTokens.Contains(w)).ToList();
+            var args = ArgsOf(g);
             string key = program;
             if (program == "git")
             {

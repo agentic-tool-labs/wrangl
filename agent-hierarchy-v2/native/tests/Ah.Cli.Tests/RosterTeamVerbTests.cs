@@ -1440,7 +1440,7 @@ public sealed partial class RosterTeamVerbTests : IDisposable
     }
 
     /// <summary>ah2-216 D4: the line a refused spawn-one, spawn-ad-hoc or create ends with.</summary>
-    private const string TeamCommandsTail = "Team commands: `ah rules show peer-roster`.\n";
+    private string TeamCommandsTail => $"Team commands: `{_sandbox.PluginRoot}/bin/ah rules show peer-roster --cwd {Project}`.\n";
 
     [Fact]
     public void NegativeARefusedDismissDoesNotEndWithTheTeamCommandsLine()
@@ -2826,7 +2826,7 @@ public sealed partial class RosterTeamVerbTests : IDisposable
         Assert.Equal(2, doneCode);
         var refused = JsonText.Parse(doneOut);
         Assert.Equal("stream-done", refused.Member("refused")!.Value.AsString());
-        Assert.Equal("ah roster stream-open s1 --team proj", refused.Member("next")!.Value.AsArray()[0].AsString());
+        Assert.Contains("roster stream-open s1 --team proj --cwd ", refused.Member("next")!.Value.AsArray()[0].AsString(), StringComparison.Ordinal);
         Assert.DoesNotContain(_runner.Calls, argv => argv.Any(a => a.Contains("claude", StringComparison.Ordinal)));
     }
 

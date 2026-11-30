@@ -20,6 +20,8 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal(spawned["member"].AsObject()["transport_id"].AsString(), next["terminal"].AsString());
         Assert.Contains(herdr.Panes, p => p.Pane == next["terminal"].AsString() && p.Tab == "tCaller");
         Assert.Contains("msg new --to reviewer --from orchestrator --to-name " + next["name"].AsString(), next["brief"].AsString(), StringComparison.Ordinal);
+        Assert.True(Path.IsPathRooted(next["brief"].AsString().Split(' ')[0].Trim('"')), next["brief"].AsString());
+        Assert.Contains(" --cwd ", next["brief"].AsString(), StringComparison.Ordinal);
     }
 
     [Fact]

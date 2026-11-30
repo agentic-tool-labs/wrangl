@@ -4,6 +4,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.79] - 2026-11-30
+
+A sub-orchestrator can start its own team members in auto mode however it writes the `ah` command, and a new `ah doctor` finds and repairs an install that is behind the plugin.
+
+### Fixed
+
+- **In auto permission mode, a role that wrote `cd <dir>; ah ...`, a bare `ah`, or two `ah` commands in one call had the command judged by the classifier, which refused it.** Sub-orchestrators could not spawn their members, and their lanes never started. The plugin's own hook now allows a bare `ah` call and a command made only of an optional leading `cd` and `ah` calls, each optionally piped into `head`, `tail`, `wc` or `grep`. Anything else chained is judged as before
+- **The sub-orchestrator's prompt and the lines `ah` prints for spawning, streams and mail delivery now give the full form:** the absolute `ah` path, one command per call, with `--cwd`. They used to show a bare `ah`
+- **After `claude plugin update`, `ah`, the built `ahd` and the Herdr mod could stay on the old version with nothing saying so.** `ah where` now reports the newest installed plugin version and whether `ah` is behind it, and `ah herdr install` says so when it is
+
+### Added
+
+- **`ah doctor` checks every layer of an install against the newest installed plugin** (the `ah` link, the built binaries, the running daemon, the Herdr mod, live sessions) and prints the command that fixes each one that is behind. `ah doctor --fix` repairs what it can; it restarts the daemon only with `--restart-daemon`. It has not yet been run against a real stale install
+
 ## [2.0.78] - 2026-11-30
 
 Starting a member in the Herdr terminal app no longer fails on the pane it has just opened.

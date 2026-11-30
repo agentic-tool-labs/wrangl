@@ -361,6 +361,7 @@ public sealed class ClaudeEnvironmentLaunchTests
 
         Assert.Equal("pane-busy", result.Get("launch_result")?.Member("reason")?.AsString());
         Assert.Equal(BusyText, result.Get("launch_result")?.Member("detail")?.AsString());
+        Assert.Equal(["detail", "reason"], result.Get("launch_result")!.Value.AsObject().Keys.Order(StringComparer.Ordinal));
         Assert.Equal(BusyText, result.Get("error")?.AsString());
         Assert.Equal(MemberLauncher.PaneShellWait, rig.Sleeper.Sleeps.Aggregate(TimeSpan.Zero, (a, b) => a + b));
         Assert.Contains("herdr pane close 1-2", rig.Mux.Calls);

@@ -18,7 +18,7 @@
   },
   "expect": {
     "stdout": "",
-    "stderr": "roster.mjs: a live Team t-tm already exists — disband it first\nTeam commands: `ah rules show peer-roster`.\n",
+    "stderr": "roster.mjs: a live Team t-tm already exists — disband it first\nTeam commands: `<PLUGIN>/bin/ah rules show peer-roster --cwd <ROOT:proj>`.\n",
     "exit": 2,
     "tree_diff": {
       "added": [],

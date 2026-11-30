@@ -178,7 +178,7 @@ internal static class CliApp
 
     /// <summary>Every command group <see cref="RunAh"/> dispatches, in the order the usage lists them; the bin/ah shim prints the same line.</summary>
     internal static readonly string[] AhGroups =
-        ["roster", "progress", "ledger", "msg", "qa", "looks", "alarm", "proc", "admin", "view", "allow", "rules", "lessons", "test", "usage", "usage-report", "spend", "herdr", "backlog", "work", "adr", "db", "issue-intake", "hook", "where"];
+        ["roster", "progress", "ledger", "msg", "qa", "looks", "alarm", "proc", "admin", "view", "allow", "rules", "lessons", "test", "usage", "usage-report", "spend", "herdr", "backlog", "work", "adr", "db", "issue-intake", "hook", "where", "doctor"];
 
     /// <summary>What <c>ah</c> with no arguments prints.</summary>
     internal static string AhUsage => $"usage: ah <{string.Join('|', AhGroups)}> [args]";
@@ -202,10 +202,10 @@ internal static class CliApp
         // a hook cannot wait, `ah db` works on a database as it finds it, and `ah proc` stops things whatever the daemon is doing
         // `ah ahd heal` is the one ahd verb reachable through ah (crash-resume §14.11): it judges a daemon that may never answer
         var heal = args is ["ahd", "heal", ..];
-        // `ah where` contacts no daemon, as `ahd where` (ah2-122 D2)
+        // `ah where` contacts no daemon, as `ahd where` (ah2-122 D2); nor does `ah doctor`, which must work with no daemon (ah2-850)
         // `ah view events` is the herdr mod's poll: a read never replaces or drains the daemon (ah2-123 D1)
         var viewEvents = args is ["view", "events", ..];
-        if (!heal && !viewEvents && args[0] is not ("hook" or "db" or "proc" or "admin" or "gate" or "push-guard" or "where") && context.Services is { } upgradeServices)
+        if (!heal && !viewEvents && args[0] is not ("hook" or "db" or "proc" or "admin" or "gate" or "push-guard" or "where" or "doctor") && context.Services is { } upgradeServices)
         {
             SchemaUpgradeWait.Run(context.Env, () => upgradeServices.Value.Daemon, stderr);
         }
@@ -262,6 +262,8 @@ internal static class CliApp
                 return UsageVerb.Run(context, args[1..], stdout, stderr);
             case "herdr":
                 return HerdrVerb.Run(context, args[1..], stdout, stderr);
+            case "doctor":
+                return InstallDoctorVerb.Run(context, args[1..], stdout, stderr);
             case "usage-report":
                 return UsageReportVerb.Run(context, args[1..], stdout, stderr);
             case "spend":

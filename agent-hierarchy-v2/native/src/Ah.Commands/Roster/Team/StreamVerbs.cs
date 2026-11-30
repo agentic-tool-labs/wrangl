@@ -868,8 +868,8 @@ internal static class StreamVerbs
 
         var next = new JsonArray
         {
-            $"ah roster spawn-one <role> --stream {name}{teamFlag}",
-            $"ah roster spawn-ad-hoc <role> --stream {name}{teamFlag}",
+            c.Canonical($"spawn-one <role> --stream {name}{teamFlag}"),
+            c.Canonical($"spawn-ad-hoc <role> --stream {name}{teamFlag}"),
         };
         var result = new JsonObject
         {
@@ -1056,7 +1056,7 @@ internal static class StreamVerbs
         }
 
         result["open_exchanges"] = open;
-        var nextSteps = memberNames.Select(m => $"ah roster dismiss {m}{StreamSupport.TeamFlagText(c)}").ToList();
+        var nextSteps = memberNames.Select(m => c.Canonical($"dismiss {m}{StreamSupport.TeamFlagText(c)}")).ToList();
         if (gate.Verdict is not null)
         {
             result["verdict"] = gate.Verdict;
@@ -1090,7 +1090,7 @@ internal static class StreamVerbs
                     "worktree-op-in-progress" => "after finishing or aborting the git operation in the worktree",
                     _ => "after the dismissals",
                 };
-                nextSteps.Add($"ah roster stream-done {name}{StreamSupport.TeamFlagText(c)}   ({when}: removes the worktree and archives {MemberPlanning.Text(record, "branch")}; or run branch-sweep.sh)");
+                nextSteps.Add($"{c.Canonical($"stream-done {name}{StreamSupport.TeamFlagText(c)}")}   ({when}: removes the worktree and archives {MemberPlanning.Text(record, "branch")}; or run branch-sweep.sh)");
             }
         }
 

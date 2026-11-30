@@ -767,8 +767,9 @@ public sealed class BranchHygieneTests : IDisposable
         Assert.True(HasRef("refs/heads/feat"));
         Assert.True(Directory.Exists(tree));
         var next = Texts(result.Get("next"));
-        Assert.StartsWith("ah roster dismiss proj-impl", next[0], StringComparison.Ordinal);
-        Assert.StartsWith("ah roster stream-done feat", next[^1], StringComparison.Ordinal);
+        Assert.Contains("roster dismiss proj-impl", next[0], StringComparison.Ordinal);
+        Assert.Contains("roster stream-done feat", next[^1], StringComparison.Ordinal);
+        Assert.All(next, line => Assert.Contains(" --cwd ", line, StringComparison.Ordinal));
         Assert.True(StreamRecord("feat")["archived_ref"].IsNull);
     }
 

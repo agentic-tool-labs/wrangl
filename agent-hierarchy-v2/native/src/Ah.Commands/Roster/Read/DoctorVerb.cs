@@ -705,7 +705,7 @@ internal static partial class DoctorVerb
 
         return RealPath(c, recorded) == RealPath(c, root)
             ? new Check("ok", $"installed path matches own root: {root}")
-            : new Check("warn", $"stale root in use — installed at {recorded}, running from {root}; take the most recent `ah CLI root` line");
+            : new Check("warn", $"stale root in use — installed at {recorded}, running from {root}; take the most recent `ah CLI root` line; repair the install with ah doctor --fix");
     }
 
     /// <summary>The installPath the plugin manager records for this plugin, or null when nothing readable says.</summary>

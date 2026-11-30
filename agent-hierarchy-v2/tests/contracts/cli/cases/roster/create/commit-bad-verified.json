@@ -19,7 +19,7 @@
   },
   "expect": {
     "stdout": "",
-    "stderr": "roster.mjs: Unexpected token 'o', \"not-json\" is not valid JSON\nTeam commands: `ah rules show peer-roster`.\n",
+    "stderr": "roster.mjs: Unexpected token 'o', \"not-json\" is not valid JSON\nTeam commands: `<PLUGIN>/bin/ah rules show peer-roster --cwd <ROOT:proj>`.\n",
     "exit": 2,
     "tree_diff": {
       "added": [],

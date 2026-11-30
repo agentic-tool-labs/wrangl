@@ -153,7 +153,7 @@ internal static class InstallStampNotice
     /// stamp is current, a rebuild is in progress, or it cannot be fixed (no stamp, no plugin root, no installer). The automatic
     /// holds do not stop it. Returns the <c>fix</c> entry, or null when current or not installed (the row already says so).
     /// </summary>
-    internal static string? Fix(IInstallStampHost host, IAhEnvironment env, IFileReader files, string pluginVersion, DateTimeOffset now)
+    internal static string? Fix(IInstallStampHost host, IAhEnvironment env, IFileReader files, string pluginVersion, DateTimeOffset now, string recheck = "ah roster doctor")
     {
         var home = env.AhHome;
         var file = NodePath.Join(home, "install.json");
@@ -175,7 +175,7 @@ internal static class InstallStampNotice
             return $"ahd-build {shown}: rebuild could not start: {reason}";
         }
 
-        return $"ahd-build {shown}: rebuild started; log {InjectedText.Quote(RebuildLog(home))}; run ah roster doctor again to see the result";
+        return $"ahd-build {shown}: rebuild started; log {InjectedText.Quote(RebuildLog(home))}; run {recheck} again to see the result";
     }
 
     /// <summary>
@@ -253,8 +253,8 @@ internal static class InstallStampNotice
         {
             "current" => ("ok", versions),
             "in-progress" => ("ok", $"{versions}; a background rebuild started {Ago(d.AgeMs)} ago is in progress"),
-            "failed" => ("warn", $"{versions}; {Reason(d, env)}; see {InjectedText.Quote(RebuildLog(home))}; run /wrangl:hierarchy update or ah roster doctor --fix"),
-            _ => ("warn", $"{versions}; {Reason(d, env)}; run /wrangl:hierarchy update or ah roster doctor --fix"),
+            "failed" => ("warn", $"{versions}; {Reason(d, env)}; see {InjectedText.Quote(RebuildLog(home))}; run ah doctor --fix or ah roster doctor --fix"),
+            _ => ("warn", $"{versions}; {Reason(d, env)}; run ah doctor --fix or ah roster doctor --fix"),
         };
     }
 

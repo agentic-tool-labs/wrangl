@@ -1507,7 +1507,7 @@ internal static class SpawnOne
 
         if (MemberPlanning.Text(found.Member("state")) == "done")
         {
-            var reopen = $"ah roster stream-open {name}{StreamSupport.TeamFlagText(c)}";
+            var reopen = c.Canonical($"stream-open {name}{StreamSupport.TeamFlagText(c)}");
             var message = $"{label}: stream {name} is done — re-open it with `{reopen}` first; nothing was launched";
             throw c.Refuse(
                 new JsonObject

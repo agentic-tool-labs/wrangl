@@ -10,7 +10,7 @@ namespace Ah.Cli.Verbs;
 internal static class WhereVerb
 {
     /// <summary>
-    /// <c>where [--plain]</c>: the binary, the plugin it would run, the login state, the browser bridge (JSON only) and ah's home, as one JSON object. Exit 0 whenever the binary runs. Nothing is written and no daemon is contacted.
+    /// <c>where [--plain]</c>: the binary, the plugin it would run, the login state, the browser bridge (JSON only), ah's home, the newest installed plugin and whether the binary or the plugin it runs is behind it, as one JSON object. Exit 0 whenever the binary runs. Nothing is written and no daemon is contacted.
     /// </summary>
     internal static int Run(CliContext context, string[] rest, TextWriter stdout, TextWriter stderr)
     {
@@ -33,6 +33,8 @@ internal static class WhereVerb
         var compatible = plugin is not null && pluginContract is not null && pluginContract == BuildInfo.Contract;
         var login = LoginState.Detect(context);
         var binaryPath = CliContext.RealPath(context.ProcessPath);
+        var newest = PluginResolver.Newest(context.Env, BuildInfo.PluginName);
+        var behind = PluginResolver.Behind(newest?.Version, BuildInfo.Version, pluginVersion);
 
         if (plain)
         {
@@ -45,6 +47,8 @@ internal static class WhereVerb
             sb.Append("compatible: ").Append(compatible ? "yes" : "no").Append('\n');
             sb.Append("login: ").Append(login).Append('\n');
             sb.Append("home: ").Append(context.Env.AhHome).Append('\n');
+            sb.Append("newest: ").Append(newest is { } n ? $"{n.Root} (version {n.Version ?? "unknown"})" : "none").Append('\n');
+            sb.Append("behind: ").Append(behind ? "yes" : "no").Append('\n');
             stdout.Write(sb.ToString());
             return 0;
         }
@@ -62,6 +66,10 @@ internal static class WhereVerb
         report["login"] = login;
         report["ui"] = UiValue(Path.Combine(context.Env.AhHome, "run"));
         report["home"] = context.Env.AhHome;
+        report["newest"] = newest is { } newestPlugin
+            ? new JsonObject { ["root"] = newestPlugin.Root, ["version"] = newestPlugin.Version is { } v ? v : JsonValue.Null }
+            : JsonValue.Null;
+        report["behind"] = behind;
         stdout.Write(JsonText.Stringify(report, 0) + "\n");
         return 0;
     }
@@ -114,7 +122,7 @@ internal static class WhereVerb
     }
 
     /// <summary>A top-level string or number field of a JSON file as text, or null when absent or unreadable.</summary>
-    private static string? ReadField(string path, string name)
+    internal static string? ReadField(string path, string name)
     {
         try
         {

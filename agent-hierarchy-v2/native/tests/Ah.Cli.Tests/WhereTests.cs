@@ -18,6 +18,8 @@ public sealed class WhereTests
         var root = document.RootElement;
         Assert.Equal(JsonValueKind.Null, root.GetProperty("plugin").ValueKind);
         Assert.False(root.GetProperty("compatible").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("newest").ValueKind);
+        Assert.False(root.GetProperty("behind").GetBoolean());
         Assert.Equal(before, harness.Sandbox.Listing());
         Assert.False(harness.Exec.Called);
         Assert.Empty(harness.Runner.Calls);
@@ -38,7 +40,7 @@ public sealed class WhereTests
         Assert.Single(stdout.TrimEnd('\n').Split('\n'));
         using var document = JsonDocument.Parse(stdout);
         var root = document.RootElement;
-        Assert.Equal(["binary", "plugin", "compatible", "login", "ui", "home"], root.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["binary", "plugin", "compatible", "login", "ui", "home", "newest", "behind"], root.EnumerateObject().Select(p => p.Name));
         Assert.Equal(
             ["path", "version", "contract", "plugin_name"],
             root.GetProperty("binary").EnumerateObject().Select(p => p.Name));
@@ -160,6 +162,56 @@ public sealed class WhereTests
         Assert.StartsWith("binary.path: ", stdout);
         Assert.Contains("plugin: none\n", stdout);
         Assert.Contains("login: ", stdout);
+    }
+
+    /// <summary>An install record for <c>wrangl</c> at <paramref name="version"/>, in a folder of its own with the hook file.</summary>
+    private static string Record(Harness harness, string version)
+    {
+        harness.Sandbox.Write($"cache/wrangl/{version}/bin/ah-hook", "//\n");
+        var path = Path.Combine(harness.Sandbox.Root, "cache", "wrangl", version);
+        harness.Sandbox.Write("home/.claude/plugins/installed_plugins.json", $"{{\"plugins\":{{\"wrangl@m\":[{{\"installPath\":\"{path}\",\"version\":\"{version}\",\"scope\":\"user\"}}]}}}}");
+        return path;
+    }
+
+    [Fact]
+    public void ARootOlderThanTheNewestInstalledRecordIsBehind()
+    {
+        using var harness = new Harness();
+        harness.Sandbox.InstallPlugin(version: "1.2.3");
+        harness.Variables["AH_PLUGIN_ROOT"] = harness.Sandbox.PluginRoot;
+        harness.Variables["AH_TEST"] = "1";
+        var newest = Record(harness, "2.0.0");
+        var before = harness.Sandbox.Listing();
+
+        var (code, stdout, _) = harness.Run("where");
+        var (_, plain, _) = harness.Run("where", "--plain");
+
+        Assert.Equal(0, code);
+        using var document = JsonDocument.Parse(stdout);
+        var root = document.RootElement;
+        Assert.Equal(harness.Sandbox.PluginRoot, root.GetProperty("plugin").GetProperty("root").GetString());
+        Assert.Equal(newest, root.GetProperty("newest").GetProperty("root").GetString());
+        Assert.Equal("2.0.0", root.GetProperty("newest").GetProperty("version").GetString());
+        Assert.True(root.GetProperty("behind").GetBoolean());
+        Assert.EndsWith($"home: {harness.Sandbox.AhHome}\nnewest: {newest} (version 2.0.0)\nbehind: yes\n", plain, StringComparison.Ordinal);
+        Assert.Equal(before, harness.Sandbox.Listing());
+    }
+
+    [Fact]
+    public void ARootAndBinaryAtOrPastTheNewestRecordAreNotBehind()
+    {
+        // the nearest input that must not match: a record exists, but neither the binary (0.0.0-dev) nor a dev root is older than it
+        using var harness = new Harness();
+        harness.Sandbox.InstallPlugin(version: "9.0.0");
+        harness.Variables["AH_PLUGIN_ROOT"] = harness.Sandbox.PluginRoot;
+        harness.Variables["AH_TEST"] = "1";
+        Record(harness, "0.0.0-dev");
+
+        var (_, stdout, _) = harness.Run("where");
+
+        using var document = JsonDocument.Parse(stdout);
+        Assert.Equal("0.0.0-dev", document.RootElement.GetProperty("newest").GetProperty("version").GetString());
+        Assert.False(document.RootElement.GetProperty("behind").GetBoolean());
     }
 
     [Fact]

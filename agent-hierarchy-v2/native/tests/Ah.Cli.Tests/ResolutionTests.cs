@@ -136,6 +136,92 @@ public sealed class ResolutionTests
     }
 
     [Fact]
+    public void AhDoctorRunsTheNewestInstalledRootsInstallerWhateverRootItRunsFrom()
+    {
+        using var harness = new Harness();
+        harness.Sandbox.InstallPlugin(version: "1.0.0");
+        harness.Variables["AH_PLUGIN_ROOT"] = harness.Sandbox.PluginRoot;
+        harness.Variables["AH_TEST"] = "1";
+        harness.Sandbox.Write("cache/wrangl/2.0.0/scripts/install.sh", "#!/bin/sh\n");
+        Installed(harness.Sandbox, "wrangl@m", Record(harness.Sandbox, "wrangl", "2.0.0", "user"));
+
+        var (code, _, _) = harness.Run("ah", "doctor", "--fix", "--restart-daemon");
+
+        Assert.Equal(0, code);
+        Assert.Equal(["/bin/sh", Path.Combine(harness.Sandbox.Root, "cache", "wrangl", "2.0.0", "scripts", "install.sh"), "--doctor", "--apply", "--restart-daemon"], harness.Exec.Argv);
+    }
+
+    [Theory]
+    [InlineData("1.0.0", false)] // the record (2.0.0) has no installer: the caller's older root is the fallback
+    [InlineData("9.0.0", true)] // a dev tree newer than every record runs its own script though the record has one
+    public void AhDoctorRunsTheCallersRootWhenItIsNewerOrTheRecordHasNoInstaller(string callerVersion, bool recordHasInstaller)
+    {
+        using var sandbox = new Sandbox();
+        sandbox.InstallPlugin(version: callerVersion);
+        sandbox.Write("plugin/scripts/install.sh", "#!/bin/sh\n");
+        Installed(sandbox, "wrangl@m", Record(sandbox, "wrangl", "2.0.0", "user"));
+        if (recordHasInstaller)
+        {
+            sandbox.Write("cache/wrangl/2.0.0/scripts/install.sh", "#!/bin/sh\n");
+        }
+
+        var env = new FakeEnv(sandbox.Home, sandbox.AhHome, new Dictionary<string, string?> { ["HOME"] = sandbox.Home }, new Ah.Abstractions.PluginInfo(sandbox.PluginRoot, "wrangl", "1.0.0", "4"));
+        var exec = new RecordingExec();
+        var context = new CliContext(env, exec, new FakeRunner(), "ah", sandbox.Executable("install/ah"), sandbox.Home, 501);
+
+        Assert.Throws<ExecCalled>(() => Ah.Cli.Verbs.InstallDoctorVerb.Run(context, [], new StringWriter(), new StringWriter()));
+
+        Assert.Equal(["/bin/sh", Path.Combine(sandbox.PluginRoot, "scripts", "install.sh"), "--doctor"], exec.Argv);
+    }
+
+    [Fact]
+    public void AhDoctorFixDetachStartsTheRebuildFromTheNewestRootAndExecsNothing()
+    {
+        using var harness = new Harness();
+        harness.Sandbox.InstallPlugin(version: "1.0.0");
+        harness.Variables["AH_PLUGIN_ROOT"] = harness.Sandbox.PluginRoot;
+        harness.Variables["AH_TEST"] = "1";
+        harness.Sandbox.Write("cache/wrangl/2.0.0/scripts/install.sh", "#!/bin/sh\nexit 0\n");
+        harness.Sandbox.Write("cache/wrangl/2.0.0/.claude-plugin/plugin.json", "{\"name\":\"wrangl\",\"version\":\"2.0.0\"}");
+        Installed(harness.Sandbox, "wrangl@m", Record(harness.Sandbox, "wrangl", "2.0.0", "user"));
+        harness.Sandbox.Write("home/.claude/ah2/install.json", $"{{\"version\":\"1.0.0\",\"contract\":0,\"plugin_root\":\"{harness.Sandbox.PluginRoot}\",\"auto_rebuild\":true,\"last_rebuild\":null}}");
+
+        var (code, stdout, _) = harness.Run("ah", "doctor", "--fix", "--detach");
+
+        Assert.Equal(0, code);
+        Assert.Contains("rebuild started", stdout, StringComparison.Ordinal);
+        Assert.Contains("run ah doctor again to see the result", stdout, StringComparison.Ordinal);
+        Assert.Contains("\"version\":\"2.0.0\"", File.ReadAllText(Path.Combine(harness.Sandbox.AhHome, "install.json")), StringComparison.Ordinal);
+        Assert.False(harness.Exec.Called);
+    }
+
+    [Theory]
+    [InlineData("--restart-daemon")]
+    [InlineData("--detach")]
+    [InlineData("--fix", "--restart-daemon", "--detach")]
+    [InlineData("--fixx")]
+    public void AhDoctorFlagsOutsideItsUsageAreAUsageErrorAndRunNothing(params string[] flags)
+    {
+        using var harness = new Harness();
+
+        var (code, _, stderr) = harness.Run(["ah", "doctor", .. flags]);
+
+        Assert.Equal(2, code);
+        Assert.Contains("usage: ah doctor", stderr, StringComparison.Ordinal);
+        Assert.False(harness.Exec.Called);
+    }
+
+    [Theory]
+    [InlineData("2.0.0", "2.0.0", "1.0.0", true)] // the binary at the newest, the root older
+    [InlineData("2.0.0", "1.0.0", "2.0.0", true)] // the root at the newest, the binary older
+    [InlineData("2.0.0", "2.0.0", "2.0.0", false)]
+    [InlineData("2.0.0", "3.0.0", "3.0.0", false)] // a dev tree ahead of every record
+    [InlineData(null, "1.0.0", "1.0.0", false)] // no record
+    [InlineData("2.0.0", null, null, false)] // neither version known
+    public void BehindIsTheBinaryOrTheRootOlderThanTheNewestRecord(string? newest, string? binary, string? root, bool behind) =>
+        Assert.Equal(behind, PluginResolver.Behind(newest, binary, root));
+
+    [Fact]
     public void ADogfoodBuildOfAPrereleaseBeatsThePrereleaseAndLosesToTheRelease()
     {
         using var harness = new Harness();
