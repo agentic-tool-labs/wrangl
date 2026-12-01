@@ -68,7 +68,7 @@ internal static partial class StreamSupport
                 ["reason"] = "stale-stream-worktree",
                 ["stream"] = name,
                 ["worktree"] = worktree.AsString(),
-                ["remedy"] = $"ah roster stream-done {name}, or re-create the worktree",
+                ["remedy"] = $"{c.Canonical($"stream-done {name}")}, or re-create the worktree",
             });
         }
 

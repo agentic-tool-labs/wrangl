@@ -409,7 +409,7 @@ internal sealed class WakeComposition(ServiceGraph g, IAhEnvironment environment
 
     public (string Address, string Dir, string Session)? OrchestratorBoxOfTeam(string hierarchyDir, string team, JsonValue? teamRecord)
     {
-        return Ah.Hierarchy.HierarchyModule.OrchestratingSessionOf(teamRecord ?? g.Roster.ReadTeamRecord(hierarchyDir, team), team) is { } o && OrchestratorBox(o.SessionId) is { } box
+        return g.Mailbox.OrchestratorNow(g.Roster.TeamPath(hierarchyDir, team), team, teamRecord) is { } o && OrchestratorBox(o.SessionId) is { } box
             ? (box.Address, box.Dir, o.SessionId)
             : null;
     }

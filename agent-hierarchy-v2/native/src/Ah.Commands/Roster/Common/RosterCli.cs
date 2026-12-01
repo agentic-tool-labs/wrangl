@@ -116,7 +116,7 @@ internal static class RosterCli
 
     /// <summary>ah2-216 D4: the line a refused or failed <c>spawn-one</c>, <c>spawn-ad-hoc</c> or <c>create</c> ends with; not on exit 3, a partial result whose output is JSON (Amendment 4).</summary>
     internal static string TeamCommandsLine(RosterContext c) =>
-        $"Team commands: `{RosterContext.ArgWord(c.Services.Config.AhCommandPath())} rules show peer-roster --cwd {RosterContext.ArgWord(c.Cwd)}`.";
+        $"Team commands: `{c.Services.Config.CliCommand(Ah.Config.CliTool.Ah)} rules show peer-roster --cwd {RosterContext.ArgWord(c.Cwd)}`.";
 
     private static int Guarded(RosterContext context, Func<RosterContext, int> handler, string command, TextWriter stderr)
     {

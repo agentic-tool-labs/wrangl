@@ -21,7 +21,7 @@
   },
   "mutant": "final reminder missing",
   "expect": {
-    "stdout": "{\"decision\":\"block\",\"reason\":\"ah: you have a brief to answer:\\n- entry <MSGID:1>, from orchestrator@tm: [hierarchy-msg <MSGID:2>]; its report is not written yet. File it with `msg.mjs fill --id <MSGID:2> --from implementor --body-file -`, then run: msg.mjs send orchestrator@tm --kind report --ref <MSGID:2>. This is the last reminder for it.\"}",
+    "stdout": "{\"decision\":\"block\",\"reason\":\"ah: you have a brief to answer:\\n- entry <MSGID:1>, from orchestrator@tm: [hierarchy-msg <MSGID:2>]; its report is not written yet. File it with `<ah> msg fill --id <MSGID:2> --from implementor --body-file - --cwd <abs cwd>`, then run: `<ah> msg send orchestrator@tm --kind report --ref <MSGID:2> --cwd <abs cwd>`. This is the last reminder for it.\"}",
     "stderr": "",
     "exit": 0,
     "tree_diff": {

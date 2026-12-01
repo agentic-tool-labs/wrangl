@@ -568,17 +568,57 @@ public sealed class MsgWithdrawExchangeTests : IDisposable
     /// <summary>A running lane whose sub-orchestrator is <c>tm-implementor</c>, so the request to it is the lane's charter; <paramref name="stream"/> overrides the stream record.</summary>
     private string ChartersReport(string stream = "\"state\":\"open\"")
     {
+        PlantLane(stream);
+        _ = Request(_main);
+        var reply = Path.Combine(_main, "msgs", $"{Id}--orchestrator--t1--response.md");
+        File.WriteAllText(reply, $"---\nid: {Id}\ntype: response\nto: orchestrator\nfrom: implementor\nslug: t1\nparent: null\nreason: null\neta: null\nto_name: null\nfrom_name: tm-implementor\nteam: tm\ncreated: 2026-10-16T12:30:00+00:00\n---\n\n## [0] tldr\n- Release: ready\n");
+        File.SetLastWriteTimeUtc(reply, new DateTime(2026, 10, 16, 12, 30, 0, DateTimeKind.Utc));
+        return reply;
+    }
+
+    /// <summary>lane-spawn slice 2: a part report on an open charter is accepted and keeps it open; negative: the final report is still refused charter-open.</summary>
+    [Fact]
+    public void APartReportOnAnOpenCharterIsAcceptedAndTheFinalStaysRefused()
+    {
+        PlantLane("\"state\":\"open\"");
+        var request = Request(_main);
+
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", _teamFile, "tm-implementor@tm");
+
+        var part = Run("fill", "--id", Id, "--from", "implementor", "--req", request, "--part", "--body", "\"QUESTION: blocked on a refused call\"");
+        var final = Run("fill", "--id", Id, "--from", "implementor", "--req", request, "--body", "\"done\"");
+
+        Assert.True(part.Exit == 0, part.Err);
+        Assert.Contains("partial: true", File.ReadAllText(Assert.Single(ResponsesIn(_main))), StringComparison.Ordinal);
+        Assert.NotEqual(0, final.Exit);
+        Assert.Contains("charter-open", final.Err, StringComparison.Ordinal);
+        Assert.Contains("--part", final.Err, StringComparison.Ordinal);
+    }
+
+    /// <summary>Negative: a refused part fill leaves a bare skeleton; a plain fill after it is still refused charter-open.</summary>
+    [Fact]
+    public void AFinalFillAfterARefusedPartFillIsStillRefusedOnAnOpenCharter()
+    {
+        PlantLane("\"state\":\"open\"");
+        var request = Request(_main);
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", _teamFile, "tm-implementor@tm");
+
+        var part = Run("fill", "--id", Id, "--from", "implementor", "--req", request, "--part", "--body", "\"a\\n---\\nb\"");
+        var final = Run("fill", "--id", Id, "--from", "implementor", "--req", request, "--body", "\"done\"");
+
+        Assert.NotEqual(0, part.Exit);
+        Assert.NotEqual(0, final.Exit);
+        Assert.Contains("charter-open", final.Err, StringComparison.Ordinal);
+    }
+
+    private void PlantLane(string stream)
+    {
         _sandbox.PlantTeam(
             _teamFile,
             "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + System.Environment.ProcessId.ToString(CultureInfo.InvariantCulture)
             + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\",\"session_id\":\"o\"},\"members\":["
             + "{\"role\":\"implementor\",\"name\":\"tm-implementor\",\"kind\":\"claude\",\"transport_id\":\"p2\"}],"
             + "\"streams\":{\"lane\":{" + stream + ",\"sub_orchestrator\":\"tm-implementor\",\"opened\":\"2026-10-01T00:00:00+00:00\"}}}\n");
-        _ = Request(_main);
-        var reply = Path.Combine(_main, "msgs", $"{Id}--orchestrator--t1--response.md");
-        File.WriteAllText(reply, $"---\nid: {Id}\ntype: response\nto: orchestrator\nfrom: implementor\nslug: t1\nparent: null\nreason: null\neta: null\nto_name: null\nfrom_name: tm-implementor\nteam: tm\ncreated: 2026-10-16T12:30:00+00:00\n---\n\n## [0] tldr\n- Release: ready\n");
-        File.SetLastWriteTimeUtc(reply, new DateTime(2026, 10, 16, 12, 30, 0, DateTimeKind.Utc));
-        return reply;
     }
 
     [Fact]

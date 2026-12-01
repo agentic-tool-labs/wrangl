@@ -1086,12 +1086,10 @@ internal sealed partial class HierLib : IHierarchyMessages
         if (plan.Fields["type"] is { IsText: true } responseKind && responseKind.AsString() == "response" && options.Get("reqPath") is { IsTruthy: true } charterAt
             && plan.Fields["id"] is { IsText: true } charterId
             && !(options.Get("withdrawn") is { IsTruthy: true }) && !(options.Get("closed") is { IsTruthy: true })
+            && !(options.Get("part") is { IsTruthy: true }) // lane-spawn slice 2: a part report leaves the charter open
             && _core.IsOpenLaneCharter(NodePath.Dirname(NodePath.Dirname(JsConvert.ToJsString(charterAt))), charterId.AsString()))
         {
-            var refusal = new InvalidOperationException(
-                $"charter-open: request {charterId.AsString()} is this lane's charter and stays open until the lane is done. Send interim status with `ah msg send --kind note` or `--kind report`, and finish the lane with `ah roster stream-report --state done`; write the charter response only then");
-            refusal.Data[ErrorCodeKey] = "charter-open";
-            throw refusal;
+            throw CharterOpen(charterId.AsString());
         }
 
         if (plan.Fields["type"] is { IsText: true } kind && kind.AsString() == "response" && options.Get("reqPath") is { IsTruthy: true } requestAt
@@ -1359,6 +1357,12 @@ internal sealed partial class HierLib : IHierarchyMessages
         var headLines = current.Split('\n').Take(fm.Value.End).ToList();
         var part = !amend && args.Get("part") is { IsTruthy: true };
         var partial = !amend && fields.Get("partial") is { IsText: true } pv && pv.AsString() == "true";
+
+        // lane-spawn slice 2: a part on an open charter skips the create-time check (and may leave a bare skeleton), so every final fill is refused here until the lane is done
+        if (!amend && !part && _core.IsOpenLaneCharter(NodePath.Dirname(NodePath.Dirname(req)), id.AsString()))
+        {
+            throw CharterOpen(id.AsString());
+        }
         // once a response has parts, every later fill appends: a revised final never writes over the parts or an earlier final
         if (part || partial || (!amend && fields.Get("parts") is { IsText: true }))
         {
@@ -1380,6 +1384,17 @@ internal sealed partial class HierLib : IHierarchyMessages
         var head = string.Join('\n', headLines) + "\n";
         var content = head + (text.StartsWith('\n') ? string.Empty : "\n") + (text.EndsWith('\n') ? text : text + "\n");
         return new JsonObject { ["path"] = path, ["content"] = content };
+    }
+
+    /// <summary>The <c>charter-open</c> refusal: the lane's charter takes a final response only when the lane is done.</summary>
+    private InvalidOperationException CharterOpen(string charterId)
+    {
+        var ah = _config.AhCommandPath();
+        var refusal = new InvalidOperationException(
+            $"charter-open: request {charterId} is this lane's charter and stays open until the lane is done. Send interim status with `{ah} msg send --kind note` or `--kind report`, and finish the lane with `{ah} roster stream-report --state done`; write the charter response only then. "
+            + $"To record a block now: `{ah} msg fill --id {charterId} --from <your role> --part --body-file - --cwd <absolute work tree>`, and `{ah} roster stream-report --state blocked --summary \"<one line>\" --cwd <absolute work tree>`");
+        refusal.Data[ErrorCodeKey] = "charter-open";
+        return refusal;
     }
 
     /// <summary>Refuses a write of a body into a response whose frontmatter says <c>closed: true</c>: the request was closed, so the result would be lost silently.</summary>

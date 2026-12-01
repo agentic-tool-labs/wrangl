@@ -134,6 +134,44 @@ public sealed partial class HooksHostTests
         Assert.DoesNotContain("`ah ", note, StringComparison.Ordinal);
     }
 
+    /// <summary>The command in the peer note of session s-a, which owns team tm by <see cref="AutoTrackTests.OwnerRig"/>, asked from the project dir.</summary>
+    private static string OwnerSpawnCommand(Rig rig)
+    {
+        var project = rig.Sandbox.Root + "/proj";
+        var input = new JsonObject { ["hook_event_name"] = "UserPromptSubmit", ["session_id"] = "s-a", ["agent_type"] = Orchestrator, ["cwd"] = project, ["prompt"] = "spawn a reviewer" };
+        var note = TeamCommands.PromptNote(new GateContext(rig.Services, JsonText.Parse(JsonText.Stringify(input, 0)), "x"), "spawn a reviewer")!;
+        return note["To start a peer for reviewer: `".Length..].Split('`')[0];
+    }
+
+    /// <summary>ah2-863 Wanted 4, top Orchestrator: --cwd is the project root that holds the team record's .claude/ah2.</summary>
+    [Fact]
+    public void TheTopOrchestratorsSpawnLineTakesTheProjectRootThatOwnsTheTeamFile()
+    {
+        var rig = AutoTrackTests.OwnerRig();
+        var root = Path.GetDirectoryName(Path.GetDirectoryName(rig.Services.Config.HierarchyDir(rig.Sandbox.Root + "/proj")))!;
+        Assert.EndsWith($" --cwd {root}", OwnerSpawnCommand(rig), StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-863 Wanted 4, lane lead: --cwd is its stream's recorded work tree, not the directory it asked from.</summary>
+    [Fact]
+    public void ALaneLeadsSpawnLineTakesItsStreamsWorkTreeNotItsSessionCwd()
+    {
+        var rig = AutoTrackTests.OwnerRig();
+        AutoTrackTests.WriteTeam(rig, new JsonObject
+        {
+            ["orchestrator"] = new JsonObject { ["pid"] = AutoTrackTests.OwnerPid, ["pid_start"] = AutoTrackTests.OwnerStart, ["session_id"] = "s-a" },
+            ["parent"] = new JsonObject { ["team"] = "mgr", ["stream"] = "s1" },
+            ["members"] = new JsonArray(),
+        });
+        var dir = rig.Services.Config.HierarchyDir(rig.Sandbox.Root + "/proj");
+        File.WriteAllText(rig.Services.Roster.TeamPath(dir, "mgr"), """{"orchestrator":{"pid":1},"members":[],"streams":{"s1":{"worktree":"/w/s1"}}}""");
+
+        var command = OwnerSpawnCommand(rig);
+
+        Assert.EndsWith(" --cwd /w/s1", command, StringComparison.Ordinal);
+        Assert.DoesNotContain(rig.Sandbox.Root + "/proj", command, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void NegativeAPromptWithNoStartVerbGetsNoNote() =>
         Assert.Null(PromptNoteFor(DispatchRig("peers"), "the reviewers look busy"));

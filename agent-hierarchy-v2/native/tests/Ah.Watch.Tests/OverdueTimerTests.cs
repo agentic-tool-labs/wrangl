@@ -238,7 +238,7 @@ public sealed class OverdueTimerTests
         Assert.Equal("First: ah roster checklist show --cwd /w", host.Out[0]);
         Assert.StartsWith("FAILSAFE HIT (ah bug): job-overdue 20261021-080000-jjjj (dotnet test Core.csproj) of orchestrator overdue", host.Out[1], StringComparison.Ordinal);
         Assert.Contains("ahd job-overdue not delivered", host.Out[1], StringComparison.Ordinal);
-        Assert.Contains("only orchestrator can extend it: tell them to run ah roster job extend 20261021-080000-jjjj", host.Out[2], StringComparison.Ordinal);
+        Assert.Contains("only orchestrator can extend it: tell them to run `<ah> roster job extend 20261021-080000-jjjj --cwd <abs cwd>`", host.Out[2], StringComparison.Ordinal);
         Assert.True((host.Now - T0).TotalSeconds >= 120);
         Assert.Contains("job|20261021-080000-jjjj|overdue", host.Memory.Reported);
         Assert.Equal("ahd-missed", Str(Assert.Single(host.Journal_), "kind"));

@@ -51,7 +51,28 @@ public sealed class DeputyRoutingTests
         Assert.Equal(live ? 1 : 0, Box(rig, hier, "chief").Count(e => e.Member("event")?.AsString() == "mail-unacked"));
     }
 
+    /// <summary>lane-spawn slice 2: orchestrator@T is held by the live deputy on duty; negative: a dead deputy or no duty gives the recorded Orchestrator.</summary>
     [Theory]
+    [InlineData(true, true, "dep-s")]
+    [InlineData(true, false, "chief-s")]
+    [InlineData(false, true, "chief-s")]
+    public void TheOrchestratorNowIsTheLiveDeputyOnDutyElseTheRecordedOrchestrator(bool duty, bool live, string expected)
+    {
+        var (rig, hier) = Make(live);
+        if (!duty)
+        {
+            File.WriteAllText(hier + "/teams/tm.json", OnDuty.Replace(",\"duty\":{\"deputy\":\"tm-dep\",\"since\":\"2020-01-01T00:00:00.000Z\"}", string.Empty, StringComparison.Ordinal));
+        }
+
+        var holder = rig.Fx.Mailbox.OrchestratorNow(hier + "/teams/tm.json", "tm");
+
+        Assert.Equal(expected, holder?.SessionId);
+        Assert.Equal(duty && live, holder?.OnDuty);
+        Assert.Equal("orchestrator@tm", holder?.Address);
+    }
+
+    [Theory]
+    [InlineData("member-blocked", "orchestrator")]
     [InlineData("step-needs-user", "chief")]
     [InlineData("member-down", "orchestrator")]
     public void AStepNeedingTheUserGoesStraightToTheChiefAndOtherEventsStayWithTheDeputy(string ev, string box)

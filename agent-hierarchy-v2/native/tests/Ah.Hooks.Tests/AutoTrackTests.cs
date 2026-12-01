@@ -352,7 +352,7 @@ public sealed class AutoTrackTests
         _ = AutoTrack.Classify(Ctx(rig, "orchestrator", "DONE all of it", agentType: "wrangl:implementor"), out var done);
         _ = AutoTrack.Classify(Ctx(rig, "orchestrator", "finished the work", agentType: "wrangl:implementor"), out var other);
 
-        Assert.Contains("ah msg close <id> --reason done", done, StringComparison.Ordinal);
+        Assert.Contains("<ah> msg close <id> --reason done --cwd <abs cwd>", done, StringComparison.Ordinal);
         Assert.DoesNotContain("--reason done", other, StringComparison.Ordinal);
     }
 

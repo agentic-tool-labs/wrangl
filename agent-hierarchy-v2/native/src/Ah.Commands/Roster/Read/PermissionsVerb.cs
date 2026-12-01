@@ -21,7 +21,7 @@ internal static class PermissionsVerb
     internal static int Permissions(string[] rest, TextWriter stdout, TextWriter stderr) =>
         RosterCli.Execute(rest, stdout, stderr, Run);
 
-    private const string Usage = "permissions needs one action: check, rules, add, sync, remove, diagnose <member> or show <member>";
+    private const string Usage = "permissions needs one action: check, rules, status, add, sync, remove, diagnose <member> or show <member>";
 
     private static int Run(RosterContext c)
     {
@@ -40,7 +40,7 @@ internal static class PermissionsVerb
         }
 
         var action = c.Opts.Positionals.Count == 1 ? c.Opts.Positionals[0] : null;
-        if (action is not ("check" or "rules" or "add" or "sync" or "remove"))
+        if (action is not ("check" or "rules" or "status" or "add" or "sync" or "remove"))
         {
             throw new RosterFailure(Usage);
         }
@@ -48,6 +48,14 @@ internal static class PermissionsVerb
         if (action == "rules")
         {
             return LifecyclePermissions.Rules(c);
+        }
+
+        // ah2-869: the doctor row's status and detail on one line, read-only, in any session (install.sh --doctor row 11)
+        if (action == "status")
+        {
+            var row = LifecyclePermissions.DoctorRow(c);
+            c.Stdout.WriteLine($"{row.Status} {row.Detail}");
+            return 0;
         }
 
         if (LifecyclePermissions.SessionRefusal(c) is { } session)
@@ -704,9 +712,13 @@ internal static class LifecyclePermissions
 
         const string Fix = "run install.sh --apply --allow-lifecycle";
         var root = c.Services.Config.PluginRoot;
-        if (ledger.PluginRoot != root)
+        // ah2-869: rules written through the stable link still read exactly as this version would write them after an upgrade, so
+        // only a rule whose text really differs makes the ledger's older root matter.
+        var refused = BlockTriage.RefusedAhCalls(c);
+        var refusedNote = refused > 0 ? $"; {refused.ToString(CultureInfo.InvariantCulture)} ah call(s) were refused in the last 7 d" : string.Empty;
+        if (ledger.PluginRoot != root && !CurrentRules(c).Values.All(file.Has))
         {
-            return new DoctorVerb.Check("warn", $"the rules are for {ledger.PluginRoot}, not this version's {root}: {Fix}");
+            return new DoctorVerb.Check("warn", $"the rules are for {ledger.PluginRoot}, not this version's {root}: {Fix}{refusedNote}");
         }
 
         var problems = new List<string>();
@@ -731,7 +743,7 @@ internal static class LifecyclePermissions
         var present = rules.Count(file.Has);
         var count = $"lifecycle rules: {present}/{rules.Count}";
         return problems.Count > 0
-            ? new DoctorVerb.Check("warn", count + "; " + string.Join("; ", problems))
+            ? new DoctorVerb.Check("warn", count + "; " + string.Join("; ", problems) + refusedNote)
             : new DoctorVerb.Check("ok", $"{count}; {ledger.Added.Count} rule(s) present");
     }
 }

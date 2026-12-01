@@ -35,7 +35,7 @@ internal static partial class AhCliGate
             return AhOnlyCompound(c, command) ?? HookEmit.Silent;
         }
 
-        if (AhCli.IsCloseCommand(parsed) || !AhCli.ScriptUnderRoot(parsed.ScriptPath, s.Environment.Plugin?.Root, s.Files))
+        if (AhCli.IsCloseCommand(parsed) || !AhCliRoot.ScriptUnderRoot(parsed.ScriptPath, s.Environment.Plugin?.Root, s.Files))
         {
             return HookEmit.Silent;
         }
@@ -125,7 +125,7 @@ internal static partial class AhCliGate
             }
 
             if (TolerantAhCall.Parse(s, command, g, out _) is not { } call || AhCli.IsCloseCommand(call)
-                || !AhCli.ScriptUnderRoot(call.ScriptPath, s.Environment.Plugin?.Root, s.Files))
+                || !AhCliRoot.ScriptUnderRoot(call.ScriptPath, s.Environment.Plugin?.Root, s.Files))
             {
                 return null;
             }
@@ -146,6 +146,54 @@ internal static partial class AhCliGate
         }
 
         return HookEmit.Decision("allow", $"ah: plugin-shipped CLI — {string.Join(", ", calls.Select(CallName))}");
+    }
+
+    /// <summary>
+    /// lane-spawn slice 2: the first ah call of a command (read as R2 reads one), as its native verb and its canonical form: the configured
+    /// absolute ah path, the call's words, and <c>--cwd</c> (its own, else a leading absolute <c>cd</c> target, else <paramref name="fallbackCwd"/>).
+    /// Null when no segment is an ah call. Text only; nothing is judged from it.
+    /// </summary>
+    internal static (string Verb, string Line)? CanonicalCall(GateContext c, string command, string fallbackCwd)
+    {
+        var s = c.Services;
+        var segments = Ah.Core.CoreModule.ShellCommandsChecked(command, out var unreadable);
+        if (unreadable)
+        {
+            return null;
+        }
+
+        string? cd = null;
+        for (var k = 0; k < segments.Count; k++)
+        {
+            var g = segments[k];
+            if (k == 0 && g.ProgramName == "cd" && CompoundAllowGate.ArgsOf(g) is [var dir] && dir.StartsWith('/'))
+            {
+                cd = dir;
+                continue;
+            }
+
+            if (TolerantAhCall.Parse(s, command, g, out var line) is not { } call)
+            {
+                continue;
+            }
+
+            var native = NativeName(call.Script);
+            var space = line.IndexOf(' ', StringComparison.Ordinal);
+            if (call.ScriptPath != (space < 0 ? line : line[..space]))
+            {
+                continue; // the node form: its script path is not the program word
+            }
+
+            var text = s.Config.AhCommandPath(native == "ahd" ? "ahd" : "ah") + (space < 0 ? string.Empty : line[space..]);
+            if (native != "ahd" && !call.HasFlag("cwd"))
+            {
+                text += " --cwd " + Ah.Core.CoreModule.QuoteShellWord(cd ?? fallbackCwd);
+            }
+
+            return (CallName(call), text);
+        }
+
+        return null;
     }
 
     private static bool PlainSegment(CommandSegment g) =>

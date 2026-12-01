@@ -37,7 +37,7 @@ public interface IDirectiveText
     static string DigestHeader(int lines) => string.Create(CultureInfo.InvariantCulture, $"ah digest ({lines}):");
 
     /// <summary>The trailing line when the cap leaves <paramref name="left"/> digest entries unread.</summary>
-    static string DigestMore(int left) => string.Create(CultureInfo.InvariantCulture, $"+{left} more: ah msg inbox");
+    static string DigestMore(int left) => string.Create(CultureInfo.InvariantCulture, $"+{left} more: <ah> msg inbox --cwd <abs cwd>");
 
     /// <summary>The digest line for a brief this Orchestrator owes a response to and has not written yet.</summary>
     static string DigestReportOwed(string requestId, string from) =>
@@ -1063,7 +1063,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
 
     public string StopStillWaiting(IReadOnlyList<StopItem> items, string rosterCommand, string cwd)
     {
-        var lines = new List<string> { "ah: still waiting on these (check in, or close one with ah msg close <id> --reason abandoned):" };
+        var lines = new List<string> { "ah: still waiting on these (check in, or close one with `<ah> msg close <id> --reason abandoned --cwd <abs cwd>`):" };
         foreach (var i in items)
         {
             var line = $"- {i.Role} \"{i.Name}\", request {i.Id}, sent {i.Age} ago ({i.Path})";
@@ -1079,7 +1079,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
         }
 
         lines.Add("If it answers, work continues. If it is gone or silent after checking, tell the user; do not take over its work or re-dispatch it elsewhere without the user's go-ahead.");
-        lines.Add("To close one: get the response, or tell the user it is abandoned and run `ah msg close <id> --reason abandoned` (add `--team <team>` for a request that names no team). ah asks again later while these stay open.");
+        lines.Add("To close one: get the response, or tell the user it is abandoned and run `<ah> msg close <id> --reason abandoned --cwd <abs cwd>` (add `--team <team>` for a request that names no team). ah asks again later while these stay open.");
         return string.Join('\n', lines);
     }
 
@@ -1095,7 +1095,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
         $"ah: Claude Code needs an update for ah's mod{(floor is null ? string.Empty : $" ({floor} or later)")}; until then, team events arrive at the end of your turn. Mention it to the user in one line.";
 
     public string StopBehindChecklist(string stream, string reportId, string team, string role, IReadOnlyList<string> open) =>
-        $"Stream {stream} got {(string.IsNullOrWhiteSpace(role) ? "member" : role)} report {reportId}. If it finished an item, record it: `ah roster progress item done {stream} <item> --commit <sha>` "
+        $"Stream {stream} got {(string.IsNullOrWhiteSpace(role) ? "member" : role)} report {reportId}. If it finished an item, record it: `<ah> roster progress item done {stream} <item> --commit <sha> --cwd <abs cwd>` "
         + $"(open: {string.Join(", ", open.Take(3))}{(open.Count > 3 ? $", +{open.Count - 3} more" : string.Empty)}).";
 
     public string StopBriefsOwed(IReadOnlyList<string> lines) => Bullets("ah: you have a brief to answer:", lines);
@@ -1107,12 +1107,12 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
     {
         var id = MsgPointer.Id(reference) ?? reference;
         var line = $"entry {entry}, from {from}: [hierarchy-msg {MsgPointer.Handle(reference) ?? reference}]; its report is not written yet. "
-            + $"File it with `ah msg fill --id {id} --from {role ?? "<your role>"} --body-file -`, then run: ah msg send {from} --kind report --ref {id}.";
+            + $"File it with `<ah> msg fill --id {id} --from {role ?? "<your role>"} --body-file - --cwd <abs cwd>`, then run: `<ah> msg send {from} --kind report --ref {id} --cwd <abs cwd>`.";
         return last ? line + " This is the last reminder for it." : line;
     }
 
     public string StopBriefWrittenLine(string from, string written) =>
-        $"report written, not sent yet: run ah msg send {from} --kind report --ref {MsgPointer.Id(written) ?? written}";
+        $"report written, not sent yet: run `<ah> msg send {from} --kind report --ref {MsgPointer.Id(written) ?? written} --cwd <abs cwd>`";
 
     public string StopReportsOwed(string? recipient, IReadOnlyList<string> lines) =>
         Bullets(recipient is null ? "ah: these reports have not been sent yet:" : $"ah: your report to {recipient} has not been sent yet:", lines);
@@ -1135,7 +1135,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
         $"ah: please shorten your final message to [hierarchy-msg {id} response] plus one status line; the response carries the report. It has {bytes} B after the pointer line (cap {cap}).";
 
     public string StopWriteResponse(string id, string? role) =>
-        $"ah: please file your response and end with [hierarchy-msg {id} response] plus one status line:\n- your brief is `ah msg show {id}`\n- file the response with `ah msg fill --id {id} --from {role ?? "<your role>"} --body-file -`; fill every section (bullets, no prose; the [1] status bullet first: done|partial|blocked)";
+        $"ah: please file your response and end with [hierarchy-msg {id} response] plus one status line:\n- your brief is `<ah> msg show {id} --cwd <abs cwd>`\n- file the response with `<ah> msg fill --id {id} --from {role ?? "<your role>"} --body-file - --cwd <abs cwd>`; fill every section (bullets, no prose; the [1] status bullet first: done|partial|blocked)";
 
     public string WindDown(string link, string why, string orchestratorAddress, string form)
     {

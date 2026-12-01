@@ -66,7 +66,7 @@ public sealed class JobSlotTests
         var outcome = Run(minutes, Job(queued ? Queued(0) : Running(0, 0)));
 
         var alarm = Assert.Single(outcome.Events);
-        Assert.Contains("only impl can extend it: tell them to run ah roster job extend 20261022-120000-aaaa", alarm.Text, StringComparison.Ordinal);
+        Assert.Contains("only impl can extend it: tell them to run `<ah> roster job extend 20261022-120000-aaaa --cwd <abs cwd>`", alarm.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("wait (ah roster job extend)", alarm.Text, StringComparison.Ordinal);
         foreach (var mail in outcome.OwnerMails)
         {

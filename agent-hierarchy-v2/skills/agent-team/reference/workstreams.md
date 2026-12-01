@@ -29,7 +29,7 @@ sub-orchestrator counts its check-in clock from the later of the dispatch and it
 ## Result
 
 The sub-orchestrator writes a response beside the brief, runs `stream-report --state done --result <path>`, then sends the
-response with `<ah> msg send orchestrator@<X> --kind report --ref <id>`. Read the response named by the `result` field (`ah msg show <id> response`).
+response with `<ah> msg send orchestrator@<X> --kind report --ref <id>`. Read the response named by the `result` field (`<ah> msg show <id> response --cwd <abs cwd>`).
 
 ## Close
 

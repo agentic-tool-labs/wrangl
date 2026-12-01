@@ -95,14 +95,14 @@ public sealed class LaneLeaderStartTests
         + "\"streams\":{\"ws1\":{\"state\":\"open\",\"branch\":\"lane/ws1\",\"base\":\"origin/train\",\"worktree\":null,\"tab_id\":null,\"opened\":\"2026-10-11T00:00:00.000Z\"}},"
         + "\"workstream\":{\"state\":\"working\",\"summary\":\"half\",\"updated\":\"2026-10-11T00:00:00.000Z\"}}";
 
-    private static string Start(Scene scene, string agentType = "wrangl:sub-orchestrator", string boxName = So, bool subagent = false, Action<CallerRequest>? onRegister = null, Func<double, string?, bool>? gone = null, IGateSessions? sessions = null)
+    private static string Start(Scene scene, string agentType = "wrangl:sub-orchestrator", string boxName = So, bool subagent = false, Action<CallerRequest>? onRegister = null, Func<double, string?, bool>? gone = null, IGateSessions? sessions = null, bool boxRegistered = true)
     {
         var rig = scene.Rig;
         var box = new CallerBox($"{boxName}@mo", "/box", "mo", boxName, scene.ManagerFile);
         var advisory = new AdvisoryServices(
             BindingAttestationTests.MailboxFor(rig),
             new StopPeerNudgeReportTests.FakeHooks(ReportState.Sent, mailed: true),
-            new BindingAttestationTests.Callers([box], onRegister, processGone: gone),
+            new BindingAttestationTests.Callers(boxRegistered ? [box] : [], onRegister, processGone: gone),
             null!,
             null!,
             new DirectiveStub(),
@@ -144,6 +144,20 @@ public sealed class LaneLeaderStartTests
             .FirstOrDefault(r => r.Get("name") is { IsText: true } n && n.AsString() == So && r.Get("pid") is not null);
 
     private static JsonObject? WrittenChild(Scene scene) => Writes(scene).FirstOrDefault(w => w.Get("parent") is { IsMap: true });
+
+    /// <summary>lane-spawn slice 4: a lead whose box is not registered yet (spawn defers it) still gets its child team from the launch's member name; negative: no launch marker logs no-lane-row as before.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALaneLeadWhoseBoxIsNotRegisteredYetGetsItsChildFromTheLaunchName(bool marked)
+    {
+        var scene = Build(extraEnv: marked ? null : new() { ["AH_MEMBER_NAME"] = string.Empty });
+
+        _ = Start(scene, boxRegistered: false);
+
+        Assert.Equal(marked, WrittenChild(scene) is not null);
+        Assert.Equal(!marked, scene.Rig.Errors.Records.Any(r => r.Message.Contains("no-lane-row", StringComparison.Ordinal)));
+    }
 
     // ---------------------------------------------------------------- 1d: the row stamp
 

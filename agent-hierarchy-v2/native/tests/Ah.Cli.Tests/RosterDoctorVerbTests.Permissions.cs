@@ -514,7 +514,7 @@ public sealed partial class RosterDoctorVerbTests
     }
 
     [Fact]
-    public void DoctorWarnsOfAMissingRuleAStaleRootAndAnExtraRuleEachWithoutRemovingAnything()
+    public void DoctorWarnsOfAMissingRuleAndAnExtraRuleEachWithoutRemovingAnything()
     {
         Permissions("add");
         var rules = Allow().Where(r => !r.Contains(" resume:", StringComparison.Ordinal)).ToList();
@@ -527,17 +527,47 @@ public sealed partial class RosterDoctorVerbTests
         Ah.TestKit.TestHomeDocs.Put(_sandbox.AhHome, Ah.TestKit.TestHomeDocs.Permissions, JsonText.Stringify(ledger, 2));
         var extra = LifecycleRow();
 
-        ledger["plugin_root"] = "/old/plugin";
-        Ah.TestKit.TestHomeDocs.Put(_sandbox.AhHome, Ah.TestKit.TestHomeDocs.Permissions, JsonText.Stringify(ledger, 2));
-        var stale = LifecycleRow();
-
         Assert.Equal("warn", missing["status"].AsString());
         Assert.Contains("missing from settings: " + RuleOf("resume"), missing["detail"].AsString(), StringComparison.Ordinal);
         Assert.Equal("warn", extra["status"].AsString());
         Assert.Contains("that ah did not add (left alone): " + RuleOf("snapshot"), extra["detail"].AsString(), StringComparison.Ordinal);
-        Assert.Equal("warn", stale["status"].AsString());
-        Assert.Contains("/old/plugin", stale["detail"].AsString(), StringComparison.Ordinal);
         Assert.Contains(RuleOf("snapshot"), Allow());
+    }
+
+    [Fact]
+    public void ALedgerForAnOlderRootIsOkWhileEveryRuleReadsAsThisVersionWouldWriteItAndWarnsOnceOneDiffers()
+    {
+        // ah2-869: rules through the stable link match after an upgrade; only a rule whose text differs makes the old root matter
+        Permissions("add");
+        var ledger = Parse(Ledger!);
+        ledger["plugin_root"] = "/old/plugin";
+        Ah.TestKit.TestHomeDocs.Put(_sandbox.AhHome, Ah.TestKit.TestHomeDocs.Permissions, JsonText.Stringify(ledger, 2));
+        var current = LifecycleRow();
+
+        var rules = Allow().Select(r => r.Contains(" resume:", StringComparison.Ordinal) ? "Bash(/old/plugin/bin/ah roster resume:*)" : r).ToList();
+        WriteSettings(JsonText.Stringify(new JsonObject { ["permissions"] = new JsonObject { ["allow"] = Array(rules) } }, 2));
+        var differs = LifecycleRow();
+
+        Assert.Equal("ok", current["status"].AsString());
+        Assert.Equal("warn", differs["status"].AsString());
+        Assert.Contains("/old/plugin", differs["detail"].AsString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StatusPrintsTheDoctorRowOnOneLineOkThenWarnAndWritesNothing()
+    {
+        // lane-spawn A1.2: install.sh --doctor row 11 reads this line
+        var never = Permissions("status");
+        Permissions("add");
+        var rules = Allow().Select(r => r.Contains(" resume:", StringComparison.Ordinal) ? "Bash(/old/plugin/bin/ah roster resume:*)" : r).ToList();
+        WriteSettings(JsonText.Stringify(new JsonObject { ["permissions"] = new JsonObject { ["allow"] = Array(rules) } }, 2));
+        var settings = File.ReadAllText(SettingsFile);
+        var differs = Permissions("status");
+
+        Assert.Equal((0, "ok not asked\n"), (never.Code, never.Stdout.Replace("\r", string.Empty, StringComparison.Ordinal)));
+        Assert.Equal(0, differs.Code);
+        Assert.StartsWith("warn ", differs.Stdout, StringComparison.Ordinal);
+        Assert.Equal(settings, File.ReadAllText(SettingsFile));
     }
 
     [Fact]

@@ -1653,7 +1653,7 @@ public sealed class StopOrchestratorLivenessTests
         var note = Assert.Single(s.Rig.Writer.Arguments, static a => a.Contains("Stream main got", StringComparison.Ordinal));
         Assert.Contains("\"kind\":\"note\"", note, StringComparison.Ordinal);
         Assert.Contains("\"to\":\"orchestrator@tm\"", note, StringComparison.Ordinal);
-        Assert.Contains($"Stream main got implementor report {ReportId}. If it finished an item, record it: `ah roster progress item done main <item> --commit <sha>` (open: i1).", note, StringComparison.Ordinal);
+        Assert.Contains($"Stream main got implementor report {ReportId}. If it finished an item, record it: `<ah> roster progress item done main <item> --commit <sha> --cwd <abs cwd>` (open: i1).", note, StringComparison.Ordinal);
         var recorded = Assert.Single(NudgedAppends(s));
         Assert.Contains("\"stream\":\"main\"", recorded, StringComparison.Ordinal);
         Assert.Contains($"\"report_id\":\"{ReportId}\"", recorded, StringComparison.Ordinal);

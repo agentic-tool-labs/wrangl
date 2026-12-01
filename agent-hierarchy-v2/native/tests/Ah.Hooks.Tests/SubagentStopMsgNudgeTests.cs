@@ -85,7 +85,7 @@ public sealed class SubagentStopMsgNudgeTests
 
         Assert.Contains("\"decision\":\"block\"", output, StringComparison.Ordinal);
         Assert.Contains("please file your response", output, StringComparison.Ordinal);
-        Assert.Contains("ah msg show " + Ah.Core.Json.MsgPointer.Id(run.Request), output, StringComparison.Ordinal);
+        Assert.Contains("<ah> msg show " + Ah.Core.Json.MsgPointer.Id(run.Request), output, StringComparison.Ordinal);
     }
 
     [Fact]

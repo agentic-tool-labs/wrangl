@@ -505,4 +505,33 @@ public sealed class OverdueBriefDispatchTests : IDisposable
 
         Assert.Equal(read ? box + "@" + Team : null, candidate.ToAddr);
     }
+
+    private sealed class DeputyLive : Ah.Hierarchy.IMemberLiveness
+    {
+        public Ah.Hierarchy.MemberRegistrationLiveness? ForMember(string memberName, string team) => memberName == "tm-dep" ? new("dep", true, "test") : null;
+
+        public bool PidIdentityLive(int pid, string? recordedStart) => true;
+    }
+
+    /// <summary>lane-spawn slice 4: stall-diagnose's box lookup finds the deputy holding orchestrator@team while on duty; negative: off duty it is the chief's.</summary>
+    [Theory]
+    [InlineData(true, "dep")]
+    [InlineData(false, "o")]
+    public void TheStallLookupFindsTheDeputysBoxOnDutyAndTheChiefsOff(bool duty, string session)
+    {
+        var manager = Path.Combine(Hierarchy, "teams", Team + ".json");
+        File.WriteAllText(
+            manager,
+            "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + Environment.ProcessId + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\",\"session_id\":\"o\"},"
+            + "\"members\":[{\"name\":\"tm-dep\",\"role\":\"deputy-chief\",\"kind\":\"claude\"}],\"streams\":{}"
+            + (duty ? ",\"duty\":{\"deputy\":\"tm-dep\",\"since\":\"2020-01-01T00:00:00.000Z\"}" : string.Empty) + "}\n");
+        _graph.Hierarchy.Core.Liveness = new DeputyLive();
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", manager, (duty ? "chief@" : "orchestrator@") + Team);
+        FakeRunner.RegisterSelf(_graph.Mailbox, "dep", manager, duty ? "orchestrator@" + Team : "tm-dep@" + Team);
+
+        var box = _sandbox.Mirrored(() => new WakeComposition(_graph, _env).OrchestratorBoxOfTeam(Hierarchy, Team));
+
+        Assert.Equal(session, box?.Session);
+        Assert.Equal("orchestrator@" + Team, box?.Address);
+    }
 }

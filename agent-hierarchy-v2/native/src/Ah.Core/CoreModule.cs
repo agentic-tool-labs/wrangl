@@ -59,6 +59,19 @@ public static class CoreModule
     /// <summary>The same for one command that is already split into words.</summary>
     public static IReadOnlyList<CommandSegment> ShellCommandsOfWords(IReadOnlyList<string> words) => CommandSegments.OfWords(words);
 
+    /// <summary>
+    /// The first ah call in a recorded command (group, verb, canonical form), or null when it holds none or cannot be segmented. A label
+    /// for reports only: it reads text and proves nothing.
+    /// </summary>
+    public static AhCallReading? AhCallOf(string? command) => AhCalls.Of(command);
+
+    /// <summary>Whether a command's program word is named <c>ah</c>, the one test of "is this an ah call".</summary>
+    public static bool IsAhProgram(CommandSegment segment)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+        return AhCalls.IsAhProgram(segment);
+    }
+
     /// <summary>One word quoted so that a shell reads it back as the same word.</summary>
     public static string QuoteShellWord(string word) => CommandSegments.Quote(word);
 

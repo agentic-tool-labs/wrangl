@@ -4,7 +4,7 @@ using Ah.Core.Text;
 namespace Ah.Hooks.Gates;
 
 /// <summary>
-/// Finds a roster close in shell text the <see cref="AhCli"/> grammar cannot read: a <c>cd … &amp;&amp;</c> or env prefix, a
+/// Finds a roster close in shell text the <see cref="Ah.Core.Shell.AhCli"/> grammar cannot read: a <c>cd … &amp;&amp;</c> or env prefix, a
 /// relative script path, a <c>;</c> chain, <c>sh -c "…"</c>, a runtime option, another runtime. The text is scanned as command
 /// text only. Heredoc bodies, quoted text and comments are excluded (a message that merely mentions the command runs
 /// nothing), except where they are code: a heredoc whose command is a shell (or feeds one, or is a runtime reading its
