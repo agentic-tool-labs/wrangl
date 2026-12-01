@@ -70,6 +70,9 @@ internal sealed class MsgOptions
     /// <summary>The flag's value, or null when it is absent or bare.</summary>
     internal string? Text(string key) => _values.TryGetValue(key, out var v) ? v : null;
 
+    /// <summary>Replaces the value of a single-valued flag that was given, so every later read sees <paramref name="value"/>.</summary>
+    internal void Replace(string key, string value) => _values[key] = value;
+
     /// <summary>Every value the flag was given, in order, for a flag that may repeat; empty when it is absent or bare.</summary>
     internal IReadOnlyList<string> Texts(string key) => _repeated.TryGetValue(key, out var all) ? all : [];
 

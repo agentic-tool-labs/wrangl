@@ -1,20 +1,150 @@
 using Ah.Core.Json;
+using Ah.Hierarchy;
 
 namespace Ah.Cli.Tests;
 
-/// <summary>Dismissing the deputy on duty clears <c>duty</c> before its row goes.</summary>
+/// <summary>Dismissing the deputy on duty clears <c>duty</c> before its row goes; duty off hands the deputy's checklist items to the Orchestrator.</summary>
 public sealed partial class RosterTeamVerbTests
 {
+    private const string DeputyRow = "{\"role\":\"deputy-chief\",\"name\":\"proj-deputy-chief\",\"route\":\"peer\",\"transport_id\":\"%3\",\"model\":\"sonnet\"}";
+
+    private void WriteTeamWithDeputy(bool onDuty) =>
+        WriteTeam("proj", LiveTeamJson("tmux", TwoPeers + "," + DeputyRow).TrimEnd('}')
+            + (onDuty ? ",\"duty\":{\"deputy\":\"proj-deputy-chief\",\"since\":\"2026-11-08T00:00:00.000Z\",\"cause\":\"duty on\"}}" : "}"));
+
     [Fact]
     public void DismissingTheDeputyOnDutyClearsTheDuty()
     {
-        const string Deputy = "{\"role\":\"deputy-chief\",\"name\":\"proj-deputy-chief\",\"route\":\"peer\",\"transport_id\":\"%3\",\"model\":\"sonnet\"}";
-        WriteTeam("proj", LiveTeamJson("tmux", TwoPeers + "," + Deputy).TrimEnd('}') + ",\"duty\":{\"deputy\":\"proj-deputy-chief\",\"since\":\"2026-11-08T00:00:00.000Z\",\"cause\":\"duty on\"}}");
+        WriteTeamWithDeputy(onDuty: true);
         var token = TokenOf(Roster("dismiss", "proj-deputy-chief", "--plan", "--team", "proj").Stdout);
 
         var (code, _, err) = Roster("dismiss", "proj-deputy-chief", "--close", "--confirm", "--plan-token", token, "--team", "proj");
 
         Assert.True(code == 0, err);
         Assert.Null(JsonText.Parse(_sandbox.TeamText(TeamPath("proj"))).Member("duty"));
+    }
+
+    /// <summary>The checklist the hand-over tests start from: what the deputy holds or its role names, beside the nearest items that must stay.</summary>
+    private void SeedDutyChecklist()
+    {
+        const string Deputy = "proj-deputy-chief";
+        var seeded = JobGraph().Hierarchy.Progress.RecordChecklist(Hierarchy, "proj", "_run", "orchestrator@proj",
+        [
+            new PlanInput("run-con", "add", "Run con"), new PlanInput("run-con", "next"), new PlanInput("run-con", "role", Role: "deputy-chief"),
+            new PlanInput("held", "add", "Held"), new PlanInput("held", "assign", Holder: Deputy), new PlanInput("held", "start"),
+            new PlanInput("ask", "add", "Ask"), new PlanInput("ask", "assign", Holder: Deputy), new PlanInput("ask", "wait-user", Note: "Which?"),
+            new PlanInput("lane", "add", "Lane"), new PlanInput("lane", "assign", Holder: "proj-implementor"), new PlanInput("lane", "start"),
+            new PlanInput("finished", "add", "Finished"), new PlanInput("finished", "assign", Holder: Deputy), new PlanInput("finished", "done"),
+        ]);
+        Assert.Null(seeded.Refused);
+    }
+
+    private Dictionary<string, PlanItem> DutyItems() =>
+        (JobGraph().Hierarchy.Progress.ReadPlan(Hierarchy, "proj", "_run")?.Items ?? []).ToDictionary(static i => i.Item);
+
+    /// <summary>ah2-885 S7: duty off hands over the deputy's open items and every open item of role deputy-chief.</summary>
+    [Fact]
+    public void DutyOffHandsTheDeputysOpenItemsToTheOrchestratorAndListsThem()
+    {
+        WriteTeamWithDeputy(onDuty: true);
+        SeedDutyChecklist();
+
+        var (code, stdout, err) = Roster("duty", "off", "--team", "proj");
+
+        Assert.True(code == 0, stdout + err);
+        var output = JsonText.Parse(stdout);
+        Assert.True(output.Member("changed")!.Value.AsBool());
+        var handed = output.Member("handed_over")!.Value.AsArray().Select(static k => k.AsString()).ToList();
+        Assert.Contains("_run/run-con", handed);
+        Assert.Contains("_run/held", handed);
+        var items = DutyItems();
+        foreach (var id in new[] { "run-con", "held" })
+        {
+            Assert.Equal("waiting_orch", items[id].State);
+            Assert.Equal("orchestrator@proj", items[id].Holder);
+            Assert.Equal("take over from proj-deputy-chief: duty off", items[id].Todo);
+        }
+
+        // an item waiting on the user keeps waiting on the user; only its holder moves
+        Assert.Equal("waiting_user", items["ask"].State);
+        Assert.Equal("orchestrator@proj", items["ask"].Holder);
+        Assert.Contains("_run/ask", handed);
+
+        // negative: another member's item and the deputy's done item are untouched
+        Assert.Equal(("in_progress", "proj-implementor"), (items["lane"].State, items["lane"].Holder));
+        Assert.Equal(("done", "proj-deputy-chief"), (items["finished"].State, items["finished"].Holder));
+        Assert.DoesNotContain("_run/lane", handed);
+        Assert.DoesNotContain("_run/finished", handed);
+    }
+
+    /// <summary>§6: an item already waiting on the Orchestrator and held by the deputy changes holder, keeps its state and gets the take-over todo.</summary>
+    [Fact]
+    public void DutyOffMovesTheHolderOfAnItemAlreadyWaitingOnTheOrchestratorAndReplacesItsTodo()
+    {
+        WriteTeamWithDeputy(onDuty: true);
+        Assert.Null(JobGraph().Hierarchy.Progress.RecordChecklist(Hierarchy, "proj", "_run", "orchestrator@proj",
+        [
+            new PlanInput("w", "add", "W"), new PlanInput("w", "assign", Holder: "proj-deputy-chief"),
+            new PlanInput("w", "wait-orch", Note: "earlier"), new PlanInput("w", "todo", Todo: "answer proj-implementor: STATUS"),
+        ]).Refused);
+        var since = DutyItems()["w"].StateSince;
+
+        var (code, stdout, err) = Roster("duty", "off", "--team", "proj");
+
+        Assert.True(code == 0, stdout + err);
+        var item = DutyItems()["w"];
+        Assert.Equal(("waiting_orch", "orchestrator@proj", "take over from proj-deputy-chief: duty off"), (item.State, item.Holder, item.Todo));
+        Assert.Equal(since, item.StateSince);
+    }
+
+    /// <summary>§6: with progress off for the team, duty off still succeeds, hands nothing over and says so in one warning.</summary>
+    [Fact]
+    public void DutyOffWithProgressOffStillSucceedsWithOneWarning()
+    {
+        WriteTeamWithDeputy(onDuty: true);
+        SeedDutyChecklist();
+        _ = JobGraph().Hierarchy.Progress.SetOff(Hierarchy, "proj", true);
+
+        var (code, stdout, err) = Roster("duty", "off", "--team", "proj");
+
+        Assert.True(code == 0, stdout + err);
+        var output = JsonText.Parse(stdout);
+        Assert.True(output.Member("changed")!.Value.AsBool());
+        Assert.Null(output.Member("handed_over"));
+        Assert.Single(output.Member("warnings")!.Value.AsArray(), static w => w.AsString().Contains("progress is off for proj", StringComparison.Ordinal));
+        Assert.Equal("proj-deputy-chief", DutyItems()["held"].Holder);
+    }
+
+    /// <summary>Negative: duty off with no deputy on duty writes nothing and lists nothing.</summary>
+    [Fact]
+    public void NegativeDutyOffWithNoDeputyOnDutyHandsNothingOver()
+    {
+        WriteTeamWithDeputy(onDuty: false);
+        SeedDutyChecklist();
+
+        var (code, stdout, err) = Roster("duty", "off", "--team", "proj");
+
+        Assert.True(code == 0, stdout + err);
+        Assert.False(JsonText.Parse(stdout).Member("changed")!.Value.AsBool());
+        Assert.Null(JsonText.Parse(stdout).Member("handed_over"));
+        var items = DutyItems();
+        Assert.Equal(("next", null), (items["run-con"].State, items["run-con"].Holder));
+        Assert.Equal(("in_progress", "proj-deputy-chief"), (items["held"].State, items["held"].Holder));
+    }
+
+    /// <summary>ah2-885 S7: the same hand-over runs when the deputy is dismissed while on duty.</summary>
+    [Fact]
+    public void DismissingTheDeputyOnDutyHandsItsOpenItemsOver()
+    {
+        WriteTeamWithDeputy(onDuty: true);
+        SeedDutyChecklist();
+        var token = TokenOf(Roster("dismiss", "proj-deputy-chief", "--plan", "--team", "proj").Stdout);
+
+        var (code, _, err) = Roster("dismiss", "proj-deputy-chief", "--close", "--confirm", "--plan-token", token, "--team", "proj");
+
+        Assert.True(code == 0, err);
+        var items = DutyItems();
+        Assert.Equal(("waiting_orch", "orchestrator@proj"), (items["held"].State, items["held"].Holder));
+        Assert.Equal(("waiting_orch", "orchestrator@proj"), (items["run-con"].State, items["run-con"].Holder));
     }
 }

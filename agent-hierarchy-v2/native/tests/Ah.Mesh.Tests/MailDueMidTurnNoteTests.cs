@@ -16,12 +16,12 @@ public sealed class MailDueMidTurnNoteTests
         return rig;
     }
 
-    private static DueAnswer Due(MailClaimTests.Rig rig, TimeSpan after, DoorbellCarrier carrier)
+    private static DueAnswer Due(MailClaimTests.Rig rig, TimeSpan after, DoorbellCarrier carrier, bool busy = true)
     {
         var due = MeshModule.CreateMailDue(rig.Fx.Mailbox, rig.Fx.Core, rig.Fx.Files, rig.Fx.Environment);
         var now = Instant + after;
         rig.Fx.Clock.UtcNow = now;
-        var busyAt = (double)(Instant + TimeSpan.FromSeconds(1)).ToUnixTimeMilliseconds();
+        double? busyAt = busy ? (Instant + TimeSpan.FromSeconds(1)).ToUnixTimeMilliseconds() : null;
         return due.Compute(new DueRequest("s-b", now.ToUnixTimeMilliseconds(), busyAt, 15000, new Dictionary<string, HandedState>(), null) { Carrier = carrier });
     }
 
@@ -33,7 +33,7 @@ public sealed class MailDueMidTurnNoteTests
     {
         var rig = Rig();
         rig.Send("n1", text: "amend step 3");
-        Assert.True(rig.Fx.Mailbox.IsMemberDigestNote(rig.Fx.Mailbox.ReadEntries(rig.BoxB).Entries.Single(), "b@tm"));
+        Assert.True(rig.Fx.Mailbox.IsMemberDigestNote(rig.Fx.Mailbox.ReadEntries(rig.BoxB).Entries.Single(), "b@tm", Instant.ToUnixTimeMilliseconds()));
 
         var prompted = Due(rig, TimeSpan.FromSeconds(5), DoorbellCarrier.Prompt);
         var first = Due(rig, TimeSpan.FromSeconds(10), DoorbellCarrier.Tool);
@@ -47,6 +47,22 @@ public sealed class MailDueMidTurnNoteTests
         Assert.Null(second.Prompt);
         Assert.Empty(Digest(rig));
         Assert.True(rig.Fx.Mailbox.IsAcked(rig.BoxB, "n1"));
+    }
+
+    [Fact]
+    public void AnIdleMembersPeerNoteIsHandedOverOnceItIsFiveMinutesUnreadAndNotBefore()
+    {
+        var rig = Rig();
+        rig.Send("n1", text: "amend step 3");
+
+        // nearest non-match: the same note one minute old still waits for the member's next turn
+        var young = Due(rig, TimeSpan.FromMinutes(1), DoorbellCarrier.Prompt, busy: false);
+        var aged = Due(rig, TimeSpan.FromMinutes(6), DoorbellCarrier.Prompt, busy: false);
+
+        Assert.Empty(young.Ids);
+        Assert.Null(young.Prompt);
+        Assert.Equal(["n1"], aged.Ids);
+        Assert.NotNull(aged.Prompt);
     }
 
     [Fact]

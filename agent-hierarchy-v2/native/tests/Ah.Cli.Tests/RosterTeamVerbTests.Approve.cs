@@ -18,6 +18,47 @@ public sealed partial class RosterTeamVerbTests
         Assert.Contains("\"rule\":\"worktree\"", row, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ah2-881 A3 and Amendment 1 A3a: <c>--cwd</c> is checkout proj, the member is recorded in tree treeb. The row lands under treeb's
+    /// hierarchy dir, and under proj's too: a member that moved to proj since it was recorded bounces there, and its gate reads proj's
+    /// rows. The output names the recorded dir and lists both. Negatives: recorded in proj itself, a root that no longer exists, and
+    /// no root at all give exactly one row, under proj.
+    /// </summary>
+    [Theory]
+    [InlineData("treeb", "treeb", true)]
+    [InlineData("proj", "proj", false)]
+    [InlineData("gone", "proj", false)]
+    [InlineData(null, "proj", false)]
+    public void ApproveRecordsUnderTheHierarchyDirOfTheMembersOwnTreeAndSaysWhere(string? rootedIn, string landsIn, bool alsoUnderCwd)
+    {
+        // no hierarchy-dir override: each checkout derives its own
+        _extraEnv["WRANGL_HIERARCHY_DIR"] = string.Empty;
+        var treeB = Path.Combine(_sandbox.Root, "treeb");
+        foreach (var checkout in new[] { Project, treeB })
+        {
+            Directory.CreateDirectory(Path.Combine(checkout, ".git"));
+            Directory.CreateDirectory(Path.Combine(checkout, ".claude", "ah2"));
+        }
+
+        var root = rootedIn is null ? string.Empty : $",\"expected_root\":\"{Path.Combine(_sandbox.Root, rootedIn)}\"";
+        var team = LiveTeamJson("tmux", $"{{\"role\":\"implementor\",\"name\":\"{Impl}\",\"route\":\"peer\",\"transport_id\":\"%1\",\"model\":\"sonnet\"{root}}}")
+            .Replace($",\"expected_root\":\"{Project}\",\"roster\"", ",\"roster\"", StringComparison.Ordinal);
+        _sandbox.PlantTeam(Path.Combine(Project, ".claude", "ah2", "teams", "proj.json"), team);
+
+        var (code, stdout, stderr) = Roster("approve", Impl, "worktree", "--cwd", Project);
+
+        Assert.True(code == 0, stderr);
+        var into = Path.Combine(_sandbox.Root, landsIn, ".claude", "ah2");
+        var other = Path.Combine(_sandbox.Root, landsIn == "proj" ? "treeb" : "proj", ".claude", "ah2");
+        static int Approvals(string text) => text.Split('\n').Count(l => l.Contains("\"outcome\":\"approve\"", StringComparison.Ordinal));
+        var output = Ah.Core.Json.JsonText.Parse(stdout);
+        Assert.Equal(into, output.Member("dir")?.NonEmptyText);
+        Assert.Equal(alsoUnderCwd ? [into, other] : [into], output.Member("dirs")!.Value.AsArray().Select(d => d.AsString()).ToArray());
+        Assert.Equal(1, Approvals(Ah.TestKit.TestGates.Text(_sandbox.AhHome, into)));
+        // A3a: the row the member's gate reads in the --cwd tree (proj), when that is not the recorded one
+        Assert.Equal(alsoUnderCwd ? 1 : 0, Approvals(Ah.TestKit.TestGates.Text(_sandbox.AhHome, other)));
+    }
+
     [Fact]
     public void ApproveRefusesAMemberOfNoTeamAndWritesNothing()
     {

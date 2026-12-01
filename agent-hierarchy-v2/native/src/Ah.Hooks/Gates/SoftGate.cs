@@ -25,7 +25,8 @@ internal static class SoftGate
     private const int ReasonLimit = 200;
 
     // approvedBy: the rule whose `approve` row for member lifts this call; rule itself when null.
-    public static HookOutcome Bounce(GateContext c, string rule, string reason, string? fix, bool retryPasses, SoftScope scope = SoftScope.Input, string? member = null, bool noGiveup = false, string? approvedBy = null)
+    // approvalState: the fix also says what the rows hold for this member's approval (ah2-881 A2).
+    public static HookOutcome Bounce(GateContext c, string rule, string reason, string? fix, bool retryPasses, SoftScope scope = SoftScope.Input, string? member = null, bool noGiveup = false, string? approvedBy = null, bool approvalState = false)
     {
         // ah2-310 A6: outside the try, and it never throws, so a failed lookup is no member, never a silent pass.
         var who = member ?? SoftRules.MemberOfSession(c);
@@ -51,7 +52,8 @@ internal static class SoftGate
                 return HookEmit.Silent;
             }
 
-            return HookEmit.Nudge(Text(reason, fix, retryPasses), $"ah: bounced a {c.ToolName()} call ({rule}); the agent was told the fix.");
+            var told = approvalState ? $"{fix} Approval state: {ApprovalState(c, all, dir, member, approvedBy ?? rule)}." : fix;
+            return HookEmit.Nudge(Text(reason, told, retryPasses), $"ah: bounced a {c.ToolName()} call ({rule}); the agent was told the fix.");
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -122,6 +124,20 @@ internal static class SoftGate
     {
         int Last(string outcome) => rows.FindLastIndex(r => r.Text("outcome") == outcome && r.Text("member") == member && r.Text("rule") == rule);
         return Last("approve") > Last("approved");
+    }
+
+    // What a bounced call's rows say of the approval that would have lifted it: none on record, the last one used, or no member to match.
+    private static string ApprovalState(GateContext c, List<JsonValue> rows, string dir, string? member, string rule)
+    {
+        if (member is null)
+        {
+            return $"this session matches no member row, so no approval can match it (session {c.SessionKey()})";
+        }
+
+        var used = rows.FindLast(r => r.Text("outcome") == "approved" && r.Text("member") == member && r.Text("rule") == rule);
+        return used.IsMap
+            ? $"the last approval for {member} under {dir} was used at {used.Text("ts")}"
+            : $"no approval is recorded for {member} under {dir}";
     }
 
     private static string Key(GateContext c, string rule, SoftScope scope)

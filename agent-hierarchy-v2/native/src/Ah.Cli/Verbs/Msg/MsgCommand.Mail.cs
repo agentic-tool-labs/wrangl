@@ -532,7 +532,7 @@ internal sealed partial class MsgCommand
         List<(string Address, string Dir)> targets;
         if (Str("address") is { Length: > 0 } address)
         {
-            if (!MeshModule.MayActFor(Principal, Choice(write: false), address, mailbox))
+            if (!MeshModule.MayRead(Principal, Choice(write: false), address, mailbox))
             {
                 throw new MailFailure("not_your_session", $"{SafeText.Render(address)} is not an address this process may read");
             }

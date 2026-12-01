@@ -408,6 +408,14 @@ internal sealed partial class MsgCommand
             throw _out.Fail($"unexpected argument {_opts.Positional[0]}");
         }
 
+        // ah2-885 D2: the chief beside its deputy holds chief@T and no orchestrator@T; its --from orchestrator is recorded as chief
+        if (_opts.Text("from") == "orchestrator" && _teamArg is { } chiefOf
+            && Me().Any(b => b.Address == HierarchyModule.ChiefAddress(chiefOf)) && Me().All(b => b.Address != HierarchyModule.OrchestratorAddress(chiefOf)))
+        {
+            _opts.Replace("from", "chief");
+            _out.Note($"ah msg: note — --from orchestrator recorded as chief: this session holds chief@{chiefOf} while its deputy is on duty");
+        }
+
         RequireOwnFrom();
         var type = _opts.Text("type") ?? "request";
         if (type == "request" && !_opts.Has("body-file") && _env.GetVariable(Ah.Mesh.MeshModule.MemberMarkerEnv) is { Length: > 0 })
@@ -577,6 +585,7 @@ internal sealed partial class MsgCommand
         else if (type == "response")
         {
             ChecklistReplied(resId, bodyText);
+            AckBriefOf(resId);
         }
         else if (type == "request" && !existing && _opts.Text("from") is "orchestrator" or "sub-orchestrator" or "deputy-chief")
         {
@@ -724,6 +733,56 @@ internal sealed partial class MsgCommand
 
     // ---------------------------------------------------------------- fill
 
+    /// <summary>
+    /// ah2-879: writing the response of request <paramref name="requestId"/> acks, in the caller's own boxes, each unacked brief whose
+    /// ref names that request, as <c>msg ack</c> would. Best effort: a failure is swallowed and the fill's result does not change.
+    /// </summary>
+    private void AckBriefOf(string requestId)
+    {
+        try
+        {
+            var ctx = _graph.Callers.RequestContext(Where);
+            foreach (var target in Me(write: true))
+            {
+                var ids = _graph.Mailbox.ReadEntries(target.Dir).Entries
+                    .Where(e => e.Member("kind") is { IsText: true } kind && kind.AsString() == "brief"
+                        && e.Member("id") is { IsText: true } entryId && !_graph.Mailbox.IsAcked(target.Dir, entryId.AsString())
+                        && e.Member("ref") is { IsText: true } reference
+                        && Hier.Core.ParseMsgFilename(reference.AsString()) is { Type: "request" } named && named.Id == requestId)
+                    .Select(static e => e.Member("id")!.Value.AsString())
+                    .ToList();
+                if (ids.Count == 0)
+                {
+                    continue;
+                }
+
+                var body = new JsonObject { ["address"] = target.Address };
+                AddContext(body, ctx);
+                var idList = new JsonArray();
+                foreach (var entry in ids)
+                {
+                    idList.Add(entry);
+                }
+
+                body["ids"] = idList;
+                body["by"] = "cli";
+                if (SessionId is { Length: > 0 } session)
+                {
+                    body["session_id"] = session;
+                }
+
+                if (ViaDaemon("POST", "/v1/ack", body, TimeSpan.FromSeconds(30)) is not { IsMap: true } answer || answer.Member("acked") is not { IsArray: true })
+                {
+                    _ = _graph.Mailbox.AckIds(target.Dir, ids, "cli", SessionId);
+                }
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _ = e;
+        }
+    }
+
     private int Fill()
     {
         RequireOwnFrom();
@@ -822,6 +881,11 @@ internal sealed partial class MsgCommand
             }
 
             throw refusal;
+        }
+
+        if (!amend)
+        {
+            AckBriefOf(id);
         }
 
         if (!amend && !part)

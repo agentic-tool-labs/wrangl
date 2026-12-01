@@ -265,9 +265,69 @@ internal static class MemberTmp
     private const int SigKill = 9;
 
     /// <summary>
+    /// ah2-888 C1: records, for each member row about to be closed, the processes below its harness process with each one's start
+    /// time. The harness process is the row's <c>pid</c> when it still started at the row's <c>pid_start</c>, else the process
+    /// recorded for the row's session when that one started then. A member with neither, or a table that cannot be read, is recorded as not attributable (null).
+    /// It never throws: a failed read is a member that is not attributable.
+    /// </summary>
+    internal static void SnapshotDescendants(RosterContext c, IReadOnlyList<JsonValue> closable)
+    {
+        foreach (var row in closable.Where(static m => m.IsMap))
+        {
+            if (MemberPlanning.Text(row.Member("name")) is not { Length: > 0 } name)
+            {
+                continue;
+            }
+
+            try
+            {
+                c.HarnessDescendants[name] = c.Services.Callers?.ProcessTable is { } table && HarnessPid(c, table, row) is { } pid && table.Descendants(pid) is { } below
+                    ? below.Select(n => (n.Pid, Start: table.StartTime(n.Pid))).Where(static p => p.Start is not null).ToDictionary(static p => p.Pid, static p => p.Start!)
+                    : null;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                c.HarnessDescendants[name] = null;
+            }
+        }
+    }
+
+    private static int? HarnessPid(RosterContext c, IProcessTable table, JsonValue row)
+    {
+        var start = MemberPlanning.Text(row.Member("pid_start"));
+        if (row.Member("pid") is { IsNumber: true } recorded && start is { Length: > 0 }
+            && Ah.Core.Time.ProcessIdentity.Same(table, (long)recorded.AsNumber(), start))
+        {
+            return (int)recorded.AsNumber();
+        }
+
+        // Amendment 1 C1a: a session_pids row holds no start time, so its pid is taken only when it started at the row's pid_start;
+        // a pid that cannot be checked may be another process by now.
+        if (start is not { Length: > 0 } || MemberPlanning.Text(row.Member("session_id")) is not { Length: > 0 } session)
+        {
+            return null;
+        }
+
+        foreach (var dir in c.Homes)
+        {
+            foreach (var pair in c.Services.Hierarchy.Status.SessionPidsOf(dir))
+            {
+                if (pair.Key == session && Ah.Core.Time.ProcessIdentity.Same(table, pair.Value, start))
+                {
+                    return (int)pair.Value;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Stops the processes whose working directory is inside the member's tmp <paramref name="tmpRoot"/> (private to it, 0700):
-    /// TERM, up to 3 s re-checking each by pid and start time, then KILL. One in the member's work tree is listed, never signalled;
-    /// one that cannot be signalled is listed, never retried. A listing that cannot be read stops nothing.
+    /// TERM, up to 3 s re-checking each by pid and start time, then KILL. A process outside the tmp is never signalled, and is listed
+    /// only when the member started it: it was below the member's harness process before the close (<see cref="SnapshotDescendants"/>)
+    /// and is still alive with the same start time. With no such reading, the processes in the member's work tree are counted in one
+    /// line and none is listed. One that cannot be signalled is listed, never retried. A listing that cannot be read stops nothing.
     /// </summary>
     private static (List<JsonObject> Stopped, List<JsonObject> Left) StopProcesses(RosterContext c, string member, string tmpRoot)
     {
@@ -285,6 +345,8 @@ internal static class MemberTmp
         var self = Environment.ProcessId;
         var spare = new HashSet<int>(table.Ancestors(self) ?? []) { self };
         var targets = new Dictionary<int, (string? Start, string? Command, string Path)>();
+        var started = c.HarnessDescendants.TryGetValue(member, out var below) ? below : null;
+        var unattributed = 0;
         foreach (var (pid, path) in cwds)
         {
             var cwd = path.TrimEnd('/') + "/";
@@ -301,10 +363,30 @@ internal static class MemberTmp
                     targets[pid] = (start, table.Command(pid), path);
                 }
             }
-            else if (tree is not null && cwd.StartsWith(tree, StringComparison.Ordinal))
+            else if (started is null && tree is not null && cwd.StartsWith(tree, StringComparison.Ordinal))
             {
-                left.Add(new JsonObject { ["kind"] = "process", ["pid"] = pid, ["path"] = path, ["why"] = "cwd in the member's work tree, which others may share" });
+                unattributed++;
             }
+        }
+
+        // ah2-888 C1: by descent, never by where it runs: the work tree may hold every other session of the repository
+        foreach (var (pid, startedAt) in started ?? new Dictionary<int, string>())
+        {
+            if (!spare.Contains(pid) && !targets.ContainsKey(pid) && ProcessStart.IsSame(ProcessStart.Compare(table, pid, startedAt)))
+            {
+                var row = new JsonObject { ["kind"] = "process", ["pid"] = pid, ["why"] = "started by the member, still running outside its tmp" };
+                if (cwds.FirstOrDefault(p => p.Pid == pid) is { } at)
+                {
+                    row["path"] = at.Path;
+                }
+
+                left.Add(row);
+            }
+        }
+
+        if (unattributed > 0)
+        {
+            left.Add(new JsonObject { ["kind"] = "process", ["why"] = $"{unattributed} process(es) run in the member's work tree and could not be attributed to it: no live harness process was on record before the close" });
         }
 
         bool Alive(int pid) => ProcessStart.IsSame(ProcessStart.Compare(table, pid, targets[pid].Start));

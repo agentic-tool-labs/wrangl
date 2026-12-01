@@ -139,11 +139,12 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
     /// <summary>
     /// A peer's plain note to a member with a live mail poll: it waits for the member's next turn and is shown in the digest. Anything that
     /// may need the member now keeps its carrier: a brief or report, a <c>QUESTION:</c>, a person's or ah's own note (ah's text starts <c>ah:</c>),
-    /// a linked message, or an answer to something.
+    /// a linked message, or an answer to something. So does a note still unread <see cref="IMailCore.NoteUnreadMs"/> after it was created (ah2-879).
     /// </summary>
-    internal static bool IsMemberDigestNote(JsonValue entry, string boxAddress, IAhEnvironment environment) =>
+    internal static bool IsMemberDigestNote(JsonValue entry, string boxAddress, IAhEnvironment environment, double now) =>
         environment.GetVariable("AH_MAIL_DOORBELL") != "0"
         && !IsLeadBox(boxAddress)
+        && !(CreatedMs(entry) > 0 && now - CreatedMs(entry) >= IMailCore.NoteUnreadMs)
         && Text(entry, "kind") == "note" && Text(entry, "route") == "pull"
         && Text(entry, "from") is not ("ahd" or "user")
         && entry.Member("link") is not { IsTruthy: true } && entry.Member("reply_to") is not { IsTruthy: true }
@@ -156,15 +157,15 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
             .SelectMany(i => i.Entries.Select(e => new DigestEntry(
                 i.Dir, Text(e, "id"), Text(e, "kind"), Text(e, "from"), SubjectOf(e) is { Length: > 0 } request ? request : null,
                 Text(e, "ref") is { Length: > 0 } reference ? reference : Text(e, "text"), Text(e, "created"))))
-            .Concat(MemberDigestEntries(session))
+            .Concat(MemberDigestEntries(session, now))
             .OrderBy(static d => d.Created, StringComparer.Ordinal).ThenBy(static d => d.Id, StringComparer.Ordinal)];
 
-    private IEnumerable<DigestEntry> MemberDigestEntries(string session)
+    private IEnumerable<DigestEntry> MemberDigestEntries(string session, double now)
     {
         var boxes = mailbox.ReadRegistration(session) is { } registration ? mailbox.RegistrationBoxes(registration) : [];
         var options = new PullOptions(SessionId: session);
         return boxes.SelectMany(box => mailbox.ReadEntries(box.Dir).Entries
-            .Where(e => IsMemberDigestNote(e, box.Address, environment) && !mailbox.IsAcked(box.Dir, Text(e, "id")) && core.Pullable(e, options))
+            .Where(e => IsMemberDigestNote(e, box.Address, environment, now) && !mailbox.IsAcked(box.Dir, Text(e, "id")) && core.Pullable(e, options))
             .Select(e => MemberDigestEntry(box.Dir, e)));
     }
 
@@ -402,7 +403,11 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
             foreach (var (box, entry) in byBox.Where(x => !(Text(x.Entry, "kind") == "event" && Text(x.Entry, "event").Length > 0)))
             {
                 var entryRank = RankOf(entry);
-                items.Add(new Item(Backstopped(entryRank, [entry], now), "entry", box.Dir, box.Address, [entry], null, entryRank == DigestRank));
+                // ah2-879: a note in an orchestrator@ box is backstopped after NoteUnreadMs; a chief@ box keeps the long limit (adr-51).
+                var limit = Text(entry, "kind") == "note" && box.Address.StartsWith(OrchestratorPrefix, StringComparison.Ordinal)
+                    ? IMailCore.NoteUnreadMs
+                    : IMailCore.DoorbellRemindCapMs;
+                items.Add(new Item(Backstopped(entryRank, [entry], now, limit), "entry", box.Dir, box.Address, [entry], null, entryRank == DigestRank));
             }
         }
 
@@ -454,9 +459,9 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
     /// <summary>The digest rank: notes and advisories, which never ring by themselves and are read at the session's next prompt.</summary>
     internal const int DigestRank = 5;
 
-    /// <summary>A digest item still unread <see cref="IMailCore.DoorbellRemindCapMs"/> after its oldest entry arrived is ranked as an alarm (4), so an idle session is rung for it.</summary>
-    private static int Backstopped(int rank, IReadOnlyList<JsonValue> entries, double now) =>
-        rank == DigestRank && entries.Any(e => CreatedMs(e) > 0 && now - CreatedMs(e) >= IMailCore.DoorbellRemindCapMs) ? 4 : rank;
+    /// <summary>A digest item still unread <paramref name="limit"/> after its oldest entry arrived is ranked as an alarm (4), so an idle session is rung for it.</summary>
+    private static int Backstopped(int rank, IReadOnlyList<JsonValue> entries, double now, double limit = IMailCore.DoorbellRemindCapMs) =>
+        rank == DigestRank && entries.Any(e => CreatedMs(e) > 0 && now - CreatedMs(e) >= limit) ? 4 : rank;
 
     private static int RankOfEvent(string name) => name switch
     {

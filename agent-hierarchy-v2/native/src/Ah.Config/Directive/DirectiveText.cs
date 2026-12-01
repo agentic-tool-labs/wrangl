@@ -427,8 +427,15 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
     public string BuildDirective(JsonObject fullResolved, string? sessionId, string? hierarchyDirectory, string? model, bool subOrchestrator, bool deputy)
     {
         var lines = FullLines(fullResolved, hierarchyDirectory, model);
-        return deputy ? DeputyLines(lines) : subOrchestrator ? SubOrchestratorLines(lines) : Join("\n", lines);
+        // FullLines adds item 0 only under handoffs "confirm", so only then is it an anchor of the rewrites (ah2-900).
+        var handoffGate = Str(config.AvailabilityView(fullResolved)["view"].AsObject().Get("handoffs")) == "confirm";
+        return deputy ? DeputyLines(lines, handoffGate) : subOrchestrator ? SubOrchestratorLines(lines, handoffGate) : Join("\n", lines);
     }
+
+    /// <summary>Whether every line the sub-orchestrator and deputy rewrites are written for is there; item 0 counts only when <paramref name="handoffGate"/> is set.</summary>
+    private static bool AnchorsIntact(IReadOnlyList<string> lines, bool handoffGate) =>
+        SubOrchestratorAnchors.Where(anchor => handoffGate || anchor != HandoffGateAnchor).All(anchor => lines.Any(l => anchor.StartsWith('.') ? l.Contains(anchor, StringComparison.Ordinal) : l.StartsWith(anchor, StringComparison.Ordinal)))
+        && lines.Any(l => l.Contains(ReviewLoopTail, StringComparison.Ordinal));
 
     public string BuildOrchestratorDirective(JsonObject fullResolved, string? hierarchyDirectory = null, string? model = null) =>
         Join("\n", SlimLines(FullLines(fullResolved, hierarchyDirectory, model)));
@@ -800,11 +807,9 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
     /// The deputy's directive from the Orchestrator's lines: the same protocol, minus what only the one who talks to the user may
     /// do, plus <see cref="DeputyDutyLine"/>. A reworded anchor cuts it to its first lines, as for a sub-orchestrator.
     /// </summary>
-    internal static string DeputyLines(IReadOnlyList<string> lines)
+    internal static string DeputyLines(IReadOnlyList<string> lines, bool handoffGate = true)
     {
-        var intact = SubOrchestratorAnchors.All(anchor => lines.Any(l => anchor.StartsWith('.') ? l.Contains(anchor, StringComparison.Ordinal) : l.StartsWith(anchor, StringComparison.Ordinal)))
-            && lines.Any(l => l.Contains(ReviewLoopTail, StringComparison.Ordinal));
-        if (!intact)
+        if (!AnchorsIntact(lines, handoffGate))
         {
             return DeputyFirstLine + "\n" + DeputyDutyLine + "\n" + DeputyBriefLine + "\nThe rest of this directive could not be built for the deputy; report FRICTION to the chief and do not act on user-facing duties.";
         }
@@ -841,10 +846,12 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
 
     private const string SubOrchestratorFirstLine = "Agent hierarchy ACTIVE. You are a Sub-Orchestrator: you run one lane for the top Orchestrator. Decompose, dispatch into your child team, synthesize, report upward — do not design or implement non-trivial changes yourself.";
 
+    private const string HandoffGateAnchor = "0. Handoff gate";
+
     private static readonly string[] SubOrchestratorAnchors =
     [
         "Agent hierarchy ACTIVE. You are the Orchestrator",
-        "0. Handoff gate",
+        HandoffGateAnchor,
         "1. Gate:",
         "7. Ultra-Advisor",
         "10. Flow control",
@@ -860,11 +867,9 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
     /// is gone, the rewrite would let the top Orchestrator's user-facing lines through, so the directive is cut to its first line and a
     /// request to report the mismatch instead.
     /// </summary>
-    internal static string SubOrchestratorLines(IReadOnlyList<string> lines)
+    internal static string SubOrchestratorLines(IReadOnlyList<string> lines, bool handoffGate = true)
     {
-        var intact = SubOrchestratorAnchors.All(anchor => lines.Any(l => anchor.StartsWith('.') ? l.Contains(anchor, StringComparison.Ordinal) : l.StartsWith(anchor, StringComparison.Ordinal)))
-            && lines.Any(l => l.Contains(ReviewLoopTail, StringComparison.Ordinal));
-        return intact
+        return AnchorsIntact(lines, handoffGate)
             ? Join("\n", lines.Select(SubOrchestratorLine).OfType<string>())
             : SubOrchestratorFirstLine + "\nThe rest of this directive could not be built for a sub-orchestrator; report FRICTION to the top Orchestrator and do not act on user-facing duties.";
     }

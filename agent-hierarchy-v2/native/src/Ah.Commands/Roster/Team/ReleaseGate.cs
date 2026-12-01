@@ -202,7 +202,10 @@ internal static partial class ReleaseGate
         }
 
         // Working now is the one hold: closing it loses paid work. Everything else is named in the output and the close proceeds.
-        if (WorkingNow(c, dir, member, name, roster))
+        // ah2-887 B2: a member idle on its own background work ("waiting") is held only while a request to it is open.
+        var activity = WorkingNow(c, dir, member, name, roster);
+        var open = activity is "working" or "blocked" ? null : OpenRequestTo(c, ExchangesFor(c, dir, tree, pools), name);
+        if (activity is "working" or "blocked" || (activity is not null && open is not null))
         {
             return Hold(name, "busy", "busy now");
         }
@@ -213,8 +216,13 @@ internal static partial class ReleaseGate
             notes.Add(("liveness-unknown", $"its liveness cannot be decided ({MemberPlanning.JsConvertText(state.Get("why"))})"));
         }
 
+        if (activity is not null)
+        {
+            notes.Add(("background-open", "idle with background work still open (a background task or shell), and no request to it is open"));
+        }
+
         // Q4: no cheap per-member reader of the job-track records exists, so a running job is not checked here.
-        if (OpenRequestTo(c, ExchangesFor(c, dir, tree, pools), name) is { } open)
+        if (open is not null)
         {
             notes.Add(("open-request", $"request {open} has no response yet"));
         }
@@ -460,13 +468,16 @@ internal static partial class ReleaseGate
     // ---------------------------------------------------------------- activity
 
     /// <summary>
-    /// Whether the member's activity record says it is working or blocked now. A member that is live and busy has not stopped,
+    /// What the member's activity record says it is doing now, when that is <c>working</c>, <c>blocked</c> or <c>waiting</c> (idle with
+    /// background work open); null otherwise. A member that is live and busy has not stopped,
     /// whatever its answer said, and the record's own time is not compared with the answer: the activity writer throttles its
     /// writes, so a record can predate work started after the answer. Idle, no record, or an unreadable one is not busy.
     /// </summary>
-    internal static bool WorkingNow(RosterContext c, string dir, JsonValue member, string name, JsonArray roster) =>
+    internal static string? WorkingNow(RosterContext c, string dir, JsonValue member, string name, JsonArray roster) =>
         MemberActivity(c, dir, member, name, () => roster, c.TeamFile) is { IsMap: true } record
-        && HierarchyModule.RecordVerdict(record, c.Services.Clock.UtcNow.ToUnixTimeMilliseconds(), null, dispatchOpen: false) is "working" or "waiting" or "blocked";
+        && HierarchyModule.RecordVerdict(record, c.Services.Clock.UtcNow.ToUnixTimeMilliseconds(), null, dispatchOpen: false) is ("working" or "waiting" or "blocked") and var verdict
+            ? verdict
+            : null;
 
     /// <summary>Working now, or stopped after a compaction: what a checkpoint and the clean-close token ask. A close does not hold on the second.</summary>
     internal static bool BusyNow(RosterContext c, string dir, JsonValue member, string name, JsonArray roster) =>

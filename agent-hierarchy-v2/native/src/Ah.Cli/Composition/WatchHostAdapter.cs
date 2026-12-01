@@ -352,6 +352,45 @@ internal class WatchHostAdapter(
             return false;
         }
 
+        // ah2-886: when the lane's delegation last ended: the latest response time among the child team's closed requests the lead sent,
+        // once per lane per tick. It reads the live listing LaneDelegating reads, which keeps a closed exchange for
+        // HierarchyCore.LiveAnsweredWindowMs; an older ending is null, and that window is longer than the lane's idle threshold.
+        var delegationEnded = new Dictionary<(string Dir, string? Team, string? Member), double?>();
+        double? LaneDelegationEndedMs(string hdir, string? team, string? member)
+        {
+            if (delegationEnded.TryGetValue((hdir, team, member), out var known))
+            {
+                return known;
+            }
+
+            double? latest = null;
+            if (team is { Length: > 0 } && member is { Length: > 0 } && TeamRecord(hdir, team).Member("streams") is { IsMap: true } streams)
+            {
+                foreach (var ws in streams.AsObject().Keys)
+                {
+                    if (streams.AsObject().Get(ws) is not { IsMap: true } record || Str(record.AsObject(), "sub_orchestrator") != member || ChildTeam(hdir, team, ws) is not { } child)
+                    {
+                        continue;
+                    }
+
+                    foreach (var e in Hs.Messages.ListLiveExchangesAcross(hdir, [child]))
+                    {
+                        if (e.Member("open") is not { IsTruthy: true }
+                            && e.Member("request")?.Member("path") is { IsText: true } requestPath
+                            && e.Member("response")?.Member("path") is { IsText: true } closedPath
+                            && exchangeSource.FrontMatter(requestPath.AsString()) is { } closed && Str(closed, "team") == child && LaneActivity.FromLead(closed, member)
+                            && graph.Io.Files.Stat(closedPath.AsString()) is { } closedStat)
+                        {
+                            latest = Math.Max(latest ?? 0, closedStat.MtimeMs);
+                        }
+                    }
+                }
+            }
+
+            delegationEnded[(hdir, team, member)] = latest;
+            return latest;
+        }
+
         // ah2-296 L3: whether an open request to a reviewer is a review of this request
         var partOf = new List<(int Index, string Path)>();
         var reviewsOf = new Dictionary<(string, string?), List<(string Id, JsonObject Fm)>>();
@@ -484,6 +523,7 @@ internal class WatchHostAdapter(
                 }
             }
 
+            var laneDelegating = open && LaneDelegating(hdir, Str(fm, "team"), Str(fm, "to_name"));
             candidates.Add(new DispatchCandidate(
                 requestId,
                 Str(exchange, "to") ?? string.Empty,
@@ -510,7 +550,8 @@ internal class WatchHostAdapter(
                 MemberResumedMs = pause is { Paused: false, AtMs: var resumedAt } ? resumedAt : null,
                 ActiveLane = activeLane,
                 LaneCharter = charterOfLane,
-                LaneDelegating = open && LaneDelegating(hdir, Str(fm, "team"), Str(fm, "to_name")),
+                LaneDelegating = laneDelegating,
+                LaneDelegationEndedMs = charterOfLane && !laneDelegating ? LaneDelegationEndedMs(hdir, Str(fm, "team"), Str(fm, "to_name")) : null,
                 AfterSlug = afterSlug,
                 AfterEta = afterEta,
                 AfterClosedMs = afterClosed,

@@ -419,7 +419,7 @@ internal sealed class MailCallers(
             cwds.Add(registeredCwd.AsString());
         }
 
-        var found = DistinctRealDirs(cwds).SelectMany(d => DeciderBoxesIn(d, sessionId, line, registrations)).ToList();
+        var found = DistinctRealDirs(cwds).SelectMany(d => DeciderBoxesIn(d, sessionId, line, registrations, chiefToo: true)).ToList();
 
         // A team can live in another repository than the session's cwd. The cwds of the registered sessions lead to it, and the
         // directory of the box this session holds (named by a hash of the team file's path) proves which team file is its own.
@@ -427,7 +427,7 @@ internal sealed class MailCallers(
             .Where(v => v.IsText && v.AsString().Length > 0).Select(v => v.AsString());
         foreach (var dir in DistinctRealDirs(cwds.Concat(registeredCwds)))
         {
-            found.AddRange(DeciderBoxesIn(dir, sessionId, line, registrations, byHeldBox: true));
+            found.AddRange(DeciderBoxesIn(dir, sessionId, line, registrations, byHeldBox: true, chiefToo: true));
         }
 
         return found.DistinctBy(b => (b.Dir, b.Address)).ToList();
@@ -442,7 +442,9 @@ internal sealed class MailCallers(
     // With byHeldBox the holding registration is matched by the box directory this team file maps to, and a bound registration with
     // no recorded start time is accepted when the team file's orchestrator has the same pid and session and its own recorded start
     // time, if any, is the live one.
-    private List<DeciderBox> DeciderBoxesIn(string dir, string? sessionId, HashSet<int> line, IReadOnlyList<JsonObject> registrations, bool byHeldBox = false)
+    // With chiefToo (ah2-885 S2a) a registration holding chief@T, the chief's box while its deputy is on duty, counts as holding the
+    // team too, only when the record's own pid_start is the live start of the recorded pid: the proof the caller class uses.
+    private List<DeciderBox> DeciderBoxesIn(string dir, string? sessionId, HashSet<int> line, IReadOnlyList<JsonObject> registrations, bool byHeldBox = false, bool chiefToo = false)
     {
         var found = new List<DeciderBox>();
         foreach (var team in roster.ListTeamNames(dir))
@@ -467,9 +469,12 @@ internal sealed class MailCallers(
             var address = HierarchyModule.OrchestratorAddress(team);
             var boxDir = byHeldBox ? mailbox.BoxDirFor(roster.TeamPath(dir, team), "orchestrator") : null;
             var teamStart = orchestrator?.Get("pid_start") is { IsText: true } ts ? ts.AsString() : string.Empty;
+            var chief = chiefToo && teamStart.Length > 0 && ProcessIdentity.Same(processes, (long)pid, teamStart) ? HierarchyModule.ChiefAddress(team) : null;
+            var chiefDir = byHeldBox ? mailbox.BoxDirFor(roster.TeamPath(dir, team), "chief") : null;
             var held = registrations.FirstOrDefault(r =>
                 JsConvert.ToNumber(r.Get("pid")) == pid
-                && mailbox.RegistrationBoxes(r).Any(b => b.Address == address && (boxDir is null || b.Dir == boxDir))
+                && mailbox.RegistrationBoxes(r).Any(b => (b.Address == address && (boxDir is null || b.Dir == boxDir))
+                    || (chief is not null && b.Address == chief && (chiefDir is null || b.Dir == chiefDir)))
                 && (SameProcess(r, (long)pid)
                     || (byHeldBox
                         && r.Get("bound") is { Kind: JsonKind.Bool, IsTruthy: true }

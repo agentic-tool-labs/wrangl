@@ -52,7 +52,13 @@ internal static class DutyVerb
 
             Write(c, teamName, null);
             var offWarnings = Reregister(c, teamName, previous);
-            c.Out(WithWarnings(new JsonObject { ["duty"] = "off", ["changed"] = true, ["deputy"] = previous }, offWarnings));
+            var off = new JsonObject { ["duty"] = "off", ["changed"] = true, ["deputy"] = previous };
+            if (HandOver(c, c.ProgressPool, teamName, previous, offWarnings) is { Count: > 0 } handed)
+            {
+                off["handed_over"] = TeardownSupport.Strings(handed);
+            }
+
+            c.Out(WithWarnings(off, offWarnings));
             return 0;
         }
 
@@ -102,6 +108,34 @@ internal static class DutyVerb
         var teamName = Path.GetFileNameWithoutExtension(c.Services.Roster.TeamPath(dir, c.TeamFile));
         Write(c, teamName, null, dir);
         warnings.AddRange(Reregister(c, teamName, null, dir));
+        _ = HandOver(c, Ah.Hierarchy.HierarchyModule.ProgressPoolOf(c.MainDir, dir), teamName, member, warnings);
+    }
+
+    /// <summary>
+    /// ah2-885: hands the deputy's open checklist items to the team's Orchestrator. It never fails the verb: a write that did not
+    /// land, or progress being off, is one entry in <paramref name="warnings"/>. Returns the keys of the items moved.
+    /// </summary>
+    private static List<string> HandOver(RosterContext c, string pool, string teamName, string deputy, List<string> warnings)
+    {
+        var problems = new List<string>();
+        var moved = new List<string>();
+        try
+        {
+            moved.AddRange(Ah.Hierarchy.HierarchyModule.ChecklistHandOver(
+                c.Services.Hierarchy.Progress, pool, Ah.Hierarchy.HierarchyModule.ProgressTeamOf(teamName), deputy, null,
+                Ah.Hierarchy.HierarchyModule.ChecklistEventTime(c.Services.Clock.UtcNow), problems));
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            problems.Add(e.Message);
+        }
+
+        if (problems.Count > 0)
+        {
+            warnings.Add($"duty: the checklist items of {deputy} were not all handed over: {string.Join("; ", problems)}");
+        }
+
+        return moved;
     }
 
     private static void Write(RosterContext c, string teamName, JsonObject? duty, string? dir = null)

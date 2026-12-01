@@ -260,6 +260,43 @@ public sealed class DeputyDutyTests
         Assert.Null(_fx.Mailbox.DeputyTally(ChiefSession));
     }
 
+    /// <summary>ah2-885 S8: an entry the deputy has not acked since duty began adds a trailing clause, re-told as it changes, and is recorded on duty.tally.</summary>
+    [Fact]
+    public void AnEntryTheDeputyHasNotAckedSinceDutyAddsATrailingClauseAndARecordedCount()
+    {
+        Team(Self, GonePid);
+        RegisterDeputy(Self);
+        var chief = _fx.Mailbox.BoxDirFor(_teamFile, "chief");
+        Assert.True(_fx.Mailbox.WriteRegistration(new RegistrationWrite(ChiefSession, [new BoxRef("chief@tm", chief)], _teamFile, "claude", Self, PidStart: _fx.OwnStart, Bound: true)));
+        var orchestrator = _fx.Mailbox.BoxDirFor(_teamFile, "orchestrator");
+        JsonObject Entry(string id, string created) => new() { ["v"] = 1, ["id"] = id, ["kind"] = "report", ["from"] = "x", ["to"] = "orchestrator@tm", ["created"] = created, ["text"] = "hi", ["route"] = "fallback" };
+
+        // negative: nothing unread, and an entry from before duty began, leave the line exactly as it was
+        Assert.True(_fx.Mailbox.AppendEntry(orchestrator, Entry("o-0", "2026-03-01T11:59:59+00:00")).Ok);
+        Assert.Equal("Deputy on duty (tm): 0 handled, 0 escalated, 0 waiting on you.", _fx.Mailbox.DeputyTally(ChiefSession));
+
+        Assert.True(_fx.Mailbox.AppendEntry(orchestrator, Entry("o-1", "2026-03-01T12:00:00+00:00")).Ok);
+        _fx.Clock.UtcNow = DateTimeOffset.Parse("2026-03-01T12:14:30.000Z", System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal("Deputy on duty (tm): 0 handled, 0 escalated, 0 waiting on you. 1 unread in the deputy's box, oldest 14m.", _fx.Mailbox.DeputyTally(ChiefSession));
+        Assert.Equal(1, JsonText.Parse(File.ReadAllText(_teamFile)).Member("duty")!.Value.Member("tally")!.Value.Member("unread")!.Value.AsNumber());
+
+        // S8a: the age alone moving on re-tells nothing; a second unread entry (a count) does, with the age as it then stands
+        _fx.Clock.UtcNow = DateTimeOffset.Parse("2026-03-01T12:20:00.000Z", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Null(_fx.Mailbox.DeputyTally(ChiefSession));
+        // ah2-879, nearest non-match: an unacked entry under five minutes old is not counted yet
+        Assert.True(_fx.Mailbox.AppendEntry(orchestrator, Entry("o-young", "2026-03-01T12:19:00+00:00")).Ok);
+        Assert.Null(_fx.Mailbox.DeputyTally(ChiefSession));
+        Assert.True(_fx.Mailbox.AppendEntry(orchestrator, Entry("o-2", "2026-03-01T12:10:00+00:00")).Ok);
+        Assert.Equal("Deputy on duty (tm): 0 handled, 0 escalated, 0 waiting on you. 2 unread in the deputy's box, oldest 20m.", _fx.Mailbox.DeputyTally(ChiefSession));
+        _ = _fx.Mailbox.AckIds(orchestrator, ["o-2"], "deputy");
+        Assert.Equal("Deputy on duty (tm): 1 handled, 0 escalated, 0 waiting on you. 1 unread in the deputy's box, oldest 20m.", _fx.Mailbox.DeputyTally(ChiefSession));
+
+        // negative: once the deputy acks it, the clause is gone and the line is today's text again
+        _ = _fx.Mailbox.AckIds(orchestrator, ["o-1"], "deputy");
+        Assert.Equal("Deputy on duty (tm): 2 handled, 0 escalated, 0 waiting on you.", _fx.Mailbox.DeputyTally(ChiefSession));
+    }
+
     /// <summary>The chief's box after duty on with one note per text, all created at <paramref name="created"/>; returns the told tally.</summary>
     private string? TallyOfChiefNotes(string created, params string[] texts)
     {

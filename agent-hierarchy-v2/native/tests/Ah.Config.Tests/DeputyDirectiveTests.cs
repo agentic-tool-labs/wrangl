@@ -75,6 +75,43 @@ public sealed class DeputyDirectiveTests
         Assert.DoesNotContain("Decide operational calls yourself; never ask the user.", text, StringComparison.Ordinal);
     }
 
+    // ah2-900: item 0 is only in the Orchestrator's lines under handoffs "confirm"; its absence under "auto" is not a reworded anchor
+    [Theory]
+    [InlineData("{\"version\":1}", false)]
+    [InlineData("{\"version\":1,\"handoffs\":\"confirm\"}", false)]
+    [InlineData("{\"version\":1}", true)]
+    [InlineData("{\"version\":1,\"handoffs\":\"confirm\"}", true)]
+    public void TheRealDirectiveBuildsForASubOrchestratorAndADeputyUnderEitherHandoffMode(string user, bool deputy)
+    {
+        var text = string.Empty;
+        ConfigDispatchTests.WithConfig(user, null, (config, directive, repo) => text = directive.BuildDirective(config.ResolveConfig(repo), null, null, null, subOrchestrator: !deputy, deputy: deputy));
+
+        Assert.DoesNotContain("could not be built", text, StringComparison.Ordinal);
+        Assert.Contains("\n1. Gate:", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("0. Handoff gate", text, StringComparison.Ordinal);
+    }
+
+    // negative: where item 0 is expected (handoffs "confirm"), a reworded item 0 still cuts the directive
+    [Fact]
+    public void NegativeARewordedHandoffGateStillCutsTheSubOrchestratorDirective()
+    {
+        var reworded = OrchestratorLines.Select(l => l.Replace("0. Handoff gate", "0. Handoff ask", StringComparison.Ordinal)).ToList();
+
+        var text = DirectiveText.SubOrchestratorLines(reworded);
+
+        Assert.Contains("could not be built for a sub-orchestrator", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("0. Handoff ask", text, StringComparison.Ordinal);
+    }
+
+    // negative: with no item 0 expected (handoffs "auto"), another missing anchor still cuts the directive
+    [Fact]
+    public void NegativeWithoutAHandoffGateAnotherMissingAnchorStillCutsTheSubOrchestratorDirective()
+    {
+        var lines = OrchestratorLines.Where(l => !l.StartsWith("0. Handoff gate", StringComparison.Ordinal) && !l.StartsWith("1. Gate:", StringComparison.Ordinal)).ToList();
+
+        Assert.Contains("could not be built for a sub-orchestrator", DirectiveText.SubOrchestratorLines(lines, handoffGate: false), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void NegativeARewordedAnchorCutsTheDeputyDirectiveToItsDutyLines()
     {

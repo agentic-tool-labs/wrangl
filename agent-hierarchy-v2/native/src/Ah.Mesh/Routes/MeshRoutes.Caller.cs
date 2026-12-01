@@ -47,6 +47,17 @@ internal static partial class MeshRoutes
                 && choice.Addresses.Contains($"{AncestorSearch.OrchestratorName}@{parts.Team}", StringComparer.Ordinal));
     }
 
+    /// <summary>
+    /// Whether the caller may read the inbox of <paramref name="address"/>: whatever <see cref="MayActFor"/> allows, and the holder of
+    /// <c>chief@T</c> reading <c>orchestrator@T</c>, its own team's box while a deputy holds it (ah2-879). A read only: no write route uses this.
+    /// </summary>
+    internal static bool MayRead(CallerPrincipal principal, SessionChoice choice, string address, IMailbox mailbox) =>
+        MayActFor(principal, choice, address, mailbox)
+        || (principal.Kind == PrincipalKind.Session
+            && mailbox.SplitAddress(address) is { } parts
+            && address == $"{AncestorSearch.OrchestratorName}@{parts.Team}"
+            && choice.Addresses.Contains(Ah.Hierarchy.HierarchyModule.ChiefAddress(parts.Team), StringComparer.Ordinal));
+
     /// <summary>Whether the call's chosen session itself holds <paramref name="address"/>: only then may it write that box's heartbeat.</summary>
     private static bool OwnBox(SessionChoice choice, string address) =>
         choice.Session is { } session && session.Addresses.Contains(address, StringComparer.Ordinal);

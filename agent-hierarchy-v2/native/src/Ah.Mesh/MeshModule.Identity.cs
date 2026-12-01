@@ -91,6 +91,10 @@ public static partial class MeshModule
     public static bool MayActFor(CallerPrincipal principal, SessionChoice choice, string address, IMailbox mailbox) =>
         MeshRoutes.MayActFor(principal, choice, address, mailbox);
 
+    /// <summary>Whether the caller may read the inbox of <paramref name="address"/>: <see cref="MayActFor"/>, and a team's owner reading its deputy's box.</summary>
+    public static bool MayRead(CallerPrincipal principal, SessionChoice choice, string address, IMailbox mailbox) =>
+        MeshRoutes.MayRead(principal, choice, address, mailbox);
+
     /// <summary>
     /// Whether <paramref name="pid"/> was started by the Herdr desktop app for a mod: its direct parent's executable basename is
     /// <c>herdr-app</c> (a cargo build) or <c>Herdr</c> (the installed bundle's <c>Herdr.app/Contents/MacOS/Herdr</c>), and no

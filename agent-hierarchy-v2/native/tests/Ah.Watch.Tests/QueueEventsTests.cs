@@ -70,6 +70,20 @@ public sealed class QueueEventsTests
         Assert.Equal("_run/a", Assert.Single(Unstaffed(11, [Item("a")], []), static e => e.Name == "queue-stall-unstaffed").Data.Str("item"));
     }
 
+    /// <summary>ah2-885 S6: a deputy is put on duty, never spawned for an item, so a queued deputy-chief item is never unstaffed, in any stream.</summary>
+    [Fact]
+    public void AQueuedDeputyChiefItemWithNoLiveDeputyDrawsNoStaffingAlarmInAnyStream()
+    {
+        var run = Item("run-con", role: "deputy-chief");
+        var lane = run with { Stream = "web" };
+
+        Assert.DoesNotContain(Unstaffed(11, [run], []), static e => e.Name == "queue-stall-unstaffed");
+        Assert.DoesNotContain(Unstaffed(11, [lane], []), static e => e.Name == "queue-stall-unstaffed");
+        // negative: the nearest other roles, same age and stream, are still told
+        Assert.Equal("_run/q", Assert.Single(Unstaffed(11, [Item("q", role: "qa")], []), static e => e.Name == "queue-stall-unstaffed").Data.Str("item"));
+        Assert.Equal("_run/d", Assert.Single(Unstaffed(11, [Item("d", role: "deputy")], []), static e => e.Name == "queue-stall-unstaffed").Data.Str("item"));
+    }
+
     [Fact]
     public void AnItemWaitingOnAnOpenItemIsNotOfferedToAnIdleMemberAndIsOnceItsPredecessorIsDropped()
     {
@@ -453,7 +467,8 @@ public sealed class QueueEventsTests
     public void DeputyOnDutyAnItemStillWaitingASecondWindowIsCopiedToTheChiefOnce(bool deputyLive)
     {
         var told = new HashSet<string>(StringComparer.Ordinal);
-        var team = new OwnedTeam("tm", new JsonObject { ["duty"] = new JsonObject { ["deputy"] = "tm-dep" } }, [Member("tm-dep", "deputy-chief", live: deputyLive)]);
+        // the deputy is working, so the deputy-idle signal (ah2-885 S9) stays out of this test's counts
+        var team = new OwnedTeam("tm", new JsonObject { ["duty"] = new JsonObject { ["deputy"] = "tm-dep" } }, [Member("tm-dep", "deputy-chief", activity: "working", live: deputyLive)]);
         var entry = Item("a", state: "waiting_orch", holder: "impl-1", todo: "answer user: a");
 
         var first = Run(10, [entry], team, told: told);
@@ -472,6 +487,80 @@ public sealed class QueueEventsTests
         }
     }
 
+    private static OwnedTeam DutyTeam(MemberView deputy, bool duty = true) =>
+        new("tm", duty ? new JsonObject { ["duty"] = new JsonObject { ["deputy"] = "tm-dep" } } : new JsonObject(), [deputy, Member("impl-1", activity: "working")]);
+
+    private static List<WatchEvent> DeputyIdle(IReadOnlyList<WatchEvent> events) => [.. events.Where(static e => e.Name == "deputy-idle")];
+
+    /// <summary>ah2-885 S9: the deputy idle a threshold while a row has waited on the Orchestrator a threshold is told to the chief once per idle episode.</summary>
+    [Fact]
+    public void ADeputyIdleWhileARowWaitsOnTheOrchestratorIsToldToTheChiefOncePerIdleEpisode()
+    {
+        var told = new HashSet<string>(StringComparer.Ordinal);
+        var entry = Item("a", state: "reported", holder: "impl-1", refs: ["20261021-120000-aaaa"]);
+        var lane = Item("b", state: "waiting_orch", holder: "lane-lead", todo: "answer lane-lead: STATUS");
+        var team = DutyTeam(Member("tm-dep", "deputy-chief", live: true));
+
+        var first = DeputyIdle(Run(10, [entry, lane], team, told: told));
+        var second = DeputyIdle(Run(11, [entry, lane], team, told: told));
+        // the deputy worked and went idle again at minute 20: a new episode
+        var again = DeputyIdle(Run(31, [entry, lane], DutyTeam(Member("tm-dep", "deputy-chief", idleAt: 20, live: true)), told: told));
+
+        var ev = Assert.Single(first);
+        Assert.Equal("chief@tm", ev.To);
+        Assert.Contains("tm-dep has been idle 10m", ev.Text, StringComparison.Ordinal);
+        Assert.Contains("_run/a (impl-1, 10m)", ev.Text, StringComparison.Ordinal);
+        Assert.Contains("_run/b (lane-lead, 10m)", ev.Text, StringComparison.Ordinal);
+        Assert.Empty(second);
+        Assert.Equal("chief@tm", Assert.Single(again).To);
+    }
+
+    /// <summary>Within one idle episode a row that stops waiting for a tick and waits again is not told a second time.</summary>
+    [Fact]
+    public void ARowThatLeavesAndReturnsWithinOneIdleEpisodeIsNotToldTwice()
+    {
+        var told = new HashSet<string>(StringComparer.Ordinal);
+        var team = DutyTeam(Member("tm-dep", "deputy-chief", live: true));
+
+        Assert.Single(DeputyIdle(Run(10, [Item("a", state: "reported", holder: "impl-1")], team, told: told)));
+        Assert.Empty(DeputyIdle(Run(11, [Item("a", state: "in_progress", holder: "impl-1")], team, told: told)));
+        Assert.Empty(DeputyIdle(Run(30, [Item("a", state: "reported", holder: "impl-1", queuedAt: 12)], team, told: told)));
+    }
+
+    /// <summary>Negative: each nearest tick that must raise no deputy-idle.</summary>
+    [Theory]
+    [InlineData("working")]
+    [InlineData("paused")]
+    [InlineData("dead")]
+    [InlineData("no-duty")]
+    [InlineData("idle-under-threshold")]
+    [InlineData("no-row")]
+    [InlineData("row-waits-on-user")]
+    [InlineData("row-under-threshold")]
+    public void NegativeTheNearestTickRaisesNoDeputyIdle(string kind)
+    {
+        // the control: the same tick with nothing taken away does raise it, so each case below fails for its own reason
+        Assert.Single(DeputyIdle(Run(10, [Item("a", state: "reported", holder: "impl-1")], DutyTeam(Member("tm-dep", "deputy-chief", live: true)))));
+
+        var deputy = kind switch
+        {
+            "working" => Member("tm-dep", "deputy-chief", activity: "working", live: true),
+            "paused" => Member("tm-dep", "deputy-chief", live: true) with { Paused = true },
+            "dead" => Member("tm-dep", "deputy-chief", live: false),
+            "idle-under-threshold" => Member("tm-dep", "deputy-chief", idleAt: 5, live: true),
+            _ => Member("tm-dep", "deputy-chief", live: true),
+        };
+        IReadOnlyList<ChecklistEntry> entries = kind switch
+        {
+            "no-row" => [Item("a", state: "in_progress", holder: "impl-1")],
+            "row-waits-on-user" => [Item("a", state: "waiting_user", holder: "impl-1")],
+            "row-under-threshold" => [Item("a", state: "reported", holder: "impl-1", queuedAt: 5)],
+            _ => [Item("a", state: "reported", holder: "impl-1")],
+        };
+
+        Assert.Empty(DeputyIdle(Run(10, entries, DutyTeam(deputy, duty: kind != "no-duty"))));
+    }
+
     [Fact]
     public void AReportedRowTenMinutesOldIsToldOnceAsReportWaitingWhateverItsOwnerIsDoing()
     {
@@ -487,6 +576,49 @@ public sealed class QueueEventsTests
         Assert.Contains("impl-1 reported _run/a 10m ago", ev.Text, StringComparison.Ordinal);
         Assert.Contains("20261021-120000-aaaa", ev.Text, StringComparison.Ordinal);
         Assert.Empty(again);
+    }
+
+    [Fact]
+    public void AReportedRowBriefedAgainAfterItsReportRaisesNoReportWaitingAndWithoutTheBriefTheAlarmNamesMsgAck()
+    {
+        var entry = Item("a", state: "reported", holder: "impl-1", refs: ["20261021-120000-aaaa"]);
+        var team = Team(Member("impl-1"), Member("impl-2"));
+
+        // reported at minute 0, now minute 11; the brief went to another member at minute 6
+        var acted = Run(11, [entry], team, [Dispatch("impl-2", open: true, createdAt: 6) with { Item = "a" }]);
+        var parentActed = Run(11, [entry with { Item = entry.Item with { Parent = "p" } }], team, [Dispatch("impl-2", open: true, createdAt: 6) with { Item = "p" }]);
+        var plain = Run(11, [entry], team);
+
+        Assert.DoesNotContain(acted, static e => e.Name == "report-waiting");
+        Assert.DoesNotContain(parentActed, static e => e.Name == "report-waiting");
+        var ev = Assert.Single(plain, static e => e.Name == "report-waiting");
+        Assert.Contains("<ah> msg ack 20261021-120000-aaaa --cwd <abs cwd>", ev.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(-1, "a")] // nearest non-match: a brief for the same item sent before the report
+    [InlineData(6, "b")] // nearest non-match: a brief for another item sent after it
+    public void NegativeABriefBeforeTheReportOrForAnotherItemStillRaisesReportWaiting(double briefAt, string briefItem)
+    {
+        var entry = Item("a", state: "reported", holder: "impl-1", refs: ["20261021-120000-aaaa"]);
+
+        var events = Run(11, [entry], Team(Member("impl-1")), [Dispatch("impl-1", open: true, createdAt: briefAt) with { Item = briefItem }]);
+
+        Assert.Contains(events, static e => e.Name == "report-waiting");
+    }
+
+    [Fact]
+    public void AReportWaitingWithNoRequestNamesChecklistDoneAndAnActedOneIsNotRelistedAsStillWaiting()
+    {
+        var told = new HashSet<string>(StringComparer.Ordinal);
+        var remindAt = new Dictionary<string, double>(StringComparer.Ordinal);
+        var reported = Item("a", state: "reported", holder: "impl-1");
+
+        var first = Assert.Single(Remind(10, [reported], told, remindAt));
+        var later = QueueEvents.Evaluate("s1", Ms(31), [Team(Member("impl-1"))], [Dispatch("impl-1", open: true, createdAt: 12) with { Item = "a" }], _ => [reported], _ => false, told, out _, remindAt: remindAt);
+
+        Assert.Contains("<ah> roster checklist done _run/a --cwd <abs cwd>", first.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(later, static e => e.Name is "report-waiting" or "work-still-waiting");
     }
 
     [Theory]

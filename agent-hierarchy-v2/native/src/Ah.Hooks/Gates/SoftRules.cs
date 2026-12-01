@@ -225,7 +225,7 @@ internal static partial class SoftRules
             "self-care",
             $"the {role} runs only ah self-care in the shell (`<ah> roster checkin|whoami|status`, `<ah> msg new|list|index|show|send|fill|status|link-request`, `<ah> work list|show|log|mine|record|attach|add`, `<ah> adr list|show`, read-only `git diff|status|show|log|grep`), one call at a time.",
             clone
-                ? $"delegate this to `task-gopher:task-gopher` (or `wrangl:task-runner`) with WHERE / HOW / BACK, or once your Orchestrator runs `<ah> roster approve {member ?? "<your member name>"} worktree --cwd <cwd>`, re-run this call."
+                ? $"delegate this to `task-gopher:task-gopher` (or `wrangl:task-runner`) with WHERE / HOW / BACK, or once your Orchestrator runs `{ApproveCommand(c, member)}`, re-run this call."
                 : commands.Any(static command => BriefRead(command.Argv))
                 ? "run `<ah> msg index` or `<ah> msg show` as a call of its own, with nothing chained to it."
                 : "delegate this to `task-gopher:task-gopher` (or `wrangl:task-runner`) with WHERE / HOW / BACK.",
@@ -287,7 +287,7 @@ internal static partial class SoftRules
         }
 
         if (Shell(c) is not { } commands
-            || !commands.Any(cmd => IsAh(cmd.Argv, "roster") && TeamVerbs.Contains(cmd.Argv[2]) && !cmd.Argv.Any(a => a is "--plan" or "--dry-run"))
+            || !commands.Any(cmd => IsAh(cmd.Argv, "roster") && TeamVerbs.Contains(cmd.Argv[2]) && !cmd.Argv.Any(a => a is "--plan" or "--dry-run") && !CarriesPlanToken(cmd.Argv))
             || c.Services.Config.IsSubagent(c.Input) || IsMember(c))
         {
             return null;
@@ -307,6 +307,23 @@ internal static partial class SoftRules
         }
 
         return SoftGate.Bounce(c, "roster-skill", "team lifecycle runs through the agent-team skill, which is not loaded.", "load it (Skill `wrangl:agent-team`), then re-run this command.", retryPasses: true, SoftScope.Session);
+    }
+
+    // ah2-888 C2: a call that carries a plan's token (`--plan-token <t>` or `--plan-token=<t>`, the value not empty and no option) was planned.
+    private static bool CarriesPlanToken(IReadOnlyList<string> argv)
+    {
+        for (var i = 0; i < argv.Count; i++)
+        {
+            var value = argv[i] == "--plan-token" ? (i + 1 < argv.Count ? argv[i + 1] : string.Empty)
+                : argv[i].StartsWith("--plan-token=", StringComparison.Ordinal) ? argv[i]["--plan-token=".Length..]
+                : null;
+            if (value is { Length: > 0 } && !value.StartsWith('-'))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static HookOutcome? HerdrName(GateContext c)
@@ -368,15 +385,21 @@ internal static partial class SoftRules
             c,
             "worktree",
             "switching this member's tree or branch is the Orchestrator's call.",
-            $"report BLOCKED with the reason (or put it in `open_questions`); once your Orchestrator runs `<ah> roster approve {member ?? "<your member name>"} worktree --cwd <cwd>`, re-run this call ({Ah.Config.ConfigModule.ApprovalCovers})",
+            $"report BLOCKED with the reason (or put it in `open_questions`); once your Orchestrator runs `{ApproveCommand(c, member)}`, re-run this call ({Ah.Config.ConfigModule.ApprovalCovers})",
             retryPasses: false,
             SoftScope.Input,
-            member);
+            member,
+            approvalState: true);
     }
+
+    // ah2-881 A2: the approve command as the Orchestrator runs it: the resolved ah, the member when known, this call's cwd.
+    private static string ApproveCommand(GateContext c, string? member) =>
+        $"{c.Services.Config.CliCommand(Ah.Config.CliTool.Roster)} approve {member ?? "<your member name>"} worktree --cwd {Ah.Core.CoreModule.QuoteShellWord(c.Cwd())}";
 
     /// <summary>
     /// ah2-310: this session's member name, from the roster's <c>up</c> record of the session: its <c>name</c>, else the row of its
-    /// <c>team</c> that SessionStart stamped with this session id (the up row SessionStart writes has no <c>name</c>). Null when neither
+    /// <c>team</c> that SessionStart stamped with this session id (the up row SessionStart writes has no <c>name</c>). With no up record,
+    /// or one with no <c>team</c>, the row stamped with this session id in the team the session is attributed to. Null when none
     /// holds, so no approval matches and the loop breaker still applies. The team is read at the up row's <c>team_home</c> (the home
     /// SessionStart attributed, A4) when it has one. It never throws (A6): an error is logged and means no member, so the call still bounces.
     /// </summary>
@@ -395,7 +418,16 @@ internal static partial class SoftRules
             var home = up.Member("team_home") is { IsText: true } h && h.AsString().Length > 0 ? h.AsString() : dir;
             if (up.Member("team") is not { IsText: true } team)
             {
-                return null;
+                // ah2-881 A1: a lane leader's start writes no up record. Its team is the one SessionStart attributes the session to,
+                // and its row there is the one stamped with this session id; nothing else (no member marker, no pane) names it.
+                var attributed = c.Services.Roster.AttributeSessionTeam(
+                    dir, Role(c), null, Ah.Hooks.Lifecycle.SessionStart.PaneOf(c.Services), [dir, c.Services.Config.MainHierarchyDir(c.Cwd()) ?? string.Empty]);
+                return attributed.Member("team")?.Member("members") is { IsArray: true } stamped
+                    ? stamped.AsArray()
+                        .Where(m => m.Member("session_id") is { IsText: true } s && s.AsString() == session)
+                        .Select(m => m.Member("name") is { IsText: true } n ? n.AsString() : null)
+                        .FirstOrDefault(n => n is not null)
+                    : null;
             }
 
             var record = c.Services.Roster.ReadTeamRecord(home, team.AsString());

@@ -4,6 +4,39 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.81] - 2026-12-01
+
+Mail reaches an idle lane or deputy, a chief keeps its rights while its deputy is on duty, and a worktree approval for a lane now takes effect.
+
+### Fixed
+
+- **A lane lead's or deputy's start-up instructions were cut to "could not be built"** unless the `handoffs` setting was `confirm`
+- **A worktree approval for a lane never matched,** so its branch switch was refused again. The lane's session is now matched to its member
+- **A chief with a deputy on duty was refused** when it recorded your answer, parked a question (`decision park`, `adr ask`, `work gate --ask`), changed rules or lessons, or used `ah msg new --item`
+- **`ah roster dismiss` called a lane member's commits unmerged after the lane changed branch.** They now count as merged if the lane branch, the lane's work tree or an `origin` branch has them (not `origin/ah/wip/*`)
+- **After a dismissal, "left behind" listed other sessions' processes** that ran in the same work tree. It now lists only processes the dismissed member started
+- **A team command carrying `--plan-token`, such as `dismiss`, was bounced** when the agent-team skill was not loaded
+- **A queued checklist item with the role `deputy-chief` raised an alarm asking for a new deputy.** It no longer does
+
+### Changed
+
+- **An unread note wakes an idle receiver after 5 minutes.** An Orchestrator, deputy or lane lead is rung (it was 60 minutes). A member gets another session's plain note through normal delivery (it waited for the member's next turn). A chief's own box with a deputy on duty is as before
+- **`ah msg fill`, with or without `--part`, marks the brief for that request as read**
+- **The `report-waiting` alarm names the command that handles it,** and stays quiet once a new request for that item, or its parent, has gone out
+- **The lead of an open lane is reported idle without a report only after 5 idle minutes** (it was 60 seconds). Time before its last request to its team was answered does not count
+- **A chief may record an answer you gave in its own question dialog,** not only in a typed message. `--from orchestrator` on its `ah msg new` is recorded as `chief`, and the "ADRs waiting on you" line now offers `ah adr ask <id>`
+- **`ah roster duty off`, and dismissing the deputy on duty, hand the deputy's open checklist items to the Orchestrator**
+- **The chief's deputy tally shows what has sat unread in the deputy's box for 5 minutes or more**
+- **A refused worktree switch prints the approve command filled in and says what approval was found.** `ah roster approve` writes where the member's own work tree reads it (and under `--cwd` too if that differs) and prints `dir` and `dirs`
+- **An idle member that has answered its requests but still has background work open is no longer held** by `dismiss --close` or `disband --close`. It closes with a warning
+- **A reviewer makes its clone only under its own temporary directory**
+
+### Added
+
+- **A `deputy-idle` alarm to the chief** when the deputy has been idle for 10 minutes while checklist items have waited that long on the Orchestrator
+- **A chief may read, but not acknowledge, its deputy's inbox:** `ah msg inbox --address orchestrator@<team>`
+- **`ah roster doctor` has an `approvals` row** listing approvals and the calls refused since the last one
+
 ## [2.0.80] - 2026-11-30
 
 A lane whose command is refused tells its parent at once, `ah roster doctor` names the blocked `ah` call, and the commands `ah` hands a role use the full form.

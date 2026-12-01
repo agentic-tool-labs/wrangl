@@ -178,7 +178,7 @@ public sealed partial record DeliveryLadder(
                 }
 
                 var entry = value.AsObject();
-                if (!IsLaddered(entry, box.Address, box.Member) || Mailbox.IsMemberDigestNote(JsonValue.FromObject(entry), box.Address)
+                if (!IsLaddered(entry, box.Address, box.Member) || Mailbox.IsMemberDigestNote(JsonValue.FromObject(entry), box.Address, nowMs)
                     || (memberPaused && Str(entry, "event") != MemberPausedEvent))
                 {
                     continue;
@@ -1324,7 +1324,7 @@ public sealed partial record DeliveryLadder(
         var annotated = new List<JsonValue>(entries.Count);
         foreach (var value in entries)
         {
-            if (value.Kind != JsonKind.Map || !IsLaddered(value.AsObject(), box.Address, box.Member) || Mailbox.IsMemberDigestNote(value, box.Address))
+            if (value.Kind != JsonKind.Map || !IsLaddered(value.AsObject(), box.Address, box.Member) || Mailbox.IsMemberDigestNote(value, box.Address, nowMs))
             {
                 annotated.Add(value);
                 continue;

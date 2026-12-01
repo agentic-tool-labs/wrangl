@@ -518,6 +518,183 @@ public sealed class MsgQuestionAnswerTests : IDisposable
         Assert.Contains("\"writer\":\"decision-answer-relayed\"", Log(StorePath), StringComparison.Ordinal);
     }
 
+    /// <summary>A row as the ask-record hook writes it for a dialog answer: another question's text, so it resolves no parked question itself.</summary>
+    private void DialogAnswered(string session = "o", string at = "2026-10-26T01:10:00.000Z")
+    {
+        var questions = new JsonArray();
+        questions.Add(Question("Which lane first?", "Lane", "A", "B"));
+        var response = new JsonObject { ["answers"] = new JsonObject { ["Which lane first?"] = "A" } };
+        _graph.Hierarchy.StateCalls.AppendAsk(_hierarchy, AskRecord.Row(at, Ah.Config.ConfigModule.AskRecordWriter, session, questions, response, null));
+    }
+
+    private List<JsonValue> RelayRows() => [.. Asks().Where(r => r.Member("writer")!.Value.AsString() == "decision-answer-relayed")];
+
+    /// <summary>ah2-885 S2: the chief (classified TopOrchestrator of tm, S1) relays on a dialog answer in its own session since the park, with no typed prompt.</summary>
+    [Fact]
+    public void TheOrchestratorRelaysTheUsersAnswerOnADialogAnswerSinceTheParkWithNoTypedPrompt()
+    {
+        Park("q1", header: "Plan");
+        DialogAnswered();
+        AsOrchestrator();
+
+        var (exit, stdout, stderr) = Run("decision", "answer", "q1", "members ask me");
+
+        Assert.True(exit == 0, stderr);
+        Assert.Equal("2026-10-26T01:10:00.000Z", JsonText.Parse(stdout).Member("relayed_ask")!.Value.AsString());
+        Assert.Null(JsonText.Parse(stdout).Member("relayed_prompt"));
+        var row = Assert.Single(RelayRows());
+        Assert.Contains(";relayed-ask=2026-10-26T01:10:00.000Z", row.Member("metadata")!.Value.Member("source")!.Value.AsString(), StringComparison.Ordinal);
+        var folded = Assert.Single(ParkedQuestions.Fold(Log(StorePath)));
+        Assert.False(folded.Open);
+        Assert.Contains("\"writer\":\"decision-answer-relayed\"", Log(StorePath), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// ah2-885 S1 item 3, with no stubbed caller: a session holding only chief@tm, named by the record's Orchestrator pid and start while
+    /// the record's duty names a deputy row, is resolved to its own session and team directory and its relay is recorded.
+    /// </summary>
+    [Fact]
+    public void AChiefHoldingOnlyTheChiefBoxIsResolvedAsTheTeamsOrchestratorAndRelays()
+    {
+        // the record is the store's, not the file's: it is changed through the state call and read back
+        void Record(string json)
+        {
+            _graph.Hierarchy.StateCalls.UpdateTeam(_hierarchy, "tm", _ => Ah.Hierarchy.StateCalls.TeamFileOutcome.Write(JsonText.Parse(json).AsObject()));
+            Assert.Equal(JsonText.Stringify(JsonText.Parse(json).Member("orchestrator")!.Value, 0), JsonText.Stringify(_graph.Roster.ReadTeamFileAt(_teamFile).Member("orchestrator")!.Value, 0));
+        }
+
+        Record(
+            "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + System.Environment.ProcessId.ToString(CultureInfo.InvariantCulture)
+            + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\",\"session_id\":\"o\"},\"duty\":{\"deputy\":\"tm-dep\",\"since\":\"2026-10-26T00:00:00.000Z\"},"
+            + "\"members\":[{\"role\":\"deputy-chief\",\"name\":\"tm-dep\",\"pid\":999999,\"pid_start\":\"x\"}]}");
+        Assert.Equal("tm-dep", _graph.Roster.ReadTeamFileAt(_teamFile).Member("duty")!.Value.Member("deputy")!.Value.AsString());
+        // as the CLI registers: the team file keyed by the address held
+        Assert.True(_graph.Mailbox.WriteRegistration(new Ah.Mesh.RegistrationWrite(
+            "o", [new Ah.Mesh.BoxRef("chief@tm", _graph.Mailbox.BoxDirFor(_teamFile, "chief"))], _teamFile, "claude", System.Environment.ProcessId,
+            PidStart: FakeRunner.SelfStart, Bound: true, TeamFiles: new Dictionary<string, string> { ["chief@tm"] = _teamFile })));
+        Park("q1", header: "Plan");
+        UserTyped();
+        var real = new CliContext(_env, new RecordingExec(), new FakeRunner(), "ahd", _sandbox.Executable("install/ahd"), _sandbox.Home, 501, null, new Lazy<ServiceGraph>(_graph));
+        (int Exit, string Out, string Err) Answer(CliContext context, string id)
+        {
+            var stdout = new StringWriter();
+            var stderr = new StringWriter();
+            return (MsgVerb.Run(context, ["decision", "answer", id, Label, "--cwd", _sandbox.Root, "--team", "tm"], stdout, stderr), stdout.ToString(), stderr.ToString());
+        }
+
+        var relayed = Answer(real, "q1");
+
+        Assert.True(relayed.Exit == 0, relayed.Out + relayed.Err);
+        Assert.Equal("p1", JsonText.Parse(relayed.Out).Member("relayed_prompt")!.Value.AsString());
+
+        // negative: the same registration when the record names another process as its Orchestrator is refused
+        Record("{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":999998,\"pid_start\":\"x\",\"session_id\":\"o\"},\"members\":[]}");
+        Park("q2", header: "Plan");
+        var refused = Answer(real, "q2");
+        Assert.Equal(2, refused.Exit);
+        Assert.Contains("answer_not_user", refused.Out + refused.Err, StringComparison.Ordinal);
+    }
+
+    /// <summary>The team record as the store holds it, naming <paramref name="pid"/> as its Orchestrator, with a deputy on duty.</summary>
+    private void RecordWithDeputyOnDuty(string pid, string pidStart) =>
+        _graph.Hierarchy.StateCalls.UpdateTeam(_hierarchy, "tm", _ => Ah.Hierarchy.StateCalls.TeamFileOutcome.Write(JsonText.Parse(
+            "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + pid + ",\"pid_start\":\"" + pidStart + "\",\"session_id\":\"o\"},"
+            + "\"duty\":{\"deputy\":\"tm-dep\",\"since\":\"2026-10-26T00:00:00.000Z\"},"
+            + "\"members\":[{\"role\":\"deputy-chief\",\"name\":\"tm-dep\",\"pid\":999999,\"pid_start\":\"x\"}]}").AsObject()));
+
+    /// <summary>This process registered as session <c>o</c> holding only <c>chief@tm</c>, as the CLI registers a chief beside its deputy.</summary>
+    private void RegisterAsChiefOnly() =>
+        Assert.True(_graph.Mailbox.WriteRegistration(new Ah.Mesh.RegistrationWrite(
+            "o", [new Ah.Mesh.BoxRef("chief@tm", _graph.Mailbox.BoxDirFor(_teamFile, "chief"))], _teamFile, "claude", System.Environment.ProcessId,
+            PidStart: FakeRunner.SelfStart, Bound: true, TeamFiles: new Dictionary<string, string> { ["chief@tm"] = _teamFile })));
+
+    /// <summary>
+    /// ah2-885 S2a: the ask-record hook's gate (<c>SessionDeciderBoxes</c>) keeps the team for a session holding only chief@tm that the record
+    /// names, so the chief's dialog answer has a row; written to the directory that gate returned, it is the proof the relay rests on.
+    /// The row is appended with the hook's writer call, not by the hook unit itself, which this project cannot run on the fixture's process table.
+    /// </summary>
+    [Fact]
+    public void TheHooksGateKeepsAChiefBesideADeputySoItsDialogAnswerIsTheRelayProof()
+    {
+        RecordWithDeputyOnDuty(System.Environment.ProcessId.ToString(CultureInfo.InvariantCulture), FakeRunner.SelfStart);
+        RegisterAsChiefOnly();
+        Park("q1", header: "Plan");
+
+        var box = Assert.Single(_graph.Callers.SessionDeciderBoxes(_sandbox.Root, "o"));
+        Assert.Equal("tm", box.Team);
+        var questions = new JsonArray();
+        questions.Add(Question("Which lane first?", "Lane", "A", "B"));
+        _graph.Hierarchy.StateCalls.AppendAsk(box.Dir!, AskRecord.Row("2026-10-26T01:10:00.000Z", Ah.Config.ConfigModule.AskRecordWriter, "o", questions, new JsonObject { ["answers"] = new JsonObject { ["Which lane first?"] = "A" } }, null));
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var real = new CliContext(_env, new RecordingExec(), new FakeRunner(), "ahd", _sandbox.Executable("install/ahd"), _sandbox.Home, 501, null, new Lazy<ServiceGraph>(_graph));
+
+        var exit = MsgVerb.Run(real, ["decision", "answer", "q1", Label, "--cwd", _sandbox.Root, "--team", "tm"], stdout, stderr);
+
+        Assert.True(exit == 0, stdout.ToString() + stderr);
+        Assert.Equal("2026-10-26T01:10:00.000Z", JsonText.Parse(stdout.ToString()).Member("relayed_ask")!.Value.AsString());
+    }
+
+    /// <summary>Negative (S2a): a chief@tm holder the record does not name, by pid or by start time, is no decider, so the hook writes no row for it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NegativeAChiefBoxHolderTheRecordDoesNotNameIsNoDecider(bool samePid)
+    {
+        RecordWithDeputyOnDuty(samePid ? System.Environment.ProcessId.ToString(CultureInfo.InvariantCulture) : "999998", samePid ? "another start" : FakeRunner.SelfStart);
+        RegisterAsChiefOnly();
+
+        Assert.Empty(_graph.Callers.SessionDeciderBoxes(_sandbox.Root, "o"));
+    }
+
+    [Fact]
+    public void ATypedPromptWinsOverADialogAnswerAsTheRelayProof()
+    {
+        Park("q1", header: "Plan");
+        DialogAnswered();
+        UserTyped();
+        AsOrchestrator();
+
+        var (exit, stdout, stderr) = Run("decision", "answer", "q1", Label);
+
+        Assert.True(exit == 0, stderr);
+        Assert.Equal("p1", JsonText.Parse(stdout).Member("relayed_prompt")!.Value.AsString());
+        Assert.Null(JsonText.Parse(stdout).Member("relayed_ask"));
+    }
+
+    /// <summary>Negative: a dialog answer in another session, or one older than the park, is no proof.</summary>
+    [Theory]
+    [InlineData("other", "2026-10-26T01:10:00.000Z")]
+    [InlineData("o", "2026-10-26T01:08:00.000Z")]
+    public void NegativeADialogAnswerOfAnotherSessionOrFromBeforeTheParkRelaysNothing(string session, string at)
+    {
+        Park("q1", header: "Plan");
+        DialogAnswered(session, at);
+        AsOrchestrator();
+
+        var r = Run("decision", "answer", "q1", Label);
+
+        Assert.Equal(2, r.Exit);
+        Assert.Contains("answer_no_user_prompt", r.Err, StringComparison.Ordinal);
+        Assert.Empty(RelayRows());
+        Assert.True(ParkedQuestions.Fold(Log(StorePath)).Single().Open);
+    }
+
+    /// <summary>Negative: a terminal-only question accepts no dialog-answer relay either.</summary>
+    [Fact]
+    public void NegativeADialogAnswerDoesNotRelayATerminalOnlyQuestion()
+    {
+        Park("q1");
+        DialogAnswered();
+        AsOrchestrator();
+
+        var r = Run("decision", "answer", "q1", "Orchestrator acts for me (this run)");
+
+        Assert.Equal(2, r.Exit);
+        Assert.Contains("answer_relay_reserved", r.Err, StringComparison.Ordinal);
+        Assert.Empty(RelayRows());
+    }
+
     [Theory]
     [InlineData("Authority", "ah:bootstrap:autonomous-pipeline:authority")]
     [InlineData("Member rules", "ah:R7;consent=member-launch-rules;cv=1")]

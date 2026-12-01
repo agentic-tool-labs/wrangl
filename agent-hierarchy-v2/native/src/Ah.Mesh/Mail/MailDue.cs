@@ -315,7 +315,7 @@ internal sealed class MailDue(IMailbox mailbox, IMailCore core, IFileReader file
             if (request.Carrier == DoorbellCarrier.Tool)
             {
                 // b478: a member's own digest notes reach a busy turn at its next tool call; every other kind keeps its carrier.
-                notes.AddRange(list.Where(e => mailbox.IsMemberDigestNote(e, box.Address) && core.Pullable(e, pull)).Select(e => MailDoorbell.MemberDigestEntry(box.Dir, e)));
+                notes.AddRange(list.Where(e => mailbox.IsMemberDigestNote(e, box.Address, request.Now) && core.Pullable(e, pull)).Select(e => MailDoorbell.MemberDigestEntry(box.Dir, e)));
             }
 
             // A held session is answered with nothing: every prompt would be dropped until a prompt enters.
@@ -326,7 +326,7 @@ internal sealed class MailDue(IMailbox mailbox, IMailCore core, IFileReader file
                 continue;
             }
 
-            list = [.. list.Where(e => !mailbox.IsMemberDigestNote(e, box.Address))];
+            list = [.. list.Where(e => !mailbox.IsMemberDigestNote(e, box.Address, request.Now))];
             list = Claimed(box, list, request, idle, ref deadline);
             var due = core.DueEntries(list.Select(e => (JsonValue?)e), new DueOptions(request.Session, request.Now, hb, handed, idle));
             deadline = Earliest(deadline, GraceDeadline(list, due, request));

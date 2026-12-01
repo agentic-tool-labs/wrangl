@@ -176,10 +176,12 @@ internal static class ChecklistRules
             return [];
         }
 
-        // ah2-209 D3: an item waiting on another is not unstaffed; ah2-763: nor a role-less item of the run stream, which only tracks a note
+        // ah2-209 D3: an item waiting on another is not unstaffed; ah2-763: nor a role-less item of the run stream, which only tracks a note;
+        // ah2-885: nor an item of role deputy-chief, in any stream: a deputy is put on duty, never spawned for an item
         return [.. Queued(entries, members, dispatches, nowMs).Where(q =>
             q.Entry.WaitingOn is null
             && !(q.Entry.Stream == ProgressFormat.RunStream && q.Entry.Item.Role is null)
+            && q.Role != Ah.Config.ConfigModule.DeputyChiefRole
             && nowMs - q.QueuedSinceMs >= queuedMs
             && q.RoleLiveMembers == 0
             && (q.LastRoleSpawnMs is not { } spawned || nowMs - spawned >= recentSpawnMs))];

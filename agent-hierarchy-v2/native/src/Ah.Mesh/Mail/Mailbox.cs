@@ -183,8 +183,8 @@ public interface IMailbox
     /// <summary>Whether entry <paramref name="id"/> is acked in box <paramref name="dir"/>.</summary>
     bool IsAcked(string dir, string id);
 
-    /// <summary>Whether an entry in a member's box waits for that member's next turn in the digest, and so wakes nobody.</summary>
-    bool IsMemberDigestNote(JsonValue entry, string boxAddress) => false;
+    /// <summary>Whether, at <paramref name="now"/>, an entry in a member's box waits for that member's next turn in the digest, and so wakes nobody.</summary>
+    bool IsMemberDigestNote(JsonValue entry, string boxAddress, double now) => false;
 
     /// <summary>
     /// <see cref="IsAcked"/> for box <paramref name="dir"/>, answered from one listing of the box's acks taken now instead of one
@@ -776,7 +776,8 @@ internal sealed partial class Mailbox(
         }
 
         var lines = new List<string>();
-        var counts = new List<(string TeamFile, int Handled, int Escalated, int Waiting)>();
+        var compared = new List<string>();
+        var counts = new List<(string TeamFile, int Handled, int Escalated, int Waiting, int Unread)>();
         foreach (var box in RegistrationBoxes(registration).Where(static b => b.Address.StartsWith("chief@", StringComparison.Ordinal)))
         {
             var team = box.Address["chief@".Length..];
@@ -789,7 +790,17 @@ internal sealed partial class Mailbox(
             bool After(JsonValue e) => e.Member("created") is { IsText: true } c && Timestamps.TryParseMs(c.AsString(), out var at) && at >= since;
             var orchestratorDir = BoxDirFor(teamFile, "orchestrator");
             var orchestratorAcked = AckedIn(orchestratorDir);
-            var handled = ScanEntries(orchestratorDir).Rows.Count(r => After(r.Entry) && r.Entry.Member("id") is { IsText: true } id && orchestratorAcked(id.AsString()));
+            var toDeputy = ScanEntries(orchestratorDir).Rows.Where(r => After(r.Entry) && r.Entry.Member("id") is { IsText: true }).ToList();
+            var handled = toDeputy.Count(r => orchestratorAcked(r.Entry.Member("id")!.Value.AsString()));
+            // ah2-885: what sits in the deputy's box since duty began that it has not acked, and how long the oldest has sat
+            // ah2-879: an entry counts once it is NoteUnreadMs old, so the line does not change on every arrival
+            var now = NowMs;
+            var unread = toDeputy.Where(r => !orchestratorAcked(r.Entry.Member("id")!.Value.AsString())
+                && Timestamps.TryParseMs(r.Entry.Member("created")!.Value.AsString(), out var arrived) && now - arrived >= IMailCore.NoteUnreadMs).ToList();
+            var oldestMs = unread.Count == 0 ? 0 : unread.Min(r => Timestamps.TryParseMs(r.Entry.Member("created")!.Value.AsString(), out var at) ? at : now);
+            var unreadClause = unread.Count == 0
+                ? string.Empty
+                : string.Create(System.Globalization.CultureInfo.InvariantCulture, $" {unread.Count} unread in the deputy's box, oldest {(long)Math.Max(0, Math.Floor((now - oldestMs) / 60000))}m.");
             var chiefAcked = AckedIn(box.Dir);
             var toChief = ScanEntries(box.Dir).Rows.Where(r => After(r.Entry)).ToList();
             static bool IsBrief(JsonValue e) => e.Member("kind") is { IsText: true } k && k.AsString() == "note"
@@ -798,8 +809,11 @@ internal sealed partial class Mailbox(
             var escalated = toChief.Count - briefs;
             var waiting = toChief.Count(r => !IsBrief(r.Entry) && r.Entry.Member("id") is { IsText: true } id && !chiefAcked(id.AsString()));
             var briefClause = briefs switch { 0 => "", 1 => ", 1 brief", _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {briefs} briefs") };
-            lines.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Deputy on duty ({team}): {handled} handled, {escalated} escalated{briefClause}, {waiting} waiting on you."));
-            counts.Add((teamFile, handled, escalated, waiting));
+            var counted = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Deputy on duty ({team}): {handled} handled, {escalated} escalated{briefClause}, {waiting} waiting on you.");
+            lines.Add(counted + unreadClause);
+            // the age is shown but never compared: the line is re-told only when a count changes
+            compared.Add(unread.Count == 0 ? counted : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{counted} {unread.Count} unread"));
+            counts.Add((teamFile, handled, escalated, waiting, unread.Count));
         }
 
         if (lines.Count == 0)
@@ -808,15 +822,16 @@ internal sealed partial class Mailbox(
         }
 
         var tally = string.Join('\n', lines);
-        if (ReadNote(TallyNote, session)?.Get("line") is { IsText: true } told && told.AsString() == tally)
+        var key = string.Join('\n', compared);
+        if (ReadNote(TallyNote, session)?.Get("line") is { IsText: true } told && told.AsString() == key)
         {
             return null;
         }
 
-        WriteNote(TallyNote, session, new JsonObject { ["line"] = tally });
-        foreach (var (teamFile, handled, escalated, waiting) in counts)
+        WriteNote(TallyNote, session, new JsonObject { ["line"] = key });
+        foreach (var (teamFile, handled, escalated, waiting, unread) in counts)
         {
-            RecordTally(teamFile, handled, escalated, waiting);
+            RecordTally(teamFile, handled, escalated, waiting, unread);
         }
 
         return tally;
@@ -826,7 +841,7 @@ internal sealed partial class Mailbox(
     /// Keeps the counts on the record's <c>duty.tally</c>, the one record the views read, so no view scans a mailbox. Written only
     /// when the told tally changed; a failed write leaves the views a tick behind, which is all it costs.
     /// </summary>
-    private void RecordTally(string teamFile, int handled, int escalated, int waiting)
+    private void RecordTally(string teamFile, int handled, int escalated, int waiting, int unread)
     {
         try
         {
@@ -838,7 +853,7 @@ internal sealed partial class Mailbox(
                     return null;
                 }
 
-                duty.AsObject()["tally"] = new JsonObject { ["handled"] = handled, ["escalated"] = escalated, ["waiting"] = waiting };
+                duty.AsObject()["tally"] = new JsonObject { ["handled"] = handled, ["escalated"] = escalated, ["waiting"] = waiting, ["unread"] = unread };
                 return new Ah.Hierarchy.StateCalls.TeamFileOutcome(doc);
             }, new StateCallOptions(Hook: true));
         }
@@ -1846,7 +1861,7 @@ internal sealed partial class Mailbox(
 
     internal static string AckFile(string dir, string id) => NodePath.Join(dir, "acks", id);
 
-    public bool IsMemberDigestNote(JsonValue entry, string boxAddress) => MailDoorbell.IsMemberDigestNote(entry, boxAddress, environment);
+    public bool IsMemberDigestNote(JsonValue entry, string boxAddress, double now) => MailDoorbell.IsMemberDigestNote(entry, boxAddress, environment, now);
 
     public bool IsAcked(string dir, string id) =>
         IsName(id) && (Stored is { } store ? store.Ack(BoxKey(dir), id) is not null : files.Exists(AckFile(dir, id)));

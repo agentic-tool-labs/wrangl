@@ -234,14 +234,19 @@ internal sealed partial class MsgCommand
                 return null;
             }
 
-            if (HierarchyModule.RelayPromptId(Hier.Peers.LatestUserPrompt(callerSession), question.At) is not { } promptId)
+            // ah2-885: a typed prompt wins; with none, a dialog answer the ask-record hook wrote for this session since the park is the proof
+            var promptId = HierarchyModule.RelayPromptId(Hier.Peers.LatestUserPrompt(callerSession), question.At);
+            var askAt = promptId is null && _graph.Io.Files.ReadAskLog(dir.TrimEnd('/') + "/asks.jsonl").TryLines(out var asks)
+                ? HierarchyModule.RelayAskAt(asks, callerSession, question.At)
+                : null;
+            if (promptId is null && askAt is null)
             {
                 refusedExit = Refuse("answer_no_user_prompt", $"No prompt typed by the user has reached this session since {id} was parked, so it cannot be answered for them. Ask them, or have them run: ah msg decision answer {id} \"<label>\"", "answer");
                 return null;
             }
 
             stamp["writer"] = QuestionRelayWriter;
-            stamp["relayed_prompt"] = promptId;
+            stamp[promptId is null ? "relayed_ask" : "relayed_prompt"] = promptId ?? askAt!;
             return stamp;
         }
 
@@ -274,6 +279,10 @@ internal sealed partial class MsgCommand
         if (res.Get("relayed_prompt") is { } relayedPrompt)
         {
             result["relayed_prompt"] = relayedPrompt;
+        }
+        else if (res.Get("relayed_ask") is { } relayedAsk)
+        {
+            result["relayed_ask"] = relayedAsk;
         }
 
         _out.Json(result);

@@ -323,7 +323,7 @@ internal static class AdrVerb
                 return null;
             }
 
-            var text = new StringBuilder($"ADRs waiting on you ({rows.Count}), until settled: relay the user's answer with ah adr settle <id> accepted|rejected --decided-by user; ah adr list --waiting shows them.");
+            var text = new StringBuilder($"ADRs waiting on you ({rows.Count}), until settled: park the question with ah adr ask <id> (the user's answer on Needs-you settles it), or the user runs in their own terminal: ah adr settle <id> accepted|rejected; ah adr list --waiting shows them.");
             foreach (var row in rows.Take(WaitingMax))
             {
                 _ = text.Append(CultureInfo.InvariantCulture, $"\n- {Id((long)row[0]!)} {row[1]}");

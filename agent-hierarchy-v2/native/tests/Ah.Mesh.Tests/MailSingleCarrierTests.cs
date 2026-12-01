@@ -457,9 +457,10 @@ public sealed class MailSingleCarrierTests
     }
 
     [Theory]
-    [InlineData("note", false)]
-    [InlineData("brief", true)]
-    public async Task TheLadderLeavesAMembersPlainNoteAloneButNegativeStillCarriesABrief(string kind, bool laddered)
+    [InlineData("note", 4, false)]
+    [InlineData("note", 11, true)] // ah2-879: a note unread past NoteUnreadMs is no longer a digest note
+    [InlineData("brief", 11, true)]
+    public async Task TheLadderLeavesAMembersYoungPlainNoteAloneAndCarriesAnAgedOneOrABrief(string kind, int minutes, bool laddered)
     {
         var rig = MailClaimTests.Create();
         rig.Fx.Mailbox.AppendEntry(
@@ -468,7 +469,7 @@ public sealed class MailSingleCarrierTests
             null);
         var (ladder, _, _) = LadderOf(rig);
 
-        await Pass(rig, ladder, TimeSpan.FromMinutes(11));
+        await Pass(rig, ladder, TimeSpan.FromMinutes(minutes));
 
         Assert.Equal(laddered, rig.Fx.Mailbox.LadderRowsOf(rig.BoxB, "m1").Any());
     }

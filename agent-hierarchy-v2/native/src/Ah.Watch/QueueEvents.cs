@@ -27,6 +27,9 @@ internal static class QueueEvents
     /// <summary>The key kind of the one copy of a <c>member-waiting</c> item sent to the chief after a second window.</summary>
     private const string WaitingCopyName = "member-waiting-chief";
 
+    /// <summary>ah2-885: the deputy on duty has sat idle while rows wait on the Orchestrator; mailed to the chief once per idle episode.</summary>
+    internal const string DeputyIdleName = "deputy-idle";
+
     /// <summary>The team's <c>duty.deputy</c> names a live member row.</summary>
     internal static bool DeputyLive(OwnedTeam team) =>
         team.Doc.Get("duty")?.Member("deputy") is { IsText: true } deputy && team.Members.Any(m => m.Name == deputy.AsString() && m.Live == true);
@@ -368,6 +371,14 @@ internal static class QueueEvents
                 && now - HierarchyModule.ChecklistStateSinceMs(e.Item) >= thresholdMs))
             {
                 var item = reported.Item;
+                // ah2-886: a brief for this item (or its parent) sent to anyone after it was reported is the Orchestrator acting on the report.
+                string[] briefedAs = [item.Item, $"{reported.Stream}/{item.Item}", .. item.Parent is { Length: > 0 } parent ? new[] { parent, $"{reported.Stream}/{parent}" } : []];
+                if (candidates.Any(c => c.Item is { } briefed && briefedAs.Contains(briefed)
+                    && c.Created is { } sent && Timestamps.TryParseMs(sent, out var sentMs) && sentMs > HierarchyModule.ChecklistStateSinceMs(item)))
+                {
+                    continue;
+                }
+
                 var itemKey = HierarchyModule.ChecklistKey(reported);
                 var key = $"{session}|{teamName}|{ReportWaitingName}|{itemKey}|{item.StateSince}";
                 Hold(key, ReportWaitingName, itemKey);
@@ -378,14 +389,49 @@ internal static class QueueEvents
 
                 var request = item.Refs is { Count: > 0 } refs ? refs[^1] : null;
                 var who = item.Holder ?? "the owner";
+                var accept = request is null
+                    ? $"<ah> roster checklist done {itemKey} --cwd <abs cwd> closes the item"
+                    : $"<ah> msg ack {request} --cwd <abs cwd> accepts it and moves the item";
                 var reportEvent = new WatchEvent(
                     null,
                     "REPORT-WAITING",
-                    $"ahd alarm: report-waiting — {who} reported {itemKey} {Minutes(now - HierarchyModule.ChecklistStateSinceMs(item))}m ago and it waits on you ({request ?? "no request"})",
+                    $"ahd alarm: report-waiting — {who} reported {itemKey} {Minutes(now - HierarchyModule.ChecklistStateSinceMs(item))}m ago and it waits on you ({request ?? "no request"}). Read the report, then {accept}.",
                     new JsonObject { ["request_id"] = request ?? $"item:{itemKey}", ["item"] = itemKey, ["member"] = who, ["reported_at"] = HierarchyModule.ChecklistStateSinceMs(item) })
                 { Name = ReportWaitingName, Team = team.Name };
                 events.Add(reportEvent);
                 keyed[reportEvent] = key;
+            }
+
+            // ah2-885: the deputy on duty, live and not paused, idle a threshold while a row has been reported or waiting on the Orchestrator
+            // a threshold: one mail to the chief per idle episode (the key holds the idle-since time). Not listed in work-still-waiting.
+            if (team.Name is { } idleTeam && DeputyLive(team)
+                && team.Members.FirstOrDefault(m => m.Name == team.Doc.Get("duty")!.Value.Member("deputy")!.Value.AsString()) is { Paused: false, Activity: "idle", ActivityAt: { } idleAt } deputy
+                && Timestamps.TryParseMs(idleAt, out var deputyIdleMs) && now - deputyIdleMs >= thresholdMs)
+            {
+                var rows = entries
+                    .Where(e => e.Item.State is "reported" or "waiting_orch" && HierarchyModule.ChecklistStateSinceMs(e.Item) > 0 && now - HierarchyModule.ChecklistStateSinceMs(e.Item) >= thresholdMs)
+                    .ToList();
+                // the key stays active for the whole idle episode, rows or not, so a row that leaves and returns is not told twice
+                var key = $"{session}|{teamName}|{DeputyIdleName}|{deputy.Name}|{idleAt}";
+                _ = active.Add(key);
+                if (rows.Count > 0 && !told.Contains(key))
+                {
+                    var items = new JsonArray();
+                    foreach (var row in rows)
+                    {
+                        items.Add(HierarchyModule.ChecklistKey(row));
+                    }
+
+                    var listed = string.Join("; ", rows.Select(r => $"{HierarchyModule.ChecklistKey(r)} ({r.Item.Holder ?? "no holder"}, {Minutes(now - HierarchyModule.ChecklistStateSinceMs(r.Item))}m)"));
+                    var idleEvent = new WatchEvent(
+                        null,
+                        "DEPUTY-IDLE",
+                        $"ahd alarm: deputy-idle — the deputy {deputy.Name} has been idle {Minutes(now - deputyIdleMs)}m while {rows.Count} row{(rows.Count == 1 ? string.Empty : "s")} wait{(rows.Count == 1 ? "s" : string.Empty)} on the Orchestrator: {listed}",
+                        new JsonObject { ["request_id"] = JsonValue.Null, ["deputy"] = deputy.Name, ["idle_since"] = idleAt, ["items"] = items })
+                    { Name = DeputyIdleName, Team = idleTeam, To = HierarchyModule.ChiefAddress(idleTeam) };
+                    events.Add(idleEvent);
+                    keyed[idleEvent] = key;
+                }
             }
 
             IdleCapacity();

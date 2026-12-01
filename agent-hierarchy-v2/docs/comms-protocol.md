@@ -250,7 +250,9 @@ by the team file, so two repositories with a team of the same name never share o
 
 ## The delivery ladder
 
-A peer's plain note to a member routed `pull` is outside the ladder and gets no claim: it starts no turn, shows in the member's digest at its next prompt, and is acked there, so it is never read if no prompt comes. A brief, a report, a `QUESTION:` note, a linked message, a reply, or a note from `user` or from ah (its text starts `ah:`) keeps its carrier, as does anything routed `fallback`. `AH_MAIL_DOORBELL=0` turns this off.
+A peer's plain note to a member routed `pull` is at first outside the ladder and gets no claim: it starts no turn, shows in the member's digest at its next prompt, and is acked there. Still unread 5 minutes after it was sent, it is delivered as other mail is, the ladder included. A brief, a report, a `QUESTION:` note, a linked message, a reply, or a note from `user` or from ah (its text starts `ah:`) keeps its carrier from the start, as does anything routed `fallback`. `AH_MAIL_DOORBELL=0` turns the digest wait off.
+
+A note in an `orchestrator@<team>` box that is still unread after 5 minutes rings the idle session that holds the box. A note in a `chief@<team>` box keeps its 60-minute limit.
 
 With the `ahd` daemon up (with it down, entries wait where they are), on each tick the daemon derives every unacked entry's rung from its `attempts.jsonl` ladder rows (`ladder: true`, keyed `(id, seq)`, `seq` = 1 + the ladder rows the entry already has, written once under the box lock) and the clock, and writes at most one step:
 - rung 2, `route: pull`, not acked by `created` + the pull timeout → rung 3 `pending`, recording the carrier. A `route: fallback` entry with no ladder row is on rung 3 from its first tick.

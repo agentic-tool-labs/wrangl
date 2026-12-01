@@ -73,6 +73,9 @@ public interface IMailCore
 
     const double DoorbellRemindCapMs = 3_600_000;
 
+    /// <summary>A note still unread this long after it was created stops waiting for the receiver's next prompt.</summary>
+    const double NoteUnreadMs = 300_000;
+
     const double DoorbellRemindUrgentCapMs = 600_000;
 
     /// <summary>The markers in <paramref name="text"/>: the <c>to</c> form first, then the list form, each in text order.</summary>

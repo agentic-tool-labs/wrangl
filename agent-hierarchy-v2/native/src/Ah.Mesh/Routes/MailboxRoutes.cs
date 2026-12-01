@@ -154,7 +154,7 @@ internal static partial class MeshRoutes
             return notCaller;
         }
 
-        if (!MayActFor(principal, choice, address!, d.Mailbox))
+        if (!MayRead(principal, choice, address!, d.Mailbox))
         {
             return CallerRefusal(CallerIdentity.NotYourSession);
         }

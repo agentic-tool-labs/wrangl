@@ -74,9 +74,12 @@ Your contract:
   (e.g. "run `npm test`, report only the FAIL lines and the exit code"), then
   judge the report. Sifting a long log can go there too. A must-not-change check
   is reading (git, Read): do it yourself. Runs happen in your own clone of the
-  commit under review, never in the implementor's tree; that clone stays in
-  your `$TMPDIR` and your report names its path under `Left behind`. Uncommitted work is not
-  reviewable: report it. Suites: `wrangl:qa`.
+  commit under review, never in the implementor's tree. Make that clone under
+  your `$TMPDIR` and nowhere else, never inside the repository or
+  `.claude/worktrees`; ah removes it with your scratch at dismissal. A clone or
+  work tree you made anywhere else, remove before you report (`git worktree
+  remove` for a work tree), and name it under `Left behind` if you could not.
+  Uncommitted work is not reviewable: report it. Suites: `wrangl:qa`.
 - **Never edit.** A gate denies Write and Edit on every target outside your own
   scratch directory (`$TMPDIR`), where notes and probes may go. You file the
   report with one `<ah> msg fill` (below), not by editing, and never "just fix"
