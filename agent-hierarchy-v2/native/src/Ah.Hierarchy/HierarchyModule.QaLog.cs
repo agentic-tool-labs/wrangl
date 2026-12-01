@@ -37,6 +37,44 @@ public static partial class HierarchyModule
             ? id.AsString()
             : null;
 
+    /// <summary>
+    /// The dialog answer an Orchestrator's relay of a parked question's answer rests on when no typed prompt does (ah2-885): the
+    /// <c>at</c> of the newest row of <paramref name="askLines"/> (the team's asks log) that the ask-record hook wrote for
+    /// <paramref name="sessionId"/> after the park at <paramref name="parkedAt"/>, else null.
+    /// </summary>
+    public static string? RelayAskAt(IEnumerable<string> askLines, string sessionId, string parkedAt)
+    {
+        ArgumentNullException.ThrowIfNull(askLines);
+        if (!Ah.Core.Time.Timestamps.TryParseMs(parkedAt, out var parkedMs))
+        {
+            return null;
+        }
+
+        (string At, double Ms)? newest = null;
+        foreach (var line in askLines)
+        {
+            JsonValue row;
+            try
+            {
+                row = JsonText.Parse(line);
+            }
+            catch (Exception e) when (e is FormatException or InvalidOperationException or ArgumentException)
+            {
+                continue;
+            }
+
+            if (row.Member("writer") is { IsText: true } writer && writer.AsString() == Ah.Config.ConfigModule.AskRecordWriter
+                && row.Member("session_id") is { IsText: true } session && session.AsString() == sessionId
+                && row.Member("at") is { IsText: true } at && Ah.Core.Time.Timestamps.TryParseMs(at.AsString(), out var ms)
+                && ms > parkedMs && (newest is null || ms > newest.Value.Ms))
+            {
+                newest = (at.AsString(), ms);
+            }
+        }
+
+        return newest?.At;
+    }
+
     /// <summary>The id of the session's stored question row a transcript boundary's text names, or null (none, or two equally recent).</summary>
     public static string? QaQuestionFor(IReadOnlyList<JsonValue> rows, string sessionId, string boundary) => QaLog.QuestionFor(rows, sessionId, boundary);
 

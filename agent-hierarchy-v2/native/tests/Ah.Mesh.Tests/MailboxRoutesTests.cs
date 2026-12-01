@@ -448,6 +448,38 @@ public sealed class MailboxRoutesTests
     }
 
     [Fact]
+    public async Task TheHolderOfChiefReadsItsTeamsOrchestratorBoxAndAcksNothingAndLeavesItsHeartbeat()
+    {
+        var rig = new Rig();
+        rig.Append("o1", to: "orchestrator@tm");
+        rig.Append("e1");
+        rig.Fx.Prove("s-chief", rig.TeamFile, new BoxRef("chief@tm", rig.BoxOf("chief")));
+
+        var r = await rig.Call("GET /v1/inbox", $"address=orchestrator%40tm&adapter=my-harness&session_id=s-chief&poll_ms=1000&{rig.ContextQuery}");
+        // nearest non-match: chief@T reads orchestrator@T only, never a member's box
+        var member = await rig.Call("GET /v1/inbox", $"address=imp%40tm&session_id=s-chief&{rig.ContextQuery}");
+
+        Assert.Equal(200, r.Status);
+        Assert.Equal("o1", Assert.Single(r.Body.AsObject()["entries"].AsArray()).AsObject()["id"].AsString());
+        Assert.False(rig.Fx.Mailbox.IsAcked(rig.BoxOf("orchestrator"), "o1"));
+        Assert.Null(rig.Fx.Mailbox.ReadHeartbeat(rig.BoxOf("orchestrator")));
+        Assert.Equal((403, "not_your_session"), (member.Status, Error(member.Body)["code"].AsString()));
+    }
+
+    [Fact]
+    public async Task NegativeTheHolderOfChiefMayNotAckItsTeamsOrchestratorBox()
+    {
+        var rig = new Rig();
+        rig.Append("o1", to: "orchestrator@tm");
+        rig.Fx.Prove("s-chief", rig.TeamFile, new BoxRef("chief@tm", rig.BoxOf("chief")));
+
+        var ack = await rig.Call("POST /v1/ack", body: $"{{\"address\":\"orchestrator@tm\",\"ids\":[\"o1\"],\"by\":\"cli\",\"session_id\":\"s-chief\",{rig.ContextBody}}}");
+
+        Assert.Equal((403, "not_your_session"), (ack.Status, Error(ack.Body)["code"].AsString()));
+        Assert.False(rig.Fx.Mailbox.IsAcked(rig.BoxOf("orchestrator"), "o1"));
+    }
+
+    [Fact]
     public async Task AnOrchestratorAddressTheTeamFileDoesNotProveReadsNothing()
     {
         var rig = new Rig();

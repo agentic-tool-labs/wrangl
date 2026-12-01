@@ -133,6 +133,67 @@ internal static partial class DoctorVerb
             : new Check("ok", $"{unseen} background job(s) ended unseen in the last 24 h");
     }
 
+    /// <summary>
+    /// ah2-881 A4: the approvals on record under this hierarchy dir and under the dir of each open stream's recorded work tree: per
+    /// member and rule the last approval and whether it waits or was used (when, by which session), and the calls refused since the
+    /// rule's last approval with their member and session. It reads and never warns.
+    /// </summary>
+    private static Check ApprovalsRow(RosterContext c)
+    {
+        var dirs = new List<string> { c.Dir };
+        foreach (var team in c.Services.Roster.ListTeamNames(c.Dir))
+        {
+            if (c.Services.Roster.ReadTeamRecord(c.Dir, team).Member("streams") is not { IsMap: true } streams)
+            {
+                continue;
+            }
+
+            foreach (var key in streams.AsObject().Keys)
+            {
+                var stream = streams.AsObject()[key];
+                if (stream.Member("state") is { IsText: true } state && state.AsString() == "open"
+                    && stream.Member("worktree") is { IsText: true } tree && tree.AsString().Length > 0
+                    && c.Services.Config.HierarchyDir(tree.AsString()) is var dir && !dirs.Contains(dir))
+                {
+                    dirs.Add(dir);
+                }
+            }
+        }
+
+        var found = dirs.Select(d => ApprovalsUnder(c, d)).Where(static text => text is not null).ToList();
+        return new Check("ok", found.Count == 0 ? "no approvals and no refused calls of an approvable rule on record" : string.Join(" | ", found));
+    }
+
+    private static string? ApprovalsUnder(RosterContext c, string dir)
+    {
+        static string? Of(JsonValue row, string key) => row.Member(key) is { IsText: true } text && text.AsString().Length > 0 ? text.AsString() : null;
+        var rows = c.Services.Hierarchy.Roster.ReadGates(dir).Where(static r => Of(r, "type") == "soft-gate").ToList();
+        var lines = new List<string>();
+        foreach (var rule in Ah.Config.ConfigModule.ApprovableRules)
+        {
+            foreach (var member in rows.Where(r => Of(r, "outcome") == "approve" && Of(r, "rule") == rule).Select(r => Of(r, "member")).Distinct())
+            {
+                var at = rows.FindLastIndex(r => Of(r, "outcome") == "approve" && Of(r, "rule") == rule && Of(r, "member") == member);
+                var used = rows.FindIndex(at + 1, r => Of(r, "outcome") == "approved" && Of(r, "rule") == rule && Of(r, "member") == member);
+                lines.Add($"{member ?? "no member"} {rule}: approved {Of(rows[at], "ts") ?? "?"}, "
+                    + (used < 0 ? "waiting" : $"used {Of(rows[used], "ts") ?? "?"} by session {Of(rows[used], "session_id") ?? "?"}"));
+            }
+
+            var refused = rows
+                .Skip(rows.FindLastIndex(r => Of(r, "outcome") == "approve" && Of(r, "rule") == rule) + 1)
+                .Where(r => Of(r, "outcome") == "bounce" && (Of(r, "rule") == rule || Of(r, "approvable_by") == rule))
+                .GroupBy(r => (Member: Of(r, "member") ?? "no member", Session: Of(r, "session_id") ?? "?"))
+                .Select(g => $"{g.Count()} by {g.Key.Member} (session {g.Key.Session})")
+                .ToList();
+            if (refused.Count > 0)
+            {
+                lines.Add($"{rule} refused since the last approval: {string.Join(", ", refused)}");
+            }
+        }
+
+        return lines.Count == 0 ? null : $"{dir}: {string.Join("; ", lines)}";
+    }
+
     private static Check? CharterResponseRow(RosterContext c)
     {
         var early = c.Services.Hierarchy.Core.ListExchanges(c.Dir)
@@ -264,6 +325,7 @@ internal static partial class DoctorVerb
         Add("team", () => Team(c));
         Add("progress", () => ProgressRow(c));
         Add("jobs-unseen", () => JobsUnseenRow(c));
+        Add("approvals", () => ApprovalsRow(c));
         Add("evidence", () =>
         {
             var (n, bytes) = HierarchyModule.EvidenceTotals(c.Services.Environment.AhHome);

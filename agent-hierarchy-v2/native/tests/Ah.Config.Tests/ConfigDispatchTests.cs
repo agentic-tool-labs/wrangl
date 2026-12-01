@@ -130,7 +130,7 @@ public sealed class ConfigDispatchTests
         return lines;
     }
 
-    private static void WithConfig(string? user, string? project, Action<IConfigCore, IDirectiveText, string> body)
+    internal static void WithConfig(string? user, string? project, Action<IConfigCore, IDirectiveText, string> body)
     {
         var sandbox = Directory.CreateTempSubdirectory("ah-cfg-dispatch-").FullName;
         try

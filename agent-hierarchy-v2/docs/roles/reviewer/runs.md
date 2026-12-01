@@ -7,8 +7,11 @@ Runs happen in your own clone of the commit under review, never in the implement
   Each step is its own Bash call in the order, with the resolved path written
   out in full (no `$TMPDIR`, `$(…)` or shell variable in the `git -C` path):
   otherwise the worktree rule cannot see the clone and refuses the switch.
-  The clone stays in your `$TMPDIR`; your report names its path under a
-  heading `Left behind`.
+  Make the clone under your `$TMPDIR` and nowhere else, never inside the
+  repository or `.claude/worktrees`; ah removes it with your scratch at
+  dismissal. A clone or work tree you made anywhere else, remove before you
+  report (`git worktree remove` for a work tree), and name it under a heading
+  `Left behind` if you could not.
   Use the resolved path: a project build through a symlinked tmp fails with
   CS0234. Uncommitted work is not reviewable: report it. A build that fails
   with no `error CS` line is retried once before you report it.

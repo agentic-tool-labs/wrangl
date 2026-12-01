@@ -447,6 +447,69 @@ public static partial class HierarchyModule
         return WaitOnOrchestrator(progress, pool, team, requestId, itemId, "closed: decide done or re-dispatch", by, session, string.IsNullOrWhiteSpace(reason) ? null : $"closed ({reason}): decide done or re-dispatch", holdReview: true, cause: (ChecklistCauseClose, at));
     }
 
+    /// <summary>The <c>cause.event</c> of the rows a duty hand-over writes (ah2-885): an ordinary cause, not <see cref="ChecklistCauseManual"/>, so the rows are no override.</summary>
+    public const string ChecklistCauseDutyOff = "duty-off";
+
+    /// <summary>
+    /// The deputy <paramref name="deputy"/> went off duty (ah2-885): every open item of <paramref name="team"/> it holds, or whose role is
+    /// deputy-chief, is held by the team's Orchestrator address and waits on the Orchestrator with the todo
+    /// <c>take over from &lt;deputy&gt;: duty off</c>. An item waiting on the user only changes holder; a done or dropped one, and one
+    /// that would not change, is left alone. Returns the keys of the items moved; each write that did not land adds to
+    /// <paramref name="problems"/>. Progress off writes nothing and adds one problem.
+    /// </summary>
+    public static IReadOnlyList<string> ChecklistHandOver(IHierarchyProgress progress, string pool, string team, string deputy, string? session, string at, ICollection<string> problems)
+    {
+        ArgumentNullException.ThrowIfNull(progress);
+        ArgumentNullException.ThrowIfNull(problems);
+        var holder = OrchestratorAddress(team);
+        var text = $"take over from {deputy}: duty off";
+        var moved = new List<string>();
+        foreach (var entry in ChecklistEntries(progress, pool, team).Where(e => ChecklistRules.IsOpen(e.Item) && (e.Item.Holder == deputy || e.Item.Role == Ah.Config.ConfigModule.DeputyChiefRole)))
+        {
+            var item = entry.Item;
+            var rows = new List<PlanInput>();
+            if (item.Holder != holder)
+            {
+                rows.Add(new PlanInput(item.Item, "assign", Holder: holder));
+            }
+
+            if (item.State != PlanStates.WaitingUser)
+            {
+                if (item.State != PlanStates.WaitingOrch)
+                {
+                    rows.Add(new PlanInput(item.Item, "wait-orch", Note: text));
+                }
+
+                if (item.Todo != text)
+                {
+                    rows.Add(new PlanInput(item.Item, "todo", Todo: text));
+                }
+            }
+
+            if (rows.Count == 0)
+            {
+                continue;
+            }
+
+            var result = progress.RecordChecklist(pool, team, entry.Stream, holder, [.. rows.Select(r => r with { Cause = new PlanCause(ChecklistCauseDutyOff, deputy, at) })], session);
+            if (result.Off)
+            {
+                problems.Add($"progress is off for {team}");
+                break;
+            }
+
+            if (result.Refused is { } refused)
+            {
+                problems.Add($"{ChecklistKey(entry)}: {refused}");
+                continue;
+            }
+
+            moved.Add(ChecklistKey(entry));
+        }
+
+        return moved;
+    }
+
     /// <summary>Whether <paramref name="requestId"/> is the review <paramref name="item"/> is in: a reviewer's request put it in review, and that request is its newest.</summary>
     private static bool ReviewOpenOn(PlanItem item, string requestId) => item is { State: PlanStates.InReview, Reviewing: true } && item.Refs is [.., var newest] && newest == requestId;
 

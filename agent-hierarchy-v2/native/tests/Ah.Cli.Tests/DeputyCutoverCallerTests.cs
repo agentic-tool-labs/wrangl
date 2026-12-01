@@ -48,6 +48,53 @@ public sealed class DeputyCutoverCallerTests
         Assert.Equal(CutoverCallerKind.Member, Classify(20, deputy: "tm-imp").Kind);
     }
 
+    /// <summary>Facts whose registration has a team_files entry only under <paramref name="key"/>.</summary>
+    private sealed class KeyedFacts(JsonValue record, string key) : ICutoverFacts
+    {
+        public string? TeamFileEntry(string sessionId, string address) => address == key ? TeamFile : null;
+
+        public JsonValue ReadTeamFile(string path) => record;
+
+        public bool ProcessIs(int pid, string pidStart) => pidStart == "start-" + pid;
+
+        public bool IsMemberProcess(int pid) => pid is 20 or 30;
+
+        public bool ManagerNamesLane(string hierDir, string team) => false;
+    }
+
+    private static CutoverCaller ClassifyChief(int pid, JsonValue? record = null, string key = "chief@tm") =>
+        CutoverCallers.Classify(new CallerPrincipal(PrincipalKind.Session, [new SessionRegistration("s", pid, "start-" + pid, ["chief@tm"])]), new KeyedFacts(record ?? Team("tm-dep"), key));
+
+    [Fact]
+    public void TheChiefBesideALiveDeputyHoldingOnlyChiefIsTheTopOrchestratorOfItsTeam()
+    {
+        var caller = ClassifyChief(10);
+
+        Assert.Equal(CutoverCallerKind.TopOrchestrator, caller.Kind);
+        Assert.Equal("orchestrator@tm", caller.Detail);
+        Assert.True(caller.MayChangeAuthority);
+        Assert.Equal("tm", DecisionProof.TeamOf(caller.Detail));
+    }
+
+    [Fact]
+    public void NegativeAChiefClaimTheRecordDoesNotNameIsNoTopOrchestrator()
+    {
+        // the record names pid 10 as its Orchestrator: a member (30) or an outsider (99) claiming chief@tm is refused
+        Assert.Equal(CutoverCallerKind.Member, ClassifyChief(30).Kind);
+        Assert.False(ClassifyChief(30).MayChangeAuthority);
+        Assert.Equal(CutoverCallerKind.Member, ClassifyChief(99).Kind);
+        // the right pid with another start time is another process
+        var otherStart = JsonText.Parse("{\"orchestrator\":{\"pid\":10,\"pid_start\":\"start-other\"},\"members\":[]}");
+        Assert.Equal(CutoverCallerKind.Member, ClassifyChief(10, otherStart).Kind);
+    }
+
+    [Fact]
+    public void NegativeAChiefClaimWithNoEntryUnderItsOwnAddressOrAnUnreadableRecordIsUnknown()
+    {
+        Assert.Equal(CutoverCallerKind.Unknown, ClassifyChief(10, key: "orchestrator@tm").Kind);
+        Assert.Equal(CutoverCallerKind.Unknown, ClassifyChief(10, JsonValue.Null).Kind);
+    }
+
     [Fact]
     public void ASessionWithNoAddressThatIsNoMemberProcessIsTheTopOrchestrator()
     {

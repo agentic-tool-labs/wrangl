@@ -444,16 +444,24 @@ public sealed partial class RosterTeamVerbTests
     private static string Ago(int minutes) => $"\"{Stamp(DateTimeOffset.UtcNow.AddMinutes(-minutes))}\"";
 
     [Fact]
-    public void AnIdleMemberWithABackgroundTaskOpenIsHeldAndOneWithNoneIsReleased()
+    public void AnIdleMemberWithABackgroundTaskOpenIsHeldOnlyWhileARequestToItIsOpenAndOneWithNoneIsReleased()
     {
-        var (waiting, waitingDetail) = ReleaseWithRecord(",\"bg_open\":1");
+        // ah2-887 B2: with every request answered it closes with a warning that names the background work
+        var (answered, answeredDetail) = ReleaseWithRecord(",\"bg_open\":1");
         var (none, _) = ReleaseWithRecord(",\"bg_open\":0");
         var (lost, _) = ReleaseWithRecord($",\"bg_open\":1,\"state_since\":{Ago(61)}");
+        AskRelease("20261016-010000-open");
+        var (waiting, waitingDetail) = ReleaseWithRecord(",\"bg_open\":1");
+        var (idleAsked, _) = ReleaseWithRecord(",\"bg_open\":0");
 
-        Assert.Equal("busy", waiting);
-        Assert.Equal("busy now", waitingDetail);
+        Assert.Equal("background-open", answered);
+        Assert.Contains("background work still open", answeredDetail, StringComparison.Ordinal);
         Assert.Equal("ready", none);
         Assert.Equal("ready", lost);
+        Assert.Equal("busy", waiting);
+        Assert.Equal("busy now", waitingDetail);
+        // negative: an open request alone, with no background work, holds no one
+        Assert.Equal("open-request", idleAsked);
     }
 
     [Fact]

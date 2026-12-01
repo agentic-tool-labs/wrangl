@@ -354,6 +354,21 @@ public sealed partial class HooksHostTests
         Assert.Empty(SoftRows(rig));
     }
 
+    /// <summary>ah2-888 C2: a team verb that carries a plan's token passes first time with the skill not loaded; an empty or missing token does not.</summary>
+    [Theory]
+    [InlineData("ah roster dismiss m --close --plan-token t --cwd /w", false)]
+    [InlineData("ah roster dismiss m --close --plan-token=t --cwd /w", false)]
+    [InlineData("ah roster dismiss m --close --plan-token \"\" --cwd /w", true)]
+    [InlineData("ah roster dismiss m --close --plan-token= --cwd /w", true)]
+    [InlineData("ah roster dismiss m --close --plan-token --cwd /w", true)]
+    [InlineData("ah roster dismiss m --close --cwd /w", true)]
+    public void RosterSkillPassesATeamVerbThatCarriesANonEmptyPlanToken(string command, bool bounces)
+    {
+        var rig = SoftRig();
+        Assert.Equal(bounces, IsDenied(rig.Run("pretooluse-chain", BashAs(string.Empty, command))));
+        Assert.Equal(bounces ? 1 : 0, SoftRows(rig).Count);
+    }
+
     [Fact]
     public void HerdrNameBouncesABadNameOnceAndPassesAGoodOne()
     {
@@ -534,6 +549,96 @@ public sealed partial class HooksHostTests
         Assert.Empty(SoftRows(rig, "approved"));
     }
 
+    /// <summary>
+    /// ah2-881 A1: a lane leader's session (sess-1): no up row, and its parent-team row so-ws1 carries <paramref name="rowSession"/>.
+    /// </summary>
+    private static Rig LaneRig(string rowSession, string? marker = null)
+    {
+        var env = new Dictionary<string, string> { ["WRANGL_TEAM_FILE"] = "/x/team.json" };
+        if (marker is not null)
+        {
+            env["AH_MEMBER_NAME"] = marker;
+        }
+
+        var rig = SoftRig(env);
+        // route peer: the team is found by the role scan (the env team file names no file here)
+        var row = new JsonObject { ["name"] = "so-ws1", ["role"] = "sub-orchestrator", ["route"] = "peer" };
+        if (rowSession.Length > 0)
+        {
+            row["session_id"] = rowSession;
+        }
+
+        AutoTrackTests.WriteTeam(rig, new JsonObject { ["members"] = new JsonArray { row } });
+        Ah.TestKit.TestHomeDocs.Put(rig.Sandbox.Root + "/ah", Ah.TestKit.TestHomeDocs.SessionRoles, "{\"version\":1,\"sessions\":{\"sess-1\":{\"role\":\"sub-orchestrator\"}}}");
+        return rig;
+    }
+
+    [Fact]
+    public void ALaneSessionWithNoUpRowIsLiftedOnceByTheApprovalOfTheRowStampedWithItsSessionId()
+    {
+        var rig = LaneRig("sess-1");
+        var sw = BashAs(string.Empty, "git switch x");
+        Assert.True(IsDenied(rig.Run("pretooluse-chain", sw)));
+        Assert.Equal("so-ws1", Assert.Single(SoftRows(rig, "bounce")).Member("member")!.Value.AsString());
+        Approve(rig, "so-ws1");
+
+        Assert.Equal(string.Empty, Chain(rig, sw));
+        Assert.Equal("so-ws1", Assert.Single(SoftRows(rig, "approved")).Member("member")!.Value.AsString());
+        // one approval, one call: the lane's own subagent (same session, its own agent id) bounces under the lane's name
+        Assert.True(IsDenied(rig.Run("pretooluse-chain", AsSubagent(sw))));
+        Assert.Equal("so-ws1", SoftRows(rig, "bounce")[^1].Member("member")!.Value.AsString());
+    }
+
+    /// <summary>A1 negatives: a row stamped with another session's id, and one never stamped, are not this session's, whatever the member marker says.</summary>
+    [Theory]
+    [InlineData("sess-old")]
+    [InlineData("")]
+    public void NegativeALaneRowNotStampedWithThisSessionIsNotItsEvenWhenTheMarkerNamesIt(string rowSession)
+    {
+        var rig = LaneRig(rowSession, marker: "so-ws1");
+        var sw = BashAs(string.Empty, "git switch x");
+        Assert.True(IsDenied(rig.Run("pretooluse-chain", sw)));
+        Assert.Null(Assert.Single(SoftRows(rig, "bounce")).Member("member"));
+        Approve(rig, "so-ws1");
+
+        Assert.True(IsDenied(rig.Run("pretooluse-chain", sw)));
+        Assert.Empty(SoftRows(rig, "approved"));
+    }
+
+    private static string ApproveCommand(Rig rig, string member) =>
+        $"`{rig.Services.Config.CliCommand(Ah.Config.CliTool.Roster)} approve {member} worktree --cwd {Ah.Core.CoreModule.QuoteShellWord(rig.Sandbox.Root + "/proj")}`";
+
+    /// <summary>ah2-881 A2: the refusal prints the approve command with the resolved ah, the member and the call's cwd, and what the rows hold.</summary>
+    [Fact]
+    public void TheWorktreeRefusalPrintsTheApproveCommandFilledInAndWhatItFoundOfTheApproval()
+    {
+        var rig = StartedMemberRig();
+        var none = Reason(rig.Run("pretooluse-chain", BashAs(string.Empty, "git switch x")));
+        AssertTwoLineBounce(none);
+        Assert.Contains(ApproveCommand(rig, "impl-1"), none, StringComparison.Ordinal);
+        Assert.Contains(rig.Sandbox.Root + "/proj", none, StringComparison.Ordinal);
+        Assert.DoesNotContain("<ah>", none, StringComparison.Ordinal);
+        Assert.DoesNotContain("<cwd>", none, StringComparison.Ordinal);
+        Assert.Contains(Ah.Config.ConfigModule.ApprovalCovers, none, StringComparison.Ordinal);
+        Assert.Contains($"no approval is recorded for impl-1 under {HierDir(rig)}.", none, StringComparison.Ordinal);
+
+        Approve(rig, "impl-1");
+        Assert.Equal(string.Empty, Chain(rig, BashAs(string.Empty, "git switch x")));
+        var usedAt = Assert.Single(SoftRows(rig, "approved")).Member("ts")?.NonEmptyText;
+        Assert.NotNull(usedAt);
+        var used = Reason(rig.Run("pretooluse-chain", BashAs(string.Empty, "git switch y")));
+        Assert.Contains($"the last approval for impl-1 under {HierDir(rig)} was used at {usedAt}.", used, StringComparison.Ordinal);
+        Assert.DoesNotContain("no approval is recorded", used, StringComparison.Ordinal);
+
+        // a session that matches no member row is told so, and gets neither of the other two clauses
+        var unmatched = Reason(SoftRig(new() { ["WRANGL_TEAM_FILE"] = "/x/team.json" }).Run("pretooluse-chain", BashAs(string.Empty, "git switch x")));
+        AssertTwoLineBounce(unmatched);
+        Assert.Contains("approve <your member name> worktree --cwd ", unmatched, StringComparison.Ordinal);
+        Assert.Contains("this session matches no member row, so no approval can match it (session sess-1).", unmatched, StringComparison.Ordinal);
+        Assert.DoesNotContain("no approval is recorded", unmatched, StringComparison.Ordinal);
+        Assert.DoesNotContain("was used at", unmatched, StringComparison.Ordinal);
+    }
+
     private static Rig StartedReviewerRig()
     {
         var rig = StartedMemberRig();
@@ -546,7 +651,11 @@ public sealed partial class HooksHostTests
     {
         var rig = StartedReviewerRig();
         var clone = BashAs(string.Empty, "git clone /w/repo /tmp/rv");
-        Assert.True(IsDenied(rig.Run("pretooluse-chain", clone)));
+        var refused = rig.Run("pretooluse-chain", clone);
+        Assert.True(IsDenied(refused));
+        // ah2-881 A2: the same approve command as the worktree refusal, and no approval-state clause (that is the worktree rule's)
+        Assert.Contains(ApproveCommand(rig, "impl-1"), Reason(refused), StringComparison.Ordinal);
+        Assert.DoesNotContain("Approval state:", Reason(refused), StringComparison.Ordinal);
         Assert.Equal("impl-1", Assert.Single(SoftRows(rig, "bounce")).Member("member")!.Value.AsString());
         Approve(rig, "impl-1");
 

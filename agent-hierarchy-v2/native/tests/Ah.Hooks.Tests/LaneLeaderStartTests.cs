@@ -480,4 +480,39 @@ public sealed class LaneLeaderStartTests
         Assert.DoesNotContain("chain of command is down", output, StringComparison.Ordinal);
         Assert.Empty(ChainRows(scene));
     }
+
+    private static List<JsonValue> GateRows(Scene scene, string dir, string outcome) =>
+        [.. scene.Rig.Services.Hierarchy.Roster.ReadGates(dir).Where(r => r.Member("type")?.NonEmptyText == "soft-gate" && r.Member("outcome")?.NonEmptyText == outcome)];
+
+    /// <summary>
+    /// ah2-881 E1 and A1: a lane leader's start writes no roster <c>up</c> record, only its session id on its parent-team row. Its
+    /// switch is refused, and one approval of its member name lets the same switch through.
+    /// </summary>
+    [Fact]
+    public void ALaneLeadersSwitchIsLiftedByItsApprovalThoughItsStartWritesNoUpRecord()
+    {
+        var scene = Build();
+        var rig = scene.Rig;
+        rig.Writer.Executing = rig.Services.Hierarchy.StateDomains.Where(d => d.Name == "gates").ToList();
+        _ = Start(scene);
+        var dir = rig.Services.Config.HierarchyDir(rig.Sandbox.Root + "/proj");
+
+        // E1: the start appended no roster record, so the session has no up record
+        Assert.DoesNotContain("peers.append", rig.Writer.Calls);
+        Assert.True(rig.Services.Hierarchy.Roster.UpRecordFor(dir, "sess-1").IsNull);
+
+        // the recording writer applies no update: put the manager record on disk as the start stamped it
+        var stamped = Writes(scene).Last(w => w.Get("members") is { IsArray: true } rows
+            && rows.AsArray().Any(r => r.Member("name")?.NonEmptyText == So && r.Member("session_id")?.NonEmptyText == "sess-1"));
+        File.WriteAllBytes(scene.ManagerFile, JsonText.ToUtf8(stamped, 0));
+        TestHomeDocs.Put(rig.Services.Environment.AhHome, TestHomeDocs.SessionRoles, "{\"version\":1,\"sessions\":{\"sess-1\":{\"role\":\"sub-orchestrator\"}}}");
+        const string Switch = "{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"sess-1\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git switch x\"}}";
+
+        Assert.False(rig.Run("pretooluse-chain", Switch).Stdout.IsEmpty);
+        Assert.Equal(So, Assert.Single(GateRows(scene, dir, "bounce")).Member("member")?.NonEmptyText);
+        rig.Services.Hierarchy.Roster.AppendGateRouted(dir, new JsonObject { ["type"] = "soft-gate", ["rule"] = "worktree", ["outcome"] = "approve", ["member"] = So });
+
+        Assert.True(rig.Run("pretooluse-chain", Switch).Stdout.IsEmpty);
+        Assert.Equal(So, Assert.Single(GateRows(scene, dir, "approved")).Member("member")?.NonEmptyText);
+    }
 }

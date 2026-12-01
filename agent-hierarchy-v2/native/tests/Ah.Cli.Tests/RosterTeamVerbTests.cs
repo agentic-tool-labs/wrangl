@@ -4301,21 +4301,68 @@ public sealed partial class RosterTeamVerbTests : IDisposable
             return true;
         }
 
+        internal const string Start = "Sun Nov 29 13:00:00 2026";
+
+        /// <summary>The pids below a process, as <see cref="Descendants"/> answers.</summary>
+        internal Dictionary<int, int[]> Below { get; } = [];
+
+        /// <summary>What a pid's start time reads as from its second reading on (null: it has exited); the first reading is <see cref="Start"/>.</summary>
+        internal Dictionary<int, string?> Later { get; } = [];
+
+        private readonly HashSet<int> _read = [];
+
         public IReadOnlyList<ProcessCwd>? Cwds() => cwds;
 
         public IReadOnlyList<int>? Ancestors(int pid) => [];
 
         public bool? HasAncestor(int pid, int candidate) => false;
 
-        public string? StartTime(long pid) => cwds?.Any(p => p.Pid == pid) == true && !Dead.Contains((int)pid) ? "Sun Nov 29 13:00:00 2026" : null;
+        public string? StartTime(long pid) =>
+            cwds?.Any(p => p.Pid == pid) != true || Dead.Contains((int)pid) ? null
+            : Later.TryGetValue((int)pid, out var later) && !_read.Add((int)pid) ? later
+            : Start;
 
         public string? Command(int pid) => $"godot --headless {pid}";
+
+        public IReadOnlyList<ProcessNode>? Descendants(int pid) =>
+            Below.TryGetValue(pid, out var below) ? [.. below.Select(p => new ProcessNode(p, null, null, pid))] : [];
     }
 
-    [Fact]
-    public void ADismissalStopsTheProcessesInTheMembersTmpAndOnlyListsOneInItsWorkTree()
+    /// <summary>TwoPeers, with the implementor's harness process on its row: pid 900, started at <see cref="CwdTable.Start"/>.</summary>
+    private const string TwoPeersWithAHarness =
+        "{\"role\":\"implementor\",\"name\":\"proj-implementor\",\"route\":\"peer\",\"transport_id\":\"%1\",\"model\":\"sonnet\",\"pid\":900,\"pid_start\":\"" + CwdTable.Start + "\"},"
+        + "{\"role\":\"reviewer\",\"name\":\"proj-reviewer\",\"route\":\"peer\",\"transport_id\":\"%2\",\"model\":\"sonnet\"}";
+
+    /// <summary>
+    /// ah2-888 C1: the member is rooted at the repository root, so every session of the repository runs under its work tree. Only what
+    /// its own harness process started is listed; with no harness on record, nothing in the tree is listed and one line says so.
+    /// </summary>
+    [Theory]
+    [InlineData("row")]
+    [InlineData("session-pids")]
+    [InlineData("session-pids-unchecked")]
+    [InlineData("session-pids-other-start")]
+    [InlineData("none")]
+    public void ADismissalStopsTheProcessesInTheMembersTmpAndOnlyListsOneInItsWorkTree(string harness)
     {
-        WriteTeam("proj", LiveTeamJson("tmux", TwoPeers));
+        var harnessOnRecord = harness is "row" or "session-pids";
+        // the harness pid is on the member's row with its start time, or (no pid on the row) on the session_pids row of its session,
+        // which counts only when that pid started at the row's pid_start (Amendment 1 C1a): with no start on the row, or another one,
+        // the member is not attributable
+        const string OnRow = ",\"pid\":900,\"pid_start\":\"" + CwdTable.Start + "\"";
+        WriteTeam("proj", LiveTeamJson("tmux", harness switch
+        {
+            "row" => TwoPeersWithAHarness,
+            "session-pids" => TwoPeersWithAHarness.Replace(OnRow, ",\"session_id\":\"sess-h\",\"pid_start\":\"" + CwdTable.Start + "\"", StringComparison.Ordinal),
+            "session-pids-unchecked" => TwoPeersWithAHarness.Replace(OnRow, ",\"session_id\":\"sess-h\"", StringComparison.Ordinal),
+            "session-pids-other-start" => TwoPeersWithAHarness.Replace(OnRow, ",\"session_id\":\"sess-h\",\"pid_start\":\"Sun Nov 29 09:00:00 2026\"", StringComparison.Ordinal),
+            _ => TwoPeers,
+        }));
+        if (harness.StartsWith("session-pids", StringComparison.Ordinal))
+        {
+            SessionPidsRow("sess-h", 900);
+        }
+
         var dir = Directory.CreateDirectory(Path.Combine(_sandbox.AhHome, "t", "aaaa0001")).FullName;
         Directory.CreateDirectory(Path.Combine(dir, "sub"));
         var real = RealPathOf(dir);
@@ -4323,10 +4370,16 @@ public sealed partial class RosterTeamVerbTests : IDisposable
             "enforce",
             $$$$"""{"proj-implementor":{"work_root":"{{{{Project}}}}","stream":null,"role":"implementor","extra":[],"tmp":{"root":"{{{{dir}}}}","alias":"{{{{dir}}}}","kind":"claude"}}}""");
         var token = TokenOf(Roster("dismiss", "proj-implementor", "--plan", "--team", "proj").Stdout);
-        // 901 in the tmp, 902 at it and ignoring TERM, 903 at a sibling that shares the prefix, 904 in the work tree
+        // 901 in the tmp, 902 at it and ignoring TERM, 903 at a sibling that shares the prefix; in the work tree: 900 the member's
+        // harness, 904 another session's process, 905 started by the member, 906 started by it and gone by the cleanup, 907 started by
+        // it and its pid reused since. 901 is below the harness too, and is stopped as before, not listed.
+        var tree = Path.Combine(RealPathOf(Project), "src");
         var table = new CwdTable(
-            [new(901, Path.Combine(real, "sub")), new(902, real), new(903, real + "-other"), new(904, Path.Combine(RealPathOf(Project), "src"))],
+            [new(901, Path.Combine(real, "sub")), new(902, real), new(903, real + "-other"), new(900, tree), new(904, tree), new(905, tree), new(906, tree), new(907, tree)],
             902);
+        table.Below[900] = [901, 905, 906, 907];
+        table.Later[906] = null;
+        table.Later[907] = "Sun Nov 29 14:00:00 2026";
         _callers = new RecordingCallers { ProcessTable = table, Signal = table.Signal };
 
         var (code, stdout, err) = Roster("dismiss", "proj-implementor", "--close", "--confirm", "--plan-token", token, "--team", "proj");
@@ -4337,8 +4390,19 @@ public sealed partial class RosterTeamVerbTests : IDisposable
         Assert.Equal([(901, "TERM"), (902, "KILL")], stopped);
         Assert.Equal([(901, 15), (902, 15), (902, 9)], table.Sent);
         var left = Assert.Single(cleanup.Member("left_behind")!.Value.AsArray());
-        Assert.Equal(904, (int)left.Member("pid")!.Value.AsNumber());
-        Assert.Contains("left behind: pid 904", err, StringComparison.Ordinal);
+        if (harnessOnRecord)
+        {
+            Assert.Equal(905, (int)left.Member("pid")!.Value.AsNumber());
+            Assert.Contains("started by the member", left.Member("why")!.Value.AsString(), StringComparison.Ordinal);
+            Assert.Contains("left behind: pid 905", err, StringComparison.Ordinal);
+        }
+        else
+        {
+            // never by the cwd prefix: no pid is named
+            Assert.Null(left.Member("pid"));
+            Assert.Contains("5 process(es) run in the member's work tree and could not be attributed", left.Member("why")!.Value.AsString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("pid 9", err, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

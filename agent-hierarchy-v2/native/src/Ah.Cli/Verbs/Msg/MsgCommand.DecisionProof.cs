@@ -97,11 +97,15 @@ internal sealed partial class MsgCommand
         var principal = Principal;
         var facts = new DaemonCutoverFacts(_graph, table, ProofHierarchyDirs);
         var classified = CutoverCallers.Classify(principal, facts, _teamArg);
-        var orchestrating = principal.Sessions.Where(s => s.Addresses.Any(a => a.StartsWith("orchestrator@", StringComparison.Ordinal))).ToList();
+        // ah2-885: the chief beside a deputy holds chief@T; its session and team directory are found through that claim as through orchestrator@T
+        var orchestrating = principal.Sessions.Where(s => s.Addresses.Any(a => a.StartsWith("orchestrator@", StringComparison.Ordinal) || a.StartsWith("chief@", StringComparison.Ordinal))).ToList();
         var team = DecisionProof.TeamOf(classified.Detail);
-        var address = HierarchyModule.OrchestratorAddress(team);
-        var session = orchestrating.FirstOrDefault(s => s.Addresses.Contains(address))?.SessionId;
-        var teamDir = team is not null && session is not null && facts.TeamFileEntry(session, address) is { Length: > 0 } entry ? CutoverCallers.HierDirOf(entry, team) : null;
+        string[] claims = [HierarchyModule.OrchestratorAddress(team), HierarchyModule.ChiefAddress(team)];
+        var holder = orchestrating.FirstOrDefault(s => s.Addresses.Any(claims.Contains));
+        var session = holder?.SessionId;
+        var teamDir = team is not null && session is not null
+            && holder!.Addresses.Where(claims.Contains).Select(a => facts.TeamFileEntry(session, a)).FirstOrDefault(e => e is { Length: > 0 }) is { } entry
+            ? CutoverCallers.HierDirOf(entry, team) : null;
         var pid = Environment.ProcessId;
         return new DecisionCaller(classified, [.. orchestrating.Select(s => s.Pid)], session, pid, table.StartTime(pid), table.Tty(pid) is { Length: > 0 } tty ? tty : null, teamDir);
     }

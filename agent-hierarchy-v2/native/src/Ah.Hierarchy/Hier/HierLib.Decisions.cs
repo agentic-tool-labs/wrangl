@@ -1173,6 +1173,7 @@ internal sealed partial class HierLib : IHierarchyDecisions
 
         var writer = stamp.Get("writer")!.Value.AsString();
         var relayedPrompt = stamp.Get("relayed_prompt") is { IsText: true } prompt ? prompt.AsString() : null;
+        var relayedAsk = stamp.Get("relayed_ask") is { IsText: true } ask ? ask.AsString() : null;
         var byUser = stamp.Get("by_user") is { IsBool: true } u && u.AsBool();
         var options = question.Labels;
         var (labels, freeText) = given(question);
@@ -1199,7 +1200,7 @@ internal sealed partial class HierLib : IHierarchyDecisions
         }
 
         JsonValue session = question.SessionId is { } sessionId ? sessionId : JsonValue.Null;
-        var evidence = relayedPrompt is null ? string.Empty : $";relayed-prompt={relayedPrompt}";
+        var evidence = relayedPrompt is not null ? $";relayed-prompt={relayedPrompt}" : relayedAsk is not null ? $";relayed-ask={relayedAsk}" : string.Empty;
         var row = AskRecord.Row(at, writer, session, questions, response, question.Source is null ? $"ah:relay{evidence};ref={id}" : $"{question.Source};ref={id}{evidence}");
         calls.AppendAsk(dir, row, new StateCallOptions(OperationId: $"ans:{id}"));
         ParkedQuestions.Answer(calls, dir, id, at, chosen, writer, $"ans:{id}", freeText: freeText);
@@ -1233,6 +1234,10 @@ internal sealed partial class HierLib : IHierarchyDecisions
         if (relayedPrompt is not null)
         {
             result["relayed_prompt"] = relayedPrompt;
+        }
+        else if (relayedAsk is not null)
+        {
+            result["relayed_ask"] = relayedAsk;
         }
 
         if (eventError is not null)

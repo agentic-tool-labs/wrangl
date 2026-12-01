@@ -56,6 +56,9 @@ public sealed record DispatchCandidate(
     /// <summary>Whether the assignee leads a stream whose child team holds an open request it sent: an idle lane lead waiting on its own team is not idle without a report (b341).</summary>
     public bool LaneDelegating { get; init; }
 
+    /// <summary>For an open lane charter that is not delegating: when its lead's delegation last ended, the latest response time among the child team's closed requests the lead sent; null when there is none (ah2-886).</summary>
+    public double? LaneDelegationEndedMs { get; init; }
+
     /// <summary>For a request an orchestrator made inside a sub-team: the managing team. Its session cannot ask the user, so a silent peer is reported to that team's orchestrator.</summary>
     public string? ManagerTeam { get; init; }
 
@@ -225,6 +228,9 @@ internal static class DispatchClock
 {
     /// <summary>How long an assignee must have been idle, with its request still unanswered, before the Orchestrator is told.</summary>
     private const double IdleWithoutReportMs = 60_000;
+
+    /// <summary><see cref="IdleWithoutReportMs"/> for the lead of an open lane charter: long enough for its member's report to reach it (ah2-886).</summary>
+    private const double LaneIdleWithoutReportMs = 300_000;
 
     /// <summary>Mailbox event name for each event kind.</summary>
     internal static readonly IReadOnlyDictionary<string, string> EventName = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -598,7 +604,13 @@ internal static class DispatchClock
                 // A follow-up restarts the count, so a member that finishes it and goes idle is caught again, and never behind an old idle.
                 var followupAt = Liveness.LatestFollowup(mine, sessionId, c.RequestId);
                 var idleSince = Math.Max(Math.Max(idleStart, c.Created is not null && Timestamps.TryParseMs(c.Created, out var briefedAt) ? briefedAt : 0), Math.Max(Math.Max(followupAt ?? 0, armedAt ?? 0), c.MemberResumedMs ?? 0));
-                if (AwakeSince(idleSince) < IdleWithoutReportMs || IdleReported(c.RequestId, followupAt) || ReportAcked(c.RequestId))
+                // ah2-886: a lane lead is idle only from the moment its delegation ended, and its member's report needs time to reach it
+                if (c.LaneCharter)
+                {
+                    idleSince = Math.Max(idleSince, c.LaneDelegationEndedMs ?? 0);
+                }
+
+                if (AwakeSince(idleSince) < (c.LaneCharter ? LaneIdleWithoutReportMs : IdleWithoutReportMs) || IdleReported(c.RequestId, followupAt) || ReportAcked(c.RequestId))
                 {
                     return;
                 }

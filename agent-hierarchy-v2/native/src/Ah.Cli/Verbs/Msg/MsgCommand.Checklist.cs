@@ -26,7 +26,8 @@ internal sealed partial class MsgCommand
             throw _out.Fail("--item applies only to --type request");
         }
 
-        if (_opts.Text("from") is not ("orchestrator" or "sub-orchestrator" or "deputy-chief"))
+        // ah2-885: chief is the Orchestrator's own name while its deputy is on duty
+        if (_opts.Text("from") is not ("orchestrator" or "sub-orchestrator" or "deputy-chief" or "chief"))
         {
             throw _out.Fail("--item is for a request from the Orchestrator or a lane lead; nothing written");
         }
@@ -277,7 +278,7 @@ internal sealed partial class MsgCommand
         try
         {
             var (exchange, _, fm) = FindExchange(requestId, string.Empty);
-            if (FrontText(fm?.Member("from")) is not ("orchestrator" or "sub-orchestrator" or "deputy-chief")
+            if (FrontText(fm?.Member("from")) is not ("orchestrator" or "sub-orchestrator" or "deputy-chief" or "chief")
                 || exchange.Member("response")?.Member("path") is not { IsText: true } path
                 || !Hier.Messages.ResponseFiled(Hier.Messages.PoolDirs(HierarchyDir, ExchangeTeams()), requestId))
             {
@@ -322,7 +323,7 @@ internal sealed partial class MsgCommand
         try
         {
             fm ??= FindExchange(requestId, string.Empty).Fm;
-            if (FrontText(fm?.Member("from")) is not ("orchestrator" or "sub-orchestrator" or "deputy-chief") || FrontText(fm?.Member("to")) != "reviewer")
+            if (FrontText(fm?.Member("from")) is not ("orchestrator" or "sub-orchestrator" or "deputy-chief" or "chief") || FrontText(fm?.Member("to")) != "reviewer")
             {
                 return;
             }

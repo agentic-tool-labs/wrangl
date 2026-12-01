@@ -50,6 +50,35 @@ public sealed partial class RosterTeamVerbTests
         Assert.False(Killed("%1"));
     }
 
+    private void IdleOnBackgroundWork() =>
+        ActivityRecord("sess-impl.json", $"{{\"activity\":\"idle\",\"at\":\"{Stamp(DateTimeOffset.UtcNow.AddMinutes(-5))}\",\"bg_open\":1}}");
+
+    /// <summary>ah2-887 B2: an answered member that is idle with a background task open is not held, so the lane lead closes it on its own.</summary>
+    [Fact]
+    public void ALaneLeadClosesAnAnsweredMemberIdleOnBackgroundWorkWithAWarningAndNoGreenLight()
+    {
+        ArrangeLaneMember();
+        IdleOnBackgroundWork();
+
+        var (code, stdout, stderr) = LaneLeadDismissesTheMember();
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.True(Killed("%1"));
+        Assert.Contains("background work still open", stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegativeALaneLeadsDismissOfAMemberIdleOnBackgroundWorkWithARequestStillOpenHolds()
+    {
+        ArrangeLaneMember(answered: false);
+        IdleOnBackgroundWork();
+
+        var (code, _, _) = LaneLeadDismissesTheMember();
+
+        Assert.NotEqual(0, code);
+        Assert.False(Killed("%1"));
+    }
+
     [Fact]
     public void ALaneLeadClosesAReleasedMemberOfItsChildTeamWithoutAGreenLight()
     {

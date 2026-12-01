@@ -386,6 +386,39 @@ public sealed class MsgPrincipalTests : IDisposable
     }
 
     [Fact]
+    public void TheOwnerHoldingChiefReadsItsDeputysInboxAndAcksNothing()
+    {
+        _sandbox.PlantTeam(
+            _teamFile,
+            "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + Self + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\",\"session_id\":\"o\"},"
+            + "\"members\":[{\"role\":\"deputy-chief\",\"name\":\"tm-deputy-chief\",\"kind\":\"claude\",\"session_id\":\"s-dep\",\"pid\":" + Self + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\"},"
+            + "{\"role\":\"implementor\",\"name\":\"tm-implementor\",\"kind\":\"claude\",\"transport_id\":\"p1\"}],"
+            + "\"duty\":{\"deputy\":\"tm-deputy-chief\",\"since\":\"2026-03-01T12:00:00.000Z\",\"cause\":\"duty on\"}}\n");
+        FakeRunner.RegisterSelf(_graph.Mailbox, "s-dep", _teamFile, "tm-deputy-chief@tm");
+        // the spec's assumption: while a deputy is live on duty the owner's session resolves to chief@T
+        var held = _graph.Callers.ResolveCaller(new CallerRequest(_sandbox.Root, "o", System.Environment.ProcessId, null)).Select(b => b.Address).ToList();
+        Assert.Contains("chief@tm", held);
+        Assert.DoesNotContain("orchestrator@tm", held);
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", _teamFile, "chief@tm");
+        var box = _graph.Mailbox.BoxDirFor(_teamFile, "orchestrator");
+        Assert.True(_graph.Mailbox.AppendEntry(box, new JsonObject { ["v"] = 1, ["id"] = "o-1", ["kind"] = "note", ["from"] = "x", ["to"] = "orchestrator@tm", ["created"] = "2026-03-01T12:00:00+00:00", ["text"] = "for the deputy", ["route"] = "fallback" }).Ok);
+
+        var (read, readErr) = Run("inbox", "--address", "orchestrator@tm", "--session", "o");
+        var listed = _lastOut;
+        // nearest non-matches: a member's box of the same team, and the orchestrator@ box of another team
+        var (member, memberErr) = Run("inbox", "--address", "tm-implementor@tm", "--session", "o");
+        var (other, otherErr) = Run("inbox", "--address", "orchestrator@elsewhere", "--session", "o");
+
+        Assert.True(read == 0, readErr);
+        Assert.Contains("for the deputy", listed, StringComparison.Ordinal);
+        Assert.False(_graph.Mailbox.IsAcked(box, "o-1"));
+        Assert.Equal(2, member);
+        Assert.Contains("not_your_session", memberErr, StringComparison.Ordinal);
+        Assert.Equal(2, other);
+        Assert.Contains("not_your_session", otherErr, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AckingARequestIdRecordsTheResponseAsReadAndAnythingElseStaysUnknown()
     {
         AsOrchestrator();
@@ -821,6 +854,63 @@ public sealed class MsgPrincipalTests : IDisposable
         var path = Path.Combine(Path.GetDirectoryName(_teamFile)!, "..", "msgs", $"{ExchangeId}--implementor--s--request.md");
         var leads = _graph.Hierarchy.Core.ReadMsgFile(Path.GetFullPath(path)).Member("fm")?.Member("from_leads");
         Assert.Contains("tm", (leads?.AsString() ?? "<none>").Split(','));
+    }
+
+    /// <summary>ah2-885 S4: the chief beside a deputy holds chief@tm; its <c>--from chief --item</c> request is written and the item dispatched to the addressee.</summary>
+    [Fact]
+    public void TheChiefsRequestLinksItsItemAndDispatchesItToTheAddressee()
+    {
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", _teamFile, "chief@tm");
+        Assert.Null(_graph.Hierarchy.Progress.RecordChecklist(ChecklistPool, "tm", "_run", "o@tm", [new PlanInput("given", "add", "Given"), new PlanInput("given", "next")]).Refused);
+
+        var (code, err) = Run("new", "--type", "request", "--to", "implementor", "--from", "chief", "--team", "tm", "--slug", "s", "--title", "Make UI slick", "--item", "given", "--id", ExchangeId, "--session", "o", "--body-file", BodyFile("do it"));
+
+        Assert.True(code == 0, err);
+        var item = Assert.Single(RunItems());
+        Assert.Contains(ExchangeId, item.Refs ?? []);
+        Assert.Equal("dispatched", HierarchyModule.ChecklistDisplayState(item.State));
+        Assert.Equal("implementor", item.Holder); // the addressee: this fixture's request names the role, no to_name
+    }
+
+    private string? RequestFrom(string id)
+    {
+        var path = Path.Combine(Path.GetDirectoryName(_teamFile)!, "..", "msgs", $"{id}--implementor--s--request.md");
+        return _graph.Hierarchy.Core.ReadMsgFile(Path.GetFullPath(path)).Member("fm")?.Member("from")?.AsString();
+    }
+
+    private (int Exit, string Err) RequestFromOrchestrator() =>
+        Run("new", "--type", "request", "--to", "implementor", "--from", "orchestrator", "--team", "tm", "--slug", "s", "--title", "Make UI slick", "--id", ExchangeId, "--session", "o", "--body-file", BodyFile("do it"));
+
+    /// <summary>ah2-885 S5 (D2): a chief holding chief@tm and no orchestrator@tm types <c>--from orchestrator</c>: accepted, recorded as chief, one note.</summary>
+    [Fact]
+    public void AChiefBesideADeputyTypingFromOrchestratorIsRecordedAsChiefWithOneNote()
+    {
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", _teamFile, "chief@tm");
+
+        var (code, err) = RequestFromOrchestrator();
+
+        Assert.True(code == 0, err);
+        Assert.Equal("chief", RequestFrom(ExchangeId));
+        Assert.Single(err.Split('\n'), static l => l.Contains("--from orchestrator recorded as chief", StringComparison.Ordinal));
+    }
+
+    /// <summary>Negative: a session that also holds orchestrator@tm (duty off, chief@ left draining) stays orchestrator with no note; a member is still refused.</summary>
+    [Fact]
+    public void NegativeFromOrchestratorIsNotRewrittenForAHolderOfTheOrchestratorBoxNorAcceptedFromAMember()
+    {
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", _teamFile, "orchestrator@tm", "chief@tm");
+
+        var (code, err) = RequestFromOrchestrator();
+
+        Assert.True(code == 0, err);
+        Assert.Equal("orchestrator", RequestFrom(ExchangeId));
+        Assert.DoesNotContain("recorded as chief", err, StringComparison.Ordinal);
+
+        AsMember();
+        var (refused, why) = Run("new", "--type", "request", "--to", "implementor", "--from", "orchestrator", "--team", "tm", "--slug", "s", "--title", "Make UI slick", "--id", "20261022-120077-mmmm", "--session", "s-impl", "--body-file", BodyFile("do it"));
+        Assert.NotEqual(0, refused);
+        Assert.Contains("not_your_session", why, StringComparison.Ordinal);
+        Assert.DoesNotContain("recorded as chief", why, StringComparison.Ordinal);
     }
 
     [Theory]

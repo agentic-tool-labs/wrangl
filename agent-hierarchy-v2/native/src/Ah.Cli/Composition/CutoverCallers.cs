@@ -76,10 +76,11 @@ internal static class CutoverCallers
             return new CutoverCaller(CutoverCallerKind.Unknown, "no registered session");
         }
 
+        // ah2-885: chief@T, the box the chief holds while its deputy is on duty, is a claim on T judged as orchestrator@T is
         var claimed = principal.Sessions
-            .SelectMany(s => s.Addresses.Select(a => (Session: s, Parts: a.Split('@', 2))))
-            .Where(x => x.Parts.Length == 2 && x.Parts[0] == "orchestrator" && x.Parts[1].Length > 0)
-            .Select(x => (x.Session, Team: x.Parts[1]))
+            .SelectMany(s => s.Addresses.Select(a => (Session: s, Held: a, Parts: a.Split('@', 2))))
+            .Where(x => x.Parts.Length == 2 && x.Parts[0] is "orchestrator" or "chief" && x.Parts[1].Length > 0)
+            .Select(x => (x.Session, Team: x.Parts[1], x.Held))
             .OrderBy(x => x.Team == preferTeam ? 0 : 1)
             .ToList();
         if (claimed.Count == 0)
@@ -96,9 +97,9 @@ internal static class CutoverCallers
 
         CutoverCaller? refused = null;
         CutoverCaller? deputy = null;
-        foreach (var (session, team) in claimed)
+        foreach (var (session, team, held) in claimed)
         {
-            var verdict = Judge(session, team, facts);
+            var verdict = Judge(session, team, held, facts);
             if (verdict.Kind == CutoverCallerKind.TopOrchestrator)
             {
                 return verdict;
@@ -126,17 +127,22 @@ internal static class CutoverCallers
         _ => 1,
     };
 
-    private static CutoverCaller Judge(SessionRegistration session, string team, ICutoverFacts facts)
+    /// <summary>
+    /// Judges one claim. <paramref name="held"/> is the address the registration holds for <paramref name="team"/> (<c>orchestrator@</c>
+    /// or <c>chief@</c>): only its <c>team_files</c> entry is looked up under it. The proof is the record's Orchestrator pid and start,
+    /// and a verdict's detail is the team's <c>orchestrator@</c> address either way.
+    /// </summary>
+    private static CutoverCaller Judge(SessionRegistration session, string team, string held, ICutoverFacts facts)
     {
         var address = HierarchyModule.OrchestratorAddress(team);
-        if (facts.TeamFileEntry(session.SessionId, address) is not { Length: > 0 } entry)
+        if (facts.TeamFileEntry(session.SessionId, held) is not { Length: > 0 } entry)
         {
-            return new CutoverCaller(CutoverCallerKind.Unknown, $"the registration has no team_files entry for {address}");
+            return new CutoverCaller(CutoverCallerKind.Unknown, $"the registration has no team_files entry for {held}");
         }
 
         if (HierDirOf(entry, team) is not { } hierDir)
         {
-            return new CutoverCaller(CutoverCallerKind.Unknown, $"the team_files entry of {address} is not <hier_dir>/teams/{team}.json");
+            return new CutoverCaller(CutoverCallerKind.Unknown, $"the team_files entry of {held} is not <hier_dir>/teams/{team}.json");
         }
 
         var record = facts.ReadTeamFile(entry);

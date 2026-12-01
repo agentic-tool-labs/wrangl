@@ -375,7 +375,9 @@ read the fresh root line, or resolve it with the recipe above.
 <ah> msg new --to <role> --from <role> --slug <s> [--title <T>] [--to-name <n>] [--from-name <n>] [--parent <id>] [--reason context|second-opinion|parallel] [--eta small|medium|large] [--type request|response] [--id <id>] [--team <t>] [--req <abs request path>] [--body-file <path>|-]
 ```
 
-`--item <id>` (a request from the Orchestrator or a lane lead) links the request to one open checklist item (`<stream>/<id>` when the id is in several streams); an unknown, ambiguous, done or dropped item exits 2 and writes nothing, except that an item a ship closed is reopened, with the note `reopened by request <id> after ship <sha8>`.
+While a deputy is on duty the chief sends as `--from chief`; its `--from orchestrator` is recorded as `chief`, with one note on stderr.
+
+`--item <id>` (a request from the Orchestrator, a deputy, a lane lead, or `chief`) links the request to one open checklist item (`<stream>/<id>` when the id is in several streams); an unknown, ambiguous, done or dropped item exits 2 and writes nothing, except that an item a ship closed is reopened, with the note `reopened by request <id> after ship <sha8>`.
 
 - The request carries the canonical `item: <stream>/<id>`, the item is owned by the addressee and dispatched, and the request id is added to its refs.
 - A response, a paired status message or `msg close` then finds the item and sets it waiting-orch ("answer <member>: <kind>", the kind being the leading STATUS, NEEDS-DECISION, BLOCKED or QUESTION of the response, read again at `msg fill`).
@@ -392,6 +394,8 @@ read the fresh root line, or resolve it with the recipe above.
 `<ah> msg fill --id <id> --from <your role> --body-file - --cwd <abs cwd>`, then `<ah> msg send <orchestrator address> --kind report --ref <id> --cwd <abs cwd>`; final message `[hierarchy-msg <id> response]` + one status bullet
 
 `--from` is your own role, not the request's `from`; `--to` is derived from the request. A DONE records HEAD only from a clean tree (untracked files count); from a dirty one, name the work with `--sha <commit>`.
+
+Writing a response (`msg fill`, plain or `--part`, or `msg new --type response`) also acks any unacked brief for that request in your own boxes. A failure there is silent and does not change the result; `--request` acks nothing.
 
 #### Partial report (one per deliverable)
 
@@ -522,6 +526,8 @@ A delivered `--kind report` is also appended, after delivery, to the sender's st
 ```
 
 Your unacked entries, oldest first (all of an Orchestrator's addresses when it has several); does not ack. Each entry not from `ahd` ends with its delivery-ladder state, `(rung <n> <state>…)`; `--json` adds `ladder`.
+
+A chief that holds `chief@<team>` may also read its deputy's box with `--address orchestrator@<team>`. It cannot ack those entries.
 
 #### Take your next message (Orchestrator)
 
@@ -691,7 +697,7 @@ Refused, exit 2 with `{refused, reason, detail}`: an id that names no parked lin
 
 **Who may run it:** the verb proves its caller itself, before it reads the decision log, from this process's own ancestry (the classifier the `rules` route uses).
 
-Only the user (a terminal, no harness anywhere above the process) or the Orchestrator of the run's team, recording the user's answer, may write the line; a sub-Orchestrator, a member, another team's Orchestrator, a member row of the run's own team, and any caller the ancestry cannot prove are refused with exit 3, `{refused, reason}` on standard output and `ah: only the user, or the run's Orchestrator recording the user's answer, may answer decision <id> (<code>)` on standard error, with the codes `sub-orchestrator`, `member`, `not-the-run-orchestrator` and `unproven`, and nothing written.
+Only the user (a terminal, no harness anywhere above the process) or the Orchestrator of the run's team (its chief too while a deputy is on duty), recording the user's answer, may write the line; a sub-Orchestrator, a member, another team's Orchestrator, a member row of the run's own team, and any caller the ancestry cannot prove are refused with exit 3, `{refused, reason}` on standard output and `ah: only the user, or the run's Orchestrator recording the user's answer, may answer decision <id> (<code>)` on standard error, with the codes `sub-orchestrator`, `member`, `not-the-run-orchestrator` and `unproven`, and nothing written.
 
 The line carries `caller` (`user` or `top-orchestrator`) and `recorded_by` (`user`, or the Orchestrator's address). The Orchestrator may add `--surrogate <D1..D5>` when the run anchor's grant is a confirmed `surrogate`: the line then reads `answered_by: "surrogate"` with `surrogate_class`, otherwise it is refused `surrogate-not-allowed: class|authority`.
 
@@ -719,7 +725,7 @@ A team's Orchestrator only. `--class` (default `soon`) is stored on the `q<k>` l
 
 `ah roster checklist set <id> --state waiting-user --for <name@team>` does the same for an item, and is refused on any other state. (A lane lead parks a pick without `--for`; see the next section.) Writes `q<k>` to the parked-question store, without holding the turn as AskUserQuestion does, and prints `{id, parked, next}`; `next` holds the push to send.
 
-The user answers with `<ah> msg decision answer q<k> "<label>"` or in their next typed message, which the Orchestrator relays; the web Inbox does not list `q<k>` questions and cannot answer them.
+The user answers with `<ah> msg decision answer q<k> "<label>"`, or tells the Orchestrator, which relays it. A relay needs one of two things in that Orchestrator's session after the question was parked: a message the user typed (the result carries `relayed_prompt`) or an answer the user gave in its question dialog (`relayed_ask`); with neither it is refused `answer_no_user_prompt`. Terminal-only questions take no relay (`answer_relay_reserved`). The web Inbox does not list `q<k>` questions and cannot answer them.
 
 #### Park a pick from a lane
 
@@ -1401,6 +1407,19 @@ Routing follows the lead at once; the member learns of it at its next turn from 
 
 Checklist items are not re-owned, and no team-history row is written: the `member-transfer` event is the only audit. Owner verb: a member session cannot run it.
 
+#### Deputy duty
+
+```
+<ah> roster duty on <member>
+<ah> roster duty off
+```
+
+While a deputy is on duty, the chief keeps the Orchestrator's rights: it can still record the user's answers, park questions, change rules and lessons, and send requests with `--item`.
+
+`duty off`, and dismissing the deputy on duty, hand the deputy's open checklist items (those it holds, and any with the role `deputy-chief`) to `orchestrator@<team>`, waiting on the Orchestrator with the todo `take over from <deputy>: duty off`. An item waiting on the user only changes holder. `duty off` lists the moved items in `handed_over`; a hand-over that fails adds a line to `warnings` and duty still goes off.
+
+The chief's deputy tally ends with `N unread in the deputy's box, oldest Xm.` when entries sent since duty began have sat unacked for 5 minutes or more. The chief also gets one `deputy-idle` alarm per idle spell when a live, unpaused deputy has been idle for 10 minutes while checklist items have been reported or waiting on the Orchestrator that long.
+
 #### Plan a stream
 
 `<ah> progress item add|start|done|drop|reopen|retitle|link|note <stream> <item> [--title <T>] [--commit <sha>]… [--branch <b>] [--issue <n>] [--note <T>] [--team <t>]` · `<ah> progress item import <stream> [--team <t>]` (also `ah roster progress item …`; the group word `progress` is the roster verb).
@@ -1426,6 +1445,8 @@ What `ah-hook stream-label` runs; harmless by hand. `{rendered: true, label, pre
 #### Dismiss one member
 
 One call: `<ah> roster dismiss <name> [--team <t>]` closes a clean member at once and refuses one that is not clean (exit 2, `refused: not-clean`, its `reasons` and the `--close` command in `next`), where an untracked file last written before the member was spawned does not count as its dirt · plan: `… dismiss <name> --plan [--team <t>]` · close: `… dismiss <name> --close [--also-config] [--level <L>] [--team <t>]` (`--confirm`, `--plan-token <tok>` and `--allow-global` are accepted no-ops).
+
+A member of a lane team counts as merged when every commit in its tree is on the lane's recorded branch, on the HEAD of the lane's work tree, or on an `origin` branch other than `origin/ah/wip/*`.
 
 Plans and close results carry the same `sources` block as `disband`, and a plan carries the same `next` close command.
 
@@ -1457,13 +1478,13 @@ Only a done stream whose member it just closed counts.
 
 A verified `dismiss --close` or `disband --close` removes the member's tmp, for good, and the result says what happened. A close that is not verified, is refused (`not-clean`) or holds the member cleans nothing and has no `cleanup`. A cleanup that fails never fails the dismiss.
 
-1. **Processes.** When the tmp is directly under `<ah home>/t`, every process whose working directory is inside it is sent TERM, and KILL if it is still running 3 s later. The `ah` process doing the close and its parents are left alone. A process whose working directory is in the member's work tree is listed, never signalled, because others may share the tree. Processes working anywhere else are neither touched nor listed. Jobs started with `ah proc` are stopped as before (`jobs_stopped`).
+1. **Processes.** When the tmp is directly under `<ah home>/t`, every process whose working directory is inside it is sent TERM, and KILL if it is still running 3 s later. The `ah` process doing the close and its parents are left alone. A process outside the tmp is never signalled. It is listed only when the member started it: it ran below the member's Claude or Codex process before the close and is still running. When that process could not be found, none is listed; one line counts those working in the member's work tree. Jobs started with `ah proc` are stopped as before (`jobs_stopped`).
 2. **Tmp.** The tmp is removed, with the older alias link if there is one. A `_dismissed/` directory an older version left is deleted after 72 hours by the next spawn, dismiss or scratch sweep.
 
 ```json
 "cleanup": {"tmp": "removed", "tmp_bytes": 123,
             "stopped": [{"pid": 4242, "command": "godot --headless", "signal": "KILL"}],
-            "left_behind": [{"kind": "process", "pid": 4243, "path": "/path/to/work/tree", "why": "cwd in the member's work tree, which others may share"}]}
+            "left_behind": [{"kind": "process", "pid": 4243, "path": "/path/to/work/tree", "why": "started by the member, still running outside its tmp"}]}
 ```
 
 | Field | Meaning |
@@ -1471,7 +1492,7 @@ A verified `dismiss --close` or `disband --close` removes the member's tmp, for 
 | `tmp` | `removed`; `absent` (nothing recorded, or already gone); `not-ours` (a Codex member's tmp, or one outside the team's tmp directory; left in place); `failed <message>` |
 | `tmp_bytes` | size before removal, when it was measured |
 | `stopped` | `{pid, command, signal}` for each process stopped; `signal` is the last one sent |
-| `left_behind` | `{kind: "path", path, why}` for a tmp that stayed and needs attention; `{kind: "process", pid, path, why}` for a process in the work tree or one that could not be signalled; `{kind: "process", why: "cwd-unknown"}` when the processes could not be listed (nothing is stopped, the tmp is still removed) |
+| `left_behind` | `{kind: "path", path, why}` for a tmp that stayed and needs attention; `{kind: "process", pid, path?, why}` for a process the member started that is still running, or one that could not be signalled; `{kind: "process", why}` with a count when processes in the work tree could not be attributed to the member; `{kind: "process", why: "cwd-unknown"}` when the processes could not be listed (nothing is stopped, the tmp is still removed) |
 
 When something is left behind, `dismiss` also prints one line on stderr: `dismiss: <name> closed; left behind: <items>`. A [several-member close](#dismiss-one-member) puts each member's `cleanup` in its `results` entry.
 
@@ -1801,7 +1822,11 @@ Exit 2 for a Claude member, an unknown `--prompt` or `--choice`, or an option no
 <ah> roster approve <member> <rule> --cwd <abs>
 ```
 
-Orchestrator-run. Appends one `{type: soft-gate, rule, outcome: approve, member}` row to gates.jsonl; the member's next call that `<rule>` (today `worktree`) would bounce goes through and is recorded `approved`, and the call after that bounces again. An approval written before the member asks also works. Exit 2 when `<member>` is in no team of this hierarchy. Prints `{status: approved, member, rule}`.
+Orchestrator-run. Appends one `{type: soft-gate, rule, outcome: approve, member}` row to gates.jsonl; the member's next call that `<rule>` (today `worktree`) would bounce goes through and is recorded `approved`, and the call after that bounces again. An approval written before the member asks also works. Exit 2 when `<member>` is in no team of this hierarchy. Prints `{status: approved, member, rule, dir, dirs, covers}`.
+
+The row is written under the member's recorded work tree (`dir`), or under `--cwd` when no such tree is on record. When `--cwd` belongs to a different tree, it is written there too; `dirs` lists every place.
+
+A refused worktree call prints this command with the member and `--cwd` filled in, and says what it found: no approval recorded, when the last one was used, or that the session matches no member.
 
 #### Declare a non-Claude model's tier
 
@@ -1904,6 +1929,8 @@ Read-only JSON, one row per thing that can be wrong; `--check` exits 1 on any re
 An `ahd-build` row compares `install.json`'s version and contract with the plugin's and, when ahd is behind, says why it was not rebuilt and the fix (`/wrangl:hierarchy update`, or `/wrangl:hierarchy install` when not installed); `ok` when current or a rebuild is in progress, else `warn`.
 
 `--fix` also starts that rebuild the way session start does, even with `auto_rebuild` off, after a failure or under `AH_SPAWN_DEPTH`; it adds an `ahd-build` entry to `fix` (none when current or not installed), starts nothing when in progress or without a plugin root or installer, and never changes the exit code.
+
+An `approvals` row, always `ok`, lists for this directory and each open stream's work tree who was approved for what, whether the approval is waiting or used, and the calls refused since the last approval.
 
 `teams` adds `gate: {mode, members, would_refuse_24h, deny_24h}` per team, `null` without a document. A `progress` row is `ok`, `off`, or `warn` (never red). The rows `version`, `team`, `peers`, `registrations`, `rejected-requests`, `hooks-syntax` and `marketplace` each print what they checked in their detail.
 
@@ -2883,11 +2910,12 @@ the work tree. Nothing is stored; each run reads the member's activity record, t
 
 | status | meaning | closes |
 |---|---|---|
-| `busy` | its activity record says working, blocked, or waiting on a background task, whatever its liveness reads | no |
+| `busy` | its activity record says working or blocked, or waiting on a background task while a request to it is open, whatever its liveness reads | no |
 | `ready` | idle, no open request, a clean tree, nothing unshipped | yes |
 | `not-running` | the session is not running (no live peers row) and its work tree is clean; unshipped commits warn | yes |
 | `not-running-dirty` | the session is not running and its work tree has uncommitted changes | yes, warns |
 | `liveness-unknown` | its liveness cannot be decided | yes, warns |
+| `background-open` | idle with a background task or shell still open, and no open request to it; a bare `dismiss` still refuses it and prints the `--close` command | yes, warns |
 | `open-request` | idle, with a request addressed to it that has no response | yes, warns |
 | `dirty` | idle, with uncommitted changes; untracked files count | yes, warns |
 | `ahead` | idle, with commits on neither the run's branch nor the release ref; the warning gives the count, branch and sha | yes, warns |

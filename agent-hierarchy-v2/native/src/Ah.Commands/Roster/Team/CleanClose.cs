@@ -191,7 +191,7 @@ internal static partial class CleanClose
 
         if (laneBranch is not null)
         {
-            return (OffLaneBranch(c, tree, laneBranch), entry);
+            return (OffLaneBranch(c, tree, laneBranch, LaneTreeOf(c, subject.Team)), entry);
         }
 
         var unshipped = Unshipped(c, tree);
@@ -294,16 +294,32 @@ internal static partial class CleanClose
             ? MemberPlanning.Text(SubOrchestratorCarve.ReadTeam(c, manager).Member("streams")?.Member(ws)?.Member("branch")) is { Length: > 0 } branch ? branch : null
             : null;
 
-    /// <summary>Why the tree's HEAD holds a commit the lane branch cannot reach, or null when it holds none; a git error is not clean.</summary>
-    private static string? OffLaneBranch(RosterContext c, string tree, string laneBranch)
+    /// <summary>The work tree of the lane whose child team <paramref name="team"/> is, as its manager records it; null for any other team, or a lane with none.</summary>
+    private static string? LaneTreeOf(RosterContext c, JsonValue team) =>
+        team.Member("parent") is { IsMap: true } link
+        && MemberPlanning.Text(link.Member("team")) is { } manager && MemberPlanning.Text(link.Member("stream")) is { } ws
+            ? MemberPlanning.Text(SubOrchestratorCarve.ReadTeam(c, manager).Member("streams")?.Member(ws)?.Member("worktree")) is { Length: > 0 } tree ? tree : null
+            : null;
+
+    /// <summary>
+    /// Why the tree's HEAD holds a commit no safe ref reaches, or null when it holds none; a git error is not clean. Safe (ah2-887 B1):
+    /// the recorded lane branch, the HEAD of the lane's recorded work tree (a lane that changed branch), and any <c>origin</c> ref that
+    /// is no backup. A lane-tree HEAD that cannot be read, or that this repository does not hold, is left out.
+    /// </summary>
+    private static string? OffLaneBranch(RosterContext c, string tree, string laneBranch, string? laneTree)
     {
-        var count = ReleaseGate.Git(c, tree, "rev-list", "--count", "HEAD", "--not", "refs/heads/" + laneBranch);
+        var laneHead = laneTree is not null && ReleaseGate.Git(c, laneTree, "rev-parse", "--verify", "HEAD") is { Ok: true } head
+            && head.Stdout.Trim() is { Length: > 0 } sha && ReleaseGate.Git(c, tree, "cat-file", "-e", sha + "^{commit}").Ok
+            ? sha
+            : null;
+        var count = ReleaseGate.Git(
+            c, tree, ["rev-list", "--count", "HEAD", "--not", "refs/heads/" + laneBranch, .. laneHead is null ? Array.Empty<string>() : [laneHead], "--exclude=origin/ah/wip/*", "--remotes=origin"]);
         if (!count.Ok || !int.TryParse(count.Stdout.Trim(), out var n))
         {
             return $"cannot tell if merged: {count.Detail}";
         }
 
-        return n == 0 ? null : $"unmerged commits ({n} not on the lane branch {laneBranch})";
+        return n == 0 ? null : $"unmerged commits ({n} not on the lane branch {laneBranch}{(laneHead is null ? " or origin" : ", the lane tree, or origin")})";
     }
 
     /// <summary>

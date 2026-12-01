@@ -219,6 +219,37 @@ public sealed class OverdueResumeTests
     }
 
     [Theory]
+    [InlineData(true, 1.0, 20, 0)] // delegation ended a minute ago: the member's report cannot have reached the lead yet
+    [InlineData(true, 6.0, 20, 1)] // ended six minutes ago and still idle: told, once
+    [InlineData(true, null, 2, 0)] // never delegated, idle two minutes: under the lane's five
+    [InlineData(true, null, 6, 1)] // never delegated, idle six minutes
+    [InlineData(false, 1.0, 20, 1)] // nearest non-match: not a lane charter, so the old clock and its 60 seconds
+    public async Task ALaneLeadIsIdleWithoutReportOnlyFiveMinutesAfterItsDelegationEnded(bool charter, double? endedMinutesAgo, int idleMinutes, int told)
+    {
+        var rig = WithBrief();
+        rig.Host.Activity["m1"] = new JsonObject { ["activity"] = "idle", ["at"] = Iso(Start.AddMinutes(-idleMinutes)) };
+        rig.Host.Candidates["s1"] =
+        [
+            Brief() with
+            {
+                LaneCharter = charter,
+                LaneDelegationEndedMs = endedMinutesAgo is { } ago ? Start.AddMinutes(-ago).ToUnixTimeMilliseconds() : null,
+            },
+        ];
+
+        await rig.PassAsync(rig.Tick(), polls: 3, stepMs: 40_000);
+
+        Assert.Equal(told, rig.Host.Mails.Count(static m => m.Event == "idle-without-report"));
+    }
+
+    [Fact]
+    public void TheLaneDelegationEndTimeSurvivesTheCandidatesJson()
+    {
+        Assert.Equal(1234.0, DispatchCandidateJson.Read(DispatchCandidateJson.ToJson(Brief() with { LaneDelegationEndedMs = 1234 })).LaneDelegationEndedMs);
+        Assert.Null(DispatchCandidateJson.Read(DispatchCandidateJson.ToJson(Brief())).LaneDelegationEndedMs);
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public async Task AnIdleMemberWaitingOnItsReviewIsNotIdleWithoutReport(bool reviewOpen, bool told)

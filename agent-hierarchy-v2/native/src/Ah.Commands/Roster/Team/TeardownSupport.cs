@@ -419,8 +419,12 @@ internal static partial class TeardownSupport
     /// Closes the targets and verifies each is gone; the targets are objects, as the close rows are. Each row is cloned: the close stamps a
     /// found terminal address on it, and a row of the held team document is shared (b459 step 13).
     /// </summary>
-    internal static CloseVerification CloseAndVerify(RosterContext c, IReadOnlyList<JsonValue> closable, string? teamTransport, List<string> warnings) =>
-        c.Services.Launch!.Teardown.CloseAndVerify(closable.Select(static m => MemberPlanning.Obj(m).Clone()).ToList(), teamTransport ?? string.Empty, warnings, c.LaunchContext(), c.Services.Roster.ReadTeamRecord(c.Dir, c.TeamFile), c.Dir);
+    internal static CloseVerification CloseAndVerify(RosterContext c, IReadOnlyList<JsonValue> closable, string? teamTransport, List<string> warnings)
+    {
+        // ah2-888 C1: once the session is closed its children are reparented, so what each member started is read now
+        MemberTmp.SnapshotDescendants(c, closable);
+        return c.Services.Launch!.Teardown.CloseAndVerify(closable.Select(static m => MemberPlanning.Obj(m).Clone()).ToList(), teamTransport ?? string.Empty, warnings, c.LaunchContext(), c.Services.Roster.ReadTeamRecord(c.Dir, c.TeamFile), c.Dir);
+    }
 
     /// <summary>The snapshot a whole-team close takes first: a failure to write it is a warning, never a reason to keep the team.</summary>
     internal static JsonValue AutoSnapshot(RosterContext c, string dir, List<string> warnings)

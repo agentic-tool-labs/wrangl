@@ -192,12 +192,13 @@ public sealed partial class RosterTeamVerbTests
     /// ah2-755: team proj as lane s1's child team of manager mgr, whose lane branch is <c>lane-s1</c>: one live implementor that answered
     /// ready at HEAD, its stream still open, nothing on origin. <paramref name="laneAtHead"/> puts the lane branch at HEAD, else one commit behind it.
     /// </summary>
-    private void ArrangeLaneChildImplementor(bool laneAtHead)
+    private void ArrangeLaneChildImplementor(bool laneAtHead, string? laneTree = null, bool withOrigin = true)
     {
         WriteCleanTeam(CleanMember(Impl, "%1", "s1"), "open", ",\"parent\":{\"team\":\"mgr\",\"stream\":\"s1\"}");
-        WriteTeam("mgr", LiveTeamJson("tmux", string.Empty).TrimEnd('}') + ",\"streams\":{\"s1\":{\"state\":\"open\",\"branch\":\"lane-s1\",\"sub_orchestrator\":\"mgr-so-s1\"}}}");
+        var recordedTree = laneTree is null ? string.Empty : $",\"worktree\":\"{laneTree}\"";
+        WriteTeam("mgr", LiveTeamJson("tmux", string.Empty).TrimEnd('}') + ",\"streams\":{\"s1\":{\"state\":\"open\",\"branch\":\"lane-s1\",\"sub_orchestrator\":\"mgr-so-s1\"" + recordedTree + "}}}");
         PeerUp(Impl, "%1");
-        ArrangeCleanRepo(pushedTo: null);
+        ArrangeCleanRepo(pushedTo: null, withOrigin);
         RealGit("branch", "lane-s1");
         if (!laneAtHead)
         {
@@ -231,7 +232,76 @@ public sealed partial class RosterTeamVerbTests
         var (_, plan, _) = PlanOne();
 
         Assert.False(Minted(plan));
-        Assert.Contains("unmerged commits (1 not on the lane branch lane-s1)", CleanReasons(plan), StringComparison.Ordinal);
+        Assert.Contains("unmerged commits (1 not on the lane branch lane-s1 or origin)", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    private string LaneCheckout => Path.Combine(_sandbox.Root, "lane-tree");
+
+    /// <summary>ah2-887 B1: the lane moved to a second branch; the member's commit is not on the recorded lane branch but is on the lane tree's HEAD.</summary>
+    [Fact]
+    public void CT6LaneAChildMemberWhoseWorkIsOnTheLaneTreesHeadAfterTheLaneChangedBranchIsClean()
+    {
+        ArrangeLaneChildImplementor(laneAtHead: false, laneTree: LaneCheckout);
+        RealGit("worktree", "add", "-q", "-b", "second", LaneCheckout, "HEAD");
+
+        var (code, plan, stderr) = PlanOne();
+
+        Assert.True(code == 0, stderr);
+        Assert.True(Minted(plan), CleanReasons(plan));
+    }
+
+    [Fact]
+    public void CT6LaneNegativeACommitTheLaneTreesHeadDoesNotReachIsNotCleanAndTheTextNamesWhatWasChecked()
+    {
+        ArrangeLaneChildImplementor(laneAtHead: false, laneTree: LaneCheckout);
+        RealGit("worktree", "add", "-q", "-b", "second", LaneCheckout, "lane-s1");
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains("unmerged commits (1 not on the lane branch lane-s1, the lane tree, or origin)", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    /// <summary>B1: a commit on an origin ref that is no backup is merged; one only on <c>origin/ah/wip/*</c> is not.</summary>
+    [Theory]
+    [InlineData("refs/heads/feature", true)]
+    [InlineData("refs/heads/ah/wip/impl", false)]
+    public void CT6LaneAChildMembersCommitPushedToOriginIsCleanUnlessOnlyABackupRefHoldsIt(string pushedTo, bool clean)
+    {
+        ArrangeLaneChildImplementor(laneAtHead: false);
+        RealGit("push", "-q", "origin", "HEAD:" + pushedTo);
+        RealGit("fetch", "-q", "origin");
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.Equal(clean, Minted(plan));
+    }
+
+    /// <summary>B1: with no origin remote and a lane tree that is missing, or is another repository, those refs are skipped and the lane branch decides.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void CT6LaneWithNoOriginAndNoReadableLaneTreeTheLaneBranchAloneDecides(bool laneAtHead, bool foreignLaneTree)
+    {
+        ArrangeLaneChildImplementor(laneAtHead, laneTree: LaneCheckout, withOrigin: false);
+        if (foreignLaneTree)
+        {
+            Directory.CreateDirectory(LaneCheckout);
+            RealGit("-C", LaneCheckout, "init", "-q");
+            File.WriteAllText(Path.Combine(LaneCheckout, "x.txt"), "x");
+            RealGit("-C", LaneCheckout, "add", "x.txt");
+            RealGit("-C", LaneCheckout, "commit", "-q", "-m", "elsewhere");
+        }
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.Equal(laneAtHead, Minted(plan));
+        if (!laneAtHead)
+        {
+            Assert.Contains("unmerged commits (1 not on the lane branch lane-s1 or origin)", CleanReasons(plan), StringComparison.Ordinal);
+            Assert.DoesNotContain("cannot tell", CleanReasons(plan), StringComparison.Ordinal);
+        }
     }
 
     [Fact]

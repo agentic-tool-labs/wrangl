@@ -713,6 +713,47 @@ public sealed class MailDoorbellTests
     }
 
     [Fact]
+    public void ANoteInAnOrchestratorBoxRingsAnIdleSessionOnceItIsFiveMinutesUnread()
+    {
+        var rig = new Rig();
+        rig.Add("n1", T0, kind: "note", text: "fyi");
+
+        // nearest non-match: one minute short of the limit
+        Assert.Null(rig.Decide(T0 + 240_000).Ring);
+        Assert.NotNull(rig.Decide(T0 + IMailCore.NoteUnreadMs).Ring);
+    }
+
+    [Fact]
+    public void NegativeAReportOwedAdvisoryFiveMinutesOldStillDoesNotRing()
+    {
+        var rig = new Rig();
+        rig.Add("a1", T0, kind: "event", text: "x", ev: "report-owed-advisory");
+
+        Assert.Null(rig.Decide(T0 + IMailCore.NoteUnreadMs).Ring);
+    }
+
+    [Fact]
+    public void NegativeANoteInAChiefBoxFiveMinutesOldStillDoesNotRing()
+    {
+        var rig = new Rig();
+        Directory.CreateDirectory(rig.Dir("chief"));
+        var reg = new JsonObject
+        {
+            ["session_id"] = Session,
+            ["address"] = "orchestrator@tm",
+            ["addresses"] = new JsonArray { "orchestrator@tm", "chief@tm" },
+            ["boxes"] = new JsonObject { ["orchestrator@tm"] = rig.Dir("orchestrator"), ["chief@tm"] = rig.Dir("chief") },
+            ["pid"] = (double)Environment.ProcessId,
+        };
+        File.WriteAllText($"{rig.Home}/registrations/{Session}.json", JsonText.Stringify(reg, 0));
+        var note = new JsonObject { ["id"] = "1790000000000-c1", ["kind"] = "note", ["from"] = "someone", ["to"] = "chief@tm", ["created"] = Rig.Iso(T0), ["text"] = "fyi", ["route"] = "pull" };
+        File.AppendAllText(rig.Dir("chief") + "/entries.jsonl", JsonText.Stringify(note, 0) + "\n");
+
+        Assert.Null(rig.Decide(T0 + IMailCore.NoteUnreadMs).Ring);
+        Assert.Single(rig.Bell.DigestEntries(Session, T0 + IMailCore.NoteUnreadMs));
+    }
+
+    [Fact]
     public void AnUrgentItemInsideTheWindowRingsAtOnceAndCarriesTheQueuedNonUrgentItems()
     {
         var rig = new Rig();

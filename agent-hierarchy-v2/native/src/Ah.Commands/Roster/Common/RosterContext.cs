@@ -106,6 +106,12 @@ internal sealed partial class RosterContext
     /// <summary>Whether task-gopher is installed, once asked (it is not asked for twice in one invocation).</summary>
     internal bool? TaskGopherInstalled { get; set; }
 
+    /// <summary>
+    /// ah2-888 C1: per member about to be closed, the processes below its harness process and each one's start time, read before the
+    /// close; a null value is a member whose harness process could not be found alive. Read by the cleanup after the close.
+    /// </summary>
+    internal Dictionary<string, IReadOnlyDictionary<int, string>?> HarnessDescendants { get; } = new(StringComparer.Ordinal);
+
     /// <summary>The member an ad hoc spawn is about to add, so the team-name check sees every name it would give.</summary>
     internal JsonObject? AdHocForNameCheck { get; set; }
 

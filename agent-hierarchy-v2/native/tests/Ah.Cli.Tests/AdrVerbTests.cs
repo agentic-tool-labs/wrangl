@@ -155,7 +155,10 @@ public sealed class AdrVerbTests : IDisposable
         var waiting = AdrVerb.Waiting(_sandbox.AhHome, key)!;
 
         Assert.StartsWith("ADRs waiting on you (3), ", waiting, StringComparison.Ordinal);
-        Assert.Contains("--decided-by user;", waiting, StringComparison.Ordinal);
+        // ah2-885 S3: the line offers ah adr ask first and never tells the agent to sign --decided-by user
+        Assert.Contains("until settled: park the question with ah adr ask <id>", waiting, StringComparison.Ordinal);
+        Assert.Contains("the user runs in their own terminal: ah adr settle <id> accepted|rejected;", waiting, StringComparison.Ordinal);
+        Assert.DoesNotContain("--decided-by", waiting, StringComparison.Ordinal);
         Assert.EndsWith("\n- adr-5 An older record\n- adr-2 Nobody named\n- adr-1 Asked by the user", waiting, StringComparison.Ordinal);
         Assert.Equal(["adr-5", "adr-2", "adr-1"], Run(AdrVerb.Run, "list", "--waiting").Out.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(static l => l.Split(' ')[0]));
         Assert.Contains("adr-5 (proposed, waiting on you) An older record", Run(AdrVerb.Run, "list").Out, StringComparison.Ordinal);

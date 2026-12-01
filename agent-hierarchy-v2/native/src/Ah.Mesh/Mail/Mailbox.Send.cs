@@ -348,7 +348,7 @@ internal sealed partial class Mailbox
             throw new MailboxError("bad_request", $"entry would exceed {MaxEntryBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)} bytes");
         }
 
-        var claim = IsMemberDigestNote(JsonValue.FromObject(entry), to.Address) ? null : ClaimFor(entry, req, to, context, Js(entry.Get("created")));
+        var claim = IsMemberDigestNote(JsonValue.FromObject(entry), to.Address, nowMs) ? null : ClaimFor(entry, req, to, context, Js(entry.Get("created")));
         mark?.Invoke("resolve");
         var appended = Append(to.Dir, entry, AttemptRow(entry, hb), lockWait, claim);
         mark?.Invoke("append");
@@ -386,7 +386,7 @@ internal sealed partial class Mailbox
             attempt = AttemptFor(to.Dir, stored.Get("id"));
         }
 
-        var result = WithRowError(Queued(WithCarrier(DescribeSend(stored, to, attempt, hb, context.SocketDirectory), stored, to, context.SocketDirectory), stored, to), rowError);
+        var result = WithRowError(Queued(WithCarrier(DescribeSend(stored, to, attempt, hb, context.SocketDirectory), stored, to, context.SocketDirectory), stored, to, nowMs), rowError);
         mark?.Invoke("describe");
         return result;
     }
@@ -396,8 +396,8 @@ internal sealed partial class Mailbox
     /// carrier's predicate): a digest item, which the recipient reads at its next turn and which never asks the sender for a SendMessage
     /// (fewer-turns S7.4, rulings G6 and S7-R1). So is a member's digest note (<see cref="IsMemberDigestNote"/>). Any other note keeps today's carrier.
     /// </summary>
-    private bool IsDigestNote(JsonObject entry, ResolvedAddress to) =>
-        IsMemberDigestNote(JsonValue.FromObject(entry), to.Address)
+    private bool IsDigestNote(JsonObject entry, ResolvedAddress to, double nowMs) =>
+        IsMemberDigestNote(JsonValue.FromObject(entry), to.Address, nowMs)
         || (Js(entry.Get("kind")) == "note" && !Js(entry.Get("text")).StartsWith("QUESTION:", StringComparison.Ordinal)
             && ClaudeReceiverOf(entry, new JsonObject(), to) is { } receiver && DoorbellServes(entry, to, receiver));
 
@@ -405,9 +405,9 @@ internal sealed partial class Mailbox
     /// For a digest note, a result that would ask for a SendMessage (a relay or fallback line) or name the plugin prompt is marked queued
     /// instead, and its SendMessage dropped so no relay obligation is recorded. Every other result is unchanged.
     /// </summary>
-    private JsonObject Queued(JsonObject described, JsonObject stored, ResolvedAddress to)
+    private JsonObject Queued(JsonObject described, JsonObject stored, ResolvedAddress to, double nowMs)
     {
-        if (!IsDigestNote(stored, to) || described.Get("claim_state") is { IsText: true }
+        if (!IsDigestNote(stored, to, nowMs) || described.Get("claim_state") is { IsText: true }
             || (described.Get("sendmessage") is not { IsTruthy: true } && Js(described.Get("carrier")) is not ("prompt" or "relay")))
         {
             return described;

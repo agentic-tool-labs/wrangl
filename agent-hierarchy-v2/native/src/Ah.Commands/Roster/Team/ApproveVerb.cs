@@ -26,13 +26,35 @@ internal static class ApproveVerb
             throw new RosterFailure($"approve: no gate consults approvals for \"{rule}\"; rules that can be approved: {string.Join(", ", Ah.Config.ConfigModule.ApprovableRules)}", exitCode: 1);
         }
 
-        if (!c.Services.Roster.ResolveMemberTeam(c.Dir, member).Found)
+        var team = c.Services.Roster.ResolveMemberTeam(c.Dir, member);
+        if (!team.Found)
         {
             throw new RosterFailure($"approve: no member \"{member}\" in a team of this hierarchy");
         }
 
-        c.Services.Hierarchy.Roster.AppendGateRouted(c.Dir, new JsonObject { ["type"] = "soft-gate", ["rule"] = rule, ["outcome"] = "approve", ["member"] = member });
-        c.Out(new JsonObject { ["status"] = "approved", ["member"] = member, ["rule"] = rule, ["covers"] = Ah.Config.ConfigModule.ApprovalCovers });
+        // Amendment 1 A3a: the member may have moved from its recorded tree to the --cwd one, and its gate reads the tree it is in,
+        // so a --cwd dir that differs gets the row too. The gate uses whichever it reads.
+        var dir = GateDirOf(c, member, team.Team);
+        var dirs = new JsonArray();
+        foreach (var into in new[] { dir, c.Dir }.Distinct(StringComparer.Ordinal))
+        {
+            c.Services.Hierarchy.Roster.AppendGateRouted(into, new JsonObject { ["type"] = "soft-gate", ["rule"] = rule, ["outcome"] = "approve", ["member"] = member });
+            dirs.Add(into);
+        }
+
+        c.Out(new JsonObject { ["status"] = "approved", ["member"] = member, ["rule"] = rule, ["dir"] = dir, ["dirs"] = dirs, ["covers"] = Ah.Config.ConfigModule.ApprovalCovers });
         return 0;
+    }
+
+    /// <summary>
+    /// ah2-881 A3: where the member's gate reads its rows: the hierarchy dir of its recorded work root (else its row's
+    /// <c>expected_root</c>) when that tree exists, else the <c>--cwd</c> one.
+    /// </summary>
+    private static string GateDirOf(RosterContext c, string member, string? team)
+    {
+        var root = WorkTreeAssignment.RecordedRootOf(c, member) is { Length: > 0 } recorded ? recorded
+            : c.Services.Roster.TeamMemberByName(c.Dir, member, team).Member("expected_root") is { IsText: true } expected && expected.AsString().Length > 0 ? expected.AsString()
+            : null;
+        return root is not null && c.Services.Files.Stat(root) is not null ? c.Services.Config.HierarchyDir(root) : c.Dir;
     }
 }
