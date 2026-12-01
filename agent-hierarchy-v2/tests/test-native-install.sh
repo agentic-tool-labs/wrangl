@@ -36,6 +36,8 @@ snapshot() {
 export HOME="$T/home"
 export AH_HOME="$HOME/.claude/ah2"
 export AH_TEST=1
+# The suite's own installs build with a fake dotnet on whatever host runs it; the ah2-932 rows unset this.
+export AH_ALLOW_UNVERIFIED_PLATFORM=1
 unset AH_SPAWN_DEPTH CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
 export FAKE_LOG="$T/fake.log"
 FAKEBIN="$T/fakebin"
@@ -92,9 +94,10 @@ done
 cat > "$FAKEBIN/dotnet" <<'EOF'
 #!/bin/bash
 echo "dotnet $*" >> "$FAKE_LOG"
+case "$1" in --version|restore|publish) [ -z "${FAKE_CWD_LOG:-}" ] || echo "$1 $PWD" >> "$FAKE_CWD_LOG" ;; esac
 case "$1" in
   --list-sdks) echo "10.0.301 [/fake/sdk]"; exit 0 ;;
-  --version) echo "10.0.301"; exit 0 ;;
+  --version) echo "${FAKE_DOTNET_VERSION:-10.0.301}"; exit 0 ;;
   restore) [ -n "${FAKE_RESTORE_OUT:-}" ] && echo "$FAKE_RESTORE_OUT"; exit 0 ;;
   publish)
     [ "${FAKE_PUBLISH_FAIL:-}" = 1 ] && { echo "fake publish failed" >&2; exit 1; }
@@ -206,6 +209,24 @@ check "P-10 and the report names no trust command to a reader that is not a term
 check "P-10 dry run ran no publish" test "$(publishes)" -eq 0
 check "P-10 the dry-run plan publishes ahd-tui as well" grep -q 'Ah.Tui .*ahd-tui' <<<"$out"
 
+# --- ah2-868: started by a shell that is not bash, the script runs itself again under bash ---------------------
+DASH="$(command -v dash)"
+out_bash="$(run_install --prefix "$T/b in" 2>&1)"; rc_bash=$?
+out_dash="$("$DASH" "$INSTALL" --prefix "$T/b in" 2>&1)"; rc_dash=$?
+check "ah2-868 dash install.sh prints the plan bash prints, an argument with a space intact" test -n "$DASH" -a "$rc_dash" -eq "$rc_bash" -a "$out_dash" = "$out_bash"
+out="$(PATH="$T/nobash" "$DASH" "$INSTALL" --prefix "$T/bin" 2>&1)"; rc=$? # no such directory: a PATH with nothing on it
+check "ah2-868 with no bash on PATH it says so in one line and exits 1 (nearest non-match)" sh -c '[ "$1" -eq 1 ] && [ "$(printf "%s\n" "$2" | wc -l)" -eq 1 ] && printf %s "$2" | grep -q "needs bash"' _ "$rc" "$out"
+out="$(PATH="$T/nobash" "$DASH" "$UNINSTALL" 2>&1)"; rc=$?
+check "ah2-868 uninstall.sh has the same guard" both 1 "$rc" "uninstall.sh needs bash" "$out"
+out="$(PATH="$T/nobash" "$DASH" "$PLUGIN_COPY/scripts/publish-native.sh" 2>&1)"; rc=$?
+check "ah2-868 publish-native.sh has the same guard" both 1 "$rc" "publish-native.sh needs bash" "$out"
+
+# --- ah2-933: the SDK is the one native/global.json picks, so it is asked for from native/ -----------------------
+out="$(FAKE_DOTNET_VERSION=11.0.100-rc.3 run_install --prefix "$T/bin" 2>&1)"
+check "ah2-933 a dotnet that lists a 10.x SDK but picks 11 from native/ is no .NET 10 SDK (nearest non-match)" grep -q 'install the .NET 10 SDK into' <<<"$out"
+out="$(run_install --prefix "$T/bin" 2>&1)"
+check "ah2-933 ... and one that picks 10.x from native/ is used" sh -c '! printf %s "$1" | grep -q "install the .NET 10 SDK into"' _ "$out"
+
 # --- P-9: the home guard -----------------------------------------------------------------------------------
 mkdir -p "$T/other"
 printf '#!/bin/sh\nexit 0\n' > "$T/other/dotnet"; chmod +x "$T/other/dotnet"
@@ -221,9 +242,13 @@ check "P-9 ... and nothing was written" same "$before" "$(snapshot "$T")"
 # --- P-11: a full apply, then an identical re-run ----------------------------------------------------------
 mkdir -p "$HOME/bin"
 export PATH="$HOME/bin:$PATH"
-out="$(run_install --apply --prefix "$T/bin" 2>&1)"; rc=$?
+out="$(FAKE_CWD_LOG="$T/other/cwd.log" run_install --apply --prefix "$T/bin" 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] || echo "$out" | sed 's/^/    | /'
 check "P-11 apply exits 0" test "$rc" -eq 0
+check "ah2-933 the SDK question, the restore and both publishes ran in native/, not in the caller's directory" \
+  test "$(grep -c " $PLUGIN_COPY/native\$" "$T/other/cwd.log")" -ge 4 -a "$(grep -vc " $PLUGIN_COPY/native\$" "$T/other/cwd.log")" -eq 0
+check "ah2-933 the installer's build does not fail on a code-analysis warning" \
+  test "$(grep -c '^dotnet publish .*-p:CodeAnalysisTreatWarningsAsErrors=false' "$FAKE_LOG")" -eq "$(publishes)"
 check "P-11 the binary is placed" test -x "$AH_HOME/bin/ahd"
 check "P-11 the sidecar is the JSON document the dispatcher reads" same "$(cat "$AH_HOME/bin/ahd.contract" 2>/dev/null)" '{"version":"1.2.3","contract":4}'
 check "P-11 the prefix link points at the binary" same "$(readlink "$T/bin/ahd")" "$AH_HOME/bin/ahd"
@@ -245,6 +270,12 @@ bash "$PLUGIN_COPY/scripts/publish-native.sh" --dotnet "$FAKEBIN/dotnet" --nativ
   --version 1.2.3 --contract 4 --name agent-hierarchy >/dev/null 2>&1
 check "P-11 publish-native.sh run with no --artifacts passes no ArtifactsPath (the dev lanes keep the default)" \
   test "$(tail -n +$((n_log + 1)) "$FAKE_LOG" | grep -c '^dotnet publish')" -eq 2 -a "$(tail -n +$((n_log + 1)) "$FAKE_LOG" | grep -c 'ArtifactsPath')" -eq 0
+n_log=$(wc -l < "$FAKE_LOG")
+(cd "$T/other" && bash "$PLUGIN_COPY/scripts/publish-native.sh" --dotnet "$FAKEBIN/dotnet" --native "$PLUGIN_COPY/native" --rid osx-arm64 \
+  --out rel-out --warnaserror --version 1.2.3 --contract 4 --name agent-hierarchy >/dev/null 2>&1)
+check "ah2-933 a relative --out still lands in the caller's directory" test -x "$T/other/rel-out/ahd"
+check "ah2-933 with --warnaserror every warning still fails the build (nearest non-match)" \
+  test "$(tail -n +$((n_log + 1)) "$FAKE_LOG" | grep -c '^dotnet publish .* -warnaserror ')" -eq 2 -a "$(tail -n +$((n_log + 1)) "$FAKE_LOG" | grep -c 'CodeAnalysisTreatWarningsAsErrors')" -eq 0
 check "P-11 the PATH symlink tier linked from HOME/bin" same "$(readlink "$HOME/bin/ahd")" "$AH_HOME/bin/ahd"
 out_tui="$("$T/bin/ahd" tui --once 2>&1)"; rc_tui=$?
 check "P-11 'ahd tui' through the prefix link finds and runs ahd-tui" both 0 "$rc_tui" 'TUI-OK --once' "$out_tui"
@@ -1287,5 +1318,40 @@ rm -f "$T/doctor-home/bin/ahd"
 out=$(doc 2.0.0); rc=$?
 check "D-4 with no binary the doctor still runs: could not check, ahd behind, exit 1" sh -c '[ "$1" -eq 1 ] && printf %s "$2" | grep -q "could not check for a newer installed version" && printf %s "$2" | grep -q "^behind  ahd: ahd or ahd-tui is missing"' _ "$rc" "$out"
 unset HERDR_APP_HOME
+
+# --- ah2-932: a platform that is not verified is told so before the build ---------------------------------------
+# A fake uname (and, for musl, a fake ldd) ahead of the real ones; the refusals come before dotnet is looked for.
+PLAT="$T/platbin"; mkdir -p "$PLAT" "$T/muslbin"
+printf '#!/bin/sh\ncase "$1" in -m) echo "$FAKE_ARCH" ;; *) echo "$FAKE_OS" ;; esac\n' > "$PLAT/uname"; chmod +x "$PLAT/uname"
+printf '#!/bin/sh\necho "musl libc (x86_64)" >&2\nexit 1\n' > "$T/muslbin/ldd"; chmod +x "$T/muslbin/ldd"
+plat() { # plat OS ARCH [install.sh arguments]: one run that believes it is on OS/ARCH, the override unset
+  local os="$1" arch="$2"; shift 2
+  env -u AH_ALLOW_UNVERIFIED_PLATFORM FAKE_OS="$os" FAKE_ARCH="$arch" PATH="$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" "$@" 2>&1
+}
+p0="$(publishes)"
+out="$(plat Linux x86_64)"
+# The exit code is not asserted: the rest of the plan runs this host's tools under a uname that says Linux.
+check "ah2-932 linux-x64, no --apply: a warning that a real run stops here, and the plan goes on to the build" sh -c 'printf %s "$1" | grep -q "warning: Wrangl is not verified on linux-x64 (verified: osx-arm64); a real run will stop here unless AH_ALLOW_UNVERIFIED_PLATFORM=1" && printf %s "$1" | grep -q "Ah.Tui .*ahd-tui"' _ "$out"
+out="$(plat Linux x86_64 --apply)"; rc=$?
+check "ah2-932 linux-x64 --apply: refused, naming the verified platforms and the override" both 1 "$rc" 'not verified on linux-x64 yet, so nothing was built. Verified: osx-arm64. To build anyway, set AH_ALLOW_UNVERIFIED_PLATFORM=1' "$out"
+check "ah2-932 ... and before any build" test "$(publishes)" -eq "$p0"
+out="$(plat Darwin x86_64 --apply)"; rc=$?
+check "ah2-932 Intel macOS --apply is refused the same way" both 1 "$rc" 'not verified on osx-x64 yet' "$out"
+out="$(AH_ALLOW_UNVERIFIED_PLATFORM=1 FAKE_OS=Linux FAKE_ARCH=aarch64 PATH="$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" --apply 2>&1)"
+check "ah2-932 with the override set the run warns once and goes on" sh -c 'printf %s "$1" | grep -q "not verified on linux-arm64 (verified: osx-arm64); going on because" && ! printf %s "$1" | grep -q -e "nothing was built" -e "not verified on linux-arm64 yet"' _ "$out"
+out="$(plat Darwin arm64)"
+check "ah2-932 osx-arm64, the verified platform, hears nothing of it (nearest non-match)" sh -c '! printf %s "$1" | grep -q "not verified"' _ "$out"
+out="$(AH_ALLOW_UNVERIFIED_PLATFORM=1 FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$T/muslbin:$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" --apply 2>&1)"; rc=$?
+check "ah2-932 musl is refused even with the override set" both 1 "$rc" 'musl C library (Alpine), which Wrangl does not support; nothing was built' "$out"
+# A glibc host that also has the musl package: ldd says GLIBC, and a musl loader file is present.
+mkdir -p "$T/glibcbin" "$T/loaders"; : > "$T/loaders/ld-musl-x86_64.so.1"
+printf '#!/bin/sh\necho "ldd (Ubuntu GLIBC 2.39-0ubuntu8) 2.39"\n' > "$T/glibcbin/ldd"; chmod +x "$T/glibcbin/ldd"
+out="$(AH_TEST_MUSL_LOADERS="$T/loaders/ld-musl-*" FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$T/glibcbin:$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" 2>&1)"
+check "ah2-932 ldd saying GLIBC decides: a musl loader file beside it is not musl (nearest non-match)" sh -c '! printf %s "$1" | grep -q "musl"' _ "$out"
+printf '#!/bin/sh\necho "ldd: unknown"\n' > "$T/glibcbin/ldd"
+out="$(AH_TEST_MUSL_LOADERS="$T/loaders/ld-musl-*" FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$T/glibcbin:$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" 2>&1)"
+check "ah2-932 ... and when ldd names neither library, the loader file decides" grep -q 'warning: this Linux uses the musl C library' <<<"$out"
+out="$(env -u AH_ALLOW_UNVERIFIED_PLATFORM FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$PLAT:$PATH" bash "$INSTALL" --doctor 2>&1)"
+check "ah2-932 the doctor's checks are not refused on an unverified platform" sh -c '! printf %s "$1" | grep -q "not verified"' _ "$out"
 
 [ "$FAIL" -eq 0 ]

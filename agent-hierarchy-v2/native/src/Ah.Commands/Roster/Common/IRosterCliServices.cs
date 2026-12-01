@@ -58,6 +58,9 @@ public interface IRosterCliServices
     /// <summary>The daemon's spawn pacing, or null when none is composed (then spawns are not paced).</summary>
     IRosterSpawnAdmission? SpawnAdmission => null;
 
+    /// <summary>team-tuning §3.8: tells the Orchestrator of every other live chief team that <paramref name="team"/> raised a capacity cap (<paramref name="change"/>, old → new); the lines that say who was told. Nobody is told where no send is composed.</summary>
+    IReadOnlyList<string> TellOtherChiefs(string team, string change) => [];
+
     /// <summary>ahd's stall-watch record of members it reported down (the <c>stall.reported</c> meta row) as JSON text; null when there is none or no store is composed.</summary>
     string? StallReported => null;
 

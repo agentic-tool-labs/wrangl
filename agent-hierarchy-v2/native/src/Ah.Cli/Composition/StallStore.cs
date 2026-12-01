@@ -22,8 +22,13 @@ internal static class StallStore
 
     internal static string Printed(string session) => "wake.printed." + session;
 
+    /// <summary>The recorded test sets of one repo (<c>ah test sets</c>): <c>{name: {commands, by, at}}</c>, keyed by the repo's hierarchy dir key.</summary>
+    internal static string TestSets(string dirKey) => TestSetsPrefix + dirKey;
+
+    private const string TestSetsPrefix = "test.sets:";
+
     /// <summary>The meta key prefixes the <c>stall</c> domain may write; any other key is refused.</summary>
-    internal static readonly string[] Keys = ["stall.", "overdue.", "wake.printed."];
+    internal static readonly string[] Keys = ["stall.", "overdue.", "wake.printed.", TestSetsPrefix];
 
     /// <summary>How many journal rows are kept; an append deletes the older ones.</summary>
     internal const int JournalKeep = 5000;

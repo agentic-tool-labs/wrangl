@@ -175,4 +175,43 @@ public sealed class TestVerbTests : IDisposable
         Assert.Equal(2, r.Code);
         Assert.Contains("usage", r.Stderr, StringComparison.Ordinal);
     }
+
+    /// <summary>Writes one holder or waiter record of this test process into the pool of <paramref name="h"/>.</summary>
+    private static void SlotRecordOf(Harness h, string dir, string file, string label, int tokens, long since, string more = "")
+    {
+        var at = Path.Join(h.Variables["AH_SLOTS_DIR"], dir);
+        Directory.CreateDirectory(at);
+        File.WriteAllText(Path.Join(at, file), $"{{\"label\": \"{label}\", \"pid\": {Environment.ProcessId}, \"pid_start\": \"{FakeRunner.SelfStart}\", \"tokens\": {tokens}, {more}\"since\": {since}}}\n");
+    }
+
+    [Fact]
+    public void StatusPrintsTheHolderAndTheWaitersInGrantOrderWithDurations()
+    {
+        using var h = new Harness(extra: new() { ["AH_TEST_TOKENS"] = "8" });
+        BucketOf(h, false);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        SlotRecordOf(h, "held/50-1", "holder", "build", 2, now - 3605, "\"waited\": 10, ");
+        SlotRecordOf(h, "q/200-1", "waiter", "second", 2, now - 3700);
+        SlotRecordOf(h, "q/100-1", "waiter", "first", 4, now - 7300);
+
+        var r = h.Run("ah", "test", "status");
+
+        Assert.Equal(0, r.Code);
+        var pid = Environment.ProcessId;
+        Assert.Equal(
+            [
+                "test tokens: 8, 6 free (base 8, AH_TEST_TOKENS; run cap 6, default)",
+                "holders: 1",
+                $"  build (pid {pid}): 2 tokens, held 1h0m, waited 10s",
+                "waiters: 2",
+                $"  1. first (pid {pid}): wants 4 tokens, priority normal, waiting 2h1m",
+                $"  2. second (pid {pid}): wants 2 tokens, priority normal, waiting 1h1m",
+                "other chief teams: could not be listed",
+            ],
+            r.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        // nearest non-match: any word after `status` but --json is a usage error and prints no status
+        var bad = h.Run("ah", "test", "status", "--bogus");
+        Assert.Equal(2, bad.Code);
+        Assert.Equal(string.Empty, bad.Stdout);
+    }
 }

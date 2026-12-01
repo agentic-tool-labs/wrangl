@@ -75,6 +75,35 @@ public static partial class HierarchyModule
         return newest?.At;
     }
 
+    /// <summary>
+    /// The chief's message a deputy on duty's relay rests on (deputy-parity §4.1): the id of the newest of <paramref name="entries"/> (the
+    /// entries of the boxes the deputy holds in <paramref name="team"/>) whose <c>from</c> is <c>chief@team</c> and that was created after
+    /// <paramref name="after"/>, else null. The sender was proved when the entry was stored; acked or not does not matter.
+    /// </summary>
+    public static string? RelayChiefEntry(IEnumerable<JsonValue> entries, string team, string after)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        if (!Ah.Core.Time.Timestamps.TryParseMs(after, out var afterMs))
+        {
+            return null;
+        }
+
+        var chief = ChiefAddress(team);
+        (string Id, double Ms)? newest = null;
+        foreach (var entry in entries)
+        {
+            if (entry.Member("from") is { IsText: true } from && from.AsString() == chief
+                && entry.Member("id") is { IsText: true } id
+                && entry.Member("created") is { IsText: true } created && Ah.Core.Time.Timestamps.TryParseMs(created.AsString(), out var ms)
+                && ms > afterMs && (newest is null || ms > newest.Value.Ms))
+            {
+                newest = (id.AsString(), ms);
+            }
+        }
+
+        return newest?.Id;
+    }
+
     /// <summary>The id of the session's stored question row a transcript boundary's text names, or null (none, or two equally recent).</summary>
     public static string? QaQuestionFor(IReadOnlyList<JsonValue> rows, string sessionId, string boundary) => QaLog.QuestionFor(rows, sessionId, boundary);
 

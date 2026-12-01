@@ -71,7 +71,10 @@ internal static class DismissMany
         var unclosable = plans.Where(p => p.Plan.Closable.Count == 0).Select(p => p.Name).ToList();
         if (unclosable.Count > 0)
         {
-            throw new RosterFailure($"dismiss --close: {string.Join(", ", unclosable)} may not close now (held by the release check or no addressable pane) — re-run `dismiss` for a fresh plan");
+            var anyway = string.Join(' ', combined.Held.Select(static v => $"--{ReleaseGate.IgnoreFlag} {v.Member}"));
+            throw new RosterFailure(
+                $"dismiss --close: {string.Join(", ", unclosable)} may not close now (held by the release check or no addressable pane) — "
+                + (anyway.Length > 0 ? $"close a held member anyway by adding {anyway}, or " : string.Empty) + "re-run `dismiss` for a fresh plan");
         }
 
         TeardownSupport.GateClose(c, "dismiss", closable, Subject(dir, team, plans.Select(p => (p.Name, p.Plan)).ToList()));
@@ -123,7 +126,7 @@ internal static class DismissMany
             ["warnings"] = TeardownSupport.Strings(warnings),
             ["sources"] = sources,
         };
-        ReleaseGate.Annotate(summary, combined);
+        ReleaseGate.Annotate(summary, combined, c);
         c.Out(summary);
         return closedCount == plans.Count ? 0 : 1;
     }

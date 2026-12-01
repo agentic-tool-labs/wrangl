@@ -191,15 +191,14 @@ public sealed partial class RosterTeamVerbTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData(WalkSo)]
-    public void B1AGrantDoesNotLetAForcingFlagThrough(string? marker)
+    public void B1AGrantDoesNotLetKillThroughAndIgnoreReleaseIsNoLongerRefused(string? marker)
     {
         var (mo, moStart) = ArrangeB1(marker, live: false);
         var token = B1Token();
         B1Grant(token, mo, moStart);
 
-        Assert.Equal("close-flag-refused", RefusalCode("disband", "--close", "--confirm", "--plan-token", token, "--team", ChildName, "--ignore-release"));
-        Assert.Equal("close-flag-refused", RefusalCode("disband", "--close", "--confirm", "--plan-token", token, "--team", ChildName, "--ignore-release", "some-member"));
         Assert.Equal("close-flag-refused", RefusalCode("disband", "--close", "--confirm", "--plan-token", token, "--team", ChildName, "--kill"));
+        Assert.NotEqual("close-flag-refused", RefusalCode("disband", "--close", "--confirm", "--plan-token", token, "--team", ChildName, "--ignore-release", "some-member"));
     }
 
     [Theory]
@@ -351,7 +350,7 @@ public sealed partial class RosterTeamVerbTests
             "\"state\":\"open\",\"sub_orchestrator\":\"" + WalkSo + "\",\"close_grants\":[" + B1Grant(plan, "disband", mo, moStart).Replace(ChildName, target, StringComparison.Ordinal) + "]",
             StringComparison.Ordinal);
         _sandbox.PlantTeam(TeamPath("mo"),grant);
-        Assert.Equal("close-flag-refused", RefusalCode("disband", "--close", "--confirm", "--ignore-release", "--plan-token", plan, "--team", target));
+        Assert.Equal("close-flag-refused", RefusalCode("disband", "--close", "--confirm", "--kill", "--plan-token", plan, "--team", target));
     }
 
     [Fact]

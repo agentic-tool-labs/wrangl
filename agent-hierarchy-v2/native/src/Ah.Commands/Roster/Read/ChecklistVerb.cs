@@ -14,7 +14,7 @@ internal static partial class ChecklistVerb
     private static partial System.Text.RegularExpressions.Regex NamedWork();
 
     private const string Usage =
-        "usage: ah roster checklist show [--all] [--state S] [--stale] [--since <ISO|6h>] | show <id> --trail | add <what> [--role R] [--stream S] [--todo T] [--ref ID] [--parent bN] [--after <id>|last] | add-plan --file <path> [--stream S] [--sequential] | set <id> [--after <id>|none] [--state queued|dispatched|waiting-orch|blocked*|waiting-user*|dropped, or a stored name in_progress|waiting_orch|waiting_user*|next|reported|in_review|approved  (* needs --note)] [--owner M] [--todo T] [--ref ID] [--note T] [--option L]... [--for name@team] [--class blocker|soon|eventually] [--parent bN|none] | done <id> [--note T] [--commit SHA]... | ship <sha> [--failed] [--team T] [--plain] | audit [--stream S] [--plain]  — to finish an item use: checklist done <id>. --parent names a backlog epic or deliverable; only its shape is checked, not that it exists. A waiting-user --note (at most 300 characters) names what is asked; the item's description (ah work record <stream>/<item> --type description --title Description --body-file -) says why it reaches the user, what each --option does and what Not needed (Already done, No longer needed) does: the Needs-you card shows it under the note, so the user can answer without coming back to you. Output is JSON; --plain prints text";
+        "usage: ah roster checklist show [--all] [--state S] [--stale] [--since <ISO|6h>] | show <id> --trail | add <what> [--role R] [--stream S] [--todo T] [--ref ID] [--parent bN] [--after <id>|last] | add-plan --file <path> [--stream S] [--sequential] | set <id> [--after <id>|none] [--state queued|dispatched|waiting-orch|blocked*|waiting-user*|dropped, or a stored name in_progress|waiting_orch|waiting_user*|next|reported|in_review|approved  (* needs --note)] [--owner M] [--todo T] [--ref ID] [--note T] [--option L]... [--for name@team] [--class blocker|soon|eventually] [--parent bN|none] | done <id> [--note T] [--commit SHA]... | set|done --ref <request id> (no <id>: the one item that lists that request) | ship <sha> [--failed] [--team T] [--plain] | audit [--stream S] [--plain]  — to finish an item use: checklist done <id>. --parent names a backlog epic or deliverable; only its shape is checked, not that it exists. A waiting-user --note (at most 300 characters) names what is asked; the item's description (ah work record <stream>/<item> --type description --title Description --body-file -) says why it reaches the user, what each --option does and what Not needed (Already done, No longer needed) does: the Needs-you card shows it under the note, so the user can answer without coming back to you. Output is JSON; --plain prints text";
 
     private const string StateList = "queued, dispatched, waiting-orch, blocked*, waiting-user*, dropped, or a stored name: in_progress, waiting_orch, waiting_user*, next, reported, in_review, approved (* needs --note)";
 
@@ -77,6 +77,10 @@ internal static partial class ChecklistVerb
                 return AddPlan(c, progress, entries);
             case "set" when words.Count == 2:
                 return Set(c, progress, entries, words[1]);
+            case "set" when words.Count == 1 && c.Opts.Text("ref") is { } setRef:
+                return Set(c, progress, entries, OfRef(entries, "set", setRef), byRef: true);
+            case "done" when words.Count == 1 && c.Opts.Text("ref") is { } doneRef:
+                return Done(c, progress, entries, OfRef(entries, "done", doneRef), []);
             case "done" when words.Count == 2 || (words.Count > 2 && c.Opts.IsTrue("commit")):
                 return Done(c, progress, entries, words[1], words.Skip(2).ToList());
             case "ship" when words.Count == 2:
@@ -640,6 +644,22 @@ internal static partial class ChecklistVerb
         return new PlanInput(item, "after") { After = key };
     }
 
+    /// <summary>
+    /// <c>set|done --ref &lt;request id&gt;</c> with no item id: the key of the one item, not superseded, that lists the request. None or several
+    /// is a usage error that lists them; an item id is never changed.
+    /// </summary>
+    private static string OfRef(IReadOnlyList<ChecklistEntry> entries, string verb, string reference)
+    {
+        var linked = entries
+            .Where(e => !HierarchyModule.ChecklistSuperseded(e) && (e.Item.Refs ?? []).Contains(reference, StringComparer.Ordinal))
+            .Select(HierarchyModule.ChecklistKey)
+            .ToList();
+        return linked.Count == 1
+            ? linked[0]
+            : throw new RosterFailure(
+                $"checklist {verb}: --ref {reference} is listed by {(linked.Count == 0 ? "no item" : $"{linked.Count} items: {string.Join(", ", linked)}")}; name the item: ah roster checklist {verb} <id>; nothing written");
+    }
+
     private static ChecklistEntry Find(RosterContext c, IReadOnlyList<ChecklistEntry> entries, string verb, string id)
     {
         var error = HierarchyModule.ChecklistResolve(entries, id, out var entry);
@@ -684,7 +704,8 @@ internal static partial class ChecklistVerb
         return events;
     }
 
-    private static int Set(RosterContext c, IHierarchyProgress progress, IReadOnlyList<ChecklistEntry> entries, string id)
+    /// <summary><paramref name="byRef"/>: <c>--ref</c> named the item (it already lists that request), so it is not linked again.</summary>
+    private static int Set(RosterContext c, IHierarchyProgress progress, IReadOnlyList<ChecklistEntry> entries, string id, bool byRef = false)
     {
         var entry = Find(c, entries, "set", id);
         id = entry.Item.Item;
@@ -731,7 +752,7 @@ internal static partial class ChecklistVerb
         }
 
         ChecklistEntry? auto = null;
-        if (c.Opts.Text("ref") is { } reference)
+        if (!byRef && c.Opts.Text("ref") is { } reference)
         {
             auto = AutoHoldingRef(entries, reference, entry);
             events.Add(new PlanInput(id, "ref", Ref: reference));

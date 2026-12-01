@@ -66,7 +66,7 @@ esac
 if [ -z "$bin" ]; then
   # The command goes into JSON strings, so the root is escaped here.
   esc_root=$(printf '%s' "$root" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')
-  run_cmd="sh \\\"$esc_root/scripts/install.sh\\\" --apply --auto-rebuild"
+  run_cmd="bash \\\"$esc_root/scripts/install.sh\\\" --apply --auto-rebuild"
   ah_hook_refusal "$loghome" "$name" "ah: the native ahd binary is required for $name and none could be run, so this hook did not run. Ask the user to run $run_cmd in a terminal."
   if [ "$name" = sessionstart ]; then
     # Every session is told why its hooks went quiet; a member, the one thing sh can identify, in its team's words.

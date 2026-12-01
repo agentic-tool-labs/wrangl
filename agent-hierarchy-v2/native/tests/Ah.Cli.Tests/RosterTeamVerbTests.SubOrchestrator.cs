@@ -99,6 +99,59 @@ public sealed partial class RosterTeamVerbTests
     }
 
     [Fact]
+    public void SpawnOneEffortReplacesTheRosterRowsForThisLaunchAndWithoutItTheRowsStands()
+    {
+        WriteTeam("proj", SoTeam(OpenStreamJson("s1")));
+        WriteProjectRoster("{\"role\":\"reviewer\",\"model\":\"sonnet\",\"effort\":\"low\"}");
+
+        var (code, stdout, stderr) = Roster(["spawn-one", "reviewer", "--effort", "xhigh", "--team", "proj", "--orchestrator-pid", Self, "--dry-run"]);
+        var (plainCode, plainOut, plainErr) = Roster(["spawn-one", "reviewer", "--team", "proj", "--orchestrator-pid", Self, "--dry-run"]);
+        var (unrosteredCode, unrosteredOut, unrosteredErr) = Roster(["spawn-one", "qa", "--effort", "xhigh", "--team", "proj", "--orchestrator-pid", Self, "--dry-run"]);
+
+        Assert.True(code == 0, stderr);
+        Assert.Contains("--effort xhigh", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("--effort low", stdout, StringComparison.Ordinal);
+        Assert.True(plainCode == 0, plainErr);
+        Assert.Contains("--effort low", plainOut, StringComparison.Ordinal);
+        Assert.DoesNotContain("xhigh", plainOut, StringComparison.Ordinal);
+        Assert.True(unrosteredCode == 0, unrosteredErr);
+        Assert.Contains("--effort xhigh", unrosteredOut, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegativeSpawnOneEffortOnARosterMemberOfAnotherKindIsAUsageErrorAndNothingLaunches()
+    {
+        WriteTeam("proj", SoTeam(OpenStreamJson("s1")));
+        WriteProjectRoster("{\"role\":\"reviewer\",\"kind\":\"codex\",\"route\":\"pane\"}");
+
+        var (code, stdout, stderr) = Roster(["spawn-one", "reviewer", "--effort", "high", "--team", "proj", "--orchestrator-pid", Self, "--dry-run"]);
+
+        Assert.Equal(2, code);
+        Assert.Contains("spawn-one: --effort: effort is a Claude Code CLI flag and has no meaning for kind \"codex\"", stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"launch\"", stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ABadSpawnEffortIsAUsageErrorThatNamesTheAllowedValues()
+    {
+        WriteTeam("proj", SoTeam(OpenStreamJson("s1")));
+        WriteProjectRoster(ReviewerRosterRow);
+
+        var (code, stdout, stderr) = Roster(["spawn-one", "reviewer", "--effort", "huge", "--team", "proj", "--orchestrator-pid", Self, "--dry-run"]);
+        var (bareCode, _, bareErr) = Roster(["spawn-one", "reviewer", "--effort", "--team", "proj", "--orchestrator-pid", Self, "--dry-run"]);
+        var (adHocCode, adHocOut, adHocErr) = Roster(["spawn-ad-hoc", "reviewer", "--model", "sonnet", "--effort", "huge", "--team", "proj", "--orchestrator-pid", Self, "--dry-run"]);
+
+        Assert.Equal(2, code);
+        Assert.Contains("effort must be one of low, medium, high, xhigh, max", stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("--agent", stdout, StringComparison.Ordinal);
+        Assert.Equal(2, bareCode);
+        Assert.Contains("--effort requires a value (one of low, medium, high, xhigh, max)", bareErr, StringComparison.Ordinal);
+        Assert.Equal(2, adHocCode);
+        Assert.Contains("effort must be one of low, medium, high, xhigh, max", adHocErr, StringComparison.Ordinal);
+        Assert.DoesNotContain("--agent", adHocOut, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SpawnOneOfABuiltInRoleWithNoRosterAtAllStillPointsToTheAdHocVerb()
     {
         WriteTeam("proj", SoTeam(OpenStreamJson("s1")));

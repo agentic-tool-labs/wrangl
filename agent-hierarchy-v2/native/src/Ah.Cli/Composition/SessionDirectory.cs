@@ -15,6 +15,17 @@ internal sealed class SessionDirectory(ServiceGraph g) : IGateSessions
 
     public IReadOnlyList<TeamOrchestrator> Teams(string hierarchyDir) => Entries(hierarchyDir).Select(e => e.Entry).ToList();
 
+    /// <summary>
+    /// adr-58: whether the marked caller whose nearest session is <paramref name="nearest"/> owns the team in <paramref name="record"/> as
+    /// its live deputy on duty: the record's <c>duty.deputy</c> is the caller's member <paramref name="marker"/> (as A10 asks), and the
+    /// roster's own owner predicate proves the process. A lane child (a record with a <c>parent</c>) is never owned this way: its marked
+    /// lead is that record's Orchestrator, which the predicate alone would accept, and keeps the member-marker refusal.
+    /// </summary>
+    internal bool MarkedOwns(Ah.Core.Json.JsonValue record, NearestSession nearest, string? marker) =>
+        nearest.Pid > 1 && record.IsMap && record.Member("parent") is not { IsTruthy: true }
+        && marker is { Length: > 0 } && record.Member("duty")?.Member("deputy") is { IsText: true } deputy && deputy.AsString() == marker
+        && g.Roster.IsTeamOwnedBy(record, new TeamInvoker(nearest.Pid, null));
+
     /// <summary>Each team's orchestrator with the raw team name it was read under (null for the unnamed legacy team).</summary>
     internal List<(string? Raw, TeamOrchestrator Entry)> Entries(string hierarchyDir)
     {

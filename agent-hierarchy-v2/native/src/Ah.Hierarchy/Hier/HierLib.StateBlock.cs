@@ -175,7 +175,11 @@ internal sealed partial class HierLib
             var names = new List<string?> { null };
             names.AddRange(_roster.ListTeamNames(dir));
             var orphans = names.Where(n => _roster.TeamIsOrphaned(_roster.ReadTeamRecord(dir, n))).ToList();
-            if (orphans.Count > 0)
+            // said when a name has not been offered to this session before (an orphans-offered peer row per name); every name is asked,
+            // so each is remembered; a session with no id is told every time
+            if (orphans.Count > 0
+                && (sessionId is not { IsText: true } sid || sid.AsString().Length == 0
+                    || orphans.Select(n => FirstOfEpisode("orphans-offered", sessionId, n ?? string.Empty)).ToList().Contains(true)))
             {
                 var named = string.Join(", ", orphans.Select(n => n is { Length: > 0 } ? n : "default"));
                 lines.Add($"ah: {orphans.Count} orphaned team record(s) ({named}) — their orchestrator process is gone. To take one over, ask the user, then `ah roster adopt --orchestrator-pid <your pid> --team <name>` via /wrangl:agent-team; `ah roster reap` lists them and `reap --commit` removes them.");

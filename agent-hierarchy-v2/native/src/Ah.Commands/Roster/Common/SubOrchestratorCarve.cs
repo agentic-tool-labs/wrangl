@@ -193,18 +193,77 @@ internal static class SubOrchestratorCarve
         }
     }
 
-    /// <summary>The owner verbs the chief keeps while a deputy is on duty.</summary>
+    /// <summary>
+    /// The owner verbs the chief keeps while a deputy is on duty (adr-58): each writes the caller in as the team record's Orchestrator,
+    /// which must stay the chief.
+    /// </summary>
     private static readonly HashSet<string> DeputyBarred = new(StringComparer.Ordinal)
     {
-        "quit", "stop", "disband", "untrack", "adopt", "duty", "lane-caps", "resume", "create",
+        "adopt", "create",
     };
+
+    /// <summary>
+    /// The caller's own member row in <paramref name="team"/>: the carved member when the carve's team is that team, which is the deputy
+    /// acting on its own team. Null for every other caller; the chief has no row. A verb that tells every member to stop skips this row.
+    /// </summary>
+    internal static string? OwnRowIn(RosterContext c, string? team) =>
+        c.Proved().Carve is { Child: null } carve && carve.Team == team ? carve.Member : null;
 
     /// <summary>
     /// The carved member is the deputy on duty for the team the command acts on: its own team, whose <c>duty.deputy</c> names it. The
     /// carve itself was proved from this command's process ancestry, so the deputy's row is held by a running process.
     /// </summary>
-    internal static bool OnDutyDeputy(RosterContext c, SoCarve carve) =>
-        carve.Child is null && c.TeamFile == carve.Team && DutyDeputyOf(ReadTeam(c, carve.Team)) == carve.Member;
+    internal static bool OnDutyDeputy(RosterContext c, SoCarve carve) => c.TeamFile == carve.Team && DutyDeputyOfOwnTeam(c, carve);
+
+    /// <summary>The same proof without the target: the carved member is the deputy <c>duty.deputy</c> of its own team names. For a verb whose target is a lane child of that team.</summary>
+    internal static bool DutyDeputyOfOwnTeam(RosterContext c, SoCarve carve) =>
+        carve.Child is null && DutyDeputyOf(ReadTeam(c, carve.Team)) == carve.Member;
+
+    /// <summary>The caller is the live deputy on duty of its own team, whatever the command names: for a verb with no target team (adr-58, B14 and B15).</summary>
+    internal static bool IsDeputyOnDuty(RosterContext c) => c.Proved().Carve is { Disagreement: null } carve && DutyDeputyOfOwnTeam(c, carve);
+
+    /// <summary>The lifecycle verbs the deputy on duty gained (adr-58); ah tells the chief of each one it runs (deputy-parity §5.2).</summary>
+    private static readonly HashSet<string> DeputyActVerbs = new(StringComparer.Ordinal)
+    {
+        "quit", "pause", "stop", "disband", "untrack", "duty", "lane-caps",
+    };
+
+    /// <summary>
+    /// The team whose chief is owed a note for this command: the caller's own team when it is the deputy on duty running one of
+    /// <see cref="DeputyActVerbs"/> for real (no plan, dry run or status read). Read before the verb runs, since <c>duty off</c> ends the duty.
+    /// </summary>
+    internal static string? DeputyActTeam(RosterContext c) =>
+        DeputyActVerbs.Contains(c.Command) && !c.Opts.IsTrue("dry-run") && !c.Opts.IsTrue("plan") && !c.Opts.IsTrue("status")
+        // disband without --close and untrack without --commit only print a plan
+        && (c.Command != "disband" || c.Opts.IsTrue("close")) && (c.Command != "untrack" || c.Opts.IsTrue("commit"))
+        && c.Proved().Carve is { Disagreement: null } carve && OnDutyDeputy(c, carve)
+            ? carve.Team
+            : null;
+
+    /// <summary>
+    /// Amendment 2: <c>disband --close</c> and <c>untrack --all --commit</c> remove the team file, after which <c>chief@T</c> resolves to
+    /// nothing. For these two the chief is told before the verb acts, of what is about to happen.
+    /// </summary>
+    internal static bool ActRemovesTheTeam(RosterContext c) =>
+        (c.Command == "disband" && c.Opts.IsTrue("close")) || (c.Command == "untrack" && c.Opts.IsTrue("all") && c.Opts.IsTrue("commit"));
+
+    /// <summary>
+    /// Sends the chief of <paramref name="team"/> the note for this command: after it succeeded, or with <paramref name="before"/> as
+    /// what is about to happen. A note that could not be sent is one warning and never stops the verb.
+    /// </summary>
+    internal static void TellChiefOfAct(RosterContext c, string team, bool before = false)
+    {
+        if (c.Services.Mailbox is not { } mailbox)
+        {
+            return;
+        }
+
+        var verb = before ? "about to " + c.Command : c.Command;
+        if (MeshModule.SendDeputyAct(mailbox, team, c.Cwd, c.Dir, verb, team, "ran: " + string.Join(' ', c.Argv), c.Services.Clock.UtcNow) is { } why)
+        {
+            c.Warn($"chief@{team} was not told of this act ({c.Command}): {why}");
+        }
+    }
 
     private static string? DutyDeputyOf(JsonValue team) => MemberPlanning.Text(team.Member("duty")?.Member("deputy"));
 

@@ -116,6 +116,18 @@ internal static class MemberPlanning
     }
 
     /// <summary>
+    /// What is wrong with running member <paramref name="m"/> at <paramref name="effort"/> this time, by the rules a roster row's
+    /// effort is held to: its value for a claude-kind member, and no effort at all for any other kind.
+    /// </summary>
+    internal static IReadOnlyList<string> InvocationEffortErrors(RosterContext c, JsonObject m, string effort)
+    {
+        var launch = c.Services.Launch!;
+        return KindOf(c, m) == launch.Registry.KindDefault
+            ? launch.Rules.ValidateMember(new JsonObject { ["role"] = m.Get("role") ?? JsonValue.Null, ["effort"] = effort }, c.Registry)
+            : launch.Rules.KindFieldErrors(With(m, "effort", effort), c.Registry);
+    }
+
+    /// <summary>
     /// The model <paramref name="m"/> launches on, or null when it has to be asked for: the member's own, else, for a claude-kind
     /// member whose role ships a member default, the role's effective model (the table's unless <c>role set --model</c> re-pointed
     /// it). Every path that fills or asks for a member's model goes through here, so they cannot disagree.

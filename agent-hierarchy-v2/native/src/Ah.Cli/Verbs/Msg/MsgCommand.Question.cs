@@ -99,17 +99,63 @@ internal sealed partial class MsgCommand
         {
             command._teamArg = command.ResolveTeamArg();
             var caller = command.ResolveDecisionCaller();
-            if (caller.Class.Kind is not (CutoverCallerKind.TopOrchestrator or CutoverCallerKind.User))
+            if (caller.Class.Kind is not (CutoverCallerKind.TopOrchestrator or CutoverCallerKind.User or CutoverCallerKind.DeputyChief))
             {
                 return command.Refuse("park_not_orchestrator", "Only a team's Orchestrator parks a question. A member sends its question to its parent.", "park");
             }
 
             var id = AdrVerb.Id(n);
-            return command.Park(command.HierarchyDir, caller, DecisionProof.TeamOf(caller.Class.Detail) ?? string.Empty, id, $"Settle {id}: {title}?", ["Accept", "Reject"], $"{id} stays proposed.", null, HierarchyModule.ChecklistClassOf((string?)null), n);
+            var parked = command.Park(command.HierarchyDir, caller, DecisionProof.TeamOf(caller.Class.Detail) ?? string.Empty, id, $"Settle {id}: {title}?", ["Accept", "Reject"], $"{id} stays proposed.", null, HierarchyModule.ChecklistClassOf((string?)null), n);
+            if (parked == 0)
+            {
+                command.TellChief(caller, "adr ask", id, title);
+            }
+
+            return parked;
         }
         catch (MsgExit exit)
         {
             return exit.Code;
+        }
+    }
+
+    /// <summary>
+    /// deputy-parity §4.4: whether the caller of <c>ah adr settle … --decided-by user</c> is a deputy on duty and, when it is, the id of the
+    /// chief's message since <paramref name="after"/> its settle rests on (null for none). Any other caller, or one that cannot be told: not a deputy.
+    /// </summary>
+    internal static (bool Deputy, string? Entry) DeputyChiefRelay(CliContext context, ServiceGraph graph, string cwd, string after)
+    {
+        var command = new MsgCommand(context, graph, MsgOptions.Parse(["--cwd", cwd]), "adr-settle", new MsgOutput(TextWriter.Null, TextWriter.Null), TextWriter.Null, TextWriter.Null);
+        try
+        {
+            command._teamArg = command.ResolveTeamArg();
+            var caller = command.ResolveDecisionCaller();
+            return caller.Class.Kind == CutoverCallerKind.DeputyChief && DecisionProof.TeamOf(caller.Class.Detail) is { } team
+                ? (true, command.ChiefRelayEntry(team, after))
+                : (false, null);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
+        {
+            // the settle never fails for this: a caller that cannot be told is no deputy
+            return (false, null);
+        }
+    }
+
+    /// <summary>
+    /// deputy-parity §5.2, for a verb outside <c>ah msg</c> (<c>ah adr settle</c>): tells the chief of the act when the caller is its
+    /// deputy on duty. Any other caller, or one that cannot be told apart, sends nothing; the act never fails for it.
+    /// </summary>
+    internal static void TellChiefOfAct(CliContext context, ServiceGraph graph, string cwd, string verb, string target, string what, TextWriter stderr)
+    {
+        var command = new MsgCommand(context, graph, MsgOptions.Parse(["--cwd", cwd]), "deputy-act", new MsgOutput(TextWriter.Null, stderr), TextWriter.Null, stderr);
+        try
+        {
+            command._teamArg = command.ResolveTeamArg();
+            command.TellChief(command.ResolveDecisionCaller(), verb, target, what);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
+        {
+            // a caller that cannot be told apart is no deputy: nothing is owed
         }
     }
 
@@ -127,9 +173,14 @@ internal sealed partial class MsgCommand
             command._teamArg = command.ResolveTeamArg();
             var caller = command.ResolveDecisionCaller();
             var team = DecisionProof.TeamOf(caller.Class.Detail) ?? string.Empty;
-            var code = caller.Class.Kind is CutoverCallerKind.TopOrchestrator or CutoverCallerKind.User
+            var code = caller.Class.Kind is CutoverCallerKind.TopOrchestrator or CutoverCallerKind.User or CutoverCallerKind.DeputyChief
                 ? command.Park(command.HierarchyDir, caller, team, header, text, ["Pass", "Not yet"], assumed, null, "soon", null)
                 : command.Refuse("park_not_orchestrator", "Only a team's Orchestrator parks a question. A member sends its question to its parent.", "park");
+            if (code == 0)
+            {
+                command.TellChief(caller, "work gate --ask", header, text);
+            }
+
             result = (code, code == 0 && JsonText.TryParse(System.Text.Encoding.UTF8.GetBytes(parked.ToString()), out var json) && json.Member("id") is { IsText: true } q ? q.AsString() : null, team);
         }
         catch (MsgExit exit)
@@ -200,7 +251,9 @@ internal sealed partial class MsgCommand
         var id = _opts.Positional[1];
         var caller = ResolveDecisionCaller();
         var byUser = caller.Class.Kind == CutoverCallerKind.User;
-        if (!byUser && caller.Class.Kind is not (CutoverCallerKind.TopOrchestrator or CutoverCallerKind.User))
+        // adr-58: the deputy on duty relays as the chief does, and may also rest on the chief's own message (deputy-parity §4.2)
+        var deputy = caller.Class.Kind == CutoverCallerKind.DeputyChief;
+        if (caller.Class.Kind is not (CutoverCallerKind.TopOrchestrator or CutoverCallerKind.User or CutoverCallerKind.DeputyChief))
         {
             return Refuse("answer_not_user", $"Only the user can answer {id}. Run this in a terminal: ah msg decision answer {id} \"<label>\"", "answer");
         }
@@ -213,6 +266,8 @@ internal sealed partial class MsgCommand
 
         // ah2-377 P5: the one answer core; who may answer and how the answer was typed stay the verb's
         var refusedExit = 0;
+        var writer = QuestionAnswerWriter;
+        string? proof = null;
         JsonObject? Prove(ParkedQuestion question)
         {
             var stamp = new JsonObject { ["writer"] = QuestionAnswerWriter, ["by_user"] = byUser };
@@ -239,22 +294,32 @@ internal sealed partial class MsgCommand
             var askAt = promptId is null && _graph.Io.Files.ReadAskLog(dir.TrimEnd('/') + "/asks.jsonl").TryLines(out var asks)
                 ? HierarchyModule.RelayAskAt(asks, callerSession, question.At)
                 : null;
-            if (promptId is null && askAt is null)
+            // deputy-parity §4.2: the deputy's third proof, tried last, is the chief's own message since the park
+            var chiefEntry = deputy && promptId is null && askAt is null ? ChiefRelayEntry(question.Team, question.At) : null;
+            if (promptId is null && askAt is null && chiefEntry is null)
             {
                 refusedExit = Refuse("answer_no_user_prompt", $"No prompt typed by the user has reached this session since {id} was parked, so it cannot be answered for them. Ask them, or have them run: ah msg decision answer {id} \"<label>\"", "answer");
                 return null;
             }
 
-            stamp["writer"] = QuestionRelayWriter;
-            stamp[promptId is null ? "relayed_ask" : "relayed_prompt"] = promptId ?? askAt!;
+            writer = QuestionRelayWriter;
+            stamp["writer"] = writer;
+            (var field, proof) = promptId is not null ? ("relayed_prompt", $"relayed from a typed prompt ({promptId})")
+                : askAt is not null ? ("relayed_ask", $"relayed from a dialog answer ({askAt})")
+                : ("relayed_chief", $"relayed by the chief (entry {chiefEntry})");
+            stamp[field] = promptId ?? askAt ?? chiefEntry!;
             return stamp;
         }
+
+        // deputy-parity §4.4: an option answer here to a question ah adr ask parked settles that ADR as the user's, as the daemon's answer route does
+        string? Answered(ParkedQuestion question, IReadOnlyList<string> chosen, bool freeText) =>
+            AdrVerb.SettleFromOption(_graph, _cwd, question, chosen, freeText, id, writer, proof);
 
         var now = _graph.Io.Clock.UtcNow;
         string? Notify(string to, string eventName, string text) =>
             _graph.Mailbox.Send(MeshModule.EventRequest(to, "user", _cwd, dir, eventName, text), now).Failure is { } failure ? $"{failure.Code}: {failure.Message}" : null;
 
-        var res = Hier.Decisions.AnswerQuestion(_graph.Io.Files, Hier.StateCalls, Hier.Progress, ChecklistPool, dir, _teamArg, id, Prove, Given, _opts.Text("note"), now, Notify, t => _graph.Roster.ReadTeamRecord(dir, t), null, out var notes);
+        var res = Hier.Decisions.AnswerQuestion(_graph.Io.Files, Hier.StateCalls, Hier.Progress, ChecklistPool, dir, _teamArg, id, Prove, Given, _opts.Text("note"), now, Notify, t => _graph.Roster.ReadTeamRecord(dir, t), Answered, out var notes);
         if (res is null)
         {
             return refusedExit;
@@ -284,6 +349,12 @@ internal sealed partial class MsgCommand
         {
             result["relayed_ask"] = relayedAsk;
         }
+        else if (res.Get("relayed_chief") is { } relayedChief)
+        {
+            result["relayed_chief"] = relayedChief;
+        }
+
+        TellChief(caller, "decision answer", id, proof is null ? chosen : $"{chosen}, {proof}");
 
         _out.Json(result);
         return 0;

@@ -51,7 +51,7 @@ herdr pane id, so a tmux peer surfaces with `command: null`.
    `release.warnings` names what it leaves behind: an open request, uncommitted
    work, or commits not on the run's branch or the release, by branch and sha.
    Closing a pane does not touch the work tree. Tell the user what the warnings
-   name; they do not stop the close. `--ignore-release <name>` closes a held member anyway, with a warning: use it only when the user asks.
+   name; they do not stop the close. `--ignore-release <name>` closes a held member anyway, with a warning. A held close prints what it found (what the member is doing, its last sign of life, open request, uncommitted work, unshipped commits, processes it started) and the exact command to close anyway in `next`. Read it, then run that command in a second call. Any lead may run it (the user, the Orchestrator, a sub-orchestrator on its own lane, the deputy on duty). The close loses the turn in progress, the member's tmp and the processes it started; the work tree and branch are kept (`kept`).
 2. Prompt the user once: "this will close N live sessions — proceed?",
    naming the members. Stop here if they decline. This conversational
    confirmation is still required; step 3's harness prompt does not replace it.
@@ -89,7 +89,7 @@ Never skip the plan call or its confirmation step — folding plan → confirm �
 close into fewer calls is exactly what would close sessions before a declined
 prompt could be honored. The plan forms (`dismiss --plan`, bare `disband`) never
 close anything. Bare `dismiss <name>` is not a plan: it closes a clean member at
-once and refuses one that is not clean; `--close` closes whatever the state. Every
+once; for a lead of the team a member that is not clean is closed too, with a note naming what was unsaved, and any other caller is refused. `--close` closes whatever the state. Every
 close goes through the same permission gate.
 
 **Want the bookkeeping cleared without closing anything?** That is

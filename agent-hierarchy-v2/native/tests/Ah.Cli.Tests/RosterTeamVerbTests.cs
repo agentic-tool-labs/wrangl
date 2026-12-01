@@ -1435,7 +1435,7 @@ public sealed partial class RosterTeamVerbTests : IDisposable
 
         Assert.Equal(2, unknownCode);
         Assert.Equal(
-            "ah roster: spawn-one: unrecognized flag --bogus (use --cwd, --dry-run, --allow-global, --team, --orchestrator-pid, --member, --model, --names-in-use, --here, --tab, --split, --headless, or --prompt)\n" + TeamCommandsTail,
+            "ah roster: spawn-one: unrecognized flag --bogus (use --cwd, --dry-run, --allow-global, --team, --orchestrator-pid, --member, --model, --effort, --names-in-use, --here, --tab, --split, --headless, or --prompt)\n" + TeamCommandsTail,
             unknownErr);
     }
 

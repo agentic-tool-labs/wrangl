@@ -20,10 +20,12 @@ public sealed class DeputyDirectiveTests
     {
         var text = DirectiveText.DeputyLines(OrchestratorLines);
 
-        foreach (var verb in new[] { "quit", "stop", "disband", "untrack", "adopt", "duty", "lane-caps", "resume", "create" })
-        {
-            Assert.Contains(verb, DirectiveText.DeputyDutyLine, StringComparison.Ordinal);
-        }
+        // adr-58: the lifecycle verbs are the deputy's; only the three that would write it in as the recorded owner are refused
+        Assert.Contains("the team's lifecycle verbs (quit, pause, stop, disband, untrack, duty, lane-caps) are yours", DirectiveText.DeputyDutyLine, StringComparison.Ordinal);
+        Assert.Contains("Refused to you: create, adopt and resume", DirectiveText.DeputyDutyLine, StringComparison.Ordinal);
+        Assert.DoesNotContain("You never ask the user", DirectiveText.DeputyDutyLine, StringComparison.Ordinal);
+        Assert.DoesNotContain("only as the user's surrogate", DirectiveText.DeputyDutyLine, StringComparison.Ordinal);
+        Assert.Contains("`DEPUTY-ACT` note", DirectiveText.DeputyDutyLine, StringComparison.Ordinal);
 
         Assert.Contains(DirectiveText.DeputyDutyLine, text, StringComparison.Ordinal);
         Assert.Contains("orders to the team come through you", text, StringComparison.Ordinal);

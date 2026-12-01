@@ -94,16 +94,18 @@ public sealed class LessonsTests : IDisposable
         Assert.Contains("only the user or the top-level Orchestrator", refused.Err, StringComparison.Ordinal);
         Assert.Equal("team", Stored(1).Scope);
 
-        foreach (var kind in new[] { CutoverCallerKind.SubOrchestrator, CutoverCallerKind.DeputyChief })
-        {
-            _caller = new CutoverCaller(kind, "x@tm");
-            Assert.Equal(2, Lessons(true, "promote", "L1", "--to", "repo").Code);
-        }
+        _caller = new CutoverCaller(CutoverCallerKind.SubOrchestrator, "x@tm");
+        Assert.Equal(2, Lessons(true, "promote", "L1", "--to", "repo").Code);
 
         _caller = Orchestrator;
         var promoted = Lessons(true, "promote", "L1", "--to", "repo");
         Assert.True(promoted.Code == 0, promoted.Err);
         Assert.Equal("repo", Stored(1).Scope);
+
+        // adr-58: the deputy on duty retires as the chief does
+        _caller = new CutoverCaller(CutoverCallerKind.DeputyChief, "orchestrator@tm");
+        var retired = Lessons(true, "retire", "L1", "--why", "superseded");
+        Assert.True(retired.Code == 0, retired.Err);
     }
 
     [Fact]

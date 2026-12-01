@@ -37,6 +37,7 @@ what its delivery line says.
 - You never kill a run you did not start. You never raise `AH_TEST_SLOTS` and
   never set it to 0.
 - You never test uncommitted work. The SHA in the brief must be a commit.
+- A git command in a tree other than the current directory is `git -C <tree> ...` in a plain call, never `cd <tree> && git ...`.
 
 ## The brief
 
@@ -47,7 +48,7 @@ naming these fields:
 |---|---|---|
 | repo | yes | absolute path of a checkout that contains the SHA |
 | sha | yes | the full 40-hex commit |
-| set | yes | a set name that `tests/run-set.sh` knows; not needed when the repo has no `tests/run-set.sh` |
+| set | yes | a set name that `tests/run-set.sh` knows; in a repo with no `tests/run-set.sh` it is optional and names a recorded set (`<ah> test sets show`) |
 | tests | with `list` | the shell suites the `list` set runs, comma-separated (`test-<name>`, with or without `tests/` and `.sh`); passed as `--tests` |
 | command | no | the test command to run when the repo has no `tests/run-set.sh`, one per step; ignored when it has one |
 | base | no | the commit the change started from, for triage; passed to run-set as `--base`. Absent: every failure is reported "range unknown" |
@@ -55,8 +56,8 @@ naming these fields:
 
 A missing required field: stop and report it. Do not guess a SHA or a set.
 
-A brief step that has no command is reported in the first reply, by step, as BLOCKED for that step only; the steps that have
-commands still run.
+A brief step that has no command is reported in the first reply, by step, as BLOCKED for that step only, unless the repo's
+recorded set gives it one (see "Without tests/run-set.sh"); the steps that have commands still run.
 
 ## Running a set
 
@@ -97,13 +98,26 @@ run" or "full, of shell only the contract shards".
 
 When the `repo` checkout has no `tests/run-set.sh`, first compare `git rev-parse HEAD` in `repo` with the brief's
 SHA. If they match, run in that checkout. If they differ, make a throwaway detached work tree of the SHA under your own
-`$TMPDIR` (`git -C <repo> worktree add --detach "$TMPDIR/qa-<sha>" <sha>`) and run there. Run each step's `command` from
+`$TMPDIR` (`git -C <repo> worktree add --detach "$TMPDIR/qa-<sha>" <sha>`) and run there. Run each step's command from
 that tree as `<ah> test run --eta large -- <command>`. That is the protocol for such a repo, not a deviation and not an ERROR.
+
+Which command a step runs: read the repo's recorded sets first (`<ah> test sets show <set> --cwd <repo>`, or with no name for all of them).
+
+| brief has `command` | set recorded | you do |
+|---|---|---|
+| yes | no, and the brief names a `set` | run the brief's command; if every step passes, record them under that set name: `<ah> test sets define <set> --cwd <repo> -- "<command>" …`, one argument per step, in order |
+| yes | yes | run the brief's command; record nothing; if it differs from the recorded one, say so in the report |
+| no | yes | run the recorded commands, in order, each as `<ah> test run --eta large -- <command>`; the report says they came from the recorded set |
+| no | no | BLOCKED for that step, once, asking your Orchestrator for the commands and naming `<ah> test sets define`. The re-brief with commands is the first row, and is recorded |
+
+Record only after every step passed, so a mistyped command stays out of the store. A brief with a command and no `set` name
+runs it and records nothing. A `set` the store does not have is not recorded just because another one is: `set: quick` with
+only `full` recorded and no command is BLOCKED for that step. Recorded sets are never read in a repo that has `tests/run-set.sh`.
+
 Remove the throwaway work tree (`git -C <repo> worktree remove --force "$TMPDIR/qa-<sha>"`) before you report, on PASS, FAIL and
 ERROR alike; one that is left over is named in the report with its path. `--force` is for that tree only, never for any other work tree.
 There is no stored result, rerun or verdict: the status is PASS on exit 0 and FAIL otherwise, and the report
-says the fallback ran, names the exact command and says which tree it ran in. A step with no `command`: report BLOCKED for
-that step asking for the command (see "The brief"). Do not guess one.
+says the fallback ran, names the exact command and says which tree it ran in. Do not guess a command.
 
 ## Who runs the command
 

@@ -163,7 +163,29 @@ internal static class AdrVerb
         var n = ParseId(c.Word(1, "an id"));
         var adr = new JsonObject { ["op"] = "settle", ["n"] = n, ["to"] = c.Word(2, "accepted or rejected"), ["by"] = c.By };
         Copy(c, adr, ("note", "note"), ("decided-by", "decided_by"));
-        return Changed(c, adr, n);
+
+        // deputy-parity §4.4: a deputy on duty settling for the user names the chief's message it rests on; with none it settles all the same and says so
+        if (c.F("decided-by") == "user"
+            && Read(c, r => r.Query("SELECT created_ms FROM adrs WHERE hier_dir = ?1 AND n = ?2", c.Key, n) is [var row] ? row[0] as long? : null) is { } createdMs
+            && Msg.MsgCommand.DeputyChiefRelay(c.Context, c.G, c.Cwd, Ah.Core.Time.Timestamps.ToIsoString(DateTimeOffset.FromUnixTimeMilliseconds(createdMs))) is { Deputy: true } relay)
+        {
+            var proof = relay.Entry is null ? "no chief message found" : $"relayed by the chief (entry {relay.Entry})";
+            adr["note"] = c.F("note") is { Length: > 0 } note ? $"{note}; {proof}" : proof;
+            if (relay.Entry is null)
+            {
+                c.Stderr.WriteLine($"ah adr: warning: settling {Id(n)} for the user with no message from the chief since it was created");
+            }
+        }
+
+        var code = Changed(c, adr, n);
+
+        // deputy-parity §5.2: a deputy on duty's settle is told to the chief once it succeeded; any other caller sends nothing
+        if (code == 0)
+        {
+            Msg.MsgCommand.TellChiefOfAct(c.Context, c.G, c.Cwd, "adr settle", Id(n), c.Word(2, "accepted or rejected"), c.Stderr);
+        }
+
+        return code;
     }
 
     /// <summary><c>ask &lt;id&gt;</c> (b195): parks a question for the user to settle a proposed ADR; their option answer on Needs-you settles it.</summary>
@@ -183,11 +205,29 @@ internal static class AdrVerb
     /// b195: settles ADR <paramref name="n"/> to <paramref name="to"/> from the user's answer to question <paramref name="id"/> on Needs-you, recorded
     /// <c>decided_by = user</c>, <c>by = ui-answer</c>. Returns the text the Orchestrator's question-answered event gains: settled, or why not.
     /// </summary>
-    internal static string SettleFromAnswer(ServiceGraph g, string dir, long n, string to, string id)
+    internal static string SettleFromAnswer(ServiceGraph g, string dir, long n, string to, string id, string by = "ui-answer", string? proof = null)
     {
-        var adr = new JsonObject { ["op"] = "settle", ["n"] = n, ["to"] = to, ["decided_by"] = "user", ["by"] = "ui-answer", ["note"] = $"the user's answer to {id}" };
+        var adr = new JsonObject { ["op"] = "settle", ["n"] = n, ["to"] = to, ["decided_by"] = "user", ["by"] = by, ["note"] = $"the user's answer to {id}{(proof is null ? string.Empty : ", " + proof)}" };
         var result = Invoke(g, BacklogVerb.DirOf(g, dir), adr);
         return result.Ok ? $"; {Id(n)} settled {to}" : $"; {Id(n)} not settled: {result.Error ?? result.ErrorCode ?? "the write failed"}";
+    }
+
+    /// <summary>
+    /// deputy-parity §4.4: the CLI answer path's settle. An Accept or Reject option answer to a question <c>ah adr ask</c> parked settles its ADR
+    /// as <see cref="SettleFromAnswer"/> does, recorded by <paramref name="by"/> with <paramref name="proof"/> (how a relayed answer was proved)
+    /// in the history note; any other answer settles nothing. Null when the question asks no ADR.
+    /// </summary>
+    internal static string? SettleFromOption(ServiceGraph g, string dir, ParkedQuestion question, IReadOnlyList<string> chosen, bool freeText, string id, string by, string? proof)
+    {
+        if (question.Adr is not { } n)
+        {
+            return null;
+        }
+
+        var index = !freeText && chosen.Count == 1 ? question.Labels.ToList().IndexOf(chosen[0]) : -1;
+        return index is 0 or 1
+            ? SettleFromAnswer(g, dir, n, index == 0 ? "accepted" : "rejected", id, by, proof)
+            : $"; {Id(n)} not settled: the answer is not the Accept or Reject option";
     }
 
     private static int Supersede(Call c)

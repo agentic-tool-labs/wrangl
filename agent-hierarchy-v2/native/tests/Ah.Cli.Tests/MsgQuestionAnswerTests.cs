@@ -595,6 +595,43 @@ public sealed class MsgQuestionAnswerTests : IDisposable
         Assert.Contains("answer_not_user", refused.Out + refused.Err, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// deputy-parity §4.2: a deputy on duty with no prompt and no dialog answer of its own relays on the chief's message since the park,
+    /// recorded as <c>relayed_chief</c>. Negative: a chief message older than the park proves nothing (<c>answer_no_user_prompt</c>).
+    /// </summary>
+    [Theory]
+    [InlineData("2026-10-26T01:10:00.000Z", true)]
+    [InlineData("2026-10-26T01:08:00.000Z", false)]
+    public void ADeputyOnDutyRelaysOnTheChiefsMessageSinceTheParkAndNotOnAnOlderOne(string created, bool proves)
+    {
+        var self = System.Environment.ProcessId;
+        _graph.Hierarchy.StateCalls.UpdateTeam(_hierarchy, "tm", _ => Ah.Hierarchy.StateCalls.TeamFileOutcome.Write(JsonText.Parse(
+            "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":999998,\"pid_start\":\"x\",\"session_id\":\"o\"},\"duty\":{\"deputy\":\"tm-dep\",\"since\":\"2026-10-26T00:00:00.000Z\"},"
+            + "\"members\":[{\"role\":\"deputy-chief\",\"name\":\"tm-dep\",\"session_id\":\"d\",\"pid\":" + self.ToString(CultureInfo.InvariantCulture) + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\"}]}").AsObject()));
+        var box = _graph.Mailbox.BoxDirFor(_teamFile, "orchestrator");
+        Assert.True(_graph.Mailbox.WriteRegistration(new Ah.Mesh.RegistrationWrite(
+            "d", [new Ah.Mesh.BoxRef("orchestrator@tm", box), new Ah.Mesh.BoxRef("tm-dep@tm", _graph.Mailbox.BoxDirFor(_teamFile, "tm-dep"))], _teamFile, "claude", self,
+            PidStart: FakeRunner.SelfStart, Bound: true)));
+        Assert.True(_graph.Mailbox.AppendEntry(box, new JsonObject { ["v"] = 1, ["id"] = "c-1", ["kind"] = "note", ["from"] = "chief@tm", ["to"] = "orchestrator@tm", ["created"] = created, ["text"] = "the user says: members ask", ["route"] = "fallback" }).Ok);
+        Park("q1", header: "Plan");
+        (_caller, _detail) = (CutoverCallerKind.DeputyChief, "orchestrator@tm");
+
+        var (exit, stdout, stderr) = Run("decision", "answer", "q1", Label);
+
+        if (proves)
+        {
+            Assert.True(exit == 0, stdout + stderr);
+            Assert.Equal("c-1", JsonText.Parse(stdout).Member("relayed_chief")!.Value.AsString());
+            Assert.Contains("\"writer\":\"decision-answer-relayed\"", Log(StorePath), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Equal(2, exit);
+            Assert.Contains("answer_no_user_prompt", stdout + stderr, StringComparison.Ordinal);
+            Assert.True(Assert.Single(ParkedQuestions.Fold(Log(StorePath))).Open);
+        }
+    }
+
     /// <summary>The team record as the store holds it, naming <paramref name="pid"/> as its Orchestrator, with a deputy on duty.</summary>
     private void RecordWithDeputyOnDuty(string pid, string pidStart) =>
         _graph.Hierarchy.StateCalls.UpdateTeam(_hierarchy, "tm", _ => Ah.Hierarchy.StateCalls.TeamFileOutcome.Write(JsonText.Parse(

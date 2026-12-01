@@ -439,6 +439,42 @@ internal sealed class MailCallers(
             .Select(d => mailbox.RealPath(d) is { Length: > 0 } real ? real : d)
             .Distinct(StringComparer.Ordinal);
 
+    /// <summary>
+    /// adr-58 (C1): <c>orchestrator@team</c> as the decider box of the team's live deputy on duty. A registration on this process line,
+    /// whose process is not the recorded Orchestrator (<paramref name="recordedPid"/>, the chief's own path), decides for the team when
+    /// the roster's owner predicate proves that process owns it, by its pid and recorded start. An off-duty deputy, a member, and a
+    /// registration that only lists the address own nothing and get no box.
+    /// </summary>
+    private DeciderBox? DeputyDeciderBox(string dir, string team, JsonValue record, double recordedPid, string? sessionId, HashSet<int> line, IReadOnlyList<JsonObject> registrations)
+    {
+        if (!record.IsMap)
+        {
+            return null;
+        }
+
+        // a registration that claims the recorded Orchestrator's own session is a claim to be the chief: the path below judges it, by
+        // the record's pid and start, and the owner predicate's session proof must not stand in for that here
+        var chiefSession = record.Member("orchestrator")?.Member("session_id") is { IsText: true } recorded ? recorded.AsString() : null;
+        foreach (var registration in registrations)
+        {
+            if (registration.Get("pid") is not { IsNumber: true } number || number.AsNumber() == recordedPid
+                || (chiefSession is not null && registration.Get("session_id") is { IsText: true } own && own.AsString() == chiefSession)
+                || !line.Any(pid => pid == number.AsNumber()) || !SameProcess(registration, (long)number.AsNumber())
+                || !roster.IsTeamOwnedBy(record, new TeamInvoker((int)number.AsNumber(), null, registration.Get("pid_start") is { IsText: true } start ? start.AsString() : null)))
+            {
+                continue;
+            }
+
+            var held = registration.Get("session_id") is { IsTruthy: true } session ? JsConvert.ToJsString(session) : null;
+            if (string.IsNullOrEmpty(sessionId) || held is null || held == sessionId)
+            {
+                return new DeciderBox(HierarchyModule.OrchestratorAddress(team), team, held) { Dir = dir };
+            }
+        }
+
+        return null;
+    }
+
     // With byHeldBox the holding registration is matched by the box directory this team file maps to, and a bound registration with
     // no recorded start time is accepted when the team file's orchestrator has the same pid and session and its own recorded start
     // time, if any, is the live one.
@@ -453,6 +489,12 @@ internal sealed class MailCallers(
             var orchestrator = record is { IsMap: true } v && v.AsObject().Get("orchestrator") is { IsMap: true } o ? o.AsObject() : null;
             var pidValue = orchestrator?.Get("pid");
             var pid = pidValue is { IsNumber: true } n ? n.AsNumber() : JsConvert.ToNumber(pidValue);
+            if (DeputyDeciderBox(dir, team, record, pid, sessionId, line, registrations) is { } deputyBox)
+            {
+                found.Add(deputyBox);
+                continue;
+            }
+
             if (!(double.IsFinite(pid) && pid == Math.Floor(pid) && pid > 1 && pid <= int.MaxValue)
                 || !hierarchy.Core.PidAlive(JsonValue.FromNumber(pid))
                 || !line.Contains((int)pid))

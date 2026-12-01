@@ -122,9 +122,10 @@ validation and reads/writes only, so validation lives in one place.
     The daemon's relaunch of a member that runs without ah's launch. hold/release/now/show: the team's Orchestrator or the user.
     enable: the user only. disable: the user or the team's Orchestrator. status: any caller. Recovery is off until enabled, and while it is off nothing is stopped or relaunched.
     The switch is an opt-in guard against accidents, not a security boundary.
-  ah roster spawn-one <role> [--member <name>] [--model M] [--team <T>] [--cwd <path>] [--dry-run]
+  ah roster spawn-one <role> [--member <name>] [--model M] [--effort E] [--team <T>] [--cwd <path>] [--dry-run]
                       [--allow-global] [--orchestrator-pid <pid>] [--names-in-use <name>] [--stream <s>]
                       (--model: required when the member has no model stored; this launch only)
+                      (--effort: low, medium, high, xhigh or max; this launch only)
                       (--team names the team to join; an unknown name creates that scope —
                        no separate create step, and nothing to ask about.)
   ah roster spawn-ad-hoc <role> [--model M] [--effort E] [--route peer|pane] [--kind K]

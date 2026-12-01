@@ -20,6 +20,35 @@ public static partial class MeshModule
         ["text"] = text,
     };
 
+    /// <summary>What a note telling the chief of its deputy's chief-level act starts with (deputy-parity §5.2); the duty tally counts the notes that start with it.</summary>
+    public const string DeputyActPrefix = "DEPUTY-ACT: ";
+
+    /// <summary>
+    /// deputy-parity §5.2: tells the chief of one chief-level act its deputy on duty made, with a note from <c>orchestrator@team</c> to
+    /// <c>chief@team</c>: <c>DEPUTY-ACT: &lt;verb&gt; &lt;target&gt;: &lt;what was recorded&gt;</c>. Null when it was sent, else why it was
+    /// not: the caller prints that as one warning, and the act itself never depends on it.
+    /// </summary>
+    public static string? SendDeputyAct(IMailbox mailbox, string team, string cwd, string hierarchyDir, string verb, string target, string what, DateTimeOffset? now = null)
+    {
+        ArgumentNullException.ThrowIfNull(mailbox);
+        try
+        {
+            var line = $"{DeputyActPrefix}{verb}{(string.IsNullOrEmpty(target) ? string.Empty : " " + target)}: {what}".ReplaceLineEndings(" ");
+            var sent = mailbox.Send(
+                new JsonObject
+                {
+                    ["to"] = HierarchyModule.ChiefAddress(team), ["from"] = HierarchyModule.OrchestratorAddress(team), ["cwd"] = cwd, ["hierarchy_dir"] = hierarchyDir,
+                    ["kind"] = "note", ["text"] = line,
+                },
+                now);
+            return sent.Failure is { } failure ? $"{failure.Code}: {failure.Message}" : null;
+        }
+        catch (Exception e) when (e is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return e.Message;
+        }
+    }
+
     /// <summary>
     /// Whether the <c>question-answered</c> event <paramref name="eventId"/> in team <paramref name="team"/>'s Orchestrator box was seen:
     /// <c>{seen, seen_at?, state}</c>, or null when that box holds no such event. Seen is a delivery into the Orchestrator's context or an

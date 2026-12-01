@@ -47,7 +47,7 @@ internal static class CodexTrustVerb
         }
 
         var proved = c.Proved();
-        if (proved.Marked || proved.Nearest.Kind == NearestKind.Member)
+        if ((proved.Marked || proved.Nearest.Kind == NearestKind.Member) && !SubOrchestratorCarve.IsDeputyOnDuty(c))
         {
             const string Message = "codex-trust: a member session may not change Codex's trust; ask the Orchestrator or run it from your own terminal — nothing was changed";
             throw c.Refuse(new JsonObject { ["refused"] = "not-from-member", ["message"] = Message }, Message);

@@ -17,7 +17,7 @@ internal static partial class ReleaseGate
     internal const string IgnoreFlag = "ignore-release";
 
     /// <summary>One member's status. <paramref name="Closable"/> is false for a member working now or an unreadable store; <paramref name="Warn"/> marks a close with something to check.</summary>
-    internal sealed record Verdict(string Member, string Status, string Detail, bool Closable, bool Live = true, bool Warn = false)
+    internal sealed record Verdict(string Member, string Status, string Detail, bool Closable, bool Live = true, bool Warn = false, string? Tree = null)
     {
         internal string Text => Detail.Length == 0 ? Status : $"{Status} ({Detail})";
 
@@ -65,22 +65,45 @@ internal static partial class ReleaseGate
 
             return block;
         }
+
+        /// <summary>adr-57: what a close never removes, per member the check let close that has a work tree: the tree, its branch and its HEAD.</summary>
+        internal JsonArray KeptJson(RosterContext c)
+        {
+            var kept = new JsonArray();
+            foreach (var v in Verdicts.Where(static v => v.Closable && v.Tree is not null))
+            {
+                kept.Add(new JsonObject
+                {
+                    ["member"] = v.Member,
+                    ["tree"] = v.Tree!,
+                    ["branch"] = CheckpointVerb.BranchOf(c, v.Tree!) ?? "unknown",
+                    ["head"] = TreeState(c, v.Tree!).Head ?? "unknown",
+                });
+            }
+
+            return kept;
+        }
     }
 
-    /// <summary>Adds the release block and the held members to a verb's output, when the check ran.</summary>
-    internal static void Annotate(JsonObject output, Outcome outcome)
+    /// <summary>Adds the release block and the held members to a verb's output, when the check ran; with <paramref name="closing"/>, a close's output also says what is kept.</summary>
+    internal static void Annotate(JsonObject output, Outcome outcome, RosterContext? closing = null)
     {
         if (outcome.Verdicts.Count > 0)
         {
             output["release"] = outcome.ReleaseJson();
             output["held"] = outcome.HeldJson();
         }
+
+        if (closing is not null && outcome.KeptJson(closing) is { Count: > 0 } kept)
+        {
+            output["kept"] = kept;
+        }
     }
 
     /// <summary>Prints <paramref name="output"/> with the release block and returns the verb's exit code: 3 when any member was held.</summary>
     internal static int Finish(RosterContext c, JsonObject output, Outcome outcome)
     {
-        Annotate(output, outcome);
+        Annotate(output, outcome, c);
         c.Out(output);
         return outcome.Held.Count > 0 ? 3 : 0;
     }
@@ -88,10 +111,14 @@ internal static partial class ReleaseGate
     /// <summary>The output of a close in which the release check held every member that would have closed: nothing was closed or written.</summary>
     internal static int NothingMayClose(RosterContext c, Outcome outcome, JsonObject sources, List<string> warnings)
     {
+        // adr-57: the report, then the exact command that closes anyway, which any lead may run
+        var next = TeardownSupport.CloseCommand(c, c.Command, c.Opts.Positionals.FirstOrDefault(), c.Opts.Text("plan-token") ?? "none")
+            + string.Concat(outcome.Held.Select(static v => $" --{IgnoreFlag} {TeardownSupport.ShellWord(v.Member)}"));
         var output = new JsonObject
         {
             ["closed"] = false,
-            ["reason"] = $"every member to close is held (see held); wait, or close one anyway with --{IgnoreFlag} <name>",
+            ["reason"] = $"every member to close is held (see held); a close loses the turn in progress, the member's private tmp and the processes it started; wait, or close one anyway with --{IgnoreFlag} <name> (see next)",
+            ["next"] = next,
             ["expected"] = 0,
             ["warnings"] = TeardownSupport.Strings(warnings),
             ["sources"] = sources,
@@ -189,13 +216,13 @@ internal static partial class ReleaseGate
     private static Verdict Judge(RosterContext c, string dir, JsonValue member, string name, bool inTeam, Dictionary<string, (IReadOnlyList<string> Pools, List<JsonObject> Exchanges)> pools, JsonArray roster)
     {
         var state = c.Services.Launch!.Teardown.MemberLiveness(dir, member, c.TeamFile);
-        return JudgeWith(c, dir, member, name, inTeam, pools, roster, state) with { Live = state.Get("live") is { IsTruthy: true } };
+        var tree = WorkTree(c, member, name, inTeam, roster);
+        return JudgeWith(c, dir, member, name, tree, pools, roster, state) with { Live = state.Get("live") is { IsTruthy: true }, Tree = tree };
     }
 
-    private static Verdict JudgeWith(RosterContext c, string dir, JsonValue member, string name, bool inTeam, Dictionary<string, (IReadOnlyList<string> Pools, List<JsonObject> Exchanges)> pools, JsonArray roster, JsonObject state)
+    private static Verdict JudgeWith(RosterContext c, string dir, JsonValue member, string name, string? tree, Dictionary<string, (IReadOnlyList<string> Pools, List<JsonObject> Exchanges)> pools, JsonArray roster, JsonObject state)
     {
         var unknown = state.Get("live") is not { IsTruthy: true } && state.Get("indeterminate") is { IsTruthy: true };
-        var tree = WorkTree(c, member, name, inTeam, roster);
         if (!unknown && state.Get("live") is not { IsTruthy: true })
         {
             return NotRunning(c, name, tree, member);
@@ -207,13 +234,13 @@ internal static partial class ReleaseGate
         var open = activity is "working" or "blocked" ? null : OpenRequestTo(c, ExchangesFor(c, dir, tree, pools), name);
         if (activity is "working" or "blocked" || (activity is not null && open is not null))
         {
-            return Hold(name, "busy", "busy now");
+            return Hold(name, "busy", HeldFindings(c, dir, member, name, tree, pools, roster, state, activity!, open));
         }
 
         var notes = new List<(string Status, string Detail)>();
         if (unknown)
         {
-            notes.Add(("liveness-unknown", $"its liveness cannot be decided ({MemberPlanning.JsConvertText(state.Get("why"))})"));
+            notes.Add(("liveness-unknown", UnknownText(state)));
         }
 
         if (activity is not null)
@@ -250,6 +277,85 @@ internal static partial class ReleaseGate
         }
 
         return notes.Count == 0 ? new Verdict(name, "ready", "idle-clean", true) : Noted(name, notes);
+    }
+
+    private static string UnknownText(JsonObject state) => $"its liveness cannot be decided ({MemberPlanning.JsConvertText(state.Get("why"))})";
+
+    /// <summary>
+    /// adr-57: what the lead reads before it closes a held member: what the member is doing and how long since its last sign of life,
+    /// then an open request, undecided liveness, uncommitted work, commits no safe ref reaches, and how many processes it started.
+    /// </summary>
+    private static string HeldFindings(
+        RosterContext c, string dir, JsonValue member, string name, string? tree, Dictionary<string, (IReadOnlyList<string> Pools, List<JsonObject> Exchanges)> pools,
+        JsonArray roster, JsonObject state, string activity, string? open)
+    {
+        var parts = new List<string> { $"{(activity == "waiting" ? "waiting on background work" : activity + " now")}, last sign of life {LifeAge(c, dir, member, name, roster, state)}" };
+        try
+        {
+            open ??= OpenRequestTo(c, ExchangesFor(c, dir, tree, pools), name);
+        }
+        catch (Exception e) when (e is StoreUnavailableException or IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            parts.Add("its open requests cannot be read");
+        }
+
+        if (open is not null)
+        {
+            parts.Add($"request {open} has no response yet");
+        }
+
+        if (state.Get("live") is not { IsTruthy: true })
+        {
+            parts.Add(UnknownText(state));
+        }
+
+        if (tree is not null)
+        {
+            var status = Git(c, tree, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none");
+            if (!status.Ok && !status.Truncated)
+            {
+                parts.Add($"git could not read the work tree {tree}: " + status.Detail);
+            }
+            else
+            {
+                if (MembersDirt(c, tree, member, status))
+                {
+                    parts.Add($"uncommitted work in {tree}");
+                }
+
+                // adr-56: in a lane's child team the safe refs decide; elsewhere the run's branch and the release, as for a member that closes
+                var offLane = CleanClose.OffLaneBranch(c, c.Services.Roster.ReadTeamRecord(c.Dir, c.TeamFile), tree, out var lane);
+                if ((lane ? offLane : AheadNote(c, tree)?.Detail) is { } commits)
+                {
+                    parts.Add(commits);
+                }
+            }
+        }
+
+        MemberTmp.SnapshotDescendants(c, [member]);
+        parts.Add(c.HarnessDescendants.TryGetValue(name, out var below) && below is not null
+            ? $"{below.Count} process(es) it started still running"
+            : "the processes it started cannot be read");
+        return string.Join("; ", parts);
+    }
+
+    /// <summary>How long since the member's last sign of life: the newer of its liveness reading and its activity record; "unknown" when neither reads.</summary>
+    private static string LifeAge(RosterContext c, string dir, JsonValue member, string name, JsonArray roster, JsonObject state)
+    {
+        var seen = state.Get("last_life_at") is { IsText: true } at
+            && DateTimeOffset.TryParse(at.AsString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var life)
+                ? life
+                : (DateTimeOffset?)null;
+        var session = c.Services.Config.IsPaneMember(member) ? null : SessionIdOf(c, member, name, () => roster, c.TeamFile);
+        var recorded = c.Services.Hierarchy.Roster.ActivityLifeOf(dir, session, name);
+        if ((seen is { } s && (recorded is not { } r || s >= r) ? seen : recorded) is not { } last)
+        {
+            return "unknown";
+        }
+
+        var age = c.Services.Clock.UtcNow - last;
+        var seconds = (long)Math.Max(0, age.TotalSeconds);
+        return seconds < 60 ? $"{seconds}s ago" : seconds < 7200 ? $"{seconds / 60}m ago" : $"{seconds / 3600}h ago";
     }
 
     /// <summary>A member that closes with a warning: the first note's status, and every note's detail.</summary>
@@ -494,14 +600,18 @@ internal static partial class ReleaseGate
         }
         else
         {
-            var session = member.Member("session_id") is { IsText: true, IsTruthy: true } direct
-                ? direct.AsString()
-                : c.Services.Hierarchy.Roster.AttributedLiveness(roster(), name, team).Get("rec") is { IsMap: true } rec && rec.Member("session_id") is { IsText: true } sid ? sid.AsString() : null;
+            var session = SessionIdOf(c, member, name, roster, team);
             file = session is null ? null : session + ".json";
         }
 
         return file is null ? JsonValue.Null : c.Services.Hierarchy.Status.ReadActivity(dir, file);
     }
+
+    /// <summary>The member's session id: the row's own, else its attributed one; null when neither reads.</summary>
+    private static string? SessionIdOf(RosterContext c, JsonValue member, string name, Func<JsonArray> roster, string? team) =>
+        member.Member("session_id") is { IsText: true, IsTruthy: true } direct
+            ? direct.AsString()
+            : c.Services.Hierarchy.Roster.AttributedLiveness(roster(), name, team).Get("rec") is { IsMap: true } rec && rec.Member("session_id") is { IsText: true } sid ? sid.AsString() : null;
 
     // ---------------------------------------------------------------- the work tree
 

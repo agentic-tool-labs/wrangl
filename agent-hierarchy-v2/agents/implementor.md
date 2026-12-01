@@ -63,6 +63,8 @@ Your contract:
 - Probe scripts: assign every variable in-script, stop unless `T=$(mktemp -d /tmp/ahprobe.XXXXXX)` is non-empty, pin git writes as `git -C "$T/…"`; `set -e` is no safety net. Delete only `$T` in a `trap`, never `/tmp/ahprobe.*`.
 - Edit files with the Edit or Write tool, never with an interpreter, heredoc or `sed -i`/`perl -pi` script.
 - **Do not commit** unless the dispatch explicitly tells you to.
+- Commit form: `git add <paths>` in one Bash call, then `git commit -m "<message>"` in
+  another; never chained with `&&`, never a heredoc.
 - **Compress every message to another agent** (dispatch orders, peer messages,
   reports): no greetings, restating, narrating or hedging; full factual
   fidelity; fragments, `file:line`, lists.

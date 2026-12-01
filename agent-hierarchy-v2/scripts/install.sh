@@ -54,6 +54,14 @@
 # Everything this writes is under <AH_HOME> (bin, build, install.json) or is the links <prefix>/ahd and <prefix>/ah, the PATH
 # symlink of the PATH step, or the marked rc block. Nothing is computed from user input beyond --prefix.
 
+# This script is bash. Started by another shell (`sh install.sh` is dash on Ubuntu), it runs itself again under bash before
+# anything bash-only is read. POSIX sh only, and nothing may be sourced above it.
+if [ -z "${BASH_VERSION:-}" ]; then
+    if command -v bash >/dev/null 2>&1; then exec bash "$0" "$@"; fi
+    echo "install.sh needs bash, and no bash is on PATH; install bash, then run: bash $0" >&2
+    exit 1
+fi
+
 set -u
 
 script_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -287,6 +295,29 @@ detect_rid() {
     esac
 }
 
+# The runtime identifiers this build is verified on: the "Verified platforms" table of docs/troubleshooting.md. One is
+# added here in the same commit as its row there, when everything that table asks for holds, and not before.
+verified_rids="osx-arm64"
+is_verified_rid() {
+    case " $verified_rids " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+}
+
+# True on a Linux whose C library is musl (Alpine). The build would publish a glibc binary there. What `ldd --version`
+# says decides when there is an ldd: a glibc host may have the musl package, and its loader file, installed as well. The
+# loader file is asked only when ldd is missing or names neither library. (A test points AH_TEST_MUSL_LOADERS at its own.)
+is_musl() {
+    [ "$(uname -s)" = Linux ] || return 1
+    local loaders="/lib/ld-musl-*"
+    [ "${AH_TEST:-}" = 1 ] && [ -n "${AH_TEST_MUSL_LOADERS:-}" ] && loaders="$AH_TEST_MUSL_LOADERS"
+    if command -v ldd >/dev/null 2>&1; then
+        case "$(ldd --version 2>&1)" in
+            *musl*) return 0 ;;
+            *GLIBC*|*"GNU libc"*) return 1 ;;
+        esac
+    fi
+    compgen -G "$loaders" >/dev/null
+}
+
 # AOT publish drives a platform linker that no SDK carries. Checked before the SDK is resolved so a machine
 # that would fail a long download-and-build hears about the missing 30-second fix first.
 toolchain_problem() {
@@ -317,15 +348,23 @@ toolchain_problem() {
     esac
 }
 
-# True when this dotnet can build this repo: matched against the SDK list, not `--version`.
+# The SDK version this dotnet builds this repo with: `--version` run in native/, because the dotnet host takes global.json
+# from its working directory upward and native/global.json is what picks the SDK. Status 1 when it has none to offer.
+sdk_version_for_build() {
+    (cd "$plugin_root/native" 2>/dev/null && "$1" --version 2>/dev/null)
+}
+
+# True when this dotnet can build this repo: from native/ it picks a 10.x SDK. (`--list-sdks` ignores global.json.)
 has_net10_sdk() {
-    "$1" --list-sdks 2>/dev/null | grep -q '^10\.'
+    local v
+    v=$(sdk_version_for_build "$1") || return 1
+    case "$v" in 10.*) return 0 ;; *) return 1 ;; esac
 }
 
 # The SDK this dotnet uses, as its --list-sdks line ("10.0.105 [/path/sdk]"), or the command when that cannot be read.
 sdk_in_use() {
     local v line=""
-    v=$("$1" --version 2>/dev/null)
+    v=$(sdk_version_for_build "$1")
     [ -n "$v" ] && line=$("$1" --list-sdks 2>/dev/null | grep -F "$v [" | head -1)
     echo "${line:-$1}"
 }
@@ -755,7 +794,7 @@ if $doctor; then
     # 2. install stamp: without one nothing else is checked; the doctor never does a first install.
     stamp_version=$(stamp_field version)
     if [ -z "$stamp_version" ]; then
-        row behind "install stamp" "$stamp is missing or unreadable, so ah is not installed here" "/wrangl:hierarchy install, or sh $plugin_root/scripts/install.sh --apply"
+        row behind "install stamp" "$stamp is missing or unreadable, so ah is not installed here" "/wrangl:hierarchy install, or bash $plugin_root/scripts/install.sh --apply"
     else
         row ok "install stamp" "$stamp"
 
@@ -782,8 +821,8 @@ if $doctor; then
                 rebuild_why=""
                 [ -n "$rebuild_out" ] && rebuild_why=$(sed -n 's/^error: //p' "$rebuild_out" | tail -1)
                 case "$rebuild_why" in
-                    *"no .NET 10 SDK found"*) rebuild_fix="sh $plugin_root/scripts/install.sh --apply   (at a terminal: it offers to install the .NET SDK privately; log: $doctor_log)" ;;
-                    *) rebuild_fix="sh $plugin_root/scripts/install.sh --apply   (log: $doctor_log)" ;;
+                    *"no .NET 10 SDK found"*) rebuild_fix="bash $plugin_root/scripts/install.sh --apply   (at a terminal: it offers to install the .NET SDK privately; log: $doctor_log)" ;;
+                    *) rebuild_fix="bash $plugin_root/scripts/install.sh --apply   (log: $doctor_log)" ;;
                 esac
                 row behind ahd "${rebuild_why:-the rebuild did not finish}; $ahd_after" "$rebuild_fix"
             fi
@@ -845,7 +884,7 @@ if $doctor; then
         elif [ -L "$ahd_link" ] && [ "$(readlink "$ahd_link")" = "$target" ]; then
             row ok "ahd link" "$ahd_link -> $target"
         else
-            row behind "ahd link" "$ahd_link does not lead to $target" "sh $plugin_root/scripts/install.sh --apply"
+            row behind "ahd link" "$ahd_link does not lead to $target" "bash $plugin_root/scripts/install.sh --apply"
         fi
 
         # 8. running daemon: restarted only with --restart-daemon; a stopped one is never started.
@@ -917,7 +956,7 @@ if $doctor; then
     lifecycle_status=$(AH_HOME="$ah_home" "$target" --plugin-root "$plugin_root" ah roster permissions status --cwd "$HOME" 2>/dev/null | head -1 || true)
     case "$lifecycle_status" in
         "ok "*) row ok "lifecycle rules" "${lifecycle_status#ok }" ;;
-        "warn "*) row info "lifecycle rules" "${lifecycle_status#warn }" "at a terminal: sh $plugin_root/scripts/install.sh --apply --allow-lifecycle" ;;
+        "warn "*) row info "lifecycle rules" "${lifecycle_status#warn }" "at a terminal: bash $plugin_root/scripts/install.sh --apply --allow-lifecycle" ;;
         *) row info "lifecycle rules" "this ah cannot report them" ;;
     esac
     $doctor_behind && exit 1
@@ -1092,6 +1131,24 @@ step "Toolchain"
 rid=$(detect_rid) || exit 1
 say "Detected runtime identifier: $rid"
 
+# Said here, before the toolchain check and any SDK download or build: a platform Wrangl is not verified on is not
+# built on unless AH_ALLOW_UNVERIFIED_PLATFORM=1 is set (an environment variable, so the background rebuild behaves as
+# the terminal run did). musl has no override.
+if is_musl; then
+    if $apply; then
+        fail_step "this Linux uses the musl C library (Alpine), which Wrangl does not support; nothing was built. A Linux with glibc is needed."
+    fi
+    say "warning: this Linux uses the musl C library (Alpine), which Wrangl does not support (a real run will stop here)"
+elif ! is_verified_rid "$rid"; then
+    if [ "${AH_ALLOW_UNVERIFIED_PLATFORM:-}" = 1 ]; then
+        say "warning: Wrangl is not verified on $rid (verified: $verified_rids); going on because AH_ALLOW_UNVERIFIED_PLATFORM=1 is set"
+    elif $apply; then
+        fail_step "Wrangl is not verified on $rid yet, so nothing was built. Verified: $verified_rids. To build anyway, set AH_ALLOW_UNVERIFIED_PLATFORM=1 and run this again."
+    else
+        say "warning: Wrangl is not verified on $rid (verified: $verified_rids); a real run will stop here unless AH_ALLOW_UNVERIFIED_PLATFORM=1 is set"
+    fi
+fi
+
 problem=$(toolchain_problem)
 if [ -n "$problem" ]; then
     if $apply; then
@@ -1136,7 +1193,7 @@ install_private_sdk() {
         sdk_error="the SDK installer finished but $sdk_dir/dotnet reports no .NET 10 SDK"
         return 1
     fi
-    "$sdk_dir/dotnet" --version > "$sdk_stamp" 2>/dev/null || true
+    sdk_version_for_build "$sdk_dir/dotnet" > "$sdk_stamp" || true
 }
 
 # The private SDK first: a user who chose it is not asked about the system one again.
@@ -1246,8 +1303,8 @@ if $apply; then
     [ -x "$stage/ahd" ] || fail_step "expected published binary not found at $stage/ahd"
     [ -x "$stage/ahd-tui" ] || fail_step "expected published binary not found at $stage/ahd-tui"
 else
-    would "$dotnet_cmd publish $plugin_root/native/src/Ah.Cli -c Release -r $rid -o $ah_home/build/stage.<pid> -p:AhVersion=$plugin_version -p:AhContract=$contract -p:AhPluginName=$plugin_name -p:ArtifactsPath=$ah_home/build/stage.<pid>/artifacts"
-    would "$dotnet_cmd publish $plugin_root/native/src/Ah.Tui -c Release -r $rid -o $ah_home/build/stage.<pid> -p:AhVersion=$plugin_version -p:AhContract=$contract -p:AhPluginName=$plugin_name -p:ArtifactsPath=$ah_home/build/stage.<pid>/artifacts (ahd-tui, which 'ahd tui' runs)"
+    would "in $plugin_root/native (its global.json picks the SDK): $dotnet_cmd publish $plugin_root/native/src/Ah.Cli -c Release -r $rid -o $ah_home/build/stage.<pid> -p:AhVersion=$plugin_version -p:AhContract=$contract -p:AhPluginName=$plugin_name -p:ArtifactsPath=$ah_home/build/stage.<pid>/artifacts"
+    would "in $plugin_root/native: $dotnet_cmd publish $plugin_root/native/src/Ah.Tui -c Release -r $rid -o $ah_home/build/stage.<pid> -p:AhVersion=$plugin_version -p:AhContract=$contract -p:AhPluginName=$plugin_name -p:ArtifactsPath=$ah_home/build/stage.<pid>/artifacts (ahd-tui, which 'ahd tui' runs)"
     would "remove *.pdb from the stage"
 fi
 

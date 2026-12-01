@@ -8,7 +8,7 @@ public readonly record struct ChainHop(int Pid, string? Start, string? Command);
 
 /// <param name="Allowed">Whether the nearest registered session is the team's Orchestrator, with no member marker.</param>
 /// <param name="Text">The refusal to print; null when allowed.</param>
-/// <param name="Reason">orchestrator, member-marker, member-ancestor, no-orchestrator, other-team, stale-registration or unproven.</param>
+/// <param name="Reason">orchestrator, deputy-on-duty, member-marker, member-ancestor, no-orchestrator, other-team, stale-registration or unproven.</param>
 /// <param name="Stale">The team's recorded Orchestrator is not alive or no longer has the recorded start time.</param>
 /// <param name="CurrentStart">The Orchestrator's UTC start time to store when the recorded one was in the legacy local form; else null.</param>
 public sealed record OwnerProofResult(bool Allowed, string? Text, string Reason, bool Stale, string? CurrentStart)
@@ -25,7 +25,8 @@ public sealed record OwnerProofInputs(
     IReadOnlyList<TeamOrchestrator> Teams,
     IReadOnlyList<RegisteredSession> Registered,
     Func<int, bool> Alive,
-    Func<int, bool>? IsSession = null);
+    Func<int, bool>? IsSession = null,
+    Func<bool>? MarkedOwns = null);
 
 /// <summary>
 /// The proof that an owner-only verb really runs through the team's Orchestrator. Identity claims that a caller can set for
@@ -49,7 +50,11 @@ internal static class OwnerProof
             var stale = IsStale(input);
             if (!string.IsNullOrEmpty(input.MemberMarker))
             {
-                return Refused("member-marker", stale, "owner proof: this shell carries a member marker.");
+                // adr-58: a marked shell passes only when the caller proves, through the roster's own owner predicate, that it owns the
+                // team as its live deputy on duty (MarkedOwns); the marker alone is refused as before
+                return input.MarkedOwns?.Invoke() == true
+                    ? new OwnerProofResult(true, null, "deputy-on-duty", stale, null)
+                    : Refused("member-marker", stale, "owner proof: this shell carries a member marker.");
             }
 
             var nearest = AncestorSearch.Nearest(input.Table, input.OwnPid, input.Teams, input.Registered, input.IsSession);

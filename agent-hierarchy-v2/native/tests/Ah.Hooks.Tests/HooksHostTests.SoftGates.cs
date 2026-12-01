@@ -356,17 +356,34 @@ public sealed partial class HooksHostTests
 
     /// <summary>ah2-888 C2: a team verb that carries a plan's token passes first time with the skill not loaded; an empty or missing token does not.</summary>
     [Theory]
-    [InlineData("ah roster dismiss m --close --plan-token t --cwd /w", false)]
-    [InlineData("ah roster dismiss m --close --plan-token=t --cwd /w", false)]
-    [InlineData("ah roster dismiss m --close --plan-token \"\" --cwd /w", true)]
-    [InlineData("ah roster dismiss m --close --plan-token= --cwd /w", true)]
-    [InlineData("ah roster dismiss m --close --plan-token --cwd /w", true)]
-    [InlineData("ah roster dismiss m --close --cwd /w", true)]
+    [InlineData("ah roster disband tm --close --plan-token t --cwd /w", false)]
+    [InlineData("ah roster disband tm --close --plan-token=t --cwd /w", false)]
+    [InlineData("ah roster disband tm --close --plan-token \"\" --cwd /w", true)]
+    [InlineData("ah roster disband tm --close --plan-token= --cwd /w", true)]
+    [InlineData("ah roster disband tm --close --plan-token --cwd /w", true)]
+    [InlineData("ah roster disband tm --close --cwd /w", true)]
     public void RosterSkillPassesATeamVerbThatCarriesANonEmptyPlanToken(string command, bool bounces)
     {
         var rig = SoftRig();
         Assert.Equal(bounces, IsDenied(rig.Run("pretooluse-chain", BashAs(string.Empty, command))));
         Assert.Equal(bounces ? 1 : 0, SoftRows(rig).Count);
+    }
+
+    /// <summary>adr-57: ah never bounces a dismiss, so it is no verb of the skill gate; disband and untrack still are.</summary>
+    [Fact]
+    public void RosterSkillNeverBouncesADismissAndStillBouncesDisbandAndUntrackOnce()
+    {
+        var rig = SoftRig();
+        Assert.Equal(string.Empty, Chain(rig, BashAs(string.Empty, "ah roster dismiss x --cwd /w")));
+        Assert.Empty(SoftRows(rig));
+
+        foreach (var command in new[] { "ah roster disband tm --close --cwd /w", "ah roster untrack x --commit --cwd /w" })
+        {
+            var other = SoftRig();
+            var call = BashAs(string.Empty, command);
+            Assert.True(IsDenied(other.Run("pretooluse-chain", call)));
+            Assert.Equal(string.Empty, Chain(other, call));
+        }
     }
 
     [Fact]
@@ -881,6 +898,26 @@ public sealed partial class HooksHostTests
         var services = rig.Services with { Sessions = sessions, Process = rig.Services.Process with { ParentPid = HarnessSessions.Pid } };
 
         var outcome = rig.Run("pretooluse-chain", BashAs("wrangl:deputy-chief", "git switch main"), services: () => services);
+
+        Assert.Equal(!onDuty, IsDenied(outcome));
+    }
+
+    /// <summary>adr-58 (C4): a deputy on duty reaches the user as the chief does; off duty (the nearest non-match) conduit denies it as any member.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConduitPassesADeputyOnDutyAndDeniesItOffDuty(bool onDuty)
+    {
+        var sessions = new HarnessSessions();
+        var rig = new Rig(new() { ["WRANGL_TEAM_FILE"] = "/x/team.json", ["AH_MEMBER_NAME"] = "m1" }, processTable: sessions.Table);
+        rig.Writer.Executing = rig.Services.Hierarchy.StateDomains.Where(d => d.Name == "gates").ToList();
+        var path = rig.Services.Roster.TeamPath(HierDir(rig), "t1");
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var duty = onDuty ? "\"duty\":{\"deputy\":\"m1\"}," : string.Empty;
+        File.WriteAllText(path, $$"""{"version":1,{{duty}}"orchestrator":{"session_id":"chief"},"members":[{"name":"m1","role":"deputy-chief","pid":{{HarnessSessions.Pid}},"pid_start":"{{HarnessSessions.Start}}"}]}""");
+        var services = rig.Services with { Sessions = sessions, Process = rig.Services.Process with { ParentPid = HarnessSessions.Pid } };
+
+        var outcome = rig.Run("pretooluse-chain", Event("AskUserQuestion", "wrangl:deputy-chief", new JsonObject { ["questions"] = new JsonArray() }), services: () => services);
 
         Assert.Equal(!onDuty, IsDenied(outcome));
     }

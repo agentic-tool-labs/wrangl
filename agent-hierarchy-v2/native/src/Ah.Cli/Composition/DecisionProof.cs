@@ -34,9 +34,6 @@ internal static class DecisionProof
 
     public const string HomeUnresolved = "home-unresolved";
 
-    /// <summary>The deputy on duty answers a decision only as the user's surrogate (D1-D5 under a surrogate anchor); it never relays the user's own answer.</summary>
-    public const string DeputyNeedsSurrogate = "deputy-needs-surrogate";
-
     public static string AuditPath(string ahHome) => System.IO.Path.Join(ahHome, "state", "decision-audit.jsonl");
 
     /// <summary>

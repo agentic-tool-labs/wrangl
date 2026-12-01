@@ -66,6 +66,12 @@ internal static class SlotReader
         return files.Exists(file) && int.TryParse(files.ReadText(file).Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0;
     }
 
+    private const string NormalPriority = "normal";
+
+    /// <summary>The priority a ticket's <c>prio</c> file names: <c>high</c> or <c>low</c>; anything else, or no file, is <c>normal</c>.</summary>
+    private static string PriorityOf(IFileReader files, string file) =>
+        files.Exists(file) && files.ReadText(file).Split('\n')[0].Trim() is "high" or "low" ? files.ReadText(file).Split('\n')[0].Trim() : NormalPriority;
+
     /// <summary>Every live holder and waiter record under <paramref name="root"/>, with the sessions its process runs under, in pool order.</summary>
     internal static IReadOnlyList<SlotRecord> Read(
         IFileReader files, string root, IProcessTable table, Func<int, IReadOnlyList<string>?> sessionsOf, Action<string>? log)
@@ -116,12 +122,16 @@ internal static class SlotReader
                     var waited = record.Member("waited") is { IsNumber: true } w ? w.AsNumber() * 1000 : 0;
                     var label = record.Member("label") is { IsText: true } l ? l.AsString() : string.Empty;
                     var tokens = record.Member("tokens") is { IsNumber: true } t ? (int)Math.Max(1, t.AsNumber()) : 1;
-                    parsed.Add((new SlotRecord(new SlotState(pool, waiting, sinceMs, waited, tokens), sessions, (int)pid.AsNumber(), label, start.AsString()), ticket));
+                    // the default pool's waiters are served by priority, then by arrival, as bin/ah-test-run orders them; a named pool has none
+                    var priority = waiting && pool == "test" ? PriorityOf(files, Path.Combine(Path.GetDirectoryName(file)!, "prio")) : NormalPriority;
+                    parsed.Add((new SlotRecord(new SlotState(pool, waiting, sinceMs, waited, tokens), sessions, (int)pid.AsNumber(), label, start.AsString(), priority), ticket));
                 }
 
                 var capacity = CapacityOf(files, dir);
                 var free = capacity > 0 ? Math.Max(0, capacity - parsed.Where(static p => !p.Record.State.Waiting).Sum(static p => p.Record.State.Tokens)) : 0;
-                var queued = parsed.Where(static p => p.Record.State.Waiting).Select(static p => p.Ticket).Order(StringComparer.Ordinal).ToList();
+                var queued = parsed.Where(static p => p.Record.State.Waiting)
+                    .OrderBy(static p => p.Record.Priority == "high" ? 0 : p.Record.Priority == "low" ? 2 : 1).ThenBy(static p => p.Ticket, StringComparer.Ordinal)
+                    .Select(static p => p.Ticket).ToList();
                 foreach (var (entry, ticket) in parsed)
                 {
                     var ahead = entry.State.Waiting ? queued.IndexOf(ticket) : 0;
@@ -147,5 +157,5 @@ internal static class SlotReader
 /// <param name="OldWaiter">Whether a live waiter has waited past the limit.</param>
 public sealed record BucketStatus(int Capacity, int HeldTokens, int Runs, int Waiting, int DeadLeases, bool OldWaiter);
 
-/// <summary>One live slot record: the slot it is, the sessions its process runs under, and the process (pid and the label the script wrote) it belongs to.</summary>
-public sealed record SlotRecord(SlotState State, IReadOnlyList<string> Sessions, int Pid = 0, string Label = "", string PidStart = "");
+/// <summary>One live slot record: the slot it is, the sessions its process runs under, the process (pid and the label the script wrote) it belongs to, and a waiter's priority (<c>high</c>, <c>normal</c> or <c>low</c>).</summary>
+public sealed record SlotRecord(SlotState State, IReadOnlyList<string> Sessions, int Pid = 0, string Label = "", string PidStart = "", string Priority = "normal");

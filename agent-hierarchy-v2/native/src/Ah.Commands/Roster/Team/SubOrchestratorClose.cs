@@ -18,7 +18,8 @@ internal static class SubOrchestratorClose
         var proved = c.Proved();
         if (proved.Carve is { Disagreement: null } carve)
         {
-            return carve;
+            // adr-58: the deputy on duty of the target team closes as its Orchestrator does, under no lane rule
+            return SubOrchestratorCarve.OnDutyDeputy(c, carve) ? null : carve;
         }
 
         return c.RegisteredSoOfTarget();
@@ -27,16 +28,16 @@ internal static class SubOrchestratorClose
     /// <summary>Whether the caller is a sub-orchestrator for the target team, and so held to the sub-orchestrator's close rules.</summary>
     internal static bool Applies(RosterContext c) => SoOf(c) is not null;
 
-    /// <summary>Refuses <c>--ignore-release</c> and <c>--kill</c> on a close by a sub-orchestrator, whatever the grant says.</summary>
+    /// <summary>Refuses <c>--kill</c> on a close by a sub-orchestrator, whatever the grant says.</summary>
     internal static void RefuseForcing(RosterContext c, string verb, bool force = false)
     {
-        if (verb is "dismiss" or "disband" && (c.Opts.Has("ignore-release") || c.Opts.IsTrue("kill")) && (force || Applies(c)))
+        if (verb is "dismiss" or "disband" && c.Opts.IsTrue("kill") && (force || Applies(c)))
         {
             throw new OwnerRefusal(
                 "close-flag-refused",
                 "member-marker",
-                $"ah roster {verb}: a sub-orchestrator may not close with --ignore-release or --kill; nothing was changed.",
-                "owner proof: --ignore-release and --kill are refused for a sub-orchestrator, whatever the grant says.");
+                $"ah roster {verb}: a sub-orchestrator may not close with --kill; nothing was changed.",
+                "owner proof: --kill is refused for a sub-orchestrator, whatever the grant says.");
         }
     }
 
@@ -50,12 +51,12 @@ internal static class SubOrchestratorClose
     }
 
     /// <summary>
-    /// Refuses the close unless the managing team holds a matching, unexpired grant from its current orchestrator. A dismiss of members
-    /// that <paramref name="released"/> finds not held needs no grant: only a member working now is held, and work left behind stays in its tree.
+    /// Refuses the close unless the managing team holds a matching, unexpired grant from its current orchestrator. A dismiss needs no
+    /// grant (adr-57): the release check has reported, and a member working now closes only by the call that names it.
     /// </summary>
     internal static void RequireGreenLight(RosterContext c, string verb, Func<bool>? released = null)
     {
-        if (!Applies(c) || (verb == "dismiss" && released?.Invoke() == true))
+        if (!Applies(c) || verb == "dismiss")
         {
             return;
         }

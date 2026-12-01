@@ -77,10 +77,12 @@ internal static class CallerIdentity
     /// <summary>
     /// The principal of <paramref name="callerPid"/> (null when the caller's process cannot be known, which is Anonymous). A
     /// session keeps an <c>orchestrator@T</c> address only while <paramref name="ownsTeam"/> proves its process is T's recorded
-    /// Orchestrator.
+    /// Orchestrator, and a <c>chief@T</c> address only while <paramref name="isRecordedChief"/> proves its process is the Orchestrator
+    /// T's record names by pid and start time (deputy-parity §4.1: a chief's message is a relay proof, so the address is never believed).
     /// </summary>
     public static CallerPrincipal Resolve(
-        IProcessTable table, int? callerPid, IReadOnlyList<SessionRegistration> live, Func<SessionRegistration, string, bool> ownsTeam)
+        IProcessTable table, int? callerPid, IReadOnlyList<SessionRegistration> live, Func<SessionRegistration, string, bool> ownsTeam,
+        Func<SessionRegistration, string, bool> isRecordedChief)
     {
         try
         {
@@ -91,7 +93,7 @@ internal static class CallerIdentity
 
             if (sessions.Count > 0)
             {
-                return new CallerPrincipal(PrincipalKind.Session, [.. sessions.Select(s => s with { Addresses = Owned(s, ownsTeam) })]);
+                return new CallerPrincipal(PrincipalKind.Session, [.. sessions.Select(s => s with { Addresses = Owned(s, ownsTeam, isRecordedChief) })]);
             }
 
             return IsUser(table, pid, live) ? CallerPrincipal.User : CallerPrincipal.Anonymous;
@@ -170,9 +172,12 @@ internal static class CallerIdentity
         return [pid, .. ancestors.Where(p => p > 1)];
     }
 
-    private static IReadOnlyList<string> Owned(SessionRegistration s, Func<SessionRegistration, string, bool> ownsTeam) =>
-        [.. s.Addresses.Where(a => !a.StartsWith(AncestorSearch.OrchestratorName + "@", StringComparison.Ordinal)
-            || ownsTeam(s, a[(AncestorSearch.OrchestratorName.Length + 1)..]))];
+    internal const string ChiefPrefix = "chief@";
+
+    private static IReadOnlyList<string> Owned(SessionRegistration s, Func<SessionRegistration, string, bool> ownsTeam, Func<SessionRegistration, string, bool> isRecordedChief) =>
+        [.. s.Addresses.Where(a => a.StartsWith(AncestorSearch.OrchestratorName + "@", StringComparison.Ordinal)
+            ? ownsTeam(s, a[(AncestorSearch.OrchestratorName.Length + 1)..])
+            : !a.StartsWith(ChiefPrefix, StringComparison.Ordinal) || isRecordedChief(s, a[ChiefPrefix.Length..]))];
 
     /// <summary>
     /// The user heuristic: no process from the caller up is the Claude harness, the caller has a controlling terminal, and no live

@@ -805,11 +805,16 @@ internal sealed partial class Mailbox(
             var toChief = ScanEntries(box.Dir).Rows.Where(r => After(r.Entry)).ToList();
             static bool IsBrief(JsonValue e) => e.Member("kind") is { IsText: true } k && k.AsString() == "note"
                 && e.Member("text") is { IsText: true } t && t.AsString().StartsWith("BRIEF ", StringComparison.Ordinal);
+            // deputy-parity §5.2: ah's own note of a chief-level act the deputy made is counted on its own, like a brief: never escalated or waiting
+            static bool IsAct(JsonValue e) => e.Member("kind") is { IsText: true } k && k.AsString() == "note"
+                && e.Member("text") is { IsText: true } t && t.AsString().StartsWith(MeshModule.DeputyActPrefix, StringComparison.Ordinal);
             var briefs = toChief.Count(r => IsBrief(r.Entry));
-            var escalated = toChief.Count - briefs;
-            var waiting = toChief.Count(r => !IsBrief(r.Entry) && r.Entry.Member("id") is { IsText: true } id && !chiefAcked(id.AsString()));
+            var acts = toChief.Count(r => IsAct(r.Entry));
+            var escalated = toChief.Count - briefs - acts;
+            var waiting = toChief.Count(r => !IsBrief(r.Entry) && !IsAct(r.Entry) && r.Entry.Member("id") is { IsText: true } id && !chiefAcked(id.AsString()));
             var briefClause = briefs switch { 0 => "", 1 => ", 1 brief", _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {briefs} briefs") };
-            var counted = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Deputy on duty ({team}): {handled} handled, {escalated} escalated{briefClause}, {waiting} waiting on you.");
+            var actClause = acts switch { 0 => "", 1 => ", 1 act", _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {acts} acts") };
+            var counted = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Deputy on duty ({team}): {handled} handled, {escalated} escalated{briefClause}{actClause}, {waiting} waiting on you.");
             lines.Add(counted + unreadClause);
             // the age is shown but never compared: the line is re-told only when a count changes
             compared.Add(unread.Count == 0 ? counted : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{counted} {unread.Count} unread"));
@@ -1396,7 +1401,32 @@ internal sealed partial class Mailbox(
             CallerIdentity.LiveSessions(this),
             (session, team) => bySession.TryGetValue(session.SessionId, out var reg)
                 && RegistrationTeams.For(reg, $"{AncestorSearch.OrchestratorName}@{team}") is { } teamFile
-                && OwnsTeam(roster.ReadTeamFileAt(teamFile), session.SessionId, session.Pid, session.PidStart));
+                && OwnsTeam(roster.ReadTeamFileAt(teamFile), session.SessionId, session.Pid, session.PidStart),
+            (session, team) => bySession.TryGetValue(session.SessionId, out var reg) && IsRecordedChief(reg, team, session.Pid));
+    }
+
+    /// <summary>
+    /// deputy-parity §4.1: whether the process at <paramref name="pid"/> is the Orchestrator the record of <paramref name="team"/> names, by
+    /// pid and start time. It is the one proof that keeps a registration's <c>chief@team</c>: the record is the team file the registration
+    /// names for that address, and the registration's own word for the address is never believed. A record that cannot be read proves nothing.
+    /// </summary>
+    internal bool IsRecordedChief(JsonObject? registration, string team, int pid)
+    {
+        if (processes is not { } table || RegistrationTeams.For(registration, CallerIdentity.ChiefPrefix + team) is not { } teamFile)
+        {
+            return false;
+        }
+
+        try
+        {
+            return roster.ReadTeamFileAt(teamFile).Member("orchestrator") is { IsMap: true } recorded
+                && recorded.Member("pid") is { IsNumber: true } p && p.AsNumber() == pid
+                && recorded.Member("pid_start") is { IsText: true } start && ProcessIdentity.Same(table, pid, start.AsString());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or JsonParseException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

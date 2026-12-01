@@ -174,7 +174,7 @@ internal static class DismissVerb
         return (read, read.Team.IsNull ? JsonValue.Null : TeardownSupport.MergedTeam(read.Team, read.Extra));
     }
 
-    /// <summary>A bare <c>dismiss &lt;name&gt;</c>: closes a clean member at once; a member that is not clean is refused with its reasons, unless the caller is the user or the team's own Orchestrator.</summary>
+    /// <summary>A bare <c>dismiss &lt;name&gt;</c>: closes a clean member at once; a member that is not clean is refused with its reasons, unless the caller is the user or a lead of the team.</summary>
     private static int CloseIfClean(
         RosterContext c, string dir, string name, TeardownSupport.TeamRead read, JsonValue team, JsonValue target, List<string> warnings,
         Func<JsonObject> sources)
@@ -185,10 +185,10 @@ internal static class DismissVerb
             return Close(c, dir, name, read, team, target, warnings, sources);
         }
 
-        if (c.Services.OwnerProof?.IsUser() == true || OwningOrchestrator(c, read.Team))
+        if (c.Services.OwnerProof?.IsUser() == true || Lead(c, read.Team))
         {
-            // ah2-76, ah2-245: the user, the admin Orchestrator and the team's own Orchestrator are never refused: say why it is not clean, then close.
-            c.Stderr.WriteLine($"dismiss: {name} is not clean ({string.Join("; ", clean.Failures)}); closing it because the caller is the user or the team's Orchestrator");
+            // ah2-76, ah2-245, adr-57: a lead of the team is never refused: say why it is not clean, then close.
+            c.Stderr.WriteLine($"dismiss: {name} is not clean ({string.Join("; ", clean.Failures)}); closing it because the caller is a lead of this team");
             warnings.AddRange(clean.Failures.Select(static f => $"not clean: {f}"));
             return Close(c, dir, name, read, team, target, warnings, sources);
         }
@@ -230,6 +230,9 @@ internal static class DismissVerb
         var proved = c.Proved();
         return proved.Acts && c.Services.Roster.IsTeamOwnedBy(team, new Ah.Abstractions.TeamInvoker(proved.Pid, null, proved.PidStart));
     }
+
+    /// <summary>Whether the caller is the Orchestrator that owns <paramref name="team"/> or a carved caller whose marker agrees: a sub-orchestrator on its own child team, or the deputy on duty.</summary>
+    internal static bool Lead(RosterContext c, JsonValue team) => OwningOrchestrator(c, team) || c.Proved().Carve is { Disagreement: null };
 
     // ---------------------------------------------------------------- a live peer outside the team record
 

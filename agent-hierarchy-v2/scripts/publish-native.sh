@@ -30,6 +30,14 @@
 # Exit codes: 0 both published and the daemon started; 2 a usage error, a publish failed (the project is named on stderr),
 # the guard line was seen, or the smoke test failed.
 
+# This script is bash. Started by another shell (`sh publish-native.sh` is dash on Ubuntu), it runs itself again under bash
+# before anything bash-only is read. POSIX sh only, and nothing may be sourced above it.
+if [ -z "${BASH_VERSION:-}" ]; then
+    if command -v bash >/dev/null 2>&1; then exec bash "$0" "$@"; fi
+    echo "publish-native.sh needs bash, and no bash is on PATH; install bash, then run: bash $0" >&2
+    exit 1
+fi
+
 set -u
 
 script_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -152,15 +160,34 @@ done
 # unresolved: the build still succeeds and yields an ahd whose daemon cannot start.
 # No MSBuild node or compiler server outlives the restore or the publish.
 export MSBUILDDISABLENODEREUSE=1
-restore_args=(restore "$native/Ah.sln" --disable-parallel -r "$rid" "-p:AhVersion=$version" "-p:AhContract=$contract" "-p:AhPluginName=$name")
+
+# The dotnet host takes global.json from its working directory upward, never from the project path. So every dotnet call
+# below runs in <native>, where native/global.json picks the SDK, whatever directory the caller is in. Paths the caller
+# may have given relative to its own directory are made absolute first; the change of directory is a subshell's and ends
+# with the call.
+absolute() { case "$1" in ""|/*) printf '%s' "$1" ;; *) printf '%s/%s' "$PWD" "$1" ;; esac; }
+native="$(absolute "$native")"
+out="$(absolute "$out")"
+artifacts="$(absolute "$artifacts")"
+log_dir="$(absolute "$log_dir")"
+restore_log="$(absolute "$restore_log")"
+case "$dotnet_cmd" in */*) dotnet_cmd="$(absolute "$dotnet_cmd")" ;; esac
+in_native() { (cd "$native" && "$@"); }
+
+# Without --warnaserror (the installer's build, on the user's SDK) a code-analysis (CAxxxx) warning stays a warning, so a
+# rule a later SDK adds does not fail the build. Compiler, nullable and trim/AOT warnings are still errors there.
+analysis_args=()
+$warnaserror || analysis_args=(-p:CodeAnalysisTreatWarningsAsErrors=false)
+
+restore_args=(restore "$native/Ah.sln" --disable-parallel -r "$rid" "-p:AhVersion=$version" "-p:AhContract=$contract" "-p:AhPluginName=$name" ${analysis_args[@]+"${analysis_args[@]}"})
 [ -n "$artifacts" ] && restore_args+=("-p:ArtifactsPath=$artifacts")
 if [ -n "$log_dir" ]; then
-    "$dotnet_cmd" "${restore_args[@]}" > "$log_dir/restore.log" 2>&1 \
+    in_native "$dotnet_cmd" "${restore_args[@]}" > "$log_dir/restore.log" 2>&1 \
         || { echo "publish-native: restore failed; see $log_dir/restore.log" >&2; exit 2; }
     [ -z "$restore_log" ] || cp "$log_dir/restore.log" "$restore_log"
 else
     capture="$(mktemp "${TMPDIR:-/tmp}/publish-native.XXXXXX")" || { echo "publish-native: cannot create a log file" >&2; exit 2; }
-    run_progress "restore Ah.sln ($rid)" "$capture" "$dotnet_cmd" "${restore_args[@]}" \
+    run_progress "restore Ah.sln ($rid)" "$capture" in_native "$dotnet_cmd" "${restore_args[@]}" \
         || { echo "publish-native: restore failed" >&2; exit 2; }
     [ -z "$restore_log" ] || cp "$capture" "$restore_log"
     rm -f "$capture"
@@ -169,15 +196,15 @@ fi
 for project in Ah.Cli Ah.Tui; do
     args=(publish "$native/src/$project" -c Release -r "$rid" -o "$out" --no-restore -p:UseSharedCompilation=false)
     $warnaserror && args+=(-warnaserror)
-    args+=("-p:AhVersion=$version" "-p:AhContract=$contract" "-p:AhPluginName=$name")
+    args+=("-p:AhVersion=$version" "-p:AhContract=$contract" "-p:AhPluginName=$name" ${analysis_args[@]+"${analysis_args[@]}"})
     [ -n "$artifacts" ] && args+=("-p:ArtifactsPath=$artifacts")
     if [ -n "$log_dir" ]; then
         capture="$log_dir/publish-$project.log"
-        "$dotnet_cmd" "${args[@]}" > "$capture" 2>&1 \
+        in_native "$dotnet_cmd" "${args[@]}" > "$capture" 2>&1 \
             || { echo "publish-native: publish of $project failed; see $capture" >&2; exit 2; }
     else
         capture="$(mktemp "${TMPDIR:-/tmp}/publish-native.XXXXXX")" || { echo "publish-native: cannot create a log file" >&2; exit 2; }
-        run_progress "publish $project ($rid, native)" "$capture" "$dotnet_cmd" "${args[@]}" \
+        run_progress "publish $project ($rid, native)" "$capture" in_native "$dotnet_cmd" "${args[@]}" \
             || { echo "publish-native: publish of $project failed" >&2; exit 2; }
     fi
     if ! check_aot_log "$capture"; then

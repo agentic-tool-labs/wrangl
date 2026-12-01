@@ -108,7 +108,7 @@ internal sealed class RulesRoute(ServiceGraph g, string ahHome, Func<IStateDb>? 
             return Task.FromResult(Answer(RulesOfEngagement.NotUser, $"only the user may accept a decision rule; the caller is a {caller.Name} ({caller.Detail}). Run ah rules accept in your own terminal or use the web rules dialog"));
         }
 
-        if (op == "propose" ? caller.Kind is not (CutoverCallerKind.User or CutoverCallerKind.TopOrchestrator or CutoverCallerKind.SubOrchestrator) : !caller.MayChangeAuthority)
+        if (op == "propose" ? caller.Kind is not (CutoverCallerKind.User or CutoverCallerKind.TopOrchestrator or CutoverCallerKind.SubOrchestrator or CutoverCallerKind.DeputyChief) : !caller.MayChangeAuthority)
         {
             return Task.FromResult(Answer(RulesOfEngagement.Refused, op == "propose"
                 ? $"only the user or a lead may propose a decision rule; the caller is a {caller.Name} ({caller.Detail})"
@@ -116,7 +116,7 @@ internal sealed class RulesRoute(ServiceGraph g, string ahHome, Func<IStateDb>? 
         }
 
         var said = Text(body, "said");
-        if (op != "propose" && caller.Kind == CutoverCallerKind.TopOrchestrator && string.IsNullOrWhiteSpace(said))
+        if (op != "propose" && caller.Kind is CutoverCallerKind.TopOrchestrator or CutoverCallerKind.DeputyChief && string.IsNullOrWhiteSpace(said))
         {
             return Task.FromResult(Answer(RulesOfEngagement.Refused, "an Orchestrator writes a rule on the user's own word: pass them with --said"));
         }
@@ -128,6 +128,13 @@ internal sealed class RulesRoute(ServiceGraph g, string ahHome, Func<IStateDb>? 
 
         var result = RulesWrites.Apply(g, ahHome, stateDb(), new RuleAsk(op, dir, level, Text(body, "scope") ?? string.Empty, key, Text(body, "text"), caller.Name, said, Text(body, "applies"), Text(body, "choose")), now());
         var answer = RulesJson.Answer(result, RulesReads.With<string?>(ahHome, null, q => HierarchyModule.WorkPrefix(q, dir)));
+
+        // deputy-parity §5.2: ah tells the chief of its deputy's rule change; a note that could not be sent is a warning on the reply, never a failure
+        if (result.Code == RulesOfEngagement.Ok
+            && DeputyActs.Tell(g, caller, dir, dir, "rules " + op, key, $"{level}{(Text(body, "scope") is { Length: > 0 } scoped ? " " + scoped : string.Empty)}; said: {said ?? "-"}") is { } untold)
+        {
+            answer["message"] = (answer.Get("message") is { IsText: true } told ? told.AsString() + "\n" : string.Empty) + untold;
+        }
         if (RulesOfEngagement.GoalOps.Contains(op, StringComparer.Ordinal))
         {
             if (!answer.ContainsKey("goal"))

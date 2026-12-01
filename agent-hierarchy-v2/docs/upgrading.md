@@ -50,7 +50,7 @@ name from the list rather than from this page.
 You need the .NET 10 SDK on the machine, as for the first install.
 
 ```
-sh ~/.claude/plugins/cache/<marketplace>/wrangl/<version>/scripts/install.sh --apply --rebuild-only
+bash ~/.claude/plugins/cache/<marketplace>/wrangl/<version>/scripts/install.sh --apply --rebuild-only
 ```
 
 This builds `ahd` and `ahd-tui` into `~/.claude/ah2/bin`. It does not touch your

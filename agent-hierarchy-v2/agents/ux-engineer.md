@@ -35,6 +35,8 @@ settle goes upward in your report.
   Anything that needs a new token, a new colour, a new interaction, or a change to
   what is shown goes upward.
 - **Do not push.** Commit only when the dispatch says so, as the Implementor does.
+- Commit form: `git add <paths>` in one Bash call, then `git commit -m "<message>"` in
+  another; never chained with `&&`, never a heredoc.
 - Do not review your own work: a separate Reviewer validates the diff. Do not spawn
   other role agents; `wrangl:qa` and `task-gopher:task-gopher` (else `wrangl:task-runner`)
   are allowed for legwork. Route any other need back in your report.

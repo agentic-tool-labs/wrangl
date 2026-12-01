@@ -651,6 +651,48 @@ public sealed class StopOrchestratorLivenessTests
         Assert.Contains("status: DONE", output, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// adr-58 (C2) and the ah2-800 proof: the prompt and Stop hooks run for a deputy on duty, the prompt lists its unacknowledged
+    /// response as it does for the chief, and the team record's Orchestrator row is the same afterwards. Negative: off duty the same
+    /// member session is told nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADeputyOnDutyIsToldOfItsUnackedResponsesAndTheRecordsOrchestratorRowIsUntouched(bool onDuty)
+    {
+        var sessions = new HarnessSessions();
+        var s = Arrange(env: new() { ["WRANGL_TEAM_FILE"] = "/x/team.json", ["AH_MEMBER_NAME"] = "m1" });
+        var team = s.Rig.Services.Roster.TeamPath(s.CwdDir, "t1");
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(team)!);
+        var duty = onDuty ? "\"duty\":{\"deputy\":\"m1\"}," : string.Empty;
+        File.WriteAllText(team, $$"""{"version":1,{{duty}}"orchestrator":{"session_id":"chief","pid":4242,"pid_start":"x"},"members":[{"name":"m1","role":"deputy-chief","pid":{{HarnessSessions.Pid}},"pid_start":"{{HarnessSessions.Start}}"}]}""");
+        var owner = JsonText.Stringify(JsonText.Parse(File.ReadAllText(team)).Member("orchestrator")!.Value, 0);
+        // the deputy's role is persisted for its session, as SessionStart leaves it
+        Ah.TestKit.TestHomeDocs.Put(s.Rig.Sandbox.Root + "/ah", Ah.TestKit.TestHomeDocs.SessionRoles, "{\"version\":1,\"sessions\":{\"" + Session + "\":{\"role\":\"deputy-chief\"}}}");
+        var services = s.Rig.Services with
+        {
+            Advisory = Advisory(s.Rig, []) with { TeamIntent = new NoTeamIntent() }, Sessions = sessions, Process = s.Rig.Services.Process with { ParentPid = HarnessSessions.Pid },
+        };
+        string Hook(string unit, string name) => Encoding.UTF8.GetString(s.Rig.Run(unit, Encoding.UTF8.GetString(JsonText.ToUtf8(
+            new JsonObject { ["hook_event_name"] = name, ["session_id"] = Session, ["cwd"] = s.Rig.Sandbox.Root + "/proj", ["prompt"] = "carry on" }, 0)), services: () => services).Stdout.Span);
+
+        // the request is old and unanswered: the check-in runs for the deputy on duty and names it, as it does for the chief
+        var stop = Hook("stop-orchestrator-liveness", "Stop");
+        var response = ResponsePathOf(s);
+        File.WriteAllText(response, "---\nid: " + RequestId + "\ntype: response\n---\n\n## [0] tldr\n- [1] status: DONE\n");
+        File.SetLastWriteTimeUtc(response, new DateTime(2026, 10, 11, 11, 0, 0, DateTimeKind.Utc));
+        var prompt = Hook("userpromptsubmit-peer-tracking", "UserPromptSubmit");
+
+        if (onDuty)
+        {
+            Assert.Contains(RequestId, stop, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(onDuty, prompt.Contains("responses filed to you, not yet acknowledged (1)", StringComparison.Ordinal));
+        Assert.Equal(owner, JsonText.Stringify(JsonText.Parse(File.ReadAllText(team)).Member("orchestrator")!.Value, 0));
+    }
+
     [Fact]
     public void AnAcknowledgedResponseIsNotListed()
     {

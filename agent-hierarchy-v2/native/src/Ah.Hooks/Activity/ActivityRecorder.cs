@@ -31,8 +31,8 @@ internal static class ActivityRecorder
         }
 
         // the question's direct reply (spec qa-history-replies §4.2): a transcript read first, database work only on a question's early step
-        // (a subagent returned above; a member or sub-orchestrator session never scans the transcript)
-        if (hookEvent == "PostToolUse" && !s.Config.IsMemberSession && !Ah.Hooks.Gates.DeclaredSubOrchestrator.Is(c))
+        // (a subagent returned above; a member or sub-orchestrator session never scans the transcript; the deputy on duty does, adr-58 C3)
+        if (hookEvent == "PostToolUse" && (!s.Config.IsMemberSession || Ah.Hooks.Gates.DeclaredSubOrchestrator.IsDeputyOnDuty(c)) && !Ah.Hooks.Gates.DeclaredSubOrchestrator.Is(c))
         {
             QaLogCapture.Direct(c, advisory);
         }

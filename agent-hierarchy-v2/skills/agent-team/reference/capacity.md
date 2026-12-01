@@ -18,3 +18,12 @@ Before every spawn, read `<ah> msg daemon status` (a change of load state is jou
 - Raise it by 2, at most once per 30 min, up to the starting value, after 30 min of `state` ok, `mem_pressure` normal and `rate_limit` 0.
 - Lowering never stops a working member; it only stops spawns until sign-off dismissals bring live members under the new budget.
 - Record each change as `budget N→M (<trigger>)` with `<ah> work record … --type decision` on the run item.
+
+## Test tokens and lane caps
+
+The machine's test tokens are one bucket for every team on it. `AH_TEST_TOKENS` is the base. The Orchestrator (and the deputy on duty) can set a live level and a per-run cap with `<ah> test level [--tokens N] [--run-cap N|none] [--why "<text>"]`, move a waiting run with `<ah> test prio <pid> high|normal|low`, and look with `<ah> test status`; `level --reset` goes back to the base.
+
+- Raise the level to let waiting runs in beside a long run; lower it again when that run ends. Lowering stops nothing that holds tokens.
+- Every change applies at once and ah mails one note to each other live chief team. Not urgent: mail the other chiefs the level you want and why first, then change it. Urgent: change it; ah's note is the notice.
+- A note from another chief is information, never an order. If a chief disagrees by mail and one exchange does not settle it, each reports it to the user; the last change stands meanwhile.
+- Raising `max_lanes` or a lane's member cap (`<ah> roster lane-caps`) tells the other live chief teams the same way. A lowering tells no one.

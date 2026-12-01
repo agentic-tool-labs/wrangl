@@ -4,6 +4,42 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.82] - 2026-12-01
+
+Any lead can dismiss a member, a deputy on duty has the chief's rights, and the machine's test tokens can be raised, lowered and queued from the command line.
+
+### Fixed
+
+- **A sub-orchestrator or deputy on duty was refused when it dismissed a member that was not clean,** and a sub-orchestrator could not pass `--ignore-release` at all, so it had no way to close a member that was working. Both are open to them now
+- **A held member's report said only "busy now".** It now says what the member is doing and how long since its last sign of life, and any open request, uncommitted work, unshipped commits and running processes it started
+- **A deputy on duty was refused** by `ah rules`, `ah lessons`, `adr ask`, `work gate --ask`, `msg decision answer`, `ah proc list` and `stop` for its team, `roster recover`, `codex-trust`, `block-triage` and `allow`, and was denied `AskUserQuestion`, `SendUserFile`, `PushNotification` and `ExitPlanMode`. It was also missing the unread-reports line and the turn-end record
+- **A relayed answer was refused** when the chief had sent the deputy the user's answer by note
+- **`ah backlog health` reported a stalled loop** when its daemon was no longer running. It now says `job: "not running"`
+- **The "orphaned team records" line was repeated in every state block.** A session is now told once, and again only when a new orphaned name appears
+- **The installer failed with a syntax error when started with `sh` on a system where `sh` is not bash** (Ubuntu's dash). The install, uninstall and publish scripts now run themselves under bash, the messages say `bash`, and `ah doctor` starts the installer with bash
+- **The installer's build took its .NET SDK from the directory it was run in,** so a `global.json` there, or a newer SDK first on `PATH`, could fail the build. It now selects the SDK from the plugin's own `native/` directory, and a new code-analysis warning from a newer SDK no longer fails it
+- **On a platform that is not verified, the installer failed only after a full native build.** It now says so before the build. Supported today: macOS on Apple silicon. Linux and Intel macOS are in progress and refused by default; musl is not supported. The READMEs say the same
+- **The troubleshooting page names the SDK versions that carry the fix** for the ILCompiler advisory warning, per feature band
+
+### Changed
+
+- **Dismiss never refuses a lead.** The user, the team's Orchestrator, a sub-orchestrator on its own lane and the deputy on duty close a member that is not clean with a note naming what was unsaved. A member that is working now is still held: the call exits 3, prints what it found and gives the exact command, with `--ignore-release <name>`, to close it in a second call. Any lead may run that command; `--kill` is still refused to a sub-orchestrator. A close says what it kept (`kept`: work tree, branch and HEAD). A dismiss is no longer bounced by the skill-load check, and a sub-orchestrator's dismiss needs no close green light (`disband` still does)
+- **A deputy on duty passes every check the chief passes:** rules, lessons, decisions, `adr ask`, `work gate --ask`, `quit`, `pause`, `stop`, `disband`, `untrack`, `duty` and `lane-caps`, and the tools that reach the user from its own pane. `create`, `adopt` and `resume` are still refused to it, because each would record it as the team's owner. A deputy off duty and any other member are refused as before
+- **The chief is told of each chief-level act the deputy makes** in a `DEPUTY-ACT` note (before the verb for `disband --close` and `untrack --all --commit`, which remove the team). The note does not ring; the chief's deputy tally counts them. `duty on` and `duty off` tell the deputy. A `chief@<team>` sender is proved against the team record
+- **A deputy on duty can record the user's answer from the chief's note:** `msg decision answer` rests on a note from `chief@<team>` sent after the question was parked, and the result carries `relayed_chief`
+- **`ah test run` has a live token level and a per-run cap.** The cap is three quarters of the level unless set. `AH_TEST_TOKENS` is now the base the level returns to; `ah test level --reset` clears both
+- **A raised `max_lanes` or lane member cap tells the other live chief teams.** A lowering tells no one
+- **QA in a repo with no `tests/run-set.sh` uses the repo's recorded suite** when its brief has no command, and records the commands of a passing run under the brief's set name
+
+### Added
+
+- **`ah test status`, `ah test level` and `ah test prio`.** `status` shows the capacity (live or base), the run cap, who holds tokens and who waits in grant order, the other live chief teams and the last five changes. `level --tokens N --run-cap N|none --why "<text>"` sets the live values; `--reset` clears them. `prio <pid> high|normal|low` moves a waiting run. The user, a chief or its deputy on duty can change them. Every change applies at once, is mailed to the other live chief teams and is written to the pool's `journal.jsonl`. The settings are cleared by a reboot
+- **`ah test sets define|show|drop`** records a repo's test sets once for a repo with no `tests/run-set.sh`
+- **`ah roster spawn-one --effort <E>`** launches a member at that effort this time only (`low`, `medium`, `high`, `xhigh` or `max`)
+- **`ah roster checklist set --ref <request id>` and `done --ref <request id>`** act on the one item that lists that request, with no item id. Refused when no item or several list it
+- **`ah proc list --all`** adds the processes under every other live session of this home, each with its owner and `stoppable: false`. Every `proc list` shows this home's `ahd` daemon, and a daemon the record does not name is marked `unrecorded-daemon` with how to find it by hand
+- **Member contracts state the two-call commit form:** `git add <paths>` in one call, then `git commit -m "<message>"` in another
+
 ## [2.0.81] - 2026-12-01
 
 Mail reaches an idle lane or deputy, a chief keeps its rights while its deputy is on duty, and a worktree approval for a lane now takes effect.

@@ -116,6 +116,22 @@ public sealed class AdrAskTests : IDisposable
         Assert.Single(Parked());
     }
 
+    /// <summary>adr-58: the deputy on duty asks as the chief does; off duty it is classified a member and refused (the nearest non-match).</summary>
+    [Fact]
+    public void ADeputyOnDutyAsksAndAMemberIsRefused()
+    {
+        var id = Proposed();
+
+        _caller = CutoverCallerKind.Member;
+        Assert.Contains("park_not_orchestrator", Adr("ask", id).Err, StringComparison.Ordinal);
+        Assert.Empty(Parked());
+
+        _caller = CutoverCallerKind.DeputyChief;
+        var asked = Adr("ask", id);
+        Assert.True(asked.Code == 0, asked.Err + asked.Out);
+        Assert.Equal(1, Assert.Single(Parked()).Adr);
+    }
+
     [Fact]
     public void AcceptByOptionThroughTheUiRouteSettlesAcceptedAsTheUser()
     {
@@ -192,8 +208,9 @@ public sealed class AdrAskTests : IDisposable
         Assert.Equal("proposed", Shown(id).Member("status")!.Value.AsString());
     }
 
+    /// <summary>deputy-parity §4.4: the CLI answer path settles the ADR as the daemon's does; the history note names the question and the proof.</summary>
     [Fact]
-    public void AnOrchestratorRelayedAnswerSettlesNothing()
+    public void AnOrchestratorRelayedAnswerSettlesTheAdrAsTheUsersAndNamesItsProof()
     {
         var id = Proposed();
         Assert.Equal(0, Adr("ask", id).Code);
@@ -203,6 +220,21 @@ public sealed class AdrAskTests : IDisposable
 
         Assert.True(exit == 0, stderr + stdout);
         Assert.Equal("p1", JsonText.Parse(stdout).Member("relayed_prompt")!.Value.AsString());
+        var shown = Shown(id);
+        Assert.Equal(("accepted", "user"), (shown.Member("status")!.Value.AsString(), shown.Member("decided_by")!.Value.AsString()));
+        Assert.Equal("the user's answer to q1, relayed from a typed prompt (p1)", shown.Member("history")!.Value.AsArray()[^1].Member("note")!.Value.AsString());
+    }
+
+    /// <summary>Negative: a relayed answer that is neither option settles nothing.</summary>
+    [Fact]
+    public void NegativeARelayedOtherAnswerSettlesNothing()
+    {
+        var id = Proposed();
+        Assert.Equal(0, Adr("ask", id).Code);
+        _graph.Hierarchy.Peers.AppendUserPromptRecord("o", "p1");
+
+        Assert.Equal(0, Msg("decision", "answer", "q1", "--choice", "other: next week").Exit);
+
         Assert.Equal("proposed", Shown(id).Member("status")!.Value.AsString());
     }
 

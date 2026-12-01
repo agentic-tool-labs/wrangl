@@ -43,7 +43,7 @@ public sealed class CallerIdentityUnreadableCommandTests
     [InlineData("zsh", "zsh", "zsh", PrincipalKind.User)] // negative: a readable line with no harness still judges as the user
     public void AnUnreadableCommandOnTheLineIsNeverTheUser(string c300, string c200, string c100, PrincipalKind expected)
     {
-        var principal = CallerIdentity.Resolve(new Line(c300, c200, c100, null), 300, [], (_, _) => false);
+        var principal = CallerIdentity.Resolve(new Line(c300, c200, c100, null), 300, [], (_, _) => false, (_, _) => false);
 
         Assert.Equal(expected, principal.Kind);
     }
@@ -58,7 +58,7 @@ public sealed class CallerIdentityUnreadableCommandTests
     {
         var live = new[] { new SessionRegistration("s-other", 400, recordedStart, ["imp@tm"]) };
 
-        var principal = CallerIdentity.Resolve(new Line("zsh", "zsh", "zsh", liveTty), 300, live, (_, _) => false);
+        var principal = CallerIdentity.Resolve(new Line("zsh", "zsh", "zsh", liveTty), 300, live, (_, _) => false, (_, _) => false);
 
         Assert.Equal(expected, principal.Kind);
     }

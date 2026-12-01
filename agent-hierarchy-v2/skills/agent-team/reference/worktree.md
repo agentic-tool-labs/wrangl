@@ -44,7 +44,7 @@ every checkout). Probes use
 directory is inside the member's tmp (a tmp under `<ah home>/t`; TERM, then KILL after 3 s), removes the tmp and drops
 its work-tree record;
 `disband` does that for every member it closes. The result's `cleanup` block lists what was stopped and what was left
-behind, such as a process in the member's work tree, which is never signalled. A cleanup failure does not fail the close.
+behind, such as a process the member started that runs outside its tmp, which is never signalled. A cleanup failure does not fail the close.
 Read `left_behind`. Other leftovers come due for the `housekeeper` agent (docs/cli-tools.md § Housekeeping).
 
 ## Probes

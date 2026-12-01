@@ -1796,6 +1796,13 @@ internal sealed partial class MsgCommand
                 proven["surrogate_class"] = surrogateClass;
             }
 
+            // deputy-parity §4.3: a deputy's answer names the chief's message since the park it rests on, when there is one
+            if (stamp.Caller == "deputy-chief" && stamp.SurrogateClass is null && DecisionProof.TeamOf(stamp.RecordedBy) is { } dutyTeam
+                && ParkedDecisionTime(logPath, id) is { } parkedAt && ChiefRelayEntry(dutyTeam, parkedAt) is { } chiefEntry)
+            {
+                proven["relayed_chief"] = chiefEntry;
+            }
+
             return proven;
         }
 
@@ -1835,8 +1842,21 @@ internal sealed partial class MsgCommand
                 "answer");
         }
 
+        TellChief(ResolveDecisionCaller(), "decision answer", id, string.Join(",", choices));
         _out.Json(res);
         return 0;
+    }
+
+    /// <summary>
+    /// deputy-parity §5.2: after a chief-level act of this verb succeeded, tells the chief when the caller is its deputy on duty. Any
+    /// other caller sends nothing; a note that could not be sent is one warning and the act stands.
+    /// </summary>
+    private void TellChief(DecisionCaller caller, string verb, string target, string what)
+    {
+        if (DeputyActs.Tell(_graph, caller.Class, Where, caller.TeamHierDir ?? HierarchyDir, verb, target, what) is { } untold)
+        {
+            _out.Note(untold);
+        }
     }
 
     private int Decision()

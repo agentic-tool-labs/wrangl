@@ -627,6 +627,24 @@ public sealed class MsgDecisionAnswerTests : IDisposable
         return (exit, stdout.ToString(), stderr.ToString());
     }
 
+    /// <summary>adr-58 (A8): the deputy on duty answers a decision as the chief does, with no <c>--surrogate</c>; a dangerous one stays the user's.</summary>
+    [Fact]
+    public void ADeputyOnDutyAnswersWithoutSurrogateAndADangerousDecisionStaysTheUsers()
+    {
+        OpenRun();
+        Assert.Equal(0, Run(Parked(), "decision", "add").Exit);
+        var risky = Run(Parked().Replace("\"dangerous\":false", "\"dangerous\":true", StringComparison.Ordinal).Replace("\"why_user\":\"unsure\"", "\"why_user\":\"dangerous\"", StringComparison.Ordinal), "decision", "add");
+        Assert.True(risky.Exit == 0, risky.Out + risky.Err);
+        var deputy = _context with { DecisionCaller = () => new DecisionCaller(new CutoverCaller(CutoverCallerKind.DeputyChief, "orchestrator@tm"), [], "d", System.Environment.ProcessId, "start", "ttys000", _hierarchy) };
+
+        var answered = RunWith(deputy, "tm", null, "decision", "answer", "d1", "--choice", "a");
+        var dangerous = RunWith(deputy, "tm", null, "decision", "answer", "d2", "--choice", "a");
+
+        Assert.True(answered.Exit == 0, answered.Out + answered.Err);
+        Assert.Equal(3, dangerous.Exit);
+        Assert.Equal(DecisionProof.DangerousNeedsUser, Reason(dangerous.Out));
+    }
+
     [Fact]
     public void AnItemAnsweredFromTheTerminalWritesTheWebRowsAndMailsOneEvent()
     {

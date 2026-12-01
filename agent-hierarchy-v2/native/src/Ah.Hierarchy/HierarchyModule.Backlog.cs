@@ -46,8 +46,8 @@ public static partial class HierarchyModule
     public const string BacklogWatchJob = "backlog-watch";
 
     /// <inheritdoc cref="Backlog.Health"/>
-    public static BacklogHealth BacklogHealthOf(Func<string, object?[], IReadOnlyList<object?[]>> query, string dir, long nowMs, long? stampMs, IEnumerable<PlanItem>? items = null) =>
-        Backlog.Health(query, dir, nowMs, stampMs, Backlog.ChildrenOf(items));
+    public static BacklogHealth BacklogHealthOf(Func<string, object?[], IReadOnlyList<object?[]>> query, string dir, long nowMs, long? stampMs, IEnumerable<PlanItem>? items = null, bool stampDaemonGone = false) =>
+        Backlog.Health(query, dir, nowMs, stampMs, Backlog.ChildrenOf(items), stampDaemonGone: stampDaemonGone);
 
     /// <inheritdoc cref="Backlog.HealthFacts"/>
     public static JsonObject BacklogHealthFacts(Func<string, object?[], IReadOnlyList<object?[]>> query, string dir, IEnumerable<PlanItem>? items = null) =>
@@ -62,7 +62,8 @@ public static partial class HierarchyModule
 
     /// <summary>
     /// <paramref name="health"/> as JSON. The short form is status.json's <c>backlog</c> block: untriaged, stale, last_groom_at, due, due_since.
-    /// The full form adds the counts, the last groom summary, the reason, the job's last run and <c>stalled</c>.
+    /// The full form adds the counts, the last groom summary, the reason, the job's last run, <c>job</c> (<c>running</c>, or
+    /// <c>not running</c> when there is no stamp or the stamp is stale and its daemon is gone) and <c>stalled</c>.
     /// </summary>
     public static JsonObject BacklogHealthJson(BacklogHealth health, bool full)
     {
@@ -97,6 +98,7 @@ public static partial class HierarchyModule
         json["last_groom_summary"] = health.LastGroomSummary ?? JsonValue.Null;
         json["reason"] = health.Reason;
         json["job_last_run_at"] = Iso(health.JobStampMs);
+        json["job"] = health.JobNotRunning ? "not running" : "running";
         json["stalled"] = health.Stalled;
         return json;
     }
