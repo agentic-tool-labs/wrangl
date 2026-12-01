@@ -282,6 +282,14 @@ internal static partial class PermissionDeniedAlarm
             c.Input.Text("transcript_path") ?? string.Empty,
             toolName);
         var address = MemberAddress(advisory, sessionId);
+
+        // lane-spawn slice 2: a lane lead's refusal is its lane's, raised to the manager team's Orchestrator box.
+        var lane = IsNoVerdict(denial.Reason) || !Ah.Hooks.Gates.DeclaredSubOrchestrator.Is(c) ? null : LaneOf(s, advisory, dir, sessionId, address);
+        if (lane is not null)
+        {
+            address = new MemberBox(lane.Lead, lane.Manager);
+        }
+
         var now = s.Clock.UtcNow;
         var cause = address is null || IsNoVerdict(denial.Reason) ? null : CauseOf(s, dir, cwd, address.Name, denial.Command);
         var role = address is null ? null : RoleOf(s, dir, address);
@@ -294,14 +302,96 @@ internal static partial class PermissionDeniedAlarm
             return HookEmit.Silent;
         }
 
+        var canonical = lane is null ? null : Ah.Hooks.Gates.AhCliGate.CanonicalCall(c, denial.Command, cwd);
+        if (lane is not null)
+        {
+            plan = LanePlan(plan, lane, canonical);
+        }
+
         if (plan.Mail)
         {
             plan.Row["mailed"] = Send(s, advisory, dir, cwd, address!.Team, plan, now);
         }
 
         s.Hierarchy.Peers.RecordPeerRow(JsonValue.FromObject(plan.Row));
-        return HookEmit.Silent;
+        return lane is null ? HookEmit.Silent : HookEmit.AdditionalContext("PermissionDenied", LeadLine(s, canonical, lane, cwd));
     }
+
+    /// <summary>A lane: its lead (the sub-orchestrator member), the manager team that holds the stream, and the stream.</summary>
+    internal sealed record Lane(string Lead, string Manager, string Stream);
+
+    /// <summary>
+    /// The lane this session leads: from its member box (the manager team's stream naming it as <c>sub_orchestrator</c>), else from the
+    /// child team it orchestrates (its recorded parent and confirmed stream). Null when neither resolves or the stream is done.
+    /// </summary>
+    internal static Lane? LaneOf(GateServices s, AdvisoryServices advisory, string dir, string sessionId, MemberBox? address)
+    {
+        if (address is not null && s.Roster.ReadTeamRecord(dir, address.Team).Member("streams") is { IsMap: true } streams)
+        {
+            var map = streams.AsObject();
+            if (map.Keys.FirstOrDefault(k => Text(map[k].Member("sub_orchestrator")) == address.Name && Text(map[k].Member("state")) != "done") is { } stream)
+            {
+                return new Lane(address.Name, address.Team, stream);
+            }
+        }
+
+        var registration = advisory.Mailbox.ReadRegistration(sessionId);
+        foreach (var box in advisory.Mailbox.RegistrationBoxes(registration is null ? JsonValue.Null : registration))
+        {
+            if (!box.Address.StartsWith("orchestrator@", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var child = box.Address["orchestrator@".Length..];
+            var childRecord = s.Roster.ReadTeamRecord(dir, child);
+            if (Text(childRecord.Member("parent")?.Member("team")) is not { } manager)
+            {
+                continue;
+            }
+
+            var managerRecord = s.Roster.ReadTeamRecord(dir, manager);
+            if (HierarchyModule.ConfirmedLaneStream(manager, managerRecord, child, childRecord) is { } stream
+                && managerRecord.Member("streams")?.Member(stream) is { IsMap: true } row && Text(row.Member("state")) != "done"
+                && Text(row.Member("sub_orchestrator")) is { } lead)
+            {
+                return new Lane(lead, manager, stream);
+            }
+        }
+
+        return null;
+    }
+
+    private static string? Text(JsonValue? value) => value is { IsText: true } t && t.AsString().Length > 0 ? t.AsString() : null;
+
+    internal const string LaneEventName = "member-blocked";
+
+    /// <summary>A lane lead's verdict denial is raised as the blocked event of its lane, naming the stream, the ah verb, the label and the canonical form.</summary>
+    private static Plan LanePlan(Plan plan, Lane lane, (string Verb, string Line)? canonical)
+    {
+        if (plan.Event != EventName)
+        {
+            return plan;
+        }
+
+        var label = plan.Data["label"] is { IsText: true } l ? l.AsString() : UnknownLabel;
+        var text = $"Lane {lane.Stream} blocked: {lane.Lead}'s call{(canonical is { } v ? $" {v.Verb}" : string.Empty)} was refused by the classifier [{label}]."
+            + (canonical is { } form ? $" Canonical form: {form.Line}" : string.Empty);
+        plan.Data["stream"] = lane.Stream;
+        plan.Data["blocked_by"] = "classifier";
+        plan.Row["stream"] = lane.Stream;
+        if (canonical is { } c)
+        {
+            plan.Data["canonical"] = c.Line;
+        }
+
+        return plan with { Text = text, Event = LaneEventName };
+    }
+
+    /// <summary>The one line the lead's own session is told: run the call in canonical form, and if it is refused again, report the lane blocked.</summary>
+    private static string LeadLine(GateServices s, (string Verb, string Line)? canonical, Lane lane, string cwd) =>
+        (canonical is { } form ? $"Run that call in canonical form: `{form.Line}`. " : "Run every ah call in canonical form: the absolute ah path, with --cwd, alone. ")
+        + $"If it is refused again: `{s.Config.AhCommandPath()} roster stream-report --state blocked --summary \"QUESTION: <what you need>\" --cwd {Ah.Core.CoreModule.QuoteShellWord(cwd)}`.";
 
     /// <summary>The shell command of a denied call; for another tool its name followed by the first of <c>file_path</c>, <c>path</c>, <c>url</c> or <c>pattern</c> it was given.</summary>
     internal static string CommandOf(JsonValue input, string toolName)
@@ -430,7 +520,14 @@ internal static partial class PermissionDeniedAlarm
             var request = MeshModule.EventRequest(HierarchyModule.OrchestratorAddress(team), "ahd", cwd, dir, eventName, text);
             request["session_id"] = JsonValue.Null;
             request["data"] = data;
-            if (s.Roster.ReadTeamRecord(dir, team).Member("orchestrator")?.Member("session_id") is { IsText: true } orchestrator && orchestrator.AsString().Length > 0)
+
+            // A lane's blocked event goes to whoever holds orchestrator@<team> now (lane-spawn slice 2); a step-needs-user still names the
+            // recorded Orchestrator, as the mailbox sends it to the chief while a deputy is on duty.
+            if (eventName == LaneEventName && advisory.Mailbox.OrchestratorNow(s.Roster.TeamPath(dir, team), team) is { } holder)
+            {
+                request["to_session"] = holder.SessionId;
+            }
+            else if (s.Roster.ReadTeamRecord(dir, team).Member("orchestrator")?.Member("session_id") is { IsText: true } orchestrator && orchestrator.AsString().Length > 0)
             {
                 request["to_session"] = orchestrator;
             }

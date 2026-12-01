@@ -11,6 +11,18 @@ namespace Ah.Hooks.Lifecycle;
 /// <summary>A sub-orchestrator's session start makes sure the child team of its lane exists, empty and owned by this session.</summary>
 internal static class LaneChildEnsure
 {
+    /// <summary>The box the launch named this session for (its member marker in the team file it was launched into), registered or not; null when the launch named none.</summary>
+    private static CallerBox? LaunchBox(GateServices s)
+    {
+        if (s.Environment.GetVariable("WRANGL_TEAM_FILE") is not { Length: > 0 } file || Path.GetFileNameWithoutExtension(file) is not { Length: > 0 } team
+            || s.Environment.GetVariable(MeshModule.MemberMarkerEnv) is not { Length: > 0 } member || member == "orchestrator")
+        {
+            return null;
+        }
+
+        return new CallerBox($"{member}@{team}", s.Advisory?.Mailbox.BoxDirFor(file, member) ?? string.Empty, team, member, file);
+    }
+
     /// <summary>Whether the manager's member row <paramref name="member"/> has an orchestrate-class role.</summary>
     private static bool IsOrchestrateMember(GateServices s, JsonValue team, string member, string cwd, string sessionId)
     {
@@ -29,7 +41,16 @@ internal static class LaneChildEnsure
         try
         {
             var s = c.Services;
-            foreach (var box in boxes.Where(b => b.Team is not null && b.Name is not null && b.Name != "orchestrator" && b.TeamFile is not null))
+            var candidates = boxes.Where(b => b.Team is not null && b.Name is not null && b.Name != "orchestrator" && b.TeamFile is not null).ToList();
+
+            // lane-spawn slice 4 (E4): spawn writes the stream row before launch but defers the member box's registration, so the
+            // launch's own member name stands in for a box that is not registered yet.
+            if (LaunchBox(s) is { } launched && !candidates.Any(b => b.Name == launched.Name && b.TeamFile == launched.TeamFile))
+            {
+                candidates.Add(launched);
+            }
+
+            foreach (var box in candidates)
             {
                 var team = s.Roster.ReadTeamFileAt(box.TeamFile!);
                 if (!team.IsMap || team.Member("streams") is not { IsMap: true } streams)

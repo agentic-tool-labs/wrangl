@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ah.Core;
 using Ah.Core.Json;
 using Ah.Core.Time;
 
@@ -58,15 +59,42 @@ internal static class BlockTriage
         return end < 0 ? trimmed : trimmed[..end];
     }
 
-    internal static string KeyOf(JsonValue row) =>
-        string.Join('|', Text(row, "verdict") ?? "denied", Text(row, "label") ?? "unknown", FirstWord(Text(row, "command") ?? string.Empty), Text(row, "role") ?? "unknown");
+    /// <summary>The group key: the command part is <c>ah &lt;group&gt; &lt;verb&gt;</c> of the first ah call the command holds, else its first word.</summary>
+    internal static string KeyOf(JsonValue row) => KeyWith(row, CommandPart);
 
-    /// <summary>The only two row types <see cref="Untriaged"/> reads: the blocks and the rows that triage them.</summary>
+    /// <summary>The key before lane-spawn slice 3 (first word only); <c>block-triage</c> still resolves it.</summary>
+    private static string LegacyKeyOf(JsonValue row) => KeyWith(row, FirstWord);
+
+    private static string KeyWith(JsonValue row, Func<string, string> command) =>
+        string.Join('|', Text(row, "verdict") ?? "denied", Text(row, "label") ?? "unknown", command(Text(row, "command") ?? string.Empty), Text(row, "role") ?? "unknown");
+
+    private static string CommandPart(string command) =>
+        CoreModule.AhCallOf(command) is { } call ? string.Join(' ', new[] { "ah", call.Group, call.Verb }.OfType<string>()) : FirstWord(command);
+
+    /// <summary>Why a group was refused, when the command says: a non-canonical ah call, or a canonical one the rules should have allowed.</summary>
+    private static string? WhyOf(string command) => CoreModule.AhCallOf(command) switch
+    {
+        null => null,
+        { Canonical: false } => "non-canonical ah call; fixed by 2.0.x hook, or use `<abs ah> … --cwd`",
+        _ => "check lifecycle rules (the lifecycle-permissions row)",
+    };
+
+    /// <summary>How many blocks of the last seven days, triaged or not, were of a command holding an ah call.</summary>
+    internal static int RefusedAhCalls(RosterContext c)
+    {
+        var cutoff = c.Services.Clock.UtcNow.ToUnixTimeMilliseconds() - Window.TotalMilliseconds;
+        return TriageRows(c.Services.Hierarchy.Core).Count(r => Text(r, "type") == "watch-event" && Text(r, "kind") == DeniedKind
+            && Text(r, "ts") is { } ts && Timestamps.TryParseMs(ts, out var ms) && ms >= cutoff && CoreModule.AhCallOf(Text(r, "command")) is not null);
+    }
+
+    /// <summary>The only two row types <see cref="Untriaged(IEnumerable{JsonValue}, DateTimeOffset)"/> reads: the blocks and the rows that triage them.</summary>
     private static IReadOnlyList<JsonValue> TriageRows(Ah.Hierarchy.IHierarchyCore core) =>
         core.PeerRecordsWhere(new PeerQuery(Types: new HashSet<string>(StringComparer.Ordinal) { TriagedType, "watch-event" }));
 
     /// <summary>The blocks of the last seven days that no <c>classifier-triaged</c> row names, grouped, the largest group first.</summary>
-    internal static List<Group> Untriaged(IEnumerable<JsonValue> rows, DateTimeOffset now)
+    internal static List<Group> Untriaged(IEnumerable<JsonValue> rows, DateTimeOffset now) => Untriaged(rows, now, KeyOf);
+
+    private static List<Group> Untriaged(IEnumerable<JsonValue> rows, DateTimeOffset now, Func<JsonValue, string> keyOf)
     {
         var all = rows.ToList();
         var done = all.Where(static r => Text(r, "type") == TriagedType).Select(static r => Text(r, "row_id")).Where(static i => i is not null).ToHashSet(StringComparer.Ordinal);
@@ -80,7 +108,7 @@ internal static class BlockTriage
                 continue;
             }
 
-            var key = KeyOf(r);
+            var key = keyOf(r);
             var held = groups.TryGetValue(key, out var g) ? g : (Count: 0, Newest: 0d, NewestAt: string.Empty, Sample: string.Empty, Ids: new List<string>());
             held.Ids.Add(RowId(r));
             groups[key] = ms >= held.Newest
@@ -103,7 +131,8 @@ internal static class BlockTriage
 
         var total = groups.Sum(static g => g.Count);
         var lines = groups.Select(static g =>
-            $"{g.Key} x{g.Count.ToString(CultureInfo.InvariantCulture)} newest {g.NewestAt} e.g. `{(g.Sample.Length > 120 ? g.Sample[..120] : g.Sample)}`");
+            $"{g.Key} x{g.Count.ToString(CultureInfo.InvariantCulture)} newest {g.NewestAt} e.g. `{(g.Sample.Length > 120 ? g.Sample[..120] : g.Sample)}`"
+            + (WhyOf(g.Sample) is { } why ? $" ({why})" : string.Empty));
         return new JsonObject
         {
             ["name"] = "classifier blocks (7 d)",
@@ -161,10 +190,15 @@ internal static class BlockTriage
 
         var now = c.Services.Clock.UtcNow;
         var target = words[0];
-        var untriaged = Untriaged(TriageRows(c.Services.Hierarchy.Core), now);
+        var rows = TriageRows(c.Services.Hierarchy.Core);
+        var untriaged = Untriaged(rows, now);
         var ids = target.Contains('|', StringComparison.Ordinal)
             ? untriaged.Where(g => g.Key == target).SelectMany(static g => g.RowIds).ToList()
             : untriaged.SelectMany(static g => g.RowIds).Where(i => i == target).ToList();
+        if (ids.Count == 0 && target.Contains('|', StringComparison.Ordinal))
+        {
+            ids = Untriaged(rows, now, LegacyKeyOf).Where(g => g.Key == target).SelectMany(static g => g.RowIds).ToList();
+        }
         if (ids.Count == 0)
         {
             throw new RosterFailure($"block-triage: no untriaged block matches \"{target}\" (ah roster doctor lists them)");

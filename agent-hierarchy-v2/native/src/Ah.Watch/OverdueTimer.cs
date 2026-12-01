@@ -318,7 +318,7 @@ internal sealed class OverdueTimer(IOverdueHost host, OverdueSettings settings, 
 
         if (jobMisses.Count > 0)
         {
-            host.Print($"1) check job {jobMisses[0].Job}: hung, kill it and tell {jobMisses[0].Member}; progressing, only {jobMisses[0].Member} can extend it: tell them to run ah roster job extend {jobMisses[0].Job}  2) tell the user the diagnosis line (PushNotification if unattended)  3) add the diagnosis to the run's friction list as an ah bug  4) restart: {restartCommand} (run_in_background)");
+            host.Print($"1) check job {jobMisses[0].Job}: hung, kill it and tell {jobMisses[0].Member}; progressing, only {jobMisses[0].Member} can extend it: tell them to run `<ah> roster job extend {jobMisses[0].Job} --cwd <abs cwd>`  2) tell the user the diagnosis line (PushNotification if unattended)  3) add the diagnosis to the run's friction list as an ah bug  4) restart: {restartCommand} (run_in_background)");
         }
     }
 

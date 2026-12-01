@@ -42,4 +42,7 @@ public static partial class HierarchyModule
 
     /// <summary>The orchestrating session of <paramref name="team"/> as its team record names it, or null when it names none.</summary>
     public static OrchestratingSession? OrchestratingSessionOf(JsonValue? teamRecord, string team) => OrchestratingSessions.Of(teamRecord, team);
+
+    /// <summary>The deputy on duty as the orchestrating session of <paramref name="team"/>.</summary>
+    public static OrchestratingSession OnDutyOrchestratingSession(string sessionId, string team) => OrchestratingSessions.OnDuty(sessionId, team);
 }

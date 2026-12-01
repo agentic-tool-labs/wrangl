@@ -29,7 +29,7 @@ internal static class RemedyTable
 
     public static readonly IReadOnlyList<RemedyRow> Rows =
     [
-        new("no-consent / launch-file", string.Empty, "fresh member after `ah allow on`", string.Empty, "the user runs `ah allow on` in their own terminal; then relaunch the member with `ah roster resume`"),
+        new("no-consent / launch-file", string.Empty, "fresh member after `ah allow on`", string.Empty, "the user runs `ah allow on` in their own terminal; then relaunch the member with `<ah> roster resume`"),
         new("git-cotenant", "`dismiss` the co-tenant if done", "`stream-open` + `spawn-one --stream`", "merge/commit in place", "grant a worktree"),
         new("not-child-team", "use own/opened stream", string.Empty, string.Empty, "parent-owned spawn"),
         new("close-member-ask", string.Empty, string.Empty, "`dismiss` (untrack)", "`close-approve`"),
@@ -37,17 +37,17 @@ internal static class RemedyTable
         new("PG-SO", string.Empty, "member merges", "local merge", "push / protected merge"),
         new("progress-*", "`progress item done …`", string.Empty, string.Empty, string.Empty),
         new("not-team-owner", "per `proof_failed`", string.Empty, string.Empty, "`checkin` / `adopt`"),
-        new("team-mismatch", "`ah roster recover --member <m>`", "`ah roster resume`", string.Empty, "`ah roster recover --team <t>`"),
+        new("team-mismatch", "`<ah> roster recover --member <m>`", "`<ah> roster resume`", string.Empty, "`<ah> roster recover --team <t>`"),
     ];
 
     private static readonly Dictionary<string, string> LaunchRemedies = new(StringComparer.Ordinal)
     {
-        [NoConsent] = "member launch rules were turned off (`ah allow off`); the user runs `ah allow on` in their own terminal, then relaunch the member with `ah roster resume`",
-        [NoPluginRoot] = "start the member from a session that has the Wrangl plugin loaded, then relaunch it with `ah roster resume`",
-        [RoleNotText] = "give the member's roster row a role name, then relaunch it with `ah roster resume`",
-        [RootMismatch] = "relaunch the member from the tree its roster row records, or move it with `ah roster move`",
-        [WriteFailed] = "make the team's launch directory writable (`ah roster doctor` names it), then relaunch the member with `ah roster resume`",
-        [Unknown] = "relaunch the member with `ah roster resume`; if it repeats, report it to the Orchestrator",
+        [NoConsent] = "member launch rules were turned off (`ah allow off`); the user runs `ah allow on` in their own terminal, then relaunch the member with `<ah> roster resume`",
+        [NoPluginRoot] = "start the member from a session that has the Wrangl plugin loaded, then relaunch it with `<ah> roster resume`",
+        [RoleNotText] = "give the member's roster row a role name, then relaunch it with `<ah> roster resume`",
+        [RootMismatch] = "relaunch the member from the tree its roster row records, or move it with `<ah> roster move`",
+        [WriteFailed] = "make the team's launch directory writable (`<ah> roster doctor` names it), then relaunch the member with `<ah> roster resume`",
+        [Unknown] = "relaunch the member with `<ah> roster resume`; if it repeats, report it to the Orchestrator",
     };
 
     /// <summary>The one-line remedy for a launch cause; an unlisted cause gets the <see cref="Unknown"/> remedy.</summary>

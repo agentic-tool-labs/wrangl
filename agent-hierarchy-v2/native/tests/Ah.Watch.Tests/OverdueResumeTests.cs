@@ -274,7 +274,7 @@ public sealed class OverdueResumeTests
         Assert.Equal(!unsent, Told(rig, "peer-silent"));
         if (unsent)
         {
-            Assert.Contains("was not sent. Send it with ah msg send impl@beta --ref ", notes[0].Text, StringComparison.Ordinal);
+            Assert.Contains("was not sent. Send it with <ah> msg send impl@beta --ref ", notes[0].Text, StringComparison.Ordinal);
         }
     }
 
@@ -778,7 +778,7 @@ public sealed class OverdueResumeTests
         Assert.Equal("impl@beta", entry.To);
         Assert.Equal("m1", entry.ToSession);
         Assert.StartsWith($"ah: your brief {RequestId} (the-slug) is overdue (eta small, sent ", entry.Text, StringComparison.Ordinal);
-        Assert.EndsWith($". Continue it, or report its status with `ah msg send orchestrator@beta --kind report --ref {RequestId}`. Do not redo side effects.", entry.Text, StringComparison.Ordinal);
+        Assert.EndsWith($". Continue it, or report its status with `<ah> msg send orchestrator@beta --kind report --ref {RequestId} --cwd <abs cwd>`. Do not redo side effects.", entry.Text, StringComparison.Ordinal);
         var checkIn = Assert.Single(rig.Host.Mails, static m => m.Event == "check-in-due");
         Assert.EndsWith("; resumed impl by mail (pasted if unread) (1/2)", checkIn.Text, StringComparison.Ordinal);
         Assert.True(rig.Host.Mails.IndexOf(entry) < rig.Host.Mails.IndexOf(checkIn));

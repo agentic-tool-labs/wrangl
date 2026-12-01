@@ -479,7 +479,7 @@ internal sealed partial class MsgCommand
     {
         if (result.Get("deliver") is { IsMap: true } deliver && deliver.Member("member") is { IsText: true } member)
         {
-            deliver.AsObject()["command"] = $"{Config.CliCommand(Ah.Config.CliTool.Roster)} deliver {member.AsString()} --cwd {_cwd}";
+            deliver.AsObject()["command"] = $"{Config.CliCommand(Ah.Config.CliTool.Roster)} deliver {member.AsString()} --cwd {Ah.Core.CoreModule.QuoteShellWord(_cwd)}";
         }
 
         return result;

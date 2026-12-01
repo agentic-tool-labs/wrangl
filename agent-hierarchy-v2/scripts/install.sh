@@ -912,6 +912,14 @@ if $doctor; then
     if $doctor_behind || $doctor_changed; then
         row info "live sessions" "sessions started before the update keep the old plugin until restarted or /reload-plugins"
     fi
+
+    # 11. lifecycle rules: report only, never behind; only a person at a terminal repairs them (lane-spawn A1.3)
+    lifecycle_status=$(AH_HOME="$ah_home" "$target" --plugin-root "$plugin_root" ah roster permissions status --cwd "$HOME" 2>/dev/null | head -1 || true)
+    case "$lifecycle_status" in
+        "ok "*) row ok "lifecycle rules" "${lifecycle_status#ok }" ;;
+        "warn "*) row info "lifecycle rules" "${lifecycle_status#warn }" "at a terminal: sh $plugin_root/scripts/install.sh --apply --allow-lifecycle" ;;
+        *) row info "lifecycle rules" "this ah cannot report them" ;;
+    esac
     $doctor_behind && exit 1
     exit 0
 fi

@@ -396,6 +396,13 @@ public interface IMailbox
     /// </summary>
     string? DeputyTally(string session) => null;
 
+    /// <summary>
+    /// lane-spawn slice 2: the session that holds <c>orchestrator@&lt;team&gt;</c> now: the deputy on duty while its row is live, else the
+    /// Orchestrator the team record names; null when neither. The one answer every caller asks (alarm recipient, stall-diagnose, stall host).
+    /// This default ignores duty and is for test fakes only; <see cref="Mailbox"/> is the real answer.
+    /// </summary>
+    OrchestratingSession? OrchestratorNow(string teamFile, string team, JsonValue? teamRecord = null) => HierarchyModule.OrchestratingSessionOf(teamRecord, team);
+
     /// <summary>Records that the session could not be woken for its unread mail: its doorbell tells the person once, in its next answer.</summary>
     void MarkDoorbellUncarried(string session, double nowMs, string reason);
 
@@ -745,9 +752,17 @@ internal sealed partial class Mailbox(
     // ---------------------------------------------------------------- boxes
 
     /// <summary>Whether the team whose file is <paramref name="teamFile"/> has a deputy on duty whose row is live; false for no duty or a dead deputy.</summary>
-    internal bool DeputyOnDutyLive(string teamFile, string team) =>
+    internal bool DeputyOnDutyLive(string teamFile, string team) => DeputyOnDutySession(teamFile, team) is not null;
+
+    /// <summary>The session of the deputy on duty for the team whose file is <paramref name="teamFile"/> while its row is live; null for no duty or a dead deputy.</summary>
+    private string? DeputyOnDutySession(string teamFile, string team) =>
         roster.ReadTeamFileAt(teamFile).Member("duty")?.Member("deputy") is { IsText: true } deputy && deputy.AsString().Length > 0
-        && hierarchy.Core.Liveness?.ForMember(deputy.AsString(), team) is { Live: true };
+        && hierarchy.Core.Liveness?.ForMember(deputy.AsString(), team) is { Live: true } live ? live.SessionId : null;
+
+    public OrchestratingSession? OrchestratorNow(string teamFile, string team, JsonValue? teamRecord = null) =>
+        DeputyOnDutySession(teamFile, team) is { } deputy
+            ? HierarchyModule.OnDutyOrchestratingSession(deputy, team)
+            : HierarchyModule.OrchestratingSessionOf(teamRecord ?? roster.ReadTeamFileAt(teamFile), team);
 
     internal string TeamPathIn(string home, string team) => roster.TeamPath(home, team);
 

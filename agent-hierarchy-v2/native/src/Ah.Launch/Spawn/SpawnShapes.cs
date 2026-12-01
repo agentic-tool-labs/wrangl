@@ -864,7 +864,7 @@ public sealed record SpawnShapes(
         var entry = context.Registry.Get("roles") is { IsMap: true } roles ? roles.Member(role) : null;
         if (entry is not { IsTruthy: true } e)
         {
-            return new JsonObject { ["refuse"] = $"role \"{role}\" is not defined here — ah roster role list", ["findings"] = new JsonArray() };
+            return new JsonObject { ["refuse"] = $"role \"{role}\" is not defined here — `<ah> roster role list --cwd <abs cwd>`", ["findings"] = new JsonArray() };
         }
 
         if (Config.IsBuiltinRole(role) && !Config.IsOverride(role, e))

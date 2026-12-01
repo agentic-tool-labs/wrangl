@@ -173,6 +173,25 @@ public sealed class BlockTriageTests : IDisposable
     }
 
     [Fact]
+    public void AnAhCallIsKeyedByGroupAndVerbWithTheNonCanonicalNoteAndItsOldKeyStillResolves()
+    {
+        Block("t1", "denied", "unknown", "cd /wt; ah roster spawn-ad-hoc architect", "orchestrator", TimeSpan.FromHours(1));
+        Block("t2", "denied", "unknown", "rm -rf x", "orchestrator", TimeSpan.FromHours(1));
+
+        var before = Doctor().Stdout;
+
+        Assert.Contains("denied|unknown|ah roster spawn-ad-hoc|orchestrator x1", before, StringComparison.Ordinal);
+        Assert.Contains("(non-canonical ah call;", before, StringComparison.Ordinal);
+        // negative: a command with no ah call keeps its first-word key and gets no note
+        Assert.Contains("denied|unknown|rm|orchestrator x1 newest", before, StringComparison.Ordinal);
+        Assert.DoesNotContain("rm -rf x` (", before, StringComparison.Ordinal);
+
+        Accepts("denied|unknown|cd|orchestrator", "guidance");
+
+        Assert.DoesNotContain("spawn-ad-hoc", Doctor().Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ATriagedToolUseIdLeavesTheOtherBlocksOfItsGroup()
     {
         Block("t1", "denied", "unknown", "python3 -", "implementor", TimeSpan.FromHours(1));

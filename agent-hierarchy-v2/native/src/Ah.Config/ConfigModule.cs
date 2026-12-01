@@ -40,6 +40,9 @@ public enum CliTool
     Msg,
     Gate,
     AhdCtl,
+
+    /// <summary>The bare <c>ah</c> command, for a group with no tool of its own (<c>rules</c>).</summary>
+    Ah,
 }
 
 /// <summary>The core exports of the Node <c>lib-config</c>: config resolution, the role registry and the hook-input rules.</summary>

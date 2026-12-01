@@ -34,7 +34,7 @@ Every command is `<ah> roster … --cwd <repo root>`:
 2. `spawn-one <role> --stream <name>` or `spawn-ad-hoc <role> --stream <name>`
    per peer. The first lands in the tab's own pane, later ones beside it. The
    output's `stream` carries the `worktree` and `branch`.
-   Members of one stream may message each other directly with `ah msg send`:
+   Members of one stream may message each other directly with `<ah> msg send … --cwd <abs cwd>`:
    being in the stream links them, and you open no link for them.
 3. Open each peer's brief with the work-tree line from SKILL.md § Where members
    work, filled with the stream's `worktree` path and `branch`. Push and PR are
@@ -74,7 +74,7 @@ Every command is `<ah> roster … --cwd <repo root>`:
    `dismiss`; `stream-done`'s `next` lists the commands.
 
 Peers start in the stream's worktree and are bound to it. Find a brief by the
-`[hierarchy-msg <id>]` in the mail line (`ah msg show <id>` resolves it across pools): a request addressed by name
+`[hierarchy-msg <id>]` in the mail line (`<ah> msg show <id> --cwd <abs cwd>` resolves it across pools): a request addressed by name
 to a member rooted in a worktree may be written in that worktree's own pool (a
 note on stderr says so), and a response is written beside its request.
 

@@ -1,6 +1,7 @@
 using Ah.Abstractions;
 using Ah.Config;
 using Ah.Core.Json;
+using Ah.Core.Text;
 using Ah.Hooks.Lifecycle;
 using Ah.Hooks.Plumbing;
 
@@ -13,13 +14,47 @@ namespace Ah.Hooks.Gates;
 /// </summary>
 internal static class TeamCommands
 {
-    internal static string RuleCommand(GateContext c) => $"{c.Services.Config.AhCommandPath()} rules show peer-roster --cwd {c.Cwd()}";
+    internal static string RuleCommand(GateContext c, JsonObject resolved) =>
+        $"{c.Services.Config.CliCommand(CliTool.Ah)} rules show peer-roster --cwd {Cwd(c, resolved)}";
+
+    /// <summary>The placeholder printed when a lane lead's work tree cannot be read.</summary>
+    internal const string LaneTreePlaceholder = "<your stream work tree>";
+
+    /// <summary>
+    /// ah2-863 Wanted 4: the --cwd of a line shown to this session, never the hook's session cwd. A lane lead (its owned team names a
+    /// parent stream) gets that stream's recorded work tree, else <see cref="LaneTreePlaceholder"/>; the top Orchestrator or a deputy
+    /// on duty gets the project root that holds the <c>.claude/ah2</c> its team record lives in. Read only when a note is printed.
+    /// </summary>
+    private static string Cwd(GateContext c, JsonObject resolved)
+    {
+        var s = c.Services;
+        var dir = s.Config.HierarchyDir(c.Cwd());
+        var team = OwnedTeam(resolved);
+        if (team is not null && s.Roster.ReadTeamRecord(dir, team).Member("parent") is { IsMap: true } parent)
+        {
+            var tree = parent.Member("team") is { IsText: true } manager && parent.Member("stream") is { IsText: true } stream
+                ? s.Roster.ReadTeamRecord(dir, manager.AsString()).Member("streams")?.Member(stream.AsString())?.Member("worktree")
+                : null;
+            return tree is { IsText: true } path && path.AsString().Length > 0 ? Ah.Core.CoreModule.QuoteShellWord(path.AsString()) : LaneTreePlaceholder;
+        }
+
+        // <root>/.claude/ah2/teams/<team>.json, or <root>/.claude/ah2 when the session owns no team yet
+        var home = team is not null ? NodePath.Dirname(NodePath.Dirname(s.Roster.TeamPath(dir, team))) : s.Config.MainHierarchyDir(c.Cwd()) ?? dir;
+        return Ah.Core.CoreModule.QuoteShellWord(NodePath.Dirname(NodePath.Dirname(home)));
+    }
+
+    /// <summary>The first team this session owns, by name, or null.</summary>
+    private static string? OwnedTeam(JsonObject resolved) =>
+        resolved.Get("ownedTeams") is { IsArray: true } owned && owned.AsArray().Count > 0
+            ? owned.AsArray()[0] is { IsText: true } name ? name.AsString() : owned.AsArray()[0].Member("team") is { IsText: true } named ? named.AsString() : null
+            : null;
 
     /// <summary>The brief commands, by absolute path (ah2-863): `&lt;ah&gt; msg new` then `&lt;ah&gt; msg send`, each with --cwd.</summary>
-    private static string BriefCommands(GateContext c, string joiner)
+    private static string BriefCommands(GateContext c, JsonObject resolved, string joiner)
     {
         var msg = c.Services.Config.CliCommand(CliTool.Msg);
-        return $"`{msg} new … --cwd {c.Cwd()}` {joiner} `{msg} send … --cwd {c.Cwd()}`";
+        var cwd = Cwd(c, resolved);
+        return $"`{msg} new … --cwd {cwd}` {joiner} `{msg} send … --cwd {cwd}`";
     }
 
     /// <summary>Amendment 3: the note is written before the call runs, so it says only that it does not hold it.</summary>
@@ -54,7 +89,7 @@ internal static class TeamCommands
         var team = resolved.Get("ownedTeams") is { IsArray: true } owned && owned.AsArray().Count == 1 && owned.AsArray()[0] is { IsText: true } t
             ? $" --team {t.AsString()}"
             : string.Empty;
-        return $"{c.Services.Config.CliCommand(CliTool.Roster)} spawn-ad-hoc {role}{team} --cwd {c.Cwd()}";
+        return $"{c.Services.Config.CliCommand(CliTool.Roster)} spawn-ad-hoc {role}{team} --cwd {Cwd(c, resolved)}";
     }
 
     /// <summary>The soft-rules row (last, so it never displaces a rule that holds the call): the D2 note, or null.</summary>
@@ -89,17 +124,17 @@ internal static class TeamCommands
             if (mode is "peers" or "prefer-peers" && ChainRole(c, resolved, agentType) is { } role)
             {
                 text = mode == "peers"
-                    ? $"ah: {role} runs as a peer session here (dispatch: peers), not as a subagent. Start it with `{SpawnCommand(c, resolved, role)}`, then brief it with {BriefCommands(c, "and")}. {NoHold} Team commands: `{RuleCommand(c)}`."
-                    : $"ah: peer sessions are the default here (dispatch: prefer-peers); a subagent for {role} is your call: state it in one line. The peer: `{SpawnCommand(c, resolved, role)}`. {NoHold} Team commands: `{RuleCommand(c)}`.";
+                    ? $"ah: {role} runs as a peer session here (dispatch: peers), not as a subagent. Start it with `{SpawnCommand(c, resolved, role)}`, then brief it with {BriefCommands(c, resolved, "and")}. {NoHold} Team commands: `{RuleCommand(c, resolved)}`."
+                    : $"ah: peer sessions are the default here (dispatch: prefer-peers); a subagent for {role} is your call: state it in one line. The peer: `{SpawnCommand(c, resolved, role)}`. {NoHold} Team commands: `{RuleCommand(c, resolved)}`.";
             }
         }
         else if (mux)
         {
-            text = $"ah: members are started with `{SpawnCommand(c, resolved, "<role>")}`, not with herdr or tmux commands. {NoHold} Team commands: `{RuleCommand(c)}`.";
+            text = $"ah: members are started with `{SpawnCommand(c, resolved, "<role>")}`, not with herdr or tmux commands. {NoHold} Team commands: `{RuleCommand(c, resolved)}`.";
         }
         else
         {
-            text = $"ah: before starting, reshaping or closing members, read the team commands: `{RuleCommand(c)}`. {NoHold}";
+            text = $"ah: before starting, reshaping or closing members, read the team commands: `{RuleCommand(c, resolved)}`. {NoHold}";
         }
 
         return text is null ? null : Once(c, text);
@@ -273,7 +308,7 @@ internal static class TeamCommands
         {
             "subagents" => $"To start a subagent for {role} (dispatch: subagents): {agent}.",
             "prefer-subagents" => $"To start a subagent for {role} (dispatch: prefer-subagents, the default): {agent}; a peer for it instead: `{SpawnCommand(c, resolved, role)}`.",
-            _ => $"To start a peer for {role}: `{SpawnCommand(c, resolved, role)}`, once per member; brief each with {BriefCommands(c, "then")}. Not the Agent tool and not herdr commands.",
+            _ => $"To start a peer for {role}: `{SpawnCommand(c, resolved, role)}`, once per member; brief each with {BriefCommands(c, resolved, "then")}. Not the Agent tool and not herdr commands.",
         };
     }
 

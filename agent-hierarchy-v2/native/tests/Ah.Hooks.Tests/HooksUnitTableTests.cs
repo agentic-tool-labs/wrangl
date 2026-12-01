@@ -1,5 +1,6 @@
 using System.Reflection;
 using Ah.Core.Json;
+using Ah.Core.Shell;
 using Ah.Hooks.Gates;
 using Ah.Platform;
 using Ah.TestKit;
@@ -180,7 +181,7 @@ public sealed class HooksUnitTableTests
             case "parseAhCommand":
                 return CommandJson(AhCli.Parse(Text(0)));
             case "scriptUnderRoot":
-                return AhCli.ScriptUnderRoot(Text(0), Text(1), PlatformModule.CreateIo(null).Files);
+                return AhCliRoot.ScriptUnderRoot(Text(0), Text(1), PlatformModule.CreateIo(null).Files);
             case "isCloseCommand":
                 return AhCli.IsCloseCommand(CommandOf(Arg(0)));
             case "ROSTER_BOOL_FLAGS":

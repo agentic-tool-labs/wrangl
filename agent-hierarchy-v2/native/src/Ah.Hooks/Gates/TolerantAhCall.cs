@@ -86,7 +86,7 @@ internal static class TolerantAhCall
     /// The command with its leading word made an absolute path when that word is a bare <c>ah</c> (found on <c>PATH</c>) or starts with
     /// <c>~/</c> (expanded with the environment's home directory): the shell resolves those before the program runs, so the parser,
     /// which reads absolute paths only, would otherwise deny a form the owner-verb gate matches. Nothing is trusted from the
-    /// substitution: the parsed path still has to resolve under the plugin's own root (<see cref="AhCli.ScriptUnderRoot"/>), so an
+    /// substitution: the parsed path still has to resolve under the plugin's own root (<see cref="AhCliRoot.ScriptUnderRoot"/>), so an
     /// <c>ah</c> elsewhere is refused there. An empty or relative <c>PATH</c> entry before the hit leaves the word unresolved: the shell
     /// could then find a different <c>ah</c> than the one checked here, and a leading <c>cd</c> would change which (lane-spawn R1).
     /// </summary>

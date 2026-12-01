@@ -289,17 +289,20 @@ In the plugin-root fallback each rule starts with `<AH_ROOT>/bin/ah` in place of
 For what the rules allow and do not allow, written for the person installing, see
 [lifecycle-permissions.md](./lifecycle-permissions.md). This section is the reference for the command.
 
-`install.sh --apply --allow-lifecycle` adds the twenty rules above to the `permissions.allow` list of
-`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`, spelled with this install's plugin root.
+`install.sh --apply --allow-lifecycle` adds twenty-three rules to the `permissions.allow` list of
+`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`: the twenty above, one for every ah command (`Bash(<ah path>:*)`),
+`SendMessage` and `Bash(cd:*)`, spelled with this install's plugin root.
 `install.sh --apply --no-allow-lifecycle` removes the ones ah added. With neither flag, an install at a
 terminal asks once (`[y/N]`, default no) when it can offer them; with `--quiet`, without a terminal, with
 `--rebuild-only`, in a dry run or after a failed build it never asks and never writes. A "yes" given earlier is
 refreshed for the new root on the next install.
 
-`<ah> roster permissions <check|rules|add|sync|remove> [--cwd <abs cwd>]` does the work:
+`<ah> roster permissions <check|rules|status|add|sync|remove> [--cwd <abs cwd>]` does the work:
 
 - `check` prints `ask` (offer them), `sync` (rules were added before; refresh them) or `skip: <reason>`. It writes nothing.
-  `rules` prints the twenty rules exactly as `add` would write them, one per line; the installer shows that text to the user.
+  `rules` prints the twenty-three rules exactly as `add` would write them, one per line; the installer shows that text to the user.
+- `status` prints the `lifecycle-permissions` doctor row as one line, `ok <detail>` or `warn <detail>`, and exits 0. It writes
+  nothing and answers inside an agent session too; `install.sh --doctor` reads it for its `lifecycle rules` row.
 - `add` writes the rules; `sync` replaces the rules ah added for an older plugin root with the current ones and leaves a
   rule the user edited by hand; `remove` deletes only the rules listed in the ledger `<AH_HOME>/permissions.json`
   (`{v, added, plugin_root, at, answer}`). A rule the user already had is not recorded and is never removed.
@@ -327,12 +330,15 @@ refreshed for the new root on the next install.
   nothing is refused.
 
 `ah roster doctor` has a `lifecycle-permissions` row. It is `ok` (`not asked`, or `answer no`) when the rules were never
-added, and `ok` (`N rule(s) present`) when every rule in the ledger is in the settings file. It is `warn` when the ledger
-or settings file cannot be read, when the ledger names another plugin root than this version's, when a ledger rule is
-missing from the settings file, or when a rule for this version is present that ah did not add (left alone).
+added, and `ok` (`N rule(s) present`) when every rule in the ledger is in the settings file. A ledger that names an older
+plugin root is still `ok` while every rule reads exactly as this version would write it (rules written through the stable
+link). It is `warn` when the ledger or settings file cannot be read, when a rule's text differs from what this version
+writes, when a ledger rule is missing from the settings file, or when a rule for this version is present that ah did not
+add (left alone); a `warn` also counts the ah calls refused in the last 7 days. `install.sh --doctor` shows the same reading
+as its `lifecycle rules` row, at level `info`: it never changes the doctor's exit code, and only the terminal install repairs it.
 
 An allow rule only skips the permission prompt. Members and subagents are still refused by ah itself (owner proof) for every
-owner verb among them. `snapshot` only saves a team snapshot file. A user who never opted in gets none of the twenty
+owner verb among them. `snapshot` only saves a team snapshot file. A user who never opted in gets none of the twenty-three
 rules and the normal permission prompt for every verb; an earlier yes is refreshed by `sync` for the rules it
 recorded, and any rule added since (the newest are `wake`, `overdue`, `stall-diagnose`, `checklist` and `move`) is
 written by `add` (`install.sh --apply --allow-lifecycle`).

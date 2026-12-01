@@ -35,7 +35,7 @@ internal static class StreamEmptyDoctor
                 && DateTimeOffset.TryParse(opened, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
                 && now - at > Grace)
             {
-                empty.Add($"{name} (`ah roster stream-done {name}{StreamSupport.TeamFlagText(c)}`)");
+                empty.Add($"{name} (`{c.Canonical($"stream-done {name}{StreamSupport.TeamFlagText(c)}")}`)");
             }
         }
 

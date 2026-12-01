@@ -368,7 +368,7 @@ internal static class DispatchClock
                 ["n"] = n,
                 ["ts"] = Timestamps.ToIsoString(DateTimeOffset.FromUnixTimeMilliseconds((long)now)),
             }));
-            var send = $"ah msg send {(c.Team is { Length: > 0 } team ? $"orchestrator@{team}" : "<your orchestrator>")} --kind report --ref {c.RequestId}";
+            var send = $"<ah> msg send {(c.Team is { Length: > 0 } team ? $"orchestrator@{team}" : "<your orchestrator>")} --kind report --ref {c.RequestId} --cwd <abs cwd>";
             var body = stalledAt is null
                 ? $"ah: your brief {c.RequestId} ({c.Slug}) is overdue (eta {c.Eta}, sent {ClockOf(c.Created)}). Continue it, or report its status with `{send}`. Do not redo side effects."
                 : $"ah: you compacted your context at {ClockOf(stalledAt)} and stopped. Continue your brief {c.RequestId} ({c.Slug}), or report its status with `{send}`. Do not redo side effects.";
@@ -672,7 +672,7 @@ internal static class DispatchClock
                     events.Add(new WatchEvent(
                         c.RequestId,
                         "NOT-SENT",
-                        $"ah: request {c.RequestId} ({c.Slug}) for {NameOf(c.ToName, c.ToAddr)} was filed {FmtAge(ageSec)} ago and was not sent. Send it with ah msg send {c.ToName ?? c.To}{(c.Team is null ? string.Empty : "@" + c.Team)} --ref {c.RequestPath ?? Path.Combine(Path.GetDirectoryName(c.ResponsePath) ?? string.Empty, $"{c.RequestId}--{c.To}--{c.Slug}--request.md")}, or withdraw it.",
+                        $"ah: request {c.RequestId} ({c.Slug}) for {NameOf(c.ToName, c.ToAddr)} was filed {FmtAge(ageSec)} ago and was not sent. Send it with <ah> msg send {c.ToName ?? c.To}{(c.Team is null ? string.Empty : "@" + c.Team)} --ref {c.RequestPath ?? Path.Combine(Path.GetDirectoryName(c.ResponsePath) ?? string.Empty, $"{c.RequestId}--{c.To}--{c.Slug}--request.md")} --cwd <abs cwd>, or withdraw it.",
                         Data("not-sent"))
                     {
                         Team = c.Team,

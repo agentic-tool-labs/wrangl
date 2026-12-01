@@ -159,10 +159,10 @@ internal sealed class StallHost(ServiceGraph g, string ahHome, Func<bool> owner,
                     continue;
                 }
 
-                var orchestrating = Ah.Hierarchy.HierarchyModule.OrchestratingSessionOf(record, name);
+                var orchestrating = g.Mailbox.OrchestratorNow(g.Roster.TeamPath(dir, name), name, record);
                 var session = orchestrating?.SessionId ?? string.Empty;
-                var live = orchestrating is { Pid: { } pid } && g.Hierarchy.Core.Liveness is { } liveness
-                    && liveness.PidVerdict(pid, orchestrating.PidStart) != Ah.Core.Time.LivenessVerdict.ProvenDead;
+                var live = orchestrating is { OnDuty: true } || (orchestrating is { Pid: { } pid } && g.Hierarchy.Core.Liveness is { } liveness
+                    && liveness.PidVerdict(pid, orchestrating.PidStart) != Ah.Core.Time.LivenessVerdict.ProvenDead);
                 var anchored = !live && g.Hierarchy.Decisions.OpenRunAnchor(dir, name).Get("id") is { IsText: true };
 
                 // Queued work (spec-b22 J1) lists a team with neither for the user alarm only: an open exchange, else a checklist row waiting for dispatch.

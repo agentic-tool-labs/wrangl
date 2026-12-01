@@ -35,14 +35,14 @@ public sealed partial class HooksHostTests
         var first = rig.Run("pretooluse-chain", FileTool("Read", MsgsPool + "archive/" + MsgsId + "--impl--s--response.md"));
         Assert.True(IsDenied(first));
         Assert.Contains("NOT DONE: messages live in ahd, not in files.", Reason(first), StringComparison.Ordinal);
-        Assert.Contains($"read with `ah msg show {MsgsId} [response]`; write with `ah msg fill --id {MsgsId} --from <role> --body-file -`.", Reason(first), StringComparison.Ordinal);
+        Assert.Contains($"read with `<ah> msg show {MsgsId} [response]`; write with `<ah> msg fill --id {MsgsId} --from <role> --body-file -`.", Reason(first), StringComparison.Ordinal);
 
         Assert.True(IsDenied(SoftRig().Run("pretooluse-chain", Event("NotebookEdit", "wrangl:implementor", new JsonObject { ["notebook_path"] = MsgsPool + "x.ipynb" }))));
     }
 
     [Fact]
     public void MsgsFilesWritesALiteralIdForANameThatIsNoMessage() =>
-        Assert.Contains("ah msg show <id> [response]", Reason(SoftRig().Run("pretooluse-chain", FileTool("Read", MsgsPool + "old-export.md"))), StringComparison.Ordinal);
+        Assert.Contains("<ah> msg show <id> [response]", Reason(SoftRig().Run("pretooluse-chain", FileTool("Read", MsgsPool + "old-export.md"))), StringComparison.Ordinal);
 
     [Theory]
     [InlineData("/w/src/msgs/Foo.cs")]
@@ -73,6 +73,6 @@ public sealed partial class HooksHostTests
         var first = SoftRig().Run("pretooluse-chain", WriteAs("wrangl:reviewer", "/w/review/" + MsgsId + "--reviewer--s--response.md"));
 
         Assert.True(IsDenied(first));
-        Assert.Contains("ah msg fill --id <id> --from reviewer --body-file -", Reason(first), StringComparison.Ordinal);
+        Assert.Contains("<ah> msg fill --id <id> --from reviewer --body-file -", Reason(first), StringComparison.Ordinal);
     }
 }

@@ -76,7 +76,7 @@ internal static class ImplicitOptIn
     // ponytail: TolerantAhCall's refusals decide what is missed: an assignment (`FOO=1 ah …`), `$AH` as the program, and `$(`, `<<` or a backtick anywhere in the command. The next plain `ah` call opts in; read past them if a session stays out too long.
     private static bool IsPluginAh(GateServices s, string command, CommandSegment seg) =>
         TolerantAhCall.Program(s, command, seg) is { } program && NodePath.Basename(program) == "ah"
-        && AhCli.ScriptUnderRoot(program, s.Environment.Plugin?.Root, s.Files);
+        && AhCliRoot.ScriptUnderRoot(program, s.Environment.Plugin?.Root, s.Files);
 
     /// <summary>The first word of the prompt when it names a command or skill of this plugin, whether or not it is qualified, and does not turn the hierarchy off.</summary>
     private static string? TypedTrigger(GateContext c)

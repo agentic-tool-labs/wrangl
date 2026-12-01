@@ -770,7 +770,7 @@ internal sealed partial class MsgCommand
             && !Hier.Core.MsgExists(responsePath.AsString()))
         {
             // ponytail: a fill refused after this create leaves the skeleton behind, as msg new then a refused fill did
-            CreateResponseFor(id, req);
+            CreateResponseFor(id, req, part);
         }
 
         var stacked = false;
@@ -930,10 +930,11 @@ internal sealed partial class MsgCommand
     }
 
     /// <summary>Files the response skeleton to request <paramref name="req"/>, as <c>msg new --type response --req</c> does, so one fill files a report.</summary>
-    private void CreateResponseFor(string id, string req)
+    private void CreateResponseFor(string id, string req, bool part)
     {
         var options = new JsonObject
         {
+            ["part"] = part,
             ["reqPath"] = req,
             ["cwd"] = _cwd,
             ["type"] = "response",

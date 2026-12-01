@@ -77,7 +77,7 @@ internal static partial class SoftRules
             c,
             "msgs-files",
             "messages live in ahd, not in files.",
-            $"read with `ah msg show {id} [response]`; write with `ah msg fill --id {id} --from <role> --body-file -`.",
+            $"read with `<ah> msg show {id} [response]`; write with `<ah> msg fill --id {id} --from <role> --body-file -`.",
             retryPasses: false,
             noGiveup: true);
     }
@@ -145,7 +145,7 @@ internal static partial class SoftRules
             c,
             "reviewer-write",
             $"the {(role == "reviewer" ? "Reviewer" : role)} writes only its own response{(folders.Length > 0 ? " and: " + string.Join(", ", folders) : string.Empty)}.",
-            $"write your findings with `ah msg fill --id <id> --from {role} --body-file -`.",
+            $"write your findings with `<ah> msg fill --id <id> --from {role} --body-file -`.",
             retryPasses: false);
     }
 
@@ -223,11 +223,11 @@ internal static partial class SoftRules
         return SoftGate.Bounce(
             c,
             "self-care",
-            $"the {role} runs only ah self-care in the shell (`ah roster checkin|whoami|status`, `ah msg new|list|index|show|send|fill|status|link-request`, `ah work list|show|log|mine|record|attach|add`, `ah adr list|show`, read-only `git diff|status|show|log|grep`), one call at a time.",
+            $"the {role} runs only ah self-care in the shell (`<ah> roster checkin|whoami|status`, `<ah> msg new|list|index|show|send|fill|status|link-request`, `<ah> work list|show|log|mine|record|attach|add`, `<ah> adr list|show`, read-only `git diff|status|show|log|grep`), one call at a time.",
             clone
-                ? $"delegate this to `task-gopher:task-gopher` (or `wrangl:task-runner`) with WHERE / HOW / BACK, or once your Orchestrator runs `ah roster approve {member ?? "<your member name>"} worktree --cwd <cwd>`, re-run this call."
+                ? $"delegate this to `task-gopher:task-gopher` (or `wrangl:task-runner`) with WHERE / HOW / BACK, or once your Orchestrator runs `<ah> roster approve {member ?? "<your member name>"} worktree --cwd <cwd>`, re-run this call."
                 : commands.Any(static command => BriefRead(command.Argv))
-                ? "run `ah msg index` or `ah msg show` as a call of its own, with nothing chained to it."
+                ? "run `<ah> msg index` or `<ah> msg show` as a call of its own, with nothing chained to it."
                 : "delegate this to `task-gopher:task-gopher` (or `wrangl:task-runner`) with WHERE / HOW / BACK.",
             retryPasses: false,
             member: member,
@@ -236,7 +236,7 @@ internal static partial class SoftRules
 
     private static bool BriefRead(IReadOnlyList<string> argv) => IsAh(argv, "msg") && argv[2] is "index" or "show" && !ShowWrites(argv);
 
-    // `ah msg show --out <path>` writes a file; a role that only runs self-care does not get to write one.
+    // `<ah> msg show --out <path>` writes a file; a role that only runs self-care does not get to write one.
     private static bool ShowWrites(IReadOnlyList<string> argv) =>
         argv[2] == "show" && argv.Any(static a => a == "--out" || a.StartsWith("--out=", StringComparison.Ordinal));
 
@@ -340,7 +340,7 @@ internal static partial class SoftRules
                     c,
                     "herdr-name",
                     $"`{call.Name}` is a {member.Text("kind") ?? "pane"} member, and raw herdr input bypasses its mailbox.",
-                    $"brief it with `ah roster deliver {call.Name} --req <path> --cwd {c.Cwd()}`.",
+                    $"brief it with `{c.Services.Config.CliCommand(Ah.Config.CliTool.Roster)} deliver {call.Name} --req <path> --cwd {Ah.Core.CoreModule.QuoteShellWord(c.Cwd())}`.",
                     retryPasses: true,
                     SoftScope.Session);
             }
@@ -368,7 +368,7 @@ internal static partial class SoftRules
             c,
             "worktree",
             "switching this member's tree or branch is the Orchestrator's call.",
-            $"report BLOCKED with the reason (or put it in `open_questions`); once your Orchestrator runs `ah roster approve {member ?? "<your member name>"} worktree --cwd <cwd>`, re-run this call ({Ah.Config.ConfigModule.ApprovalCovers})",
+            $"report BLOCKED with the reason (or put it in `open_questions`); once your Orchestrator runs `<ah> roster approve {member ?? "<your member name>"} worktree --cwd <cwd>`, re-run this call ({Ah.Config.ConfigModule.ApprovalCovers})",
             retryPasses: false,
             SoftScope.Input,
             member);

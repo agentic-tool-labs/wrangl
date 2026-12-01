@@ -114,8 +114,7 @@ internal static partial class CompoundAllowGate
             return false;
         }
 
-        var program = g.Words[g.Program];
-        if (AhCli.IsAhBinary(program) || g.ProgramName is "ah" or "ahd")
+        if (CoreModule.IsAhProgram(g) || g.ProgramName == "ahd")
         {
             return true;
         }

@@ -267,7 +267,7 @@ internal static class JobEvents
 
         var late = (int)Math.Max(0, Math.Round((now - due) / 60000));
         var pid = job.Pid is { } p ? $"; pid {p.ToString(CultureInfo.InvariantCulture)}" : string.Empty;
-        return $"{what} is {late.ToString(CultureInfo.InvariantCulture)}m past its ETA {job.Eta}{pid}. Check it. Hung: kill the processes you started and report BLOCKED. Progressing: ah roster job extend {job.Id} --eta {job.Eta}. Meant to run until stopped (a server): --eta server.";
+        return $"{what} is {late.ToString(CultureInfo.InvariantCulture)}m past its ETA {job.Eta}{pid}. Check it. Hung: kill the processes you started and report BLOCKED. Progressing: `<ah> roster job extend {job.Id} --eta {job.Eta} --cwd <abs cwd>`. Meant to run until stopped (a server): --eta server.";
     }
 
     /// <summary>What a cap kill did: how long the job ran, the cap and the pids killed.</summary>
@@ -374,5 +374,5 @@ internal static class JobEvents
 
     /// <summary>What the lead can do about an overdue job. <c>ah roster job extend</c> refuses anyone but the owner, so the lead asks the owner to run it.</summary>
     private static string OperationalCall(JobFact job) =>
-        $"Operational call (O1/O4): under machine load a long run is normal, so wait unless its output has stopped (only {job.Owner} can extend it: tell them to run ah roster job extend {job.Id}; meant to run until stopped (a server): --eta server). If it has stopped, kill the job's process or re-dispatch the item. The owner's own turn may be blocked on it.";
+        $"Operational call (O1/O4): under machine load a long run is normal, so wait unless its output has stopped (only {job.Owner} can extend it: tell them to run `<ah> roster job extend {job.Id} --cwd <abs cwd>`; meant to run until stopped (a server): --eta server). If it has stopped, kill the job's process or re-dispatch the item. The owner's own turn may be blocked on it.";
 }

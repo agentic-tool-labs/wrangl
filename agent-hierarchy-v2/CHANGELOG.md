@@ -4,6 +4,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.80] - 2026-11-30
+
+A lane whose command is refused tells its parent at once, `ah roster doctor` names the blocked `ah` call, and the commands `ah` hands a role use the full form.
+
+### Fixed
+
+- **A lane lead whose `ah` call was refused by a permission denial told nobody.** Its parent team is now mailed at once with a blocked event, and with a deputy chief on duty the mail reaches the deputy. An ordinary member's refusal is routed as before
+- **`ah msg fill --part` on an open lane charter was refused,** so a lane could not record a block there. A part report is now accepted; a final report on an open charter is still refused
+- **`ah roster stall-diagnose` failed with "no registered Orchestrator" while a deputy chief was on duty.** It now finds whoever holds the Orchestrator seat
+- **A sub-orchestrator's start no longer logs a `no-lane-row` hook error** when its mailbox is registered after the launch
+- **`ah roster doctor` filed a refused `cd <dir>; ah ...` under `cd`.** The block key now names the `ah` group and verb, and the row says when the call was not in the full form
+- **The doctor's lifecycle-rules row warned about rules "written for" an older version even when every rule still read as it would be written today.** It is now ok in that case and warns only when a rule differs
+- **The "To start a peer" line used the session's current directory for `--cwd`.** The top Orchestrator and a deputy now get the project root; a lane lead gets its own stream's work tree
+
+### Changed
+
+- **The commands `ah` prints for a role to run (spawn results, delivery lines, stop and report notices, refusals, alarms) and the role agent files use the full form:** the `ah` path, one command per call, with `--cwd`, and a path with a space is quoted. The text every session gets at start is unchanged
+
+### Added
+
+- **`ah roster permissions status`** prints one `ok` or `warn` line saying whether the installed lifecycle rules are current. `ah doctor` shows it as information
+
 ## [2.0.79] - 2026-11-30
 
 A sub-orchestrator can start its own team members in auto mode however it writes the `ah` command, and a new `ah doctor` finds and repairs an install that is behind the plugin.
