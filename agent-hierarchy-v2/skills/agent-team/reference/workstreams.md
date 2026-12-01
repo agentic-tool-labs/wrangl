@@ -33,7 +33,7 @@ response with `<ah> msg send orchestrator@<X> --kind report --ref <id>`. Read th
 
 ## Close
 
-The sub-orchestrator closes its own sub-team once its members are idle. It never uses `--ignore-release` or `--kill`.
+The sub-orchestrator closes its own sub-team once its members are idle. It dismisses a member with `dismiss`, which needs no green light; a member that is working now is held, and it closes it with `--ignore-release <name>` only after reading the report. It never uses `--kill`. `disband --close` still needs the manager's green light.
 
 ## A lane: staff it in the child team
 

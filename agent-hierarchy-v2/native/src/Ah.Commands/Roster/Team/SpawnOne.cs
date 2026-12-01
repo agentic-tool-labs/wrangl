@@ -107,7 +107,7 @@ internal static class TeamRecords
 internal static class SpawnOne
 {
     private static readonly string[] SpawnOneFlags =
-        ["cwd", "dry-run", "allow-global", "allow-main", "team", "orchestrator-pid", "member", "model", "names-in-use", "stream", "split", "here", "tab", "replace-live", "lane-members", "lane-streams", "headless", "prompt", LoadThrottle.DespiteLoadFlag];
+        ["cwd", "dry-run", "allow-global", "allow-main", "team", "orchestrator-pid", "member", "model", "effort", "names-in-use", "stream", "split", "here", "tab", "replace-live", "lane-members", "lane-streams", "headless", "prompt", LoadThrottle.DespiteLoadFlag];
 
     private static readonly string[] AdHocFlags =
     [
@@ -159,7 +159,7 @@ internal static class SpawnOne
         }
 
         RejectUnknownFlags(
-            c, "spawn-one", SpawnOneFlags, "--cwd, --dry-run, --allow-global, --team, --orchestrator-pid, --member, --model, --names-in-use, --here, --tab, --split, --headless, or --prompt");
+            c, "spawn-one", SpawnOneFlags, "--cwd, --dry-run, --allow-global, --team, --orchestrator-pid, --member, --model, --effort, --names-in-use, --here, --tab, --split, --headless, or --prompt");
         if (c.Opts.Has("headless") && !c.Opts.IsTrue("headless"))
         {
             throw new RosterFailure("spawn-one: --headless takes no value; the prompt goes in --prompt <text>");
@@ -652,6 +652,23 @@ internal static class SpawnOne
             }
 
             member = MemberPlanning.WithModel(member, model);
+        }
+
+        if (adHoc is null && c.Opts.Has("effort"))
+        {
+            // an ad hoc member's --effort is decoded by MemberFlags and validated with the rest of its fields
+            if (c.Opts.Text("effort") is not { } effort)
+            {
+                throw new RosterFailure($"{label}: --effort requires a value (one of {string.Join(", ", Ah.Roster.RosterModule.EffortValues)})");
+            }
+
+            var effortErrors = MemberPlanning.InvocationEffortErrors(c, member, effort);
+            if (effortErrors.Count > 0)
+            {
+                throw new RosterFailure($"{label}: --effort: {string.Join("; ", effortErrors)}");
+            }
+
+            member = MemberPlanning.With(member, "effort", effort);
         }
 
         if (adHoc is not null && subOrchestratorName is null && label != "resume")

@@ -472,6 +472,62 @@ public sealed partial class RosterOwnerGuardTests
         Assert.Equal(0, Run("checklist", "set", "s1/a", "--ref", "20261016-140001-abcd", "--team", "tm").Code);
     }
 
+    [Fact]
+    public void SetAndDoneWithARefAndNoItemIdActOnTheOneItemThatListsTheRequest()
+    {
+        TwoStreamsWithItemA();
+        Assert.Equal(0, Run("checklist", "set", "s1/a", "--ref", "20261016-140001-abcd", "--team", "tm").Code);
+        var linkedOnce = ReadLog(LogOf("s1"));
+
+        var set = Run("checklist", "set", "--ref", "20261016-140001-abcd", "--todo", "found by ref", "--team", "tm");
+        var done = Run("checklist", "done", "--ref", "20261016-140001-abcd", "--team", "tm");
+
+        Assert.True(set.Code == 0, set.Stderr);
+        Assert.True(done.Code == 0, done.Stderr);
+        var s1 = ReadLogLines(LogOf("s1"));
+        Assert.Contains(s1, l => l.Contains("\"item\":\"a\"", StringComparison.Ordinal) && l.Contains("found by ref", StringComparison.Ordinal));
+        Assert.Contains(s1, l => l.Contains("\"item\":\"a\"", StringComparison.Ordinal) && l.Contains("\"event\":\"done\"", StringComparison.Ordinal));
+        // the ref named the item; it is not linked a second time
+        Assert.Equal(linkedOnce.Split("20261016-140001-abcd").Length, ReadLog(LogOf("s1")).Split("20261016-140001-abcd").Length);
+        Assert.DoesNotContain("found by ref", ReadLog(LogOf("s2")), StringComparison.Ordinal);
+        Assert.DoesNotContain("\"event\":\"done\"", ReadLog(LogOf("s2")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegativeARefListedByNoItemOrBySeveralIsAUsageErrorThatNamesThemAndWritesNothing()
+    {
+        TwoStreamsWithItemA();
+        Assert.Equal(0, Run("checklist", "set", "s1/a", "--ref", "20261016-140001-abcd", "--team", "tm").Code);
+        Assert.Equal(0, Run("checklist", "set", "s2/a", "--ref", "20261016-140001-abcd", "--team", "tm").Code);
+        var before = ReadLog(LogOf("s1")) + ReadLog(LogOf("s2"));
+
+        var several = Run("checklist", "done", "--ref", "20261016-140001-abcd", "--team", "tm");
+        var severalSet = Run("checklist", "set", "--ref", "20261016-140001-abcd", "--todo", "x", "--team", "tm");
+        var none = Run("checklist", "done", "--ref", "20261016-140009-zzzz", "--team", "tm");
+
+        Assert.Equal(2, several.Code);
+        Assert.Contains("--ref 20261016-140001-abcd is listed by 2 items: s1/a, s2/a", several.Stderr, StringComparison.Ordinal);
+        Assert.Equal(2, severalSet.Code);
+        Assert.Contains("2 items: s1/a, s2/a", severalSet.Stderr, StringComparison.Ordinal);
+        Assert.Equal(2, none.Code);
+        Assert.Contains("--ref 20261016-140009-zzzz is listed by no item", none.Stderr, StringComparison.Ordinal);
+        Assert.Equal(before, ReadLog(LogOf("s1")) + ReadLog(LogOf("s2")));
+    }
+
+    [Fact]
+    public void ARefWhoseAutoItemWasSupersededNamesTheItemThatTookIt()
+    {
+        TwoStreamsWithItemA();
+        AutoItem("s1", "auto-make-ui", "20261016-140001-abcd");
+        Assert.Equal(0, Run("checklist", "set", "s2/a", "--ref", "20261016-140001-abcd", "--team", "tm").Code);
+
+        var done = Run("checklist", "done", "--ref", "20261016-140001-abcd", "--team", "tm");
+
+        Assert.True(done.Code == 0, done.Stderr);
+        Assert.Contains(ReadLogLines(LogOf("s2")), l => l.Contains("\"item\":\"a\"", StringComparison.Ordinal) && l.Contains("\"event\":\"done\"", StringComparison.Ordinal));
+        Assert.DoesNotContain(ReadLogLines(LogOf("s1")), l => l.Contains("\"event\":\"done\"", StringComparison.Ordinal));
+    }
+
     /// <summary>The item <c>ah msg new</c> adds for a request sent without <c>--item</c>: the same events, through the same writer, with its ref.</summary>
     private void AutoItem(string stream, string id, string requestId, bool auto = true)
     {

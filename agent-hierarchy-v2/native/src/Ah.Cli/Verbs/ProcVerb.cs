@@ -10,12 +10,13 @@ namespace Ah.Cli.Verbs;
 /// <summary>
 /// <c>ah proc list [--team T]</c> and <c>ah proc stop &lt;pid&gt;... [--grace S] [--dry-run]</c>: find and stop a runaway process
 /// that the caller owns by ancestry (its own session's, or a live member's of a team it owns), never one named by pattern.
-/// <c>ah proc wait &lt;pid&gt;... [--timeout S]</c> waits for processes to end, in place of a <c>while kill -0</c> loop.
+/// <c>list --all</c> also names the owner of every process below another live registered session; each row says whether
+/// <c>stop</c> would take it (<c>stoppable</c>). <c>ah proc wait &lt;pid&gt;... [--timeout S]</c> waits for processes to end, in place of a <c>while kill -0</c> loop.
 /// Ownership reads only the team files the caller's own live registration records; <c>--cwd</c> is accepted and ignored.
 /// </summary>
 internal static class ProcVerb
 {
-    private const string Usage = "usage: ah proc list [--team T] [--match TEXT] | ah proc stop <pid>... [--grace S] [--dry-run] | ah proc wait <pid>... [--timeout S]";
+    private const string Usage = "usage: ah proc list [--team T] [--match TEXT] [--all] | ah proc stop <pid>... [--grace S] [--dry-run] | ah proc wait <pid>... [--timeout S]";
 
     private static readonly TimeSpan WaitPoll = TimeSpan.FromMilliseconds(250);
 
@@ -35,6 +36,7 @@ internal static class ProcVerb
         var grace = TimeSpan.FromSeconds(3);
         var timeout = TimeSpan.FromSeconds(60);
         var dryRun = false;
+        var all = false;
         var pids = new List<int>();
         for (var i = 1; i < args.Length; i++)
         {
@@ -48,6 +50,9 @@ internal static class ProcVerb
                     break;
                 case "--match" when args[0] == "list" && i + 1 < args.Length:
                     match = args[++i];
+                    break;
+                case "--all" when args[0] == "list":
+                    all = true;
                     break;
                 case "--grace" when args[0] == "stop" && i + 1 < args.Length
                     && double.TryParse(args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var s) && s >= 0 && s <= 600:
@@ -121,7 +126,8 @@ internal static class ProcVerb
             teams,
             trusted,
             sessions.Registered(),
-            pid => g.Io.Processes.PidAlive(pid));
+            pid => g.Io.Processes.PidAlive(pid),
+            record => sessions.MarkedOwns(record, nearest, context.Env.GetVariable(MeshModule.MemberMarkerEnv)));
         owned = [.. owned.Concat(ProcOwnership.LedLanes(table, nearest, teams, trusted))
             .Concat(ProcOwnership.LeaderlessLanes(table, owned, teams, trusted))
             .DistinctBy(t => t.Orchestrator.Team)];
@@ -130,6 +136,7 @@ internal static class ProcVerb
         var rss = Rss(g.Runner);
         if (args[0] == "list")
         {
+            var listed = roots;
             if (team is not null)
             {
                 if (ProcOwnership.TeamRoots(table, owned, team, IsHarness) is not { } teamRoots)
@@ -138,10 +145,18 @@ internal static class ProcVerb
                     return 2;
                 }
 
-                roots = teamRoots;
+                listed = teamRoots;
+            }
+            else if (all)
+            {
+                var others = ProcOwnership.RegisteredRoots(table, teams, [.. registrations.Select(r => (r.Pid, r.Start))]);
+                listed = [.. roots, .. others.Where(o => roots.All(r => r.Pid != o.Pid))];
             }
 
-            stdout.Write(JsonText.Stringify(List(snapshot, roots, Environment.ProcessId, rss, g.Io.Clock.UtcNow, match), 0) + "\n");
+            // this home's daemons are no team's rows: --team leaves them out
+            var home = team is null ? context.Env.AhHome : null;
+            var daemonPid = home is null ? null : Ah.DaemonClient.DaemonClientModule.RecordedDaemonPid(g.Daemon);
+            stdout.Write(JsonText.Stringify(List(snapshot, listed, Environment.ProcessId, rss, g.Io.Clock.UtcNow, match, roots, home, daemonPid), 0) + "\n");
             return 0;
         }
 
@@ -151,25 +166,52 @@ internal static class ProcVerb
 
     /// <summary>
     /// The processes below <paramref name="roots"/>, largest resident set first; never the calling command or its ancestors. With
-    /// <paramref name="match"/>, only those whose command line contains it (case-sensitive), in place of <c>pgrep -f</c>.
+    /// <paramref name="match"/>, only those whose command line contains it (case-sensitive), in place of <c>pgrep -f</c>. Each row's
+    /// <c>stoppable</c> is whether <c>ah proc stop</c> takes the pid: the decision over <paramref name="stopRoots"/>, the caller's own
+    /// roots (<paramref name="roots"/> when not given). With <paramref name="home"/>, every process not listed under a root whose
+    /// command line is a daemon of that state home (<see cref="Ah.DaemonClient.DaemonClientModule.IsDaemonCommand"/>) is listed too, as
+    /// <c>owner: "ahd"</c>, never stoppable: <c>kind: "daemon"</c> when its pid is <paramref name="daemonPid"/> (the one on record),
+    /// else <c>"unrecorded-daemon"</c> with a <c>hint</c>.
     /// </summary>
     internal static JsonArray List(
         IReadOnlyList<ProcessNode> snapshot, IReadOnlyList<ProcRoot> roots, int ownPid, IReadOnlyDictionary<int, long> rss, DateTimeOffset now,
-        string? match = null)
+        string? match = null, IReadOnlyList<ProcRoot>? stopRoots = null, string? home = null, long? daemonPid = null)
     {
         var byPid = snapshot.GroupBy(n => n.Pid).ToDictionary(x => x.Key, x => x.First());
         var mine = ProcOwnership.Chain(byPid, ownPid).Append(ownPid).ToHashSet();
         var rows = new List<(long Rss, JsonObject Row)>();
         foreach (var node in snapshot)
         {
-            if (mine.Contains(node.Pid) || roots.Any(r => r.Pid == node.Pid)
-                || (match is not null && node.Command?.Contains(match, StringComparison.Ordinal) != true)
-                || ProcOwnership.Chain(byPid, node.Pid).Select(p => roots.FirstOrDefault(r => r.Pid == p)).FirstOrDefault(r => r.Owner is not null) is not { Owner: { } owner })
+            if (match is not null && node.Command?.Contains(match, StringComparison.Ordinal) != true)
             {
                 continue;
             }
 
             var kb = rss.GetValueOrDefault(node.Pid);
+            if (mine.Contains(node.Pid) || roots.Any(r => r.Pid == node.Pid)
+                || ProcOwnership.Chain(byPid, node.Pid).Select(p => roots.FirstOrDefault(r => r.Pid == p)).FirstOrDefault(r => r.Owner is not null) is not { Owner: { } owner })
+            {
+                if (home is not null && node.Command is { } line && Ah.DaemonClient.DaemonClientModule.IsDaemonCommand(line, home))
+                {
+                    var recorded = node.Pid == daemonPid;
+                    rows.Add((kb, new JsonObject
+                    {
+                        ["pid"] = JsonValue.FromNumber(node.Pid),
+                        ["owner"] = "ahd",
+                        ["kind"] = recorded ? "daemon" : "unrecorded-daemon",
+                        ["stoppable"] = false,
+                        ["hint"] = recorded
+                            ? JsonValue.Null
+                            : $"not the daemon on record for this home; the user runs \"ahd heal\", or find it by hand: {Ah.DaemonClient.DaemonClientModule.DaemonLifeHint(home)}",
+                        ["rss_mb"] = JsonValue.FromNumber(Mb(kb)),
+                        ["elapsed_s"] = node.Started is { } since ? JsonValue.FromNumber(Math.Max(0, Math.Round((now - since).TotalSeconds))) : JsonValue.Null,
+                        ["command"] = line,
+                    }));
+                }
+
+                continue;
+            }
+
             rows.Add((kb, new JsonObject
             {
                 ["pid"] = JsonValue.FromNumber(node.Pid),
@@ -177,6 +219,7 @@ internal static class ProcVerb
                 ["rss_mb"] = JsonValue.FromNumber(Mb(kb)),
                 ["elapsed_s"] = node.Started is { } started ? JsonValue.FromNumber(Math.Max(0, Math.Round((now - started).TotalSeconds))) : JsonValue.Null,
                 ["command"] = node.Command is { } c ? JsonValue.FromString(c) : JsonValue.Null,
+                ["stoppable"] = ProcOwnership.Decide(snapshot, stopRoots ?? roots, ownPid, node.Pid).Owner is not null,
             }));
         }
 

@@ -52,7 +52,7 @@ The lifecycle verbs:
 | Verb | What it does | What it can change |
 |---|---|---|
 | `disband` | Ends a team. With `--plan` it only shows a plan; with `--close --confirm` and the plan's token it closes the members' sessions. | Closes sessions. It holds a member that is working now, unless `--ignore-release <name>` names it; any other member closes with a warning. |
-| `dismiss` | Does the same for one named member. | Closes one session. With `--also-config` it also removes the member from your roster file. |
+| `dismiss` | Does the same for one named member. | Closes one session. Any lead of the team can run it; it prints what it found (unsaved work, open requests, processes) and closes, and a member working now is held until a second call names it with `--ignore-release <name>`. With `--also-config` it also removes the member from your roster file. |
 | `move` | Moves a member's pane to another tab, a new tab or a new workspace. | Changes where a live pane sits and records it in the team file; starts and closes no session. |
 | `resume` | Relaunches the members saved in a snapshot. Without `--yes` it prints the plan and launches nothing. | Starts sessions; makes the resuming session the team's Orchestrator. |
 | `snapshot` | Saves the team's launch settings and session ids to a snapshot file. | Writes one snapshot file (the newest 10 per team are kept). Not owner-gated: anyone may run it. |
@@ -120,13 +120,13 @@ agent cannot grant itself rules.
 Add the rules without being asked:
 
 ```
-sh ~/.claude/plugins/cache/<marketplace>/wrangl/<version>/scripts/install.sh --apply --allow-lifecycle
+bash ~/.claude/plugins/cache/<marketplace>/wrangl/<version>/scripts/install.sh --apply --allow-lifecycle
 ```
 
 Or run the installer with neither flag and answer the question:
 
 ```
-sh ~/.claude/plugins/cache/<marketplace>/wrangl/<version>/scripts/install.sh --apply
+bash ~/.claude/plugins/cache/<marketplace>/wrangl/<version>/scripts/install.sh --apply
 ```
 
 At a terminal it lists the rules, tells you in three lines what they allow and do
@@ -196,7 +196,7 @@ that end in `/bin/ah roster <verb>:*)`.
 ## Turn it off
 
 ```
-sh ~/.claude/plugins/cache/<marketplace>/wrangl/<version>/scripts/install.sh --apply --no-allow-lifecycle
+bash ~/.claude/plugins/cache/<marketplace>/wrangl/<version>/scripts/install.sh --apply --no-allow-lifecycle
 ```
 
 or, in a terminal:

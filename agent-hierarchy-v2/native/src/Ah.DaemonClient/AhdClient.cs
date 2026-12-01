@@ -361,9 +361,15 @@ internal sealed class AhdClient(DaemonClientDependencies deps) : IDaemonClient
             return deps.Inspector.PidAlive(pid) ? null : false;
         }
 
-        return cmd.Contains(" serve ", StringComparison.Ordinal)
-            && cmd.EndsWith($" --ah-home {deps.AhEnvironment.AhHome}", StringComparison.Ordinal);
+        return IsDaemonCommand(cmd, deps.AhEnvironment.AhHome);
     }
+
+    /// <summary>
+    /// The one home-match rule: <paramref name="commandLine"/> is a daemon of state home <paramref name="home"/> when it contains
+    /// <c> serve </c> and ends <c> --ah-home &lt;home&gt;</c>. Exact, so a home whose path only starts the same does not match.
+    /// </summary>
+    internal static bool IsDaemonCommand(string commandLine, string home) =>
+        commandLine.Contains(" serve ", StringComparison.Ordinal) && commandLine.EndsWith($" --ah-home {home}", StringComparison.Ordinal);
 
     /// <summary>
     /// Appends one line to the daemon log saying who did what and why. A line that cannot be written is dropped: the

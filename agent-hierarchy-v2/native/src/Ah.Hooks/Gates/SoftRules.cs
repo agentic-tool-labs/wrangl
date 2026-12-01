@@ -40,11 +40,12 @@ internal static partial class SoftRules
 
     /// <summary>
     /// Whether conduit's trigger fires: one of the four user-facing tools, called by anyone but the lead. Conduit is the first rule, so
-    /// a soft-rules deny of such a call is conduit's; the unit's <c>StaysHard</c>, so the chain of command is never advisory.
+    /// a soft-rules deny of such a call is conduit's; the unit's <c>StaysHard</c>, so the chain of command is never advisory. The
+    /// deputy on duty is the lead (adr-58): off duty it is a member again and is denied.
     /// </summary>
     internal static bool ConduitFires(GateContext c) =>
         c.ToolName() is "AskUserQuestion" or "ExitPlanMode" or "SendUserFile" or "PushNotification"
-        && (c.Services.Config.IsSubagent(c.Input) || IsMember(c));
+        && (c.Services.Config.IsSubagent(c.Input) || (IsMember(c) && !DeclaredSubOrchestrator.IsDeputyOnDuty(c)));
 
     private static HookOutcome? Conduit(GateContext c)
     {
@@ -272,7 +273,8 @@ internal static partial class SoftRules
         return (paths.Count > 0 || argv.Contains("commit")) && paths.All(p => p.Contains("docs/specs/", StringComparison.Ordinal) && p.EndsWith(".md", StringComparison.Ordinal));
     }
 
-    private static readonly string[] TeamVerbs = ["create", "adopt", "move", "dismiss", "disband", "untrack"];
+    // adr-57: `dismiss` is not here; ah never bounces a lead's dismiss.
+    private static readonly string[] TeamVerbs = ["create", "adopt", "move", "disband", "untrack"];
 
     private static HookOutcome? RosterSkill(GateContext c)
     {

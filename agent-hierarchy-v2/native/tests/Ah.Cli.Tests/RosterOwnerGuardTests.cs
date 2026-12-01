@@ -134,9 +134,17 @@ public sealed partial class RosterOwnerGuardTests : IDisposable
 
     private IRosterCallerRegistry? _callers;
 
-    private sealed class Services(ServiceGraph graph, IFileReader files, IClock clock, IAhEnvironment environment, string cwd, IRosterOwnerProof? proof, ICodexTrust? codexTrust = null, bool withScratch = false, IRosterCallerRegistry? callers = null)
+    /// <summary>Set by a test that reads what a verb mailed: the verbs then see the graph's mailbox.</summary>
+    private bool _withMailbox;
+
+    private sealed class Services(ServiceGraph graph, IFileReader files, IClock clock, IAhEnvironment environment, string cwd, IRosterOwnerProof? proof, ICodexTrust? codexTrust = null, bool withScratch = false, IRosterCallerRegistry? callers = null, bool withMailbox = false)
         : IRosterCliServices
     {
+        public Ah.Mesh.IMailbox? Mailbox => withMailbox ? graph.Mailbox : null;
+
+        public IReadOnlyList<string> TellOtherChiefs(string team, string change) =>
+            withMailbox ? new RosterComposition(graph, clock, environment).TellOtherChiefs(team, change) : [];
+
         public IRosterScratch? Scratch => withScratch ? new RosterComposition(graph, clock, environment).Scratch : null;
 
         public ICodexTrust? CodexTrust => codexTrust;
@@ -200,7 +208,7 @@ public sealed partial class RosterOwnerGuardTests : IDisposable
             _walks++;
             return _picked is { } h && _nearest.Kind == NearestKind.None && RowSessions(h).Count > 0 ? new NearestSession(NearestKind.Session, null, null, h) : _nearest;
         }, null, PickHarness, pid => pid == _harness || _harnessLine.Contains(pid)) : null;
-        var services = new Services(graph, io.Files, io.Clock, env, Project, proof, _codexTrust?.Invoke(io.Files, env), _withScratch, _callers);
+        var services = new Services(graph, io.Files, io.Clock, env, Project, proof, _codexTrust?.Invoke(io.Files, env), _withScratch, _callers, _withMailbox);
         CommandsModule.ComposeRoster(() => services);
         var verb = CommandsModule.Registry.Verbs.Single(v => v.Name == "roster");
         var stdout = new StringWriter(CultureInfo.InvariantCulture);

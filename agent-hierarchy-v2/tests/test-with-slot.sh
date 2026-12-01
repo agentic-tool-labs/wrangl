@@ -274,10 +274,13 @@ OUT=$(AH_SLOTS_DIR="$TG" AH_TEST_TOKENS=4 bash "$WS" --eta 600 sh -c 'echo "$AH_
 check "...no --tokens asks for ceil(B / 2) = 2" '[ "$OUT" = 2 ]'
 OUT=$(AH_SLOTS_DIR="$TG" AH_TEST_TOKENS=5 bash "$WS" --eta 600 sh -c 'echo "$AH_TEST_TOKENS_GRANTED"' 2>&1)
 check "...and ceil rounds up: B = 5 asks for 3" '[ "$OUT" = 3 ]'
+# the clamp to the capacity itself: the run cap is off for these two
+echo none >"$TG/run-cap"
 OUT=$(AH_SLOTS_DIR="$TG" AH_TEST_TOKENS=4 bash "$WS" --eta 600 --tokens 20 sh -c 'echo "$AH_TEST_TOKENS_GRANTED"' 2>&1)
 check "a request above the capacity is clamped to it (20 with B = 4 runs alone as 4)" '[ "$OUT" = 4 ]'
 OUT=$(AH_SLOTS_DIR="$TG" AH_TEST_TOKENS=4 bash "$WS" --eta 600 --tokens 4 sh -c 'echo "$AH_TEST_TOKENS_GRANTED"' 2>&1)
 check "...and a request equal to the capacity is not changed (nearest non-match)" '[ "$OUT" = 4 ]'
+rm -f "$TG/run-cap"
 OUT=$(AH_SLOTS_DIR="$TG" AH_TEST_TOKENS=4 bash "$WS" --eta 600 --tokens 0 echo no 2>&1); RC=$?
 check "--tokens 0 is refused (exit 2) and the command does not run" '[ $RC = 2 ] && ! echo "$OUT" | grep -q "^no$"'
 OUT=$(AH_SLOTS_DIR="$TG" AH_TEST_TOKENS=4 bash "$WS" --eta 600 --tokens 1 echo yes 2>&1); RC=$?
@@ -294,6 +297,44 @@ OUT=$(AH_SLOTS_DIR="$TG" bash "$WS" --eta 600 sh -c 'echo "$AH_TEST_TOKENS_GRANT
 NC=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4); BCAP=$((NC - 2)); [ "$BCAP" -lt 2 ] && BCAP=2
 check "with no variable set the capacity is max(2, ncpu - 2) = $BCAP, written to the pool's capacity record" '[ "$OUT" = "$(( (BCAP + 1) / 2 ))" ] && [ "$(cat "$TG/capacity")" = "$BCAP" ]'
 
+# ---- the live level and the run cap: two files in the pool directory, read at every attempt
+TL="$SB/level"; mkdir -p "$TL"; LVLOG="$SB/level.log"; : >"$LVLOG"
+AH_SLOTS_DIR="$TL" AH_TEST_TOKENS=2 bash "$WS" --eta 600 --tokens 2 sleep 20 >/dev/null 2>&1 & LH=$!
+for _ in $(seq 1 100); do [ "$(ls "$TL/held" 2>/dev/null | grep -c .)" = 1 ] && break; sleep 0.1; done
+echo 0 >"$TL/level"
+AH_SLOTS_DIR="$TL" AH_TEST_TOKENS=2 AH_TEST_SLOT_WAIT=30 bash "$WS" --eta 600 --tokens 2 sh -c 'echo "$AH_TEST_TOKENS_GRANTED" >>"$1"' _ "$LVLOG" >/dev/null 2>&1 & LW=$!
+for _ in $(seq 1 100); do ls "$TL"/q/*/waiter >/dev/null 2>&1 && break; sleep 0.1; done
+sleep 2
+check "level: a level file holding 0 is not a level: the waiter of a held bucket of 2 stays blocked (nearest non-match)" '[ ! -s "$LVLOG" ] && kill -0 "$LW" 2>/dev/null && [ "$(cat "$TL/capacity")" = 2 ]'
+echo 4 >"$TL/level"
+for _ in $(seq 1 100); do [ -s "$LVLOG" ] && break; sleep 0.1; done
+check "...and once the file says 4 the same waiter is granted its 2 beside the holder, which runs on, and the capacity record follows" \
+  '[ "$(cat "$LVLOG")" = 2 ] && kill -0 "$LH" 2>/dev/null && [ "$(cat "$TL/capacity")" = 4 ]'
+wait "$LW" 2>/dev/null; ah_signal_child TERM "$LH"; wait "$LH" 2>/dev/null
+TR="$SB/runcap"; mkdir -p "$TR"; echo 2 >"$TR/run-cap"
+OUT=$(AH_SLOTS_DIR="$TR" AH_TEST_TOKENS=8 bash "$WS" --eta 600 --tokens 4 sh -c 'echo "$AH_TEST_TOKENS_GRANTED"' 2>&1)
+check "run cap: a request of 4 under a cap of 2 is granted 2, with one line naming the request, the grant, the cap and the verb" \
+  '[ "$(echo "$OUT" | tail -1)" = 2 ] && [ "$(echo "$OUT" | grep -c "^with-slot: asked for 4 test tokens, granted 2: one run may take at most 2 (the run cap; change it with: ah test level --run-cap <n|none>)$")" = 1 ]'
+OUT=$(AH_SLOTS_DIR="$TR" AH_TEST_TOKENS=8 bash "$WS" --eta 600 --tokens 2 sh -c 'echo "$AH_TEST_TOKENS_GRANTED"' 2>&1)
+check "...a request of 2, the cap itself, is granted as asked and says nothing (nearest non-match)" '[ "$OUT" = 2 ]'
+OUT=$(AH_SLOTS_DIR="$TR" AH_SLOT_POOL=np AH_SLOT_POOL_SLOTS=4 bash "$WS" --eta 600 --tokens 4 sh -c 'echo "$AH_TEST_TOKENS_GRANTED"' 2>&1)
+check "...and a named pool has no run cap: 4 of its 4 (nearest non-match)" '[ "$OUT" = 4 ]'
+
+# ---- priority: the file `prio` in a waiter's ticket orders the default pool's queue
+TQ="$SB/prio"; PORDER="$SB/prio.txt"; : >"$PORDER"; PW=""
+ticket_of() { dirname "$(grep -l "\"label\": \"$1\"" "$TQ"/q/*/waiter 2>/dev/null | head -1)"; }
+AH_SLOTS_DIR="$TQ" AH_TEST_TOKENS=1 bash "$WS" --eta 600 --tokens 1 sleep 30 >/dev/null 2>&1 & PH0=$!
+for _ in $(seq 1 100); do [ "$(ls "$TQ/held" 2>/dev/null | grep -c .)" = 1 ] && break; sleep 0.1; done
+for w in pa pb pc; do
+  AH_SLOTS_DIR="$TQ" AH_TEST_TOKENS=1 AH_TEST_SLOT_WAIT=60 AH_SLOT_LABEL="$w" bash "$WS" --eta 600 --tokens 1 sh -c 'echo "$1" >>"$2"' _ "$w" "$PORDER" >/dev/null 2>&1 &
+  PW="$PW $!"
+  for _ in $(seq 1 100); do grep -q "\"label\": \"$w\"" "$TQ"/q/*/waiter 2>/dev/null && break; sleep 0.1; done
+done
+echo low >"$(ticket_of pa)/prio"; echo urgent >"$(ticket_of pb)/prio"; echo high >"$(ticket_of pc)/prio"
+ah_signal_child TERM "$PH0"; wait "$PH0" $PW 2>/dev/null
+OUT=$(tr '\n' ' ' <"$PORDER")
+check "priority: of three waiters the last to arrive, marked high, runs first; the first, marked low, runs last; an unknown word is no priority (nearest non-match)" '[ "$OUT" = "pc pb pa " ]'
+
 # ---- review fixes: liveness without ps, the pool's own capacity, a killed with-slot whose command still runs, the dotnet-test arguments
 STUB="$SB/psstub"; mkdir -p "$STUB"; printf '#!/bin/sh\nexit 1\n' >"$STUB/ps"; chmod +x "$STUB/ps"
 TP="$SB/psfail"
@@ -307,6 +348,8 @@ OUT=$(PATH="$STUB:$PATH" AH_SLOTS_DIR="$TP" AH_TEST_TOKENS=1 AH_TEST_SLOT_WAIT=5
 check "...and once the holder is really gone, the same failing ps does not stop the next run (nearest non-match)" 'echo "$OUT" | grep -q "^free-now$"'
 
 TC="$SB/cap"
+# the run cap is off here: these two are about the recorded capacity
+mkdir -p "$TC"; echo none >"$TC/run-cap"
 AH_SLOTS_DIR="$TC" AH_TEST_TOKENS=4 bash "$WS" --eta 600 --tokens 1 sleep 8 >/dev/null 2>&1 & CH=$!
 sleep 1.5
 OUT=$(AH_SLOTS_DIR="$TC" AH_TEST_TOKENS=16 AH_TEST_SLOT_WAIT=3 bash "$WS" --eta 600 --tokens 15 echo big 2>&1); RC=$?
@@ -385,6 +428,8 @@ elif [ "$1" = fakedotnet ]; then
   # a light run of a `half` row: like the dotnet adapter, it adds -m only where there is none
   printf 'row\tfakedotnet\ntokens\t2\nelastic\t1\n'
   case "$*" in *-m:*) ;; *) printf 'arg\t%s\n' "$1" "-m:$size"; shift; for a in "$@"; do printf 'arg\t%s\n' "$a"; done ;; esac
+elif [ "$1" = fakesleep ]; then
+  printf 'row\tfakesleep\ntokens\t2\nelastic\t1\n'
 elif [ "$1" = fakemake ]; then
   # a `half` row whose adapter appends to the variable as it finds it, like make-check's env_append
   printf 'row\tfakemake\ntokens\t2\nelastic\t1\nenv\tMAKEFLAGS\t%s\n' "${MAKEFLAGS:+$MAKEFLAGS }-j$size"
@@ -398,7 +443,8 @@ echo "workers=${FAKE_WORKERS:-none} grant=$AH_TEST_TOKENS_GRANTED args=$*"
 EOF
 printf '#!/bin/sh\necho "grant=$AH_TEST_TOKENS_GRANTED args=$*"\n' >"$RT/fakedotnet"
 printf '#!/bin/sh\necho "grant=$AH_TEST_TOKENS_GRANTED MAKEFLAGS=$MAKEFLAGS"\n' >"$RT/fakemake"
-chmod +x "$RT/bin/ah" "$RT/fakecheck" "$RT/fakedotnet" "$RT/fakemake" "$RT/bin/ah-test-run"
+printf '#!/bin/sh\nexec sleep "$1"\n' >"$RT/fakesleep"
+chmod +x "$RT/bin/ah" "$RT/fakecheck" "$RT/fakedotnet" "$RT/fakemake" "$RT/fakesleep" "$RT/bin/ah-test-run"
 RUN="$RT/bin/ah-test-run"
 export PLANLOG
 OUT=$(AH_TEST_ADAPT=1 PATH="$RT:$PATH" AH_SLOTS_DIR="$SB/rt1" AH_TEST_TOKENS=8 bash "$RUN" fakecheck x 2>&1); RC=$?
@@ -420,8 +466,18 @@ OUT=$(AH_TEST_ADAPT=1 PATH="$RT:$PATH" AH_SLOTS_DIR="$SB/rt6" AH_TEST_SLOTS=0 ba
 check "...with the limiter off the command runs as it is: no plan, no tokens, no adapter" '[ "$OUT" = "workers=none grant= args=w" ]'
 OUT=$(AH_TEST_ADAPT=0 PATH="$RT:$PATH" AH_SLOTS_DIR="$SB/rt6b" AH_TEST_TOKENS=8 bash "$RUN" fakecheck u 2>&1)
 check "...AH_TEST_ADAPT=0 skips the registry step: half the bucket, no environment, no added arguments (nearest non-match of the first case)" '[ "$OUT" = "workers=none grant=4 args=u" ]'
+OUT=$(AH_TEST_ADAPT=1 PATH="$RT:$PATH" AH_SLOTS_DIR="$SB/rt12" AH_TEST_TOKENS=12 bash "$RUN" fakedotnet --filter X 2>&1)
+check "idle grant: an elastic run with no --tokens alone in a bucket of 12 gets three quarters of it, 9, with the run-cap line, and is planned again for it" \
+  '[ "$(echo "$OUT" | tail -1)" = "grant=9 args=-m:9 --filter X" ] && echo "$OUT" | grep -q "^with-slot: asked for 12 test tokens, granted 9: one run may take at most 9 "'
+AH_TEST_ADAPT=1 PATH="$RT:$PATH" AH_SLOTS_DIR="$SB/rt12" AH_TEST_TOKENS=12 bash "$RUN" fakesleep 20 >/dev/null 2>&1 & IL=$!
+while kill -0 "$IL" 2>/dev/null && ! ls "$SB"/rt12/held/*/holder >/dev/null 2>&1; do sleep 0.2; done
+OUT=$(AH_SLOTS_DIR="$SB/rt12" AH_TEST_TOKENS=12 AH_TEST_SLOT_WAIT=5 bash "$RUN" --tokens 3 sh -c 'echo "beside=$AH_TEST_TOKENS_GRANTED"' 2>&1)
+check "...and while such a lone run holds its 9, a second run of 3 gets in beside it" '[ "$OUT" = "beside=3" ] && kill -0 "$IL" 2>/dev/null && grep -q "\"tokens\": 9," "$SB"/rt12/held/*/holder'
+ah_signal_child TERM "$IL"; wait "$IL" 2>/dev/null
+# the whole bucket is still there for a pool whose run cap is `none`
+mkdir -p "$SB/rt10" "$SB/rt11"; echo none >"$SB/rt10/run-cap"; echo none >"$SB/rt11/run-cap"
 OUT=$(AH_TEST_ADAPT=1 PATH="$RT:$PATH" AH_SLOTS_DIR="$SB/rt10" AH_TEST_TOKENS=8 bash "$RUN" fakedotnet --filter X 2>&1)
-check "idle grant: an elastic run with no --tokens alone in the bucket gets the whole bucket, 8 of 8, and is planned again from its original words for it" \
+check "idle grant: with the run cap set to none an elastic run with no --tokens alone in the bucket gets the whole bucket, 8 of 8, and is planned again from its original words for it" \
   '[ "$OUT" = "grant=8 args=-m:8 --filter X" ]'
 OUT=$(env -u MAKEFLAGS AH_TEST_ADAPT=1 PATH="$RT:$PATH" AH_SLOTS_DIR="$SB/rt11" AH_TEST_TOKENS=8 bash "$RUN" fakemake 2>&1)
 check "...a variable the adapter appends to is planned again from its value before the first plan: one -j, the grant's" \

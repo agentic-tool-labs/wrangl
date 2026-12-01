@@ -191,12 +191,15 @@ public sealed partial class RosterTeamVerbTests
         ArrangeImplementor();
 
         var (_, status, detail, _) = PlanOfImplementor();
-        var (code, _, stderr) = CloseImplementor();
+        var (code, closed, stderr) = CloseImplementor();
 
         Assert.Equal("ready", status);
         Assert.Equal("idle-clean", detail);
         Assert.True(code == 0, stderr);
         Assert.True(Killed("%1"));
+        // adr-57: the close says what it never removes
+        var kept = Assert.Single(JsonText.Parse(closed).Member("kept")!.Value.AsArray());
+        Assert.Equal((Project, "ah/feature", _head), (kept.Member("tree")!.Value.AsString(), kept.Member("branch")!.Value.AsString(), kept.Member("head")!.Value.AsString()));
     }
 
     [Fact]
@@ -459,7 +462,7 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal("ready", none);
         Assert.Equal("ready", lost);
         Assert.Equal("busy", waiting);
-        Assert.Equal("busy now", waitingDetail);
+        Assert.StartsWith("waiting on background work, last sign of life ", waitingDetail, StringComparison.Ordinal);
         // negative: an open request alone, with no background work, holds no one
         Assert.Equal("open-request", idleAsked);
     }
@@ -519,7 +522,30 @@ public sealed partial class RosterTeamVerbTests
         Assert.True(Killed("%1"));
         var warning = Assert.Single(JsonText.Parse(stdout).Member("release")!.Value.Member("warnings")!.Value.AsArray());
         Assert.Equal("ignored", warning.Member("status")!.Value.AsString());
-        Assert.Contains("busy now", warning.Member("detail")!.Value.AsString(), StringComparison.Ordinal);
+        Assert.Contains("working now", warning.Member("detail")!.Value.AsString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>adr-57: the hold shows the lead what it would close on, and names the command that closes anyway.</summary>
+    [Fact]
+    public void AHeldMembersDetailNamesItsActivityAgeOpenRequestAndDirtAndNextIsTheCommandThatClosesIt()
+    {
+        ArrangeImplementor();
+        AskRelease("20261016-010000-held");
+        _porcelain = " M src/file.cs\n";
+        Activity("sess-impl.json", "working", DateTimeOffset.UtcNow.AddMinutes(-5));
+
+        var (code, stdout, stderr) = Roster(["dismiss", Impl, "--close", "--team", "proj"]);
+
+        Assert.True(code == 3, stdout + stderr);
+        Assert.False(Killed("%1"));
+        var output = JsonText.Parse(stdout);
+        var held = Assert.Single(output.Member("held")!.Value.AsArray());
+        Assert.Equal("busy", held.Member("status")!.Value.AsString());
+        var detail = held.Member("detail")!.Value.AsString();
+        Assert.Matches("^working now, last sign of life \\d+[smh] ago; ", detail);
+        Assert.Contains("request 20261016-010000-held has no response yet", detail, StringComparison.Ordinal);
+        Assert.Contains($"uncommitted work in {Project}", detail, StringComparison.Ordinal);
+        Assert.Contains($"--ignore-release {Impl}", output.Member("next")!.Value.AsString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -614,7 +640,7 @@ public sealed partial class RosterTeamVerbTests
         var (_, failed, _, _) = PlanOfImplementor();
 
         Assert.Equal("busy", working);
-        Assert.Equal("busy now", workingDetail);
+        Assert.StartsWith("working now, last sign of life ", workingDetail, StringComparison.Ordinal);
         Assert.Equal("busy", earlierWorking);
         Assert.Equal("busy", earlierBlocked);
         Assert.Equal("ready", idle);

@@ -109,7 +109,7 @@ before you reap.
 
 `ah roster dismiss --close` and `disband --close` leave a member alone that is working now, and every member while the message
 store cannot be read, and exit 3. The result lists each held member under `held` with its status. `busy`: wait for its turn to end.
-`store-unreadable`: wait for the store. To close a held member anyway, pass `--ignore-release <name>`; a false `busy` from a member
+`store-unreadable`: wait for the store. The held detail says what the member is doing, how long since its last sign of life, any open request, uncommitted work, unshipped commits and how many processes it started. A close loses the turn in progress, the member's private tmp and the processes it started; the work tree and branch are kept. To close a held member anyway, pass `--ignore-release <name>` (the result's `next` has the command; any lead may run it, a sub-orchestrator and the deputy on duty included); a false `busy` from a member
 interrupted with Esc is the usual reason. Every other member closes, and `release.warnings` names what it leaves behind: an open
 request, uncommitted work, or unshipped commits by branch and sha. That work stays in its tree. The check is in
 the [CLI reference](./cli-tools.md#release-check).

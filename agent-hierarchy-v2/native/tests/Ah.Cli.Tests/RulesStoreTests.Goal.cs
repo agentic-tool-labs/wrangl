@@ -1,3 +1,4 @@
+using Ah.Abstractions;
 using Ah.Cli.Composition;
 using Ah.Core.Json;
 using Ah.Hierarchy;
@@ -120,7 +121,6 @@ public sealed partial class RulesStoreTests
     [Theory]
     [InlineData("member")]
     [InlineData("sub")]
-    [InlineData("deputy")]
     [InlineData("unknown")]
     public void NegativeOnlyTheUserOrTopOrchestratorMaySetOrClearTheGoal(string kind)
     {
@@ -129,7 +129,6 @@ public sealed partial class RulesStoreTests
         {
             "member" => new CutoverCaller(CutoverCallerKind.Member, "impl@tm"),
             "sub" => new CutoverCaller(CutoverCallerKind.SubOrchestrator, "orchestrator@lane"),
-            "deputy" => new CutoverCaller(CutoverCallerKind.DeputyChief, "orchestrator@tm"),
             _ => new CutoverCaller(CutoverCallerKind.Unknown, "no registered session"),
         };
 
@@ -157,6 +156,70 @@ public sealed partial class RulesStoreTests
         _caller = User;
         Assert.Equal(0, SetGoal("tm", "ship v2").Code);
         Assert.Equal(("user", (string?)null), (StoredGoals()[0].By, StoredGoals()[0].Said));
+    }
+
+    /// <summary>adr-58: the deputy on duty writes a rule exactly as the chief does, the user's word included.</summary>
+    [Fact]
+    public void TheDeputyOnDutySetsTheGoalOnlyWithSaid()
+    {
+        _caller = new CutoverCaller(CutoverCallerKind.DeputyChief, "orchestrator@tm");
+        var bare = SetGoal("tm", "ship v1");
+        Assert.Equal(2, bare.Code);
+        Assert.Contains("an Orchestrator writes a rule on the user's own word: pass them with --said", bare.Err, StringComparison.Ordinal);
+        Assert.Empty(StoredGoals());
+
+        Assert.Equal(0, SetGoal("tm", "ship v1", null, "--said", "ship v1 first").Code);
+        Assert.Equal(("deputy-chief", "ship v1 first"), (StoredGoals()[0].By, StoredGoals()[0].Said));
+    }
+
+    /// <summary>deputy-parity §5.2: ah tells the chief of its deputy's rule change with one note. Negative: the chief's own write tells no one.</summary>
+    [Fact]
+    public void ADeputysRuleChangeLeavesOneDeputyActNoteForTheChiefAndTheChiefsOwnLeavesNone()
+    {
+        Team("tm");
+        var chiefBox = _graph.Mailbox.BoxDirFor(Path.Combine(_dir, "teams", "tm.json"), "chief");
+
+        _caller = Orchestrator;
+        Assert.Equal(0, Rules("add", "--team", "tm", "--key", "pace", "--text", "ship small", "--said", "keep it small").Code);
+        Assert.Empty(_graph.Mailbox.ReadEntries(chiefBox).Entries);
+
+        // a refused write is no act: nothing is told (Amendment 2: only when the act succeeded)
+        _caller = new CutoverCaller(CutoverCallerKind.DeputyChief, "orchestrator@tm");
+        Assert.Equal(2, Rules("add", "--team", "tm", "--key", "tone", "--text", "be plain").Code);
+        Assert.Empty(_graph.Mailbox.ReadEntries(chiefBox).Entries);
+
+        var changed = Rules("add", "--team", "tm", "--key", "tone", "--text", "be plain", "--said", "plain words");
+        Assert.True(changed.Code == 0 && !changed.Out.Contains("was not told", StringComparison.Ordinal), changed.Out + changed.Err);
+        var note = Assert.Single(_graph.Mailbox.ReadEntries(chiefBox).Entries);
+        Assert.StartsWith("DEPUTY-ACT: rules add tone: ", note.Member("text")!.Value.AsString(), StringComparison.Ordinal);
+        Assert.Equal("orchestrator@tm", note.Member("from")!.Value.AsString());
+    }
+
+    /// <summary>adr-58 (A10): the marked shell of the team's live deputy on duty reads the Orchestrator's rules view; off duty it reads the member's.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheDeputyOnDutyGetsTheOrchestratorRulesViewAndOffDutyTheMembers(bool onDuty)
+    {
+        var teamFile = Path.Combine(_dir, "teams", "tm.json");
+        var pid = System.Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        File.WriteAllText(
+            teamFile,
+            "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":999999,\"pid_start\":\"x\",\"session_id\":\"o\"}," + (onDuty ? "\"duty\":{\"deputy\":\"tm-dep\"}," : string.Empty)
+            + "\"members\":[{\"role\":\"deputy-chief\",\"name\":\"tm-dep\",\"session_id\":\"d\",\"pid\":" + pid + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\"}]}");
+        Assert.True(_graph.Mailbox.WriteRegistration(new Ah.Mesh.RegistrationWrite("d", [new Ah.Mesh.BoxRef("tm-dep@tm", _graph.Mailbox.BoxDirFor(teamFile, "tm-dep"))], teamFile, "claude", System.Environment.ProcessId, PidStart: FakeRunner.SelfStart, Bound: true)));
+        var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, new Dictionary<string, string?>
+        {
+            ["AH_TEST"] = "1", ["AH_HOME"] = _sandbox.AhHome, ["HOME"] = _sandbox.Home, ["WRANGL_HIERARCHY_DIR"] = _dir,
+            ["WRANGL_TEAM_FILE"] = teamFile, ["AH_MEMBER_NAME"] = "tm-dep", ["CLAUDE_CODE_SESSION_ID"] = "d",
+        }, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
+
+        var graph = ServiceGraph.Build(Ah.Platform.PlatformModule.CreateIo(null), env, FakeRunner.KnowingSelf(), _daemon);
+
+        var ask = Ah.Cli.Verbs.RulesStoreVerb.CallerAsk(env, graph, _dir);
+
+        Assert.Equal("tm", ask.Team);
+        Assert.Equal(onDuty, ask.Orchestrator);
     }
 
     [Fact]

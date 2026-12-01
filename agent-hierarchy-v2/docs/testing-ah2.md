@@ -73,13 +73,13 @@ Do not combine this with the `--plugin-dir` line above: the hooks would load twi
 Dry run first; it changes nothing and prints each step:
 
 ```sh
-sh ~/ah2-src/agent-hierarchy-v2/scripts/install.sh
+bash ~/ah2-src/agent-hierarchy-v2/scripts/install.sh
 ```
 
 Then, from a terminal you opened (the installer asks before editing your shell startup file there):
 
 ```sh
-sh ~/ah2-src/agent-hierarchy-v2/scripts/install.sh --apply
+bash ~/ah2-src/agent-hierarchy-v2/scripts/install.sh --apply
 ```
 
 It publishes `ahd` and `ahd-tui` (the terminal view) into `~/.claude/ah2/bin` with a `.contract` sidecar for each, links

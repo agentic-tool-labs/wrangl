@@ -645,12 +645,12 @@ public interface IHierarchyDecisions
     /// <summary>
     /// The one answer path for a question parked for the user (<c>q&lt;k&gt;</c>, in <c>parked-questions.jsonl</c> of <paramref name="dir"/>), shared by
     /// the terminal verb and the UI route; it needs no run. Finds the open question <paramref name="id"/> (of <paramref name="team"/> when given),
-    /// asks <paramref name="prove"/> for the caller's <c>{writer, by_user, relayed_prompt? | relayed_ask?}</c>, takes the answer from <paramref name="given"/>
+    /// asks <paramref name="prove"/> for the caller's <c>{writer, by_user, relayed_prompt? | relayed_ask? | relayed_chief?}</c>, takes the answer from <paramref name="given"/>
     /// (labels or option text, and whether it is a free-text answer), writes the asks row and the answered line, refreshes the status, appends
     /// the ruling to the ledger of <paramref name="pool"/>, and tells the Orchestrator (when the user answered) and the member it was parked for
     /// through <paramref name="notify"/> (to, event, text; returns an error or null). Returns <c>{refused: {reason, detail}}</c> (reasons
     /// <c>store_unreadable</c>, <c>unknown_question</c>, <c>already_answered</c>, <c>unmatched_label</c>), null when <paramref name="prove"/> refused,
-    /// or <c>{id, team, header, labels, relayed_prompt? | relayed_ask?, event_error?}</c>; a skipped or failed event to the asker is in <paramref name="notes"/>.
+    /// or <c>{id, team, header, labels, relayed_prompt? | relayed_ask? | relayed_chief?, event_error?}</c>; a skipped or failed event to the asker is in <paramref name="notes"/>.
     /// <paramref name="answered"/>, when given, runs once the answer is written and before any event (question, chosen labels, free text); the text it
     /// returns is appended to the events' text (b195: the ADR settle).
     /// </summary>

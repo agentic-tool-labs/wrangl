@@ -14,14 +14,14 @@ internal enum CutoverCallerKind
     Member,
     Unknown,
 
-    /// <summary>The live deputy on duty of a top team, holding its <c>orchestrator@</c> box: it decides for the team's work, never authority.</summary>
+    /// <summary>The live deputy on duty of a top team, holding its <c>orchestrator@</c> box: it has the chief's rights while its duty row is live (adr-58).</summary>
     DeputyChief,
 }
 
 /// <summary>A resolved caller: its kind and the reason that decided it, for the audit row and the refusal text.</summary>
 internal sealed record CutoverCaller(CutoverCallerKind Kind, string Detail)
 {
-    public bool MayChangeAuthority => Kind is CutoverCallerKind.User or CutoverCallerKind.TopOrchestrator;
+    public bool MayChangeAuthority => Kind is CutoverCallerKind.User or CutoverCallerKind.TopOrchestrator or CutoverCallerKind.DeputyChief;
 
     public string Name => Kind switch
     {

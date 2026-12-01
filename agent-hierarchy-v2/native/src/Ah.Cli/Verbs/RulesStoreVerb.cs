@@ -458,14 +458,23 @@ internal static class RulesStoreVerb
 
     private static bool IsOrchestrator(IAhEnvironment env, ServiceGraph g, string dir, string? team)
     {
-        if (team is null || env.GetVariable("AH_MEMBER_NAME") is { Length: > 0 } || env.GetVariable("CLAUDE_CODE_SESSION_ID") is not { Length: > 0 } session)
+        if (team is null || env.GetVariable("CLAUDE_CODE_SESSION_ID") is not { Length: > 0 } session)
         {
             return false;
         }
 
         try
         {
-            return g.Roster.ReadTeamRecord(dir, team).Member("orchestrator")?.Member("session_id") is { IsText: true } o && o.AsString() == session;
+            var record = g.Roster.ReadTeamRecord(dir, team);
+            if (env.GetVariable("AH_MEMBER_NAME") is { Length: > 0 } member)
+            {
+                // adr-58: a marked shell gets the Orchestrator view only as the team's live deputy on duty, proved by its own process
+                return record.Member("duty")?.Member("deputy") is { IsText: true } deputy && deputy.AsString() == member
+                    && g.Mailbox.PrincipalOf(Environment.ProcessId).Sessions.FirstOrDefault(r => r.SessionId == session) is { } held
+                    && g.Roster.IsTeamOwnedBy(record, new TeamInvoker(held.Pid, null, held.PidStart));
+            }
+
+            return record.Member("orchestrator")?.Member("session_id") is { IsText: true } o && o.AsString() == session;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or JsonParseException)
         {

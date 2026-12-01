@@ -24,6 +24,28 @@ public sealed partial class RosterTeamVerbTests
         Assert.Null(JsonText.Parse(_sandbox.TeamText(TeamPath("proj"))).Member("duty"));
     }
 
+    /// <summary>deputy-parity §5.3: duty on tells the deputy with one event to its member address; duty off tells it again. Negative: an off with no deputy on duty tells no one.</summary>
+    [Fact]
+    public void DutyOnAndOffEachTellTheDeputyOnceAndANoOpOffTellsNoOne()
+    {
+        WriteTeamWithDeputy(onDuty: false);
+        var mail = new RecordingMail();
+        _eventMail = mail;
+
+        Assert.Equal(0, Roster("duty", "off", "--team", "proj").Code);
+        Assert.Empty(mail.Sent);
+
+        var (code, _, err) = Roster("duty", "on", "proj-deputy-chief", "--team", "proj");
+        Assert.True(code == 0, err);
+        var told = Assert.Single(mail.Sent);
+        Assert.StartsWith("duty-on:proj:proj-deputy-chief:", told.Id, StringComparison.Ordinal);
+        Assert.Equal(["proj-deputy-chief@proj"], told.Recipients);
+
+        Assert.Equal(0, Roster("duty", "off", "--team", "proj").Code);
+        Assert.Equal(2, mail.Sent.Count);
+        Assert.StartsWith("duty-off:proj:proj-deputy-chief:", mail.Sent[1].Id, StringComparison.Ordinal);
+    }
+
     /// <summary>The checklist the hand-over tests start from: what the deputy holds or its role names, beside the nearest items that must stay.</summary>
     private void SeedDutyChecklist()
     {

@@ -148,7 +148,7 @@ public sealed class ResolutionTests
         var (code, _, _) = harness.Run("ah", "doctor", "--fix", "--restart-daemon");
 
         Assert.Equal(0, code);
-        Assert.Equal(["/bin/sh", Path.Combine(harness.Sandbox.Root, "cache", "wrangl", "2.0.0", "scripts", "install.sh"), "--doctor", "--apply", "--restart-daemon"], harness.Exec.Argv);
+        Assert.Equal(["/bin/bash", Path.Combine(harness.Sandbox.Root, "cache", "wrangl", "2.0.0", "scripts", "install.sh"), "--doctor", "--apply", "--restart-daemon"], harness.Exec.Argv);
     }
 
     [Theory]
@@ -171,7 +171,25 @@ public sealed class ResolutionTests
 
         Assert.Throws<ExecCalled>(() => Ah.Cli.Verbs.InstallDoctorVerb.Run(context, [], new StringWriter(), new StringWriter()));
 
-        Assert.Equal(["/bin/sh", Path.Combine(sandbox.PluginRoot, "scripts", "install.sh"), "--doctor"], exec.Argv);
+        Assert.Equal(["/bin/bash", Path.Combine(sandbox.PluginRoot, "scripts", "install.sh"), "--doctor"], exec.Argv);
+    }
+
+    [Fact]
+    public void AhDoctorStartsTheInstallerWithTheFirstExecutableBashOnPath()
+    {
+        using var sandbox = new Sandbox();
+        sandbox.InstallPlugin(version: "1.0.0");
+        sandbox.Write("plugin/scripts/install.sh", "#!/bin/bash\n");
+        var notExecutable = sandbox.Write("first/bash", "#!/bin/sh\n"); // nearest non-match: a file named bash that cannot be run
+        var bash = sandbox.Executable("second/bash");
+        var path = $"{Path.GetDirectoryName(notExecutable)}:{Path.GetDirectoryName(bash)}";
+        var env = new FakeEnv(sandbox.Home, sandbox.AhHome, new Dictionary<string, string?> { ["HOME"] = sandbox.Home, ["PATH"] = path }, new Ah.Abstractions.PluginInfo(sandbox.PluginRoot, "wrangl", "1.0.0", "4"));
+        var exec = new RecordingExec();
+        var context = new CliContext(env, exec, new FakeRunner(), "ah", sandbox.Executable("install/ah"), sandbox.Home, 501);
+
+        Assert.Throws<ExecCalled>(() => Ah.Cli.Verbs.InstallDoctorVerb.Run(context, [], new StringWriter(), new StringWriter()));
+
+        Assert.Equal([bash, Path.Combine(sandbox.PluginRoot, "scripts", "install.sh"), "--doctor"], exec.Argv);
     }
 
     [Fact]

@@ -514,8 +514,8 @@ the same OS user.
 ## How it is tested
 
 Run the whole solution with `scripts/dotnet-test.sh`: it builds and tests `native/Ah.sln` through the machine-wide test
-bucket (`ah test run`: it holds CPU tokens, capacity `AH_TEST_TOKENS`, default the larger of 2 and the CPU count
-minus 2; `AH_TEST_SLOTS` is an older name that still works) and prints the wait; every `dotnet test` it runs carries `--blame-hang-timeout 20m`; a run that names `--filter`, a project, a solution or a directory skips the slot (a `--filter` alone runs against the solution).
+bucket (`ah test run`: it holds CPU tokens, base capacity `AH_TEST_TOKENS`, default the larger of 2 and the CPU count
+minus 2, which `ah test level` can override live; `AH_TEST_SLOTS` is an older name that still works) and prints the wait; every `dotnet test` it runs carries `--blame-hang-timeout 20m`; a run that names `--filter`, a project, a solution or a directory skips the slot (a `--filter` alone runs against the solution).
 
 The suite is the native xUnit projects under `native/tests/` (`dotnet test native/Ah.sln`), the recorded
 contract cases under `tests/contracts/` run against the built binary, and shell suites under `tests/`, run with:

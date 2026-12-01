@@ -13,6 +13,14 @@
 # points at <AH_HOME>/bin/ahd, the ah link only when it points at a Wrangl plugin's bin/ah. Nothing else in <AH_HOME>
 # is touched. Exit codes: 0 done (or planned); 1 --remove-lifecycle-rules failed, or was given inside an agent session; 2 usage.
 
+# This script is bash. Started by another shell (`sh uninstall.sh` is dash on Ubuntu), it runs itself again under bash
+# before anything bash-only is read. POSIX sh only, and nothing may be sourced above it.
+if [ -z "${BASH_VERSION:-}" ]; then
+    if command -v bash >/dev/null 2>&1; then exec bash "$0" "$@"; fi
+    echo "uninstall.sh needs bash, and no bash is on PATH; install bash, then run: bash $0" >&2
+    exit 1
+fi
+
 set -u
 
 apply=false

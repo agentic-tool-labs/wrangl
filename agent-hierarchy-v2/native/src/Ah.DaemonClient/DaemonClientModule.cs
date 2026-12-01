@@ -115,6 +115,28 @@ public static class DaemonClientModule
             : null;
     }
 
+    /// <inheritdoc cref="AhdClient.IsDaemonCommand"/>
+    public static bool IsDaemonCommand(string commandLine, string home)
+    {
+        ArgumentNullException.ThrowIfNull(commandLine);
+        ArgumentNullException.ThrowIfNull(home);
+        return AhdClient.IsDaemonCommand(commandLine, home);
+    }
+
+    /// <summary>The pid of the daemon on record for <paramref name="client"/>'s state home; null when none is recorded.</summary>
+    public static long? RecordedDaemonPid(IDaemonClient client)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        return client is AhdClient ahd ? ahd.DaemonPidOnFile() : null;
+    }
+
+    /// <inheritdoc cref="AhdClient.LifeHint"/>
+    public static string DaemonLifeHint(string home)
+    {
+        ArgumentNullException.ThrowIfNull(home);
+        return AhdClient.LifeHint(home);
+    }
+
     /// <summary>Orders two dotted versions: negative when <paramref name="a"/> is older, positive when newer, 0 when equal.</summary>
     public static int CompareVersions(string a, string b) => Versions.Compare(a, b);
 

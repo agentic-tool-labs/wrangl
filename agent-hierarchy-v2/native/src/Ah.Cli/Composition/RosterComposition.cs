@@ -67,6 +67,10 @@ internal sealed class RosterComposition(ServiceGraph graph, IClock clock, IAhEnv
 
     public bool LocalOnly(string cwd, string? team) => RulesReads.LocalOnly(graph, environment.AhHome, cwd, team, graph.OpenReader);
 
+    /// <summary>The note and the send are <c>ah test level</c>'s own, run in this process.</summary>
+    public IReadOnlyList<string> TellOtherChiefs(string team, string change) =>
+        Ah.Cli.Verbs.TestVerb.TellOtherChiefs(CliHost.Create(environment, graph.Runner, new Lazy<ServiceGraph>(graph)), team, change);
+
     public IAhEnvironment Environment => environment;
 
     public IClock Clock => clock;
@@ -255,7 +259,9 @@ internal sealed class RosterComposition(ServiceGraph graph, IClock clock, IAhEnv
                 owner,
                 teams,
                 _sessions.Registered(),
-                pid => g.Io.Processes.PidAlive(pid)));
+                pid => g.Io.Processes.PidAlive(pid),
+                MarkedOwns: () => _sessions.MarkedOwns(
+                    g.Roster.ReadTeamRecord(dir, team), _sessions.NearestSession(System.Environment.ProcessId, null, teams, [dir]), env.GetVariable(MeshModule.MemberMarkerEnv))));
         }
 
         public NearestSession NearestAncestor(string dir, IReadOnlyList<string> rowDirs) =>

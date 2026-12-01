@@ -687,6 +687,9 @@ internal sealed partial class HierLib : IHierarchyDecisions
     /// <summary>The field a <c>surrogate</c> answer adds, and no other answer may carry.</summary>
     private const string SurrogateClassField = "surrogate_class";
 
+    /// <summary>The entry id of the chief's message a deputy on duty's answer rests on (deputy-parity §4.3); only such an answer carries it.</summary>
+    private const string RelayedChiefField = "relayed_chief";
+
     private static bool IsSurrogateClass(JsonValue v) => v.IsText && v.AsString() is { Length: 2 } s && s[0] == 'D' && s[1] is >= '1' and <= '5';
 
     /// <summary>The parked line an answer names, or a null value when the id names no parked line.</summary>
@@ -696,7 +699,7 @@ internal sealed partial class HierLib : IHierarchyDecisions
     /// <summary>Why an <c>answered</c> line cannot be logged beside <paramref name="existing"/>, as <c>{reason, detail}</c>, or null. The user's answer to a parked decision; a <c>decided</c> line is never the user's.</summary>
     private static JsonObject? AnsweredRefusal(JsonObject obj, JsonArray existing)
     {
-        var unknown = obj.Keys.Where(k => Array.IndexOf(AnsweredFields, k) < 0 && k != SurrogateClassField && k != ChoicesField).ToList();
+        var unknown = obj.Keys.Where(k => Array.IndexOf(AnsweredFields, k) < 0 && k != SurrogateClassField && k != ChoicesField && k != RelayedChiefField).ToList();
         if (unknown.Count > 0)
         {
             return Invalid($"unknown field(s): {string.Join(", ", unknown)}");
@@ -989,6 +992,11 @@ internal sealed partial class HierLib : IHierarchyDecisions
             line[SurrogateClassField] = obj[SurrogateClassField];
         }
 
+        if (obj.Get(RelayedChiefField) is { IsText: true } relayedChief)
+        {
+            line[RelayedChiefField] = relayedChief;
+        }
+
         AppendLine(writer, path, line, operationId);
         var all = new JsonArray();
         foreach (var d in decisions)
@@ -1069,7 +1077,7 @@ internal sealed partial class HierLib : IHierarchyDecisions
             input["choice"] = choices.Count == 1 ? NormaliseChoice(choices[0]) : JsonValue.Null;
         }
 
-        foreach (var k in new[] { "answered_by", "recorded_by", "caller", SurrogateClassField })
+        foreach (var k in new[] { "answered_by", "recorded_by", "caller", SurrogateClassField, RelayedChiefField })
         {
             if (stamp.Get(k) is { } v)
             {
@@ -1174,6 +1182,7 @@ internal sealed partial class HierLib : IHierarchyDecisions
         var writer = stamp.Get("writer")!.Value.AsString();
         var relayedPrompt = stamp.Get("relayed_prompt") is { IsText: true } prompt ? prompt.AsString() : null;
         var relayedAsk = stamp.Get("relayed_ask") is { IsText: true } ask ? ask.AsString() : null;
+        var relayedChief = stamp.Get("relayed_chief") is { IsText: true } chief ? chief.AsString() : null;
         var byUser = stamp.Get("by_user") is { IsBool: true } u && u.AsBool();
         var options = question.Labels;
         var (labels, freeText) = given(question);
@@ -1200,7 +1209,7 @@ internal sealed partial class HierLib : IHierarchyDecisions
         }
 
         JsonValue session = question.SessionId is { } sessionId ? sessionId : JsonValue.Null;
-        var evidence = relayedPrompt is not null ? $";relayed-prompt={relayedPrompt}" : relayedAsk is not null ? $";relayed-ask={relayedAsk}" : string.Empty;
+        var evidence = relayedPrompt is not null ? $";relayed-prompt={relayedPrompt}" : relayedAsk is not null ? $";relayed-ask={relayedAsk}" : relayedChief is not null ? $";relayed-chief={relayedChief}" : string.Empty;
         var row = AskRecord.Row(at, writer, session, questions, response, question.Source is null ? $"ah:relay{evidence};ref={id}" : $"{question.Source};ref={id}{evidence}");
         calls.AppendAsk(dir, row, new StateCallOptions(OperationId: $"ans:{id}"));
         ParkedQuestions.Answer(calls, dir, id, at, chosen, writer, $"ans:{id}", freeText: freeText);
@@ -1238,6 +1247,10 @@ internal sealed partial class HierLib : IHierarchyDecisions
         else if (relayedAsk is not null)
         {
             result["relayed_ask"] = relayedAsk;
+        }
+        else if (relayedChief is not null)
+        {
+            result["relayed_chief"] = relayedChief;
         }
 
         if (eventError is not null)

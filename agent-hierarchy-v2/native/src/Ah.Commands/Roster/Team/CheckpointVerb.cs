@@ -175,7 +175,9 @@ internal static class CheckpointVerb
         var snapshot = SnapshotWriter.Write(c, dir, team);
 
         var requests = new Dictionary<string, (string Id, string Path)>(StringComparer.Ordinal);
-        foreach (var member in seen.Where(m => stop is null && recordOnly is null && m.Live && !m.IdleClean))
+        // adr-58 (B11): a deputy on duty that quits or pauses its team is not asked to save and stop by its own call
+        var own = SubOrchestratorCarve.OwnRowIn(c, team);
+        foreach (var member in seen.Where(m => stop is null && recordOnly is null && m.Live && !m.IdleClean && m.Name != own))
         {
             requests[member.Name] = CreateRequest(c, dir, team, member, quit);
         }

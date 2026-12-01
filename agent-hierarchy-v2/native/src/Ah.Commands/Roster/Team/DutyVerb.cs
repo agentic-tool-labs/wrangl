@@ -52,6 +52,7 @@ internal static class DutyVerb
 
             Write(c, teamName, null);
             var offWarnings = Reregister(c, teamName, previous);
+            Tell(c, teamName, previous, on: false, offWarnings);
             var off = new JsonObject { ["duty"] = "off", ["changed"] = true, ["deputy"] = previous };
             if (HandOver(c, c.ProgressPool, teamName, previous, offWarnings) is { Count: > 0 } handed)
             {
@@ -78,13 +79,50 @@ internal static class DutyVerb
         };
         Write(c, teamName, duty);
         var warnings = Reregister(c, teamName, name);
+        Tell(c, teamName, name, on: true, warnings);
         if (previous is not null && previous != name)
         {
             warnings.AddRange(Reregister(c, teamName, previous).Where(w => !warnings.Contains(w)));
+            Tell(c, teamName, previous, on: false, warnings);
         }
 
         c.Out(WithWarnings(new JsonObject { ["duty"] = "on", ["changed"] = true, ["deputy"] = name }, warnings));
         return 0;
+    }
+
+    /// <summary>
+    /// deputy-parity §5.3: tells <paramref name="deputy"/> of its duty change with one event to its member address, the box it holds in
+    /// both states, so a deputy put on or taken off duty mid-session learns which rules now apply. Duty never fails for it: a send that
+    /// did not land is one entry in <paramref name="warnings"/>.
+    /// </summary>
+    private static void Tell(RosterContext c, string teamName, string deputy, bool on, List<string> warnings)
+    {
+        if (c.Services.EventMail is not { } mail)
+        {
+            return; // a host with no mailbox sends no event at all
+        }
+
+        var to = $"{deputy}@{teamName}";
+        var text = on
+            ? $"You are on duty for {teamName}: you hold orchestrator@{teamName} and the Orchestrator's rules apply (`ah rules list`). Report to chief@{teamName}."
+            : $"Duty off for {teamName}: you are a member again; the member rules apply.";
+        string? failed;
+        try
+        {
+            var id = $"duty-{(on ? "on" : "off")}:{teamName}:{deputy}:{c.Services.Clock.UtcNow.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+            failed = mail.SendEvent(c.Cwd, c.Dir, id, on ? "duty-on" : "duty-off", text, new JsonObject { ["team"] = teamName, ["deputy"] = deputy }, [to]).Count == 0
+                ? "the event reached no box"
+                : null;
+        }
+        catch (Exception e) when (e is not OperationCanceledException and not OutOfMemoryException)
+        {
+            failed = e.Message;
+        }
+
+        if (failed is not null)
+        {
+            warnings.Add($"duty: {to} was not told that its duty is {(on ? "on" : "off")}: {failed}");
+        }
     }
 
     private static JsonObject WithWarnings(JsonObject output, List<string> warnings)

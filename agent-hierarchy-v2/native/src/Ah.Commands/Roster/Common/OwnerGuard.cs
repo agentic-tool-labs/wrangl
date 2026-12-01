@@ -415,7 +415,8 @@ internal static class OwnerGuard
         }
 
         var proved = c.Proved();
-        if (!proved.Marked && proved.Nearest.Kind != NearestKind.Member)
+        // adr-58 (B15): the deputy on duty writes roles as the chief does
+        if ((!proved.Marked && proved.Nearest.Kind != NearestKind.Member) || SubOrchestratorCarve.IsDeputyOnDuty(c))
         {
             return;
         }

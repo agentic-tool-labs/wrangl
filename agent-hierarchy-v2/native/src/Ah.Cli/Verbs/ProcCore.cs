@@ -35,7 +35,8 @@ internal static class ProcOwnership
 
     /// <summary>
     /// The teams the caller owns: those read from a directory in <paramref name="trusted"/> for which the owner proof holds (the
-    /// team file's Orchestrator, pid and start time, is the caller's nearest session, and the shell carries no member marker).
+    /// team file's Orchestrator, pid and start time, is the caller's nearest session, and the shell carries no member marker), and for
+    /// a marked shell those <paramref name="markedOwns"/> proves it owns as the live deputy on duty (adr-58).
     /// </summary>
     public static IReadOnlyList<(TeamOrchestrator Orchestrator, JsonValue Record)> OwnedTeams(
         IProcessTable table,
@@ -44,12 +45,14 @@ internal static class ProcOwnership
         IReadOnlyList<(string Dir, TeamOrchestrator Orchestrator, JsonValue Record)> teams,
         IReadOnlyList<string> trusted,
         IReadOnlyList<RegisteredSession> registered,
-        Func<int, bool> alive)
+        Func<int, bool> alive,
+        Func<JsonValue, bool>? markedOwns = null)
     {
         var inTrusted = teams.Where(t => trusted.Contains(t.Dir, StringComparer.Ordinal)).ToList();
         var orchestrators = inTrusted.Select(t => t.Orchestrator).ToList();
         return [.. inTrusted
-            .Where(t => MeshModule.CheckOwnerProof(new OwnerProofInputs(table, memberMarker, ownPid, t.Orchestrator, orchestrators, registered, alive)).Allowed)
+            .Where(t => MeshModule.CheckOwnerProof(new OwnerProofInputs(
+                table, memberMarker, ownPid, t.Orchestrator, orchestrators, registered, alive, MarkedOwns: markedOwns is null ? null : () => markedOwns(t.Record))).Allowed)
             .Select(t => (t.Orchestrator, t.Record))];
     }
 
@@ -141,6 +144,21 @@ internal static class ProcOwnership
 
         return roots;
     }
+
+    /// <summary>
+    /// The sessions the records in <paramref name="teams"/> name that a live registration proves, for <c>list --all</c>: each team's
+    /// Orchestrator as <c>orchestrator@team</c>, then its live members, one root per process. A root here is for naming an owner only;
+    /// it gives the caller nothing to stop.
+    /// </summary>
+    public static IReadOnlyList<ProcRoot> RegisteredRoots(
+        IProcessTable table,
+        IReadOnlyList<(string Dir, TeamOrchestrator Orchestrator, JsonValue Record)> teams,
+        IReadOnlyList<(int Pid, string? Start)> registrations) =>
+        [.. teams
+            .SelectMany(t => LiveMembers(table, t.Orchestrator.Team, t.Record)
+                .Prepend(new ProcRoot(ProcessIdentity.Same(table, t.Orchestrator.Pid, t.Orchestrator.PidStart) ? t.Orchestrator.Pid : 0, "orchestrator@" + t.Orchestrator.Team)))
+            .Where(root => root.Pid > 1 && registrations.Any(r => r.Pid == root.Pid && ProcessIdentity.Same(table, r.Pid, r.Start)))
+            .DistinctBy(root => root.Pid)];
 
     /// <summary>The live harness-session members of <paramref name="team"/> when it is among <paramref name="owned"/>; null when it is not.</summary>
     public static IReadOnlyList<ProcRoot>? TeamRoots(

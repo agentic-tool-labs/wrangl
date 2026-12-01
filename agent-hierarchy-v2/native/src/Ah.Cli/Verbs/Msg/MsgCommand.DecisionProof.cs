@@ -54,7 +54,7 @@ internal sealed partial class MsgCommand
                 {
                     code = "surrogate-not-allowed: class";
                 }
-                else if (!SurrogateConfirmed(dir, who.SessionId))
+                else if (!SurrogateConfirmed(dir, verdict.Caller == "deputy-chief" ? RecordedOrchestratorSession(team) : who.SessionId))
                 {
                     code = "surrogate-not-allowed: authority";
                 }
@@ -62,11 +62,6 @@ internal sealed partial class MsgCommand
                 {
                     surrogateClass = asked;
                 }
-            }
-
-            if (code is null && surrogateClass is null && verdict.Caller == "deputy-chief")
-            {
-                code = DecisionProof.DeputyNeedsSurrogate;
             }
         }
 
@@ -159,9 +154,51 @@ internal sealed partial class MsgCommand
         }
     }
 
+    /// <summary>The <c>time</c> of the parked line <paramref name="id"/> in the decision log, or null when it has none or the log cannot be read.</summary>
+    private string? ParkedDecisionTime(string logPath, string id)
+    {
+        try
+        {
+            return Hier.Decisions.ReadDecisions(logPath)["decisions"].AsArray()
+                .Where(line => line.Member("kind") is { IsText: true } kind && kind.AsString() == "parked" && line.Member("id") is { IsText: true } have && have.AsString() == id)
+                .Select(line => line.Member("time") is { IsText: true } time ? time.AsString() : null)
+                .FirstOrDefault();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// deputy-parity §4.1: the id of the newest message from <c>chief@team</c>, created after <paramref name="after"/>, in a box of
+    /// <paramref name="team"/> this caller holds; null for none. The sender was proved when the entry was stored.
+    /// </summary>
+    private string? ChiefRelayEntry(string team, string after)
+    {
+        try
+        {
+            var entries = Me().Where(b => b.Address.EndsWith("@" + team, StringComparison.Ordinal)).SelectMany(b => _graph.Mailbox.ReadEntries(b.Dir).Entries).ToList();
+            return HierarchyModule.RelayChiefEntry(entries, team, after);
+        }
+        catch (Exception e) when (e is MailFailure or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Whether the run anchor's grant is <c>surrogate</c> and the Orchestrator's recorded Authority answer confirms it, by the resolver <c>whoami</c> uses.</summary>
     private bool SurrogateConfirmed(string dir, string? session) =>
         HierarchyModule.ReadAuthority(Hier, _graph.Io.Files, dir, _teamArg, session).Mode == "surrogate";
+
+    /// <summary>
+    /// The session the record of <paramref name="team"/> names as its Orchestrator, the one the user answered Authority in: a deputy on
+    /// duty's surrogate grant is read for it, as <c>whoami</c> reads it (adr-58). Null when the record names none.
+    /// </summary>
+    private string? RecordedOrchestratorSession(string? team) =>
+        team is not null && RosterCore.ReadTeamRecord(HierarchyDir, team).Member("orchestrator")?.Member("session_id") is { IsText: true } session && session.AsString().Length > 0
+            ? session.AsString()
+            : null;
 
     /// <summary>The caller of an attempt refused before its caller was classified.</summary>
     private static readonly DecisionCaller NoCaller = new(new CutoverCaller(CutoverCallerKind.Unknown, "not classified: the environment's home is not the canonical home"), [], null, Environment.ProcessId, null, null);

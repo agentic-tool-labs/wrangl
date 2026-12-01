@@ -301,6 +301,14 @@ internal static partial class CleanClose
             ? MemberPlanning.Text(SubOrchestratorCarve.ReadTeam(c, manager).Member("streams")?.Member(ws)?.Member("worktree")) is { Length: > 0 } tree ? tree : null
             : null;
 
+    /// <summary>For a lane's child <paramref name="team"/>, <see cref="OffLaneBranch(RosterContext, string, string, string?)"/> of <paramref name="tree"/>; <paramref name="lane"/> is false, and the answer null, for any other team.</summary>
+    internal static string? OffLaneBranch(RosterContext c, JsonValue team, string tree, out bool lane)
+    {
+        var branch = LaneBranchOf(c, team);
+        lane = branch is not null;
+        return branch is null ? null : OffLaneBranch(c, tree, branch, LaneTreeOf(c, team));
+    }
+
     /// <summary>
     /// Why the tree's HEAD holds a commit no safe ref reaches, or null when it holds none; a git error is not clean. Safe (ah2-887 B1):
     /// the recorded lane branch, the HEAD of the lane's recorded work tree (a lane that changed branch), and any <c>origin</c> ref that

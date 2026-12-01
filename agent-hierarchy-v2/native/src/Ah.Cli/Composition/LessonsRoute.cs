@@ -287,6 +287,12 @@ internal sealed class LessonsRoute(ServiceGraph g, string ahHome, Func<IStateDb>
             "promote" => Promote(body, dir, caller),
             _ => Retire(body, dir, caller),
         };
+        // deputy-parity §5.2: ah tells the chief of its deputy's promote or retire; a note that could not be sent is a warning on the reply
+        if (op != "propose" && code == Lessons.Ok && DeputyActs.Tell(g, caller, dir, dir, "lessons " + op, string.Empty, message) is { } untold)
+        {
+            message += "\n" + untold;
+        }
+
         var answer = new JsonObject { ["code"] = code, ["message"] = message };
         if (row is not null)
         {

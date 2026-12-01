@@ -107,13 +107,125 @@ public sealed partial class RosterOwnerGuardTests
         var data = new TheoryData<bool, string>();
         foreach (var marked in new[] { true, false })
         {
-            foreach (var verb in new[] { "quit", "stop", "disband", "untrack", "adopt", "duty", "lane-caps", "create" })
+            // adr-58: only the two verbs that would write the deputy in as the record's Orchestrator stay the chief's
+            foreach (var verb in new[] { "adopt", "create" })
             {
                 data.Add(marked, verb);
             }
         }
 
         return data;
+    }
+
+    /// <summary>adr-58 (B10): the deputy on duty hands the team back itself; the duty is cleared and the record's Orchestrator never moves.</summary>
+    [Fact]
+    public void TheDeputyOnDutyRunsDutyOffAndTheDutyIsCleared()
+    {
+        DeputyTeam(GonePid.ToString(System.Globalization.CultureInfo.InvariantCulture), onDuty: true);
+        AsDeputy();
+        var owner = JsonText.Stringify(StoredDeputyTeam().Member("orchestrator")!.Value, 0);
+
+        var (code, stdout, stderr) = Run("duty", "off", "--team", "tm");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Null(StoredDeputyTeam().Member("duty"));
+        Assert.Equal(owner, JsonText.Stringify(StoredDeputyTeam().Member("orchestrator")!.Value, 0));
+    }
+
+    /// <summary>
+    /// adr-58 (B1, B2): the deputy on duty closes its top team as the chief does, under no lane rule: no green light is asked of it and an
+    /// empty close set is not refused. The lane lead's refusals are pinned in RosterTeamVerbTests.B1 (close-no-green-light, close-empty-set).
+    /// </summary>
+    [Fact]
+    public void TheDeputyOnDutyDisbandsItsTeamWithNoGreenLight()
+    {
+        DeputyTeam(GonePid.ToString(System.Globalization.CultureInfo.InvariantCulture), onDuty: true);
+        AsDeputy();
+        _withMailbox = true;
+        var chiefBox = StoreGraph().Mailbox.BoxDirFor(DeputyTeamFile, "chief");
+
+        var (code, stdout, stderr) = Run("disband", "--close", "--confirm", "--team", "tm");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.DoesNotContain("close-no-green-light", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("close-empty-set", stdout, StringComparison.Ordinal);
+
+        // Amendment 2: the chief was told before the team file went, since afterwards chief@tm resolves to nothing
+        Assert.DoesNotContain("was not told", stderr, StringComparison.Ordinal);
+        var note = Assert.Single(StoreGraph().Mailbox.ReadEntries(chiefBox).Entries);
+        Assert.StartsWith("DEPUTY-ACT: about to disband tm: ", note.Member("text")!.Value.AsString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Negative: a disband that only plans (no <c>--close</c>) tells the chief nothing.</summary>
+    [Fact]
+    public void NegativeADeputysDisbandPlanTellsTheChiefNothing()
+    {
+        DeputyTeam(GonePid.ToString(System.Globalization.CultureInfo.InvariantCulture), onDuty: true);
+        AsDeputy();
+        _withMailbox = true;
+
+        _ = Run("disband", "--team", "tm");
+
+        Assert.Empty(StoreGraph().Mailbox.ReadEntries(StoreGraph().Mailbox.BoxDirFor(DeputyTeamFile, "chief")).Entries);
+    }
+
+    /// <summary>adr-58 (B10) and deputy-parity §5.2: the deputy on duty raises a lane cap as the chief does, and ah tells the chief of the act.</summary>
+    [Fact]
+    public void TheDeputyOnDutyRaisesTheLaneCapAndTheChiefIsTold()
+    {
+        DeputyTeam(GonePid.ToString(System.Globalization.CultureInfo.InvariantCulture), onDuty: true);
+        AsDeputy();
+        _withMailbox = true;
+
+        var (code, stdout, stderr) = Run("lane-caps", "--max-lanes", "8", "--team", "tm");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Equal(8, StoredDeputyTeam().Member("max_lanes")!.Value.AsNumber());
+        var note = Assert.Single(StoreGraph().Mailbox.ReadEntries(StoreGraph().Mailbox.BoxDirFor(DeputyTeamFile, "chief")).Entries);
+        Assert.StartsWith("DEPUTY-ACT: lane-caps tm: ", note.Member("text")!.Value.AsString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>team-tuning S6: a raised lane cap is told once to the other live chief team; a lowering, and the same value again, tell no one.</summary>
+    [Fact]
+    public void ARaisedLaneCapIsToldToTheOtherLiveChiefTeamAndALoweringIsNot()
+    {
+        DeputyTeam(Self, onDuty: false);
+        var otherPid = LivePidOfAnotherProcess().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var otherFile = Path.Combine(Hierarchy, "teams", "other.json");
+        _sandbox.PlantTeam(
+            otherFile,
+            "{\"version\":1,\"team_id\":\"t-other\",\"transport\":\"terminal\",\"orchestrator\":{\"session_id\":\"s-other\",\"pid\":" + otherPid + StartPart(otherPid) + "},\"members\":[]}");
+        Ah.Cli.Tests.FakeRunner.RegisterSelf(StoreGraph().Mailbox, "o", DeputyTeamFile, "orchestrator@tm");
+        _withMailbox = true;
+        string[] Told() => [.. StoreGraph().Mailbox.ReadEntries(StoreGraph().Mailbox.BoxDirFor(otherFile, "orchestrator")).Entries.Select(static e => e.Member("text")!.Value.AsString())];
+
+        var (raised, raisedOut, raisedErr) = Run("lane-caps", "--max-lanes", "8", "--team", "tm");
+        var afterRaise = Told();
+        var (lowered, _, _) = Run("lane-caps", "--max-lanes", "7", "--team", "tm");
+        var (same, _, _) = Run("lane-caps", "--max-lanes", "7", "--team", "tm");
+
+        Assert.True(raised == 0, raisedOut + raisedErr);
+        var note = Assert.Single(afterRaise);
+        Assert.StartsWith("team tm: lane cap (max_lanes) 6 → 8. Changed by orchestrator@tm at ", note, StringComparison.Ordinal);
+        Assert.Contains("told: orchestrator@other", raisedOut, StringComparison.Ordinal);
+        Assert.Equal(0, lowered);
+        Assert.Equal(0, same);
+        Assert.Single(Told());
+    }
+
+    /// <summary>Negative: the same deputy off duty is a member and is refused the verb as before.</summary>
+    [Fact]
+    public void NegativeTheSameDeputyOffDutyIsRefusedLaneCaps()
+    {
+        DeputyTeam(GonePid.ToString(System.Globalization.CultureInfo.InvariantCulture), onDuty: false);
+        AsDeputy();
+        var before = StoredTeam(DeputyTeamFile);
+
+        var (code, stdout, _) = Run("lane-caps", "--max-lanes", "3", "--team", "tm");
+
+        Assert.Equal(2, code);
+        Assert.NotNull(Refusal(stdout).Refused);
+        Assert.Equal(before, StoredTeam(DeputyTeamFile));
     }
 
     [Theory]
@@ -130,13 +242,7 @@ public sealed partial class RosterOwnerGuardTests
             AsUnmarkedDeputy();
         }
 
-        string[] args = verb switch
-        {
-            "duty" => ["duty", "off", "--team", "tm"],
-            "untrack" => ["untrack", "tm-implementor", "--team", "tm"],
-            "lane-caps" => ["lane-caps", "--max-lanes", "3", "--team", "tm"],
-            _ => [verb, "--team", "tm"],
-        };
+        string[] args = [verb, "--team", "tm"];
         var before = StoredTeam(DeputyTeamFile);
 
         var (code, stdout, _) = Run(args);

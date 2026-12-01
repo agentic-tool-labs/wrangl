@@ -246,7 +246,8 @@ internal static class BacklogVerb
 
             using (reader)
             {
-                var health = HierarchyModule.BacklogHealthOf(reader.Query, key, nowMs, StampMs(ahHome), dirItems?.Invoke(key));
+                var stamp = Stamp(ahHome);
+                var health = HierarchyModule.BacklogHealthOf(reader.Query, key, nowMs, stamp.Ms, dirItems?.Invoke(key), stamp.DaemonGone);
                 return evenEmpty || HierarchyModule.BacklogShown(health) ? health : null;
             }
         }
@@ -294,20 +295,29 @@ internal static class BacklogVerb
         }
     }
 
-    /// <summary>When the backlog-watch job last ran, from the tick stamps in the state database; null when it never did or they cannot be read.</summary>
-    private static long? StampMs(string ahHome)
+    /// <summary>
+    /// When the backlog-watch job last ran, from the tick stamps in the state database (null when it never did or they cannot be read),
+    /// and whether the daemon that stamped it (<c>daemon_pid</c>) is no longer a live process. A stamp with no usable pid is not "gone".
+    /// </summary>
+    private static (long? Ms, bool DaemonGone) Stamp(string ahHome)
     {
         try
         {
             var ticks = JsonText.Parse(Ah.Cli.Composition.StallStore.Read(ahHome, Ah.Cli.Composition.StallStore.Ticks) ?? throw new IOException("no tick stamps"));
-            return ticks.Member(HierarchyModule.BacklogWatchJob)?.Member("last_run_at") is { IsText: true } at
-                && DateTimeOffset.TryParse(at.AsString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var when)
-                ? when.ToUnixTimeMilliseconds()
-                : null;
+            var row = ticks.Member(HierarchyModule.BacklogWatchJob);
+            if (row?.Member("last_run_at") is not { IsText: true } at
+                || !DateTimeOffset.TryParse(at.AsString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var when))
+            {
+                return (null, false);
+            }
+
+            var gone = row?.Member("daemon_pid") is { IsNumber: true } p && double.IsInteger(p.AsNumber()) && p.AsNumber() > 0 && p.AsNumber() <= int.MaxValue
+                && !Ah.Platform.PlatformModule.CreateIo(null).Processes.PidAlive((int)p.AsNumber());
+            return (when.ToUnixTimeMilliseconds(), gone);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonParseException)
         {
-            return null;
+            return (null, false);
         }
     }
 
@@ -416,11 +426,12 @@ internal static class BacklogVerb
             _ => throw new BacklogFailure(Usage),
         };
 
-        /// <summary>The groom health, computed here from the database (so a stopped daemon shows as a stale job stamp), and the loop's three records.</summary>
+        /// <summary>The groom health, computed here from the database (so a stopped daemon shows as a job that is not running), and the loop's three records.</summary>
         private int Health()
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            var health = Read(q => HierarchyModule.BacklogHealthOf(q, d.Dir, now, StampMs(d.AhHome), d.DirItems?.Invoke()), null)
+            var stamp = Stamp(d.AhHome);
+            var health = Read(q => HierarchyModule.BacklogHealthOf(q, d.Dir, now, stamp.Ms, d.DirItems?.Invoke(), stamp.DaemonGone), null)
                 ?? throw new BacklogFailure("the state database cannot be read");
             var json = HierarchyModule.BacklogHealthJson(health, full: true);
             if (Json)

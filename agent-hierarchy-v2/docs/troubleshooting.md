@@ -32,11 +32,32 @@ of `ah roster doctor`.
 | Symptom | Likely cause | What to do |
 |---|---|---|
 | `ah` or `ahd` is not found in a terminal | the commands are on the PATH only inside Claude Code sessions until they are linked | run `/wrangl:hierarchy install` once; it links them from `~/.local/bin`. Add that folder to your `PATH`. `ahd where` shows what it found |
-| `ah` says `no native binary is installed`, and Wrangl's hooks do nothing | Wrangl is installed but its program is not built yet. Until it is, the hooks let every tool call through and log an error | run `sh <plugin root>/scripts/install.sh --apply` in a terminal, then start a new session |
+| `ah` says `no native binary is installed`, and Wrangl's hooks do nothing | Wrangl is installed but its program is not built yet. Until it is, the hooks let every tool call through and log an error | run `bash <plugin root>/scripts/install.sh --apply` in a terminal, then start a new session |
 | `scripts/install.sh` says `No such file or directory` | the plugin was not updated first | [update the plugin, then run it again](#the-install-script-says-no-such-file-or-directory) |
+| The build warns `NU1901` to `NU1904` for `Microsoft.DotNet.ILCompiler` (GHSA-p3jp-9v83-76w9), or the installer says the .NET SDK in use is out of date | the native compiler package comes with the .NET SDK, and that SDK does not have the fix. The build still works | the fix (package 10.0.14) is per SDK feature band: 10.0.114 or later in 10.0.1xx, and 10.0.403 or later in 10.0.4xx. A 10.0.2xx or 10.0.3xx SDK is not patched, whatever its number, so move to one of those two bands; or run `bash <plugin root>/scripts/install.sh --apply` at a terminal, which offers to install the current .NET 10 SDK privately and build with it |
 | A hook seems to do nothing | a hook failed; Claude Code shows that only under `--debug` | the `hook-errors` row of `ah roster doctor`, or read `~/.claude/ah2/hierarchy/hook-errors.jsonl` |
 | A permission prompt appears for `…/bin/ah roster` | the plugin's allow hook did not recognise the command | [Permission prompts for `ah`](#permission-prompts-for-ah) |
 | `ah` (v1) still answers in one project | that repository's `.claude/settings.json` turns v1 back on under `enabledPlugins` | remove `ah@agent-tools` there; see [Wrangl and ah v1](../README.md#ah2-and-ah-v1) |
+| The installer says Wrangl `is not verified on` your platform and stops before the build | the platform is not in the table below | [Verified platforms](#verified-platforms) |
+
+### Verified platforms
+
+A platform is an operating system, a processor architecture and a C library. It is verified when the file-metadata
+layout the program reads was checked there, the native tests and the installer pass there, and a team can register
+and exchange a message there. The installer builds only on a verified platform.
+
+| Platform | State | What the installer does |
+|---|---|---|
+| macOS, Apple silicon (`osx-arm64`) | verified | builds |
+| Linux x64 or arm64 with glibc (`linux-x64`, `linux-arm64`) | being brought up, not verified | stops before the build, unless `AH_ALLOW_UNVERIFIED_PLATFORM=1` is set |
+| macOS, Intel (`osx-x64`) | being brought up, not verified | stops before the build, unless `AH_ALLOW_UNVERIFIED_PLATFORM=1` is set |
+| Linux with musl (Alpine) | not supported | stops before the build; the variable does not change that |
+
+Setting `AH_ALLOW_UNVERIFIED_PLATFORM=1` is for testing a platform that is being brought up: the build may fail, and
+a program that builds may not work. Set it where Claude Code is started as well (your shell profile, for example):
+after a plugin update the rebuild runs in the background from Claude Code, and without the variable there it stops.
+Without `--apply` the installer only prints a warning. `ah doctor` still runs its
+checks on any platform; only a build is stopped.
 
 ## Teams and sessions
 
@@ -171,7 +192,7 @@ daemon needs this, unless `install.sh` already restarted it.
 
 ### The install script says "No such file or directory"
 
-`sh …/scripts/install.sh --apply --rebuild-only` says `No such file or directory` when the version folder in the path
+`bash …/scripts/install.sh --apply --rebuild-only` says `No such file or directory` when the version folder in the path
 is not in the plugin cache yet, because the plugin has not been updated. Update the plugin first (`/plugin`, update
 `wrangl`, then `/reload-plugins`), list `~/.claude/plugins/cache/<marketplace>/wrangl/` to see the version folder that exists,
 and run the script from there.

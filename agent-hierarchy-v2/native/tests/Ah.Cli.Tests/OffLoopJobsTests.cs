@@ -98,4 +98,23 @@ public sealed class OffLoopJobsTests : IDisposable
         await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.Equal(1, runner.Runs);
     }
+
+    [Fact]
+    public async Task BacklogWatchStampsOnItsFirstTickAfterTheDaemonStartsAndNoOtherJobIsStamped()
+    {
+        var variables = new Dictionary<string, string?> { ["AH_TEST"] = "1", ["AH_HOME"] = _sandbox.AhHome, ["HOME"] = _sandbox.Home };
+        var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, variables, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
+        var graph = ServiceGraph.Build(PlatformModule.CreateIo(null), env, new FakeRunner(), new FakeDaemonClient());
+        var jobs = new Jobs();
+        new DaemonServices(new Lazy<ServiceGraph>(graph), env, tmuxTmpdir: Path.Combine(_sandbox.Home, "tmuxtmp")).RegisterJobs(jobs);
+        Assert.Null(StallStore.Read(_sandbox.AhHome, StallStore.Ticks));
+
+        await jobs.Handlers[HierarchyModule.BacklogWatchJob](CancellationToken.None);
+
+        var ticks = JsonText.Parse(StallStore.Read(_sandbox.AhHome, StallStore.Ticks)!);
+        Assert.True(ticks.Member(HierarchyModule.BacklogWatchJob)?.Member("last_run_at") is { IsText: true });
+
+        // the nearest input that must not match: a job that did not tick has no stamp
+        Assert.Null(ticks.Member(HierarchyModule.ReleaseWatchJob));
+    }
 }

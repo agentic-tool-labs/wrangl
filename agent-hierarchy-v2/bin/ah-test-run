@@ -13,7 +13,12 @@
 #                      the run proceeds alone; less than 1 is refused (exit 2). The command gets the grant as AH_TEST_TOKENS_GRANTED,
 #                      and the row's adapter has already put it into the runner's own parallelism setting where the runner has one.
 #   --label            what the holder and each waiter are called in the records and the waiting line (default: the command).
-#   AH_TEST_TOKENS     the capacity B of the default pool (default max(2, ncpu - 2)).
+#   AH_TEST_TOKENS     the base capacity B of the default pool (default max(2, ncpu - 2)). A live level, the file `level` in the pool
+#                      directory holding a positive integer, wins over it for every caller, at once and while leases are held; a
+#                      waiting run reads it again at every attempt, and its size is cut to the capacity each time.
+#   The run cap        the most tokens one run of the default pool may take: the file `run-cap` in the pool directory (a positive
+#                      integer, or `none` for no cap); without the file, floor(3B / 4) but at least 2. A request it cuts still runs,
+#                      with one line saying so. Named pools have neither a live level nor a run cap.
 #   AH_TEST_SLOTS      0 disables the limiter: the command runs at once. Any other number is the legacy name of AH_TEST_TOKENS.
 #   AH_TEST_ADAPT      0 skips the registry step: no row tokens, no environment, no added arguments (the default size then applies).
 #   AH_TEST_SLOT_WAIT  longest wait for the tokens in seconds (default 3600); then exit 75 and the command does not run.
@@ -39,8 +44,9 @@
 # How it works. A lease is the directory <pool dir>/held/<microseconds>-<pid>/ holding a `holder` record {label, pid, pid_start,
 # tokens, since}. The pool dir is AH_SLOTS_DIR for the default pool and AH_SLOTS_DIR/pool-<name> for a named one, and `capacity`
 # in it names B. Waiters take a ticket <pool dir>/q/<microseconds>-<pid>/ holding `pid` and a `waiter` record of the same shape,
-# and only the oldest live ticket looks at the leases, so waiters are served strictly in arrival order (a large request at the head
-# blocks smaller ones behind it, so nothing starves) and recovery has one actor at a time. The head takes <pool dir>/lock (mkdir,
+# and only the first live ticket looks at the leases, so waiters are served strictly in order (a large request at the head
+# blocks smaller ones behind it) and recovery has one actor at a time. The order is arrival order, except that in the default pool a
+# ticket holding the file `prio` with `high` goes before, and one with `low` after, the others. The head takes <pool dir>/lock (mkdir,
 # atomic) for the moment it needs: it reaps the leases whose pid is gone or whose recorded start time is not that pid's (each is
 # renamed to a tomb name this process makes up, which succeeds for one process only, and the tomb is removed), adds up the tokens
 # of the live ones, and writes its own lease when B minus that sum is at least K. This process removes only paths it made: its
@@ -57,7 +63,7 @@ POOL="${AH_SLOT_POOL:-}"
 WAIT="${AH_TEST_SLOT_WAIT:-3600}"
 
 case "$POOL" in
-  '') K="$(ah_bucket_capacity)"; POOLDIR="$SLOTS_DIR"; POOLNAME=test; HELD_VAR=AH_TEST_SLOT_HELD ;;
+  '') K="$(ah_bucket_capacity)"; BASEK="$(ah_bucket_base)"; POOLDIR="$SLOTS_DIR"; POOLNAME=test; HELD_VAR=AH_TEST_SLOT_HELD ;;
   *[!a-z0-9-]*|-*) echo "with-slot: AH_SLOT_POOL must be lower-case letters, digits and '-': $POOL" >&2; exit 2 ;;
   *) K="${AH_SLOT_POOL_SLOTS:-1}"; POOLDIR="$SLOTS_DIR/pool-$POOL"; POOLNAME="$POOL"
      HELD_VAR="AH_SLOT_HELD_$(printf '%s' "$POOL" | tr 'a-z-' 'A-Z_')" ;;
@@ -114,6 +120,10 @@ elif [ "$CHECK_RC" != 0 ] && [ -n "${AH_MEMBER_NAME:-}" ]; then
   exit 64
 fi
 case "$K" in ''|*[!0-9]*) echo "with-slot: the token count must be a number" >&2; exit 2;; esac
+# the base is what the capacity goes back to when a live level is removed while this run waits
+if [ -z "$POOL" ] && [ "$K" != 0 ]; then
+  case "$BASEK" in ''|*[!0-9]*) echo "with-slot: the token count must be a number" >&2; exit 2;; esac
+fi
 case "$WAIT" in ''|*[!0-9]*) echo "with-slot: AH_TEST_SLOT_WAIT must be a number of seconds" >&2; exit 2;; esac
 case "$SLOTS_DIR" in
   /private/tmp/ahprobe.?*) ;;
@@ -191,7 +201,27 @@ if [ -z "$POOL" ] && [ -z "${AH_TEST_TOKENS:-}" ] && [ -n "${AH_TEST_SLOTS:-}" ]
 fi
 if [ -z "$TOKENS" ] && [ "$PLAN_TOKENS" -gt 0 ]; then TOKENS="$PLAN_TOKENS"; fi
 if [ -z "$TOKENS" ]; then TOKENS=$(( (K + 1) / 2 )); fi
-[ "$TOKENS" -gt "$K" ] && TOKENS="$K"
+# What this run asked for. Its size is that, cut to the capacity and to the run cap, worked out again at every attempt: the default
+# pool's capacity is the live level while one is set (tests/lib-tokens.sh), so a change reaches a run that is already waiting.
+ASK="$TOKENS"
+LIVEK=0
+RUNCAP="$K"
+size_cut() { # TOKENS: the request cut to the capacity and the run cap as they are now
+  RUNCAP="$K"
+  [ -z "$POOL" ] && RUNCAP=$(ah_run_cap "$K")
+  TOKENS="$ASK"
+  [ "$TOKENS" -gt "$K" ] && TOKENS="$K"
+  [ "$TOKENS" -gt "$RUNCAP" ] && TOKENS="$RUNCAP"
+}
+size_now() {
+  local live
+  if [ -z "$POOL" ]; then
+    live=$(ah_live_level)
+    if [ -n "$live" ]; then K="$live"; LIVEK=1; elif [ "$LIVEK" = 1 ]; then K="$BASEK"; LIVEK=0; fi
+  fi
+  size_cut
+}
+size_now
 
 mkdir -p "$POOLDIR/q" "$POOLDIR/held" || { echo "with-slot: cannot create $POOLDIR" >&2; exit 2; }
 
@@ -236,7 +266,16 @@ mkdir "$TICKET" 2>/dev/null || { echo "with-slot: cannot take a ticket in $POOLD
 echo "$$" >"$TICKET/pid"
 record "$TICKET/waiter"
 
-# the tickets that are alive, oldest first (a dead waiter's is removed by renaming it away first)
+# a ticket's place among the priorities, from the file `prio` a lead puts in it (`ah test prio`): 0 high, 2 low, 1 anything else or no
+# file. A named pool has no priorities.
+prio_rank() { # <ticket dir>
+  local p=""
+  [ -z "$POOL" ] && { read -r p <"$1/prio"; } 2>/dev/null
+  case "$p" in high) echo 0 ;; low) echo 2 ;; *) echo 1 ;; esac
+}
+
+# the tickets that are alive, in the order they are served: high priority first, then normal, then low, the oldest first within
+# each (a dead waiter's is removed by renaming it away first)
 live_tickets() {
   local t pid tomb
   for t in "$POOLDIR"/q/*; do
@@ -244,14 +283,14 @@ live_tickets() {
     pid=$(cat "$t/pid" 2>/dev/null)
     if [ -z "$pid" ]; then
       # being written: a young ticket is live
-      [ $(( $(date +%s) - $(mtime "$t") )) -lt 5 ] && echo "$t"
+      [ $(( $(date +%s) - $(mtime "$t") )) -lt 5 ] && echo "$(prio_rank "$t") $t"
       continue
     fi
-    if alive "$pid"; then echo "$t"; else
+    if alive "$pid"; then echo "$(prio_rank "$t") $t"; else
       tomb="$POOLDIR/q/.dead.$$.$(rand)"
       mv "$t" "$tomb" 2>/dev/null && rm -rf "$tomb"
     fi
-  done | sort
+  done | sort | cut -d' ' -f2-
 }
 
 # the pool's short critical section; a lock whose owner is gone (or that never got an owner within 5 s) is taken over
@@ -325,18 +364,23 @@ try_tokens() {
   case "$recorded" in
     ''|*[!0-9]*|0) recorded="" ;;
   esac
-  if [ -n "$recorded" ] && [ "$recorded" != "$K" ] && [ "$used" -gt 0 ]; then
+  if [ "$LIVEK" = 1 ]; then
+    # a live level is the pool's capacity even while leases are held, and the record follows it
+    [ "$recorded" = "$K" ] || echo "$K" >"$POOLDIR/capacity"
+  elif [ -n "$recorded" ] && [ "$recorded" != "$K" ] && [ "$used" -gt 0 ]; then
     [ -n "$WARNED" ] || echo "with-slot: the $POOLNAME pool's recorded capacity is $recorded tokens; this caller's $K is ignored while it is held" >&2
     WARNED=1
     K="$recorded"
-    [ "$TOKENS" -gt "$K" ] && TOKENS="$K"
+    size_cut
   elif [ "$recorded" != "$K" ]; then
     echo "$K" >"$POOLDIR/capacity"
   fi
   # idle: no tokens held and this run's ticket the only live one
-  local want="$TOKENS" asked="$TOKENS"
+  local want="$TOKENS" asked="$TOKENS" uncut="$ASK"
+  [ "$uncut" -gt "$K" ] && uncut="$K"
   if [ "$ELASTIC" = 1 ] && [ "$used" = 0 ] && [ "$(live_tickets | grep -c .)" = 1 ]; then
-    want="$K"
+    want="$K"; uncut="$K"
+    [ "$want" -gt "$RUNCAP" ] && want="$RUNCAP"
   fi
   if [ $((K - used)) -ge "$want" ]; then
     tmp="$POOLDIR/held/.new.$$"
@@ -348,7 +392,13 @@ try_tokens() {
     [ -n "$MYSLOT" ] || TOKENS="$asked"
   fi
   lock_drop
-  [ -n "$MYSLOT" ]
+  [ -n "$MYSLOT" ] || return 1
+  if [ "$TOKENS" -lt "$uncut" ]; then
+    echo "with-slot: asked for $uncut $POOLNAME tokens, granted $TOKENS: one run may take at most $RUNCAP (the run cap; change it with: ah test level --run-cap <n|none>)" >&2
+    RESIZED=1
+  fi
+  [ "$LIVEK" = 1 ] && RESIZED=1
+  return 0
 }
 
 # the longest-held lease's holder, as "<label>|<pid>|<age seconds>"; empty when no lease has a readable holder record
@@ -368,7 +418,9 @@ oldest_holder() {
 start=$SECONDS
 last=-100
 lastholder=-100
+RESIZED=0
 while :; do
+  size_now
   tickets=$(live_tickets)
   head=$(printf '%s\n' "$tickets" | head -1)
   if [ "$head" = "$TICKET" ] && try_tokens; then break; fi
@@ -390,8 +442,9 @@ while :; do
   sleep 1
 done
 rm -rf "$TICKET"
-# an idle grant larger than the plan's size: the original words planned again for it, so the runner's own setting follows the grant
-if [ "$PLANNED" = 1 ] && [ "$TOKENS" != "$PLAN_TOKENS" ] && [ "$ELASTIC" = 1 ]; then
+# an idle grant larger than the plan's size, or a grant sized by a live level or the run cap: the original words planned again for
+# it, so the runner's own setting follows the grant
+if [ "$PLANNED" = 1 ] && [ "$TOKENS" != "$PLAN_TOKENS" ] && { [ "$ELASTIC" = 1 ] || [ "$RESIZED" = 1 ]; }; then
   plan_run "$TOKENS" "${ORIGARGV[@]}"
   # a plan that printed no row (it timed out or failed) leaves the first plan's environment and arguments in place
   if [ -n "$PLAN_ROW" ]; then

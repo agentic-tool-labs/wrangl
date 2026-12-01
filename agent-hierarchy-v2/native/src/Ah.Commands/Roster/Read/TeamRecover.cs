@@ -17,7 +17,9 @@ internal static class TeamRecover
     internal static int Run(RosterContext c)
     {
         var proved = c.Proved();
-        if (proved.Marked || proved.Nearest.Kind is not (NearestKind.Orchestrator or NearestKind.Session))
+        // adr-58 (B13): the deputy on duty of this team recovers it as its owner does; the ownership check below is its proof
+        var deputy = proved.Carve is { Disagreement: null } carve && SubOrchestratorCarve.OnDutyDeputy(c, carve);
+        if (!deputy && (proved.Marked || proved.Nearest.Kind is not (NearestKind.Orchestrator or NearestKind.Session)))
         {
             throw new RosterFailure("recover --team: only the team's owner may re-stamp its members; nothing was changed.");
         }

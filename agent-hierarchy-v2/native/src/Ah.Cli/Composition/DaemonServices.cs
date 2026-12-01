@@ -693,11 +693,13 @@ internal sealed class DaemonServices
             job => new TickStamps(_graph.Value).Stamp(job));
         // backlog-watch: stamps the job, then republishes status.json of every project with a backlog. The health facts are delta'd by every
         // plan write (status entry "backlog"); this tick only re-judges the time-driven verdicts (due, stale) from those stored facts.
-        // The scheduler fires every job at start; this one skips that tick, so its first run is one period after start. With no
-        // backlog (no plan_events row) it neither stamps nor republishes anything; its one read opens the state DB read-only.
+        // It stamps on every tick it is given, so the stamp is at most one period old while a daemon is up. The scheduler fires every
+        // job at start; on that tick this one stamps and republishes nothing, so its first republish is one period after start. With
+        // no backlog (no plan_events row) it stamps and republishes nothing; its one read opens the state DB read-only.
         var backlogWatchStarted = false;
         jobs.Add(HierarchyModule.BacklogWatchJob, TimeSpan.FromMinutes(10), _ =>
         {
+            new TickStamps(_graph.Value).Stamp(HierarchyModule.BacklogWatchJob);
             if (!backlogWatchStarted)
             {
                 backlogWatchStarted = true;
@@ -705,7 +707,6 @@ internal sealed class DaemonServices
             }
 
             IReadOnlyList<object?[]> dirs = [];
-            var readFailed = false;
             try
             {
                 if (_graph.Value.OpenReader(_environment.AhHome).Reader is { } reader)
@@ -719,15 +720,8 @@ internal sealed class DaemonServices
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 // fail open: a database that cannot be read leaves the stamp, and health shows the backlog as unknown
-                readFailed = true;
             }
 
-            if (dirs.Count == 0 && !readFailed)
-            {
-                return Task.CompletedTask;
-            }
-
-            new TickStamps(_graph.Value).Stamp(HierarchyModule.BacklogWatchJob);
             foreach (var row in dirs)
             {
                 if (row[0] is string dir && Directory.Exists(dir))

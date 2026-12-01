@@ -108,14 +108,17 @@ internal sealed partial class HierLib
     /// Whether session <paramref name="sessionId"/> has not yet been told the <paramref name="type"/> episode that began at <paramref name="since"/>;
     /// true also records it as a peer row of that type, so the next prompt of the same episode is false.
     /// </summary>
-    private bool FirstOfEpisode(string type, JsonValue? sessionId, long since)
+    private bool FirstOfEpisode(string type, JsonValue? sessionId, long since) =>
+        FirstOfEpisode(type, sessionId, since.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>As the overload above, for an episode named by the text <paramref name="key"/>.</summary>
+    private bool FirstOfEpisode(string type, JsonValue? sessionId, string key)
     {
         if (sessionId is not { IsText: true } sid || sid.AsString().Length == 0)
         {
             return false;
         }
 
-        var key = since.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var rows = SessionRows(sid, type);
         if (rows.Any(r => r.Member("type") is { IsText: true } t && t.AsString() == type && r.Member("due_since") is { IsText: true } d && d.AsString() == key))
         {

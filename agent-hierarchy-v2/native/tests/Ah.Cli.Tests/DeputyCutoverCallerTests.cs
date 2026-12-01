@@ -5,7 +5,7 @@ using Ah.Mesh;
 
 namespace Ah.Cli.Tests;
 
-/// <summary>C1: the live deputy on duty is classified from the record's duty and its member row, and may decide only as surrogate.</summary>
+/// <summary>C1: the live deputy on duty is classified from the record's duty and its member row, and decides as the chief does (adr-58).</summary>
 public sealed class DeputyCutoverCallerTests
 {
     private const string TeamFile = "/h/.claude/agent-hierarchy/teams/tm.json";
@@ -36,7 +36,7 @@ public sealed class DeputyCutoverCallerTests
         var caller = Classify(20);
 
         Assert.Equal(CutoverCallerKind.DeputyChief, caller.Kind);
-        Assert.False(caller.MayChangeAuthority);
+        Assert.True(caller.MayChangeAuthority);
         Assert.Null(DecisionProof.Judge(caller, "tm", memberOfAnchorTeam: true).Code);
         Assert.Equal(DecisionProof.NotTheRunOrchestrator, DecisionProof.Judge(caller, "other", memberOfAnchorTeam: false).Code);
     }
@@ -46,6 +46,22 @@ public sealed class DeputyCutoverCallerTests
     {
         Assert.Equal(CutoverCallerKind.Member, Classify(30).Kind);
         Assert.Equal(CutoverCallerKind.Member, Classify(20, deputy: "tm-imp").Kind);
+    }
+
+    /// <summary>adr-58: the new rights are the live duty row's alone. The same session after duty off, and a duty naming a dead row, change no authority.</summary>
+    [Fact]
+    public void NegativeOffDutyOrADutyNamingADeadRowMayNotChangeAuthority()
+    {
+        var offDuty = Classify(20, deputy: string.Empty);
+        Assert.Equal(CutoverCallerKind.Member, offDuty.Kind);
+        Assert.False(offDuty.MayChangeAuthority);
+
+        // the row duty names records another start: that process is gone and pid 20 is someone else
+        var deadRow = JsonText.Parse(
+            "{\"orchestrator\":{\"pid\":10,\"pid_start\":\"start-10\"},\"duty\":{\"deputy\":\"tm-dep\"},\"members\":[{\"name\":\"tm-dep\",\"pid\":20,\"pid_start\":\"start-gone\"}]}");
+        var dead = CutoverCallers.Classify(new CallerPrincipal(PrincipalKind.Session, [new SessionRegistration("s", 20, "start-20", ["orchestrator@tm"])]), new Facts(deadRow));
+        Assert.Equal(CutoverCallerKind.Member, dead.Kind);
+        Assert.False(dead.MayChangeAuthority);
     }
 
     /// <summary>Facts whose registration has a team_files entry only under <paramref name="key"/>.</summary>

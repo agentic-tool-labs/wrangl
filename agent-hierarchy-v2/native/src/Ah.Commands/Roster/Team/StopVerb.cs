@@ -275,9 +275,11 @@ internal static class StopVerb
             }
 
             var transport = record.Member("transport") is { IsText: true } t ? t.AsString() : null;
+            // adr-58 (B12): a deputy on duty that stops its team is not signalled by its own call
+            var own = SubOrchestratorCarve.OwnRowIn(c, team);
             foreach (var row in rows.AsArray())
             {
-                if (MemberPlanning.Text(row.Member("name")) is not { Length: > 0 } name || !ReleaseGate.IsLive(c, c.Dir, row))
+                if (MemberPlanning.Text(row.Member("name")) is not { Length: > 0 } name || name == own || !ReleaseGate.IsLive(c, c.Dir, row))
                 {
                     continue;
                 }

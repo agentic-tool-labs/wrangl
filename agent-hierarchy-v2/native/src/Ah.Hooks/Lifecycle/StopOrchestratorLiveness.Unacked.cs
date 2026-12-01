@@ -51,7 +51,9 @@ internal static partial class StopOrchestratorLiveness
     {
         var s = c.Services;
         var sessionId = c.Input.Text("session_id") ?? string.Empty;
-        if (sessionId.Length == 0 || s.Config.IsSubagent(c.Input) || s.Config.ResolveHierarchyRole(c.Input).Role is { } role && role != "orchestrator")
+        // adr-58 (C2): the deputy on duty is told of its unacknowledged responses as the chief is
+        if (sessionId.Length == 0 || s.Config.IsSubagent(c.Input)
+            || s.Config.ResolveHierarchyRole(c.Input).Role is { } role && role != "orchestrator" && !DeclaredSubOrchestrator.IsDeputyOnDuty(c))
         {
             return null;
         }

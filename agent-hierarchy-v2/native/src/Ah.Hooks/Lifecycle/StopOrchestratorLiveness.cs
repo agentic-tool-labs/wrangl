@@ -153,7 +153,9 @@ internal static partial class StopOrchestratorLiveness
         var s = c.Services;
         advisory = null;
         sessionId = null;
-        if (s.Config.IsSubagent(c.Input) || DeclaredSubOrchestrator.Is(c) || s.Config.IsMemberSession || s.Config.ResolveHierarchyRole(c.Input) is { Direct: true, Role: not null }
+        // adr-58 (C3): the deputy on duty is a member session that decides for its team, so it is not skipped
+        if (s.Config.IsSubagent(c.Input) || DeclaredSubOrchestrator.Is(c) || (s.Config.IsMemberSession && !DeclaredSubOrchestrator.IsDeputyOnDuty(c))
+            || s.Config.ResolveHierarchyRole(c.Input) is { Direct: true, Role: not null }
             || s.Advisory is not { } found || c.Input.NonEmpty("session_id") is not { } id || found.Callers.SessionDeciderBoxes(c.Cwd(), id).Count == 0)
         {
             return false;

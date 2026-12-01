@@ -100,6 +100,54 @@ public sealed class DeputyDutyTests
         Assert.False(Owns());
     }
 
+    /// <summary>The owner proof as a marked shell of this process asks it for team tm, its ownership answered by the roster's own predicate.</summary>
+    private OwnerProofResult MarkedProof() =>
+        MeshModule.CheckOwnerProof(new OwnerProofInputs(
+            _fx.Table, Deputy, Self, new TeamOrchestrator("tm", GonePid, "Mon Jan  1 00:00:00 2001", Deputy), [], [], _ => false, MarkedOwns: Owns));
+
+    /// <summary>adr-58 (B16): a marked caller that owns the team as its live deputy on duty passes the owner proof.</summary>
+    [Fact]
+    public void TheDeputyOnDutyPassesTheOwnerProofForItsTeam()
+    {
+        Team(GonePid, Self);
+
+        var proof = MarkedProof();
+
+        Assert.True(proof.Allowed);
+        Assert.Equal("deputy-on-duty", proof.Reason);
+    }
+
+    /// <summary>Negatives: the same deputy off duty, and a duty that names a row this process does not hold (any other member), keep the member-marker refusal.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void NegativeAMarkedShellThatDoesNotOwnTheTeamIsRefusedAsBefore(bool onDuty, bool rowIsThisProcess)
+    {
+        Team(GonePid, rowIsThisProcess ? Self : GonePid, onDuty);
+
+        var proof = MarkedProof();
+
+        Assert.False(proof.Allowed);
+        Assert.Equal("member-marker", proof.Reason);
+    }
+
+    /// <summary>
+    /// adr-58 (C1): <c>orchestrator@tm</c> is a decider box of the live deputy on duty, so the hooks keyed on it run for the deputy.
+    /// Negative: the same registered session off duty decides for no team.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheDeputyOnDutyHoldsItsTeamsDeciderBoxAndOffDutyNone(bool onDuty)
+    {
+        Team(GonePid, Self, onDuty);
+        RegisterDeputy(Self);
+
+        var boxes = _fx.Callers.SessionDeciderBoxes(_project, DeputySession);
+
+        Assert.Equal(onDuty ? ["orchestrator@tm"] : [], boxes.Select(b => b.Address));
+    }
+
     [Fact]
     public void TheChiefHoldsTheChiefBoxWhileTheDeputyIsLive()
     {
@@ -310,6 +358,25 @@ public sealed class DeputyDutyTests
         }
 
         return _fx.Mailbox.DeputyTally(ChiefSession);
+    }
+
+    /// <summary>
+    /// deputy-parity §5.2: ah's note of a deputy's chief-level act lands once in chief@tm, from orchestrator@tm, and the tally counts it on
+    /// its own: not escalated, not waiting. With none the line is today's text (the tests around this one pin it).
+    /// </summary>
+    [Fact]
+    public void ADeputyActIsOneNoteInTheChiefsBoxAndItsOwnClauseOfTheTally()
+    {
+        _ = TallyOfChiefNotes("2026-03-01T12:00:00+00:00");
+        var hier = Path.GetDirectoryName(Path.GetDirectoryName(_teamFile))!;
+
+        var failed = MeshModule.SendDeputyAct(_fx.Mailbox, "tm", _project, hier, "rules add", "ship-bar", "repo; said: only data loss is rework");
+
+        Assert.Null(failed);
+        var note = Assert.Single(_fx.Mailbox.ReadEntries(_fx.Mailbox.BoxDirFor(_teamFile, "chief")).Entries);
+        Assert.Equal(("note", "orchestrator@tm", "DEPUTY-ACT: rules add ship-bar: repo; said: only data loss is rework"),
+            (note.Member("kind")!.Value.AsString(), note.Member("from")!.Value.AsString(), note.Member("text")!.Value.AsString()));
+        Assert.Equal("Deputy on duty (tm): 0 handled, 0 escalated, 1 act, 0 waiting on you.", _fx.Mailbox.DeputyTally(ChiefSession));
     }
 
     [Fact]

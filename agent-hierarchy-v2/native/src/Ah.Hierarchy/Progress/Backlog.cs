@@ -9,6 +9,7 @@ public sealed record BacklogRow(PlanItem Item, long UpdatedMs);
 /// <summary>
 /// The backlog's groom health: item counts by wave then state, open untriaged and stale items, the last groom (ms and its summary), whether
 /// a groom is due, since when and why, the backlog-watch job's last stamp, and whether the loop looks stalled. Times are Unix milliseconds.
+/// <paramref name="JobNotRunning"/>: there is no stamp, or the stamp is stale and the daemon that wrote it is gone (then the job is not running rather than stalled).
 /// </summary>
 public sealed record BacklogHealth(
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Items,
@@ -20,7 +21,8 @@ public sealed record BacklogHealth(
     long? DueSinceMs,
     string Reason,
     long? JobStampMs,
-    bool Stalled);
+    bool Stalled,
+    bool JobNotRunning = false);
 
 /// <summary>
 /// The backlog: the one plan stream kept in the state database, scoped to a hierarchy directory and to no team. Writes go through
@@ -147,14 +149,15 @@ internal static class Backlog
     /// or next in now/next untouched 14 days, in progress untouched 3 days), the last groom, and whether a groom is due (24 h since the last,
     /// or anything untriaged or stale) since when. Stalled: the job's stamp (<paramref name="stampMs"/>, null when it never ran) is older than
     /// 30 minutes, or the groom has been due for more than 24 hours. Counts and staleness use the read state from <paramref name="children"/>;
-    /// the latest start among a row's children counts as touching it.
+    /// the latest start among a row's children counts as touching it. With <paramref name="stampDaemonGone"/> (the daemon that wrote the
+    /// stamp is not a live process) a stamp older than 30 minutes does not stall the loop: the job is not running.
     /// </summary>
     /// <remarks>
     /// <paramref name="flip"/> (b459 C1) is told every later instant at which this answer changes with the clock alone: an item going stale,
     /// the groom falling due. It is told <paramref name="nowMs"/> itself where no instant can be named (the never-groomed backlog with no
     /// events, whose <c>due_since</c> is the clock; a job stamp), which means "changes continuously". A new clock rule here must tell it too.
     /// </remarks>
-    internal static BacklogHealth Health(Func<string, object?[], IReadOnlyList<object?[]>> query, string dir, long nowMs, long? stampMs, IReadOnlyList<Child>? children = null, Action<double>? flip = null)
+    internal static BacklogHealth Health(Func<string, object?[], IReadOnlyList<object?[]>> query, string dir, long nowMs, long? stampMs, IReadOnlyList<Child>? children = null, Action<double>? flip = null, bool stampDaemonGone = false)
     {
         var key = DirKey(dir);
         children ??= [];
@@ -267,12 +270,14 @@ internal static class Backlog
             reasons.Add(lastGroom is null ? "never groomed" : "last groom over 24 h ago");
         }
 
-        var stalled = stampMs is not { } stamp || nowMs - stamp > StampStaleMs || (dueSince is { } since && nowMs - since > GroomEveryMs);
+        var staleOfGoneDaemon = stampDaemonGone && stampMs is { } old && nowMs - old > StampStaleMs;
+        var jobNotRunning = staleOfGoneDaemon || stampMs is null;
+        var stalled = stampMs is not { } stamp || (nowMs - stamp > StampStaleMs && !staleOfGoneDaemon) || (dueSince is { } since && nowMs - since > GroomEveryMs);
         if (stampMs is not null)
         {
             flip?.Invoke(nowMs);  // a job stamp's age rules are not enumerated; no status reader passes a stamp
         }
-        return new BacklogHealth(counts.ToDictionary(static c => c.Key, static c => (IReadOnlyDictionary<string, int>)c.Value, StringComparer.Ordinal), untriaged, stale, lastGroom, summary, due, dueSince, string.Join(", ", reasons), stampMs, stalled);
+        return new BacklogHealth(counts.ToDictionary(static c => c.Key, static c => (IReadOnlyDictionary<string, int>)c.Value, StringComparer.Ordinal), untriaged, stale, lastGroom, summary, due, dueSince, string.Join(", ", reasons), stampMs, stalled, jobNotRunning);
     }
 
     /// <summary>

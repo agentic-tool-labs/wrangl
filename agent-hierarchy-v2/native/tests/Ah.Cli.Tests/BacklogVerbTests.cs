@@ -515,6 +515,35 @@ public sealed class BacklogVerbTests : IDisposable
     }
 
     [Fact]
+    public void AStaleStampOfADeadDaemonReadsNotRunningAndOfALiveOneStalled()
+    {
+        const int DeadPid = 99_999_999; // above every platform's pid range
+        string Ticks(string at, int pid) => "{\"backlog-watch\":{\"last_run_at\":\"" + at + "\",\"daemon_pid\":" + pid.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}";
+        var fresh = DateTimeOffset.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+        Ah("groomed", "--summary", "{\"untriaged\":0}");
+
+        // no stamp at all: stalled as before, and the job is not running
+        var none = Json("health");
+        Assert.True(none.Member("stalled")!.Value.IsTruthy);
+        Assert.Equal("not running", none.Member("job")!.Value.AsString());
+
+        PlantTicks(Ticks("2020-01-01T00:00:00Z", DeadPid));
+        var dead = Json("health");
+        Assert.False(dead.Member("stalled")!.Value.IsTruthy);
+        Assert.Equal("not running", dead.Member("job")!.Value.AsString());
+
+        // the nearest inputs that must not match: the same old stamp of a live daemon, and a fresh stamp of a dead one
+        PlantTicks(Ticks("2020-01-01T00:00:00Z", Environment.ProcessId));
+        var live = Json("health");
+        Assert.True(live.Member("stalled")!.Value.IsTruthy);
+        Assert.Equal("running", live.Member("job")!.Value.AsString());
+        PlantTicks(Ticks(fresh, DeadPid));
+        var recent = Json("health");
+        Assert.False(recent.Member("stalled")!.Value.IsTruthy);
+        Assert.Equal("running", recent.Member("job")!.Value.AsString());
+    }
+
+    [Fact]
     public void StatusCarriesTheBacklogBlockAndTheDueLineIsSaidOncePerEpisode()
     {
         Assert.False(_graph.Hierarchy.Status.ComputeStatus(null, dir: _dir).ContainsKey("backlog"));
@@ -534,6 +563,33 @@ public sealed class BacklogVerbTests : IDisposable
         Ah("groomed", "--summary", "{}");
         Assert.Null(_graph.Hierarchy.Peers.TakeBacklogDueLine(_dir, sid));
         Assert.False(_graph.Hierarchy.Status.ComputeStatus(null, dir: _dir).Get("backlog")!.Value.Member("due")!.Value.IsTruthy);
+    }
+
+    [Fact]
+    public void TheOrphanedTeamsLineIsSaidOncePerSessionAndAgainForANewName()
+    {
+        const string Line = "orphaned team record(s)";
+        _sandbox.PlantTeam(Path.Combine(_dir, "teams", "gone1.json"), """{"team_id":"t-gone1","members":[]}""");
+        var resolved = JsonText.Parse("""{"enabled":true,"roles":{},"cwd":"/x","team":"tm"}""").AsObject();
+        string Block(string? session) =>
+            _graph.Hierarchy.Roster.BuildStateBlock(_dir, resolved, "repo", JsonValue.FromString("opus"), session is null ? (JsonValue?)null : JsonValue.FromString(session));
+
+        Assert.Contains("ah: 1 " + Line + " (gone1)", Block("sess-1"), StringComparison.Ordinal);
+        Assert.DoesNotContain(Line, Block("sess-1"), StringComparison.Ordinal);
+
+        // the nearest inputs that must still get the line: another session, and no session id at all (twice)
+        Assert.Contains(Line, Block("sess-2"), StringComparison.Ordinal);
+        Assert.Contains(Line, Block(null), StringComparison.Ordinal);
+        Assert.Contains(Line, Block(null), StringComparison.Ordinal);
+
+        _sandbox.PlantTeam(Path.Combine(_dir, "teams", "gone2.json"), """{"team_id":"t-gone2","members":[]}""");
+        Assert.Contains("ah: 2 " + Line + " (gone1, gone2)", Block("sess-1"), StringComparison.Ordinal);
+        Assert.DoesNotContain(Line, Block("sess-1"), StringComparison.Ordinal);
+
+        // one name gone, the rest unchanged: nothing new to offer, no line
+        _sandbox.PlantTeam(Path.Combine(_dir, "teams", "gone1.json"), "{\"team_id\":\"t-gone1\",\"orchestrator\":{\"pid\":" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\"},\"members\":[]}");
+        Assert.Contains("ah: 1 " + Line + " (gone2)", Block("sess-3"), StringComparison.Ordinal);
+        Assert.DoesNotContain(Line, Block("sess-1"), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -33,7 +33,7 @@ internal static class ClaudeEnvironment
     internal static IReadOnlyList<Resolved> Resolve(RosterContext c, JsonValue? row, JsonValue team)
     {
         // asked only for a variable the row does not record, as before
-        var lead = new Lazy<bool>(() => DismissVerb.OwningOrchestrator(c, team) || c.Proved().Carve is { Disagreement: null });
+        var lead = new Lazy<bool>(() => DismissVerb.Lead(c, team));
         return [.. Variables.Select(v => ResolveOne(c, row, team, lead, v.Variable, v.Field))];
     }
 

@@ -413,7 +413,7 @@ A plain `msg fill` afterwards is the final report: it is appended under `## fina
 
 A note has no request file, so this makes the response for the note entry itself. The note is found only in your own boxes (the ones `ah msg inbox` reads) and must be `kind: note`; otherwise `no note <id> in your inbox`.
 
-The file is in `<hier>/msgs/` and is named like any response file, with the note's entry id as its id, the sender's role as its role part and `note` as its slug; its `id` = the note's entry id, `to`/`to_name` = the note's sender, `slug: note`, and the other keys as for any response; an existing msgs file with that id → `id already used by <path>`, nothing written.
+Its path is in `<hier>/msgs/` (the path is the message's key in the state database: no file exists there; read it with `ah msg show <id>`) and is named like any response file, with the note's entry id as its id, the sender's role as its role part and `note` as its slug; its `id` = the note's entry id, `to`/`to_name` = the note's sender, `slug: note`, and the other keys as for any response; an existing message with that id → `id already used by <path>`, nothing written.
 
 Fill it with the Write tool (or `ah msg fill`), then send it with `ah msg send <sender address> --kind report --ref <that path>`: because the file's `id` is a note in your inbox, the sent entry carries `reply_to: <note id>`. `--note` replaces `--id` and `--req`.
 
@@ -507,7 +507,7 @@ A claim that is `relay-sent`, `relay-unconfirmed`, `fallback-claimed` or `delive
 
 One durable entry per call. `from` is your own address (`user` if you have none); an Orchestrator that owns several teams has one address per team, and `--from` picks one when the recipient is in a team it does not own. Run it after filling a brief or report.
 
-A relative `--ref` is resolved against `--cwd` (else the current directory) and is then held to the same rule as an absolute one: the file must exist and sit in a hierarchy `msgs/` directory.
+A relative `--ref` is resolved against `--cwd` (else the current directory) and is then held to the same rule as an absolute one: the message must exist and its path must sit in a hierarchy `msgs/` directory. The path is the message's key in the state database: no file exists there.
 
 A report whose file is unchanged since the same sender delivered it to the same recipient (acked or not) is not sent again: exit 0, `entry <id> → <address> (already delivered; unchanged; nothing more to do)` with the existing id, and no new entry; an amended file is a new entry.
 
@@ -697,7 +697,7 @@ Refused, exit 2 with `{refused, reason, detail}`: an id that names no parked lin
 
 **Who may run it:** the verb proves its caller itself, before it reads the decision log, from this process's own ancestry (the classifier the `rules` route uses).
 
-Only the user (a terminal, no harness anywhere above the process) or the Orchestrator of the run's team (its chief too while a deputy is on duty), recording the user's answer, may write the line; a sub-Orchestrator, a member, another team's Orchestrator, a member row of the run's own team, and any caller the ancestry cannot prove are refused with exit 3, `{refused, reason}` on standard output and `ah: only the user, or the run's Orchestrator recording the user's answer, may answer decision <id> (<code>)` on standard error, with the codes `sub-orchestrator`, `member`, `not-the-run-orchestrator` and `unproven`, and nothing written.
+Only the user (a terminal, no harness anywhere above the process) or the Orchestrator of the run's team (its chief too, and the deputy on duty), recording the user's answer, may write the line; a sub-Orchestrator, a member, another team's Orchestrator, a member row of the run's own team, and any caller the ancestry cannot prove are refused with exit 3, `{refused, reason}` on standard output and `ah: only the user, or the run's Orchestrator recording the user's answer, may answer decision <id> (<code>)` on standard error, with the codes `sub-orchestrator`, `member`, `not-the-run-orchestrator` and `unproven`, and nothing written.
 
 The line carries `caller` (`user` or `top-orchestrator`) and `recorded_by` (`user`, or the Orchestrator's address). The Orchestrator may add `--surrogate <D1..D5>` when the run anchor's grant is a confirmed `surrogate`: the line then reads `answered_by: "surrogate"` with `surrogate_class`, otherwise it is refused `surrogate-not-allowed: class|authority`.
 
@@ -725,7 +725,7 @@ A team's Orchestrator only. `--class` (default `soon`) is stored on the `q<k>` l
 
 `ah roster checklist set <id> --state waiting-user --for <name@team>` does the same for an item, and is refused on any other state. (A lane lead parks a pick without `--for`; see the next section.) Writes `q<k>` to the parked-question store, without holding the turn as AskUserQuestion does, and prints `{id, parked, next}`; `next` holds the push to send.
 
-The user answers with `<ah> msg decision answer q<k> "<label>"`, or tells the Orchestrator, which relays it. A relay needs one of two things in that Orchestrator's session after the question was parked: a message the user typed (the result carries `relayed_prompt`) or an answer the user gave in its question dialog (`relayed_ask`); with neither it is refused `answer_no_user_prompt`. Terminal-only questions take no relay (`answer_relay_reserved`). The web Inbox does not list `q<k>` questions and cannot answer them.
+The user answers with `<ah> msg decision answer q<k> "<label>"`, or tells the Orchestrator, which relays it. A relay needs one of two things in that Orchestrator's session after the question was parked: a message the user typed (the result carries `relayed_prompt`) or an answer the user gave in its question dialog (`relayed_ask`); with neither it is refused `answer_no_user_prompt`. A deputy on duty has a third proof: a note from `chief@<team>` sent after the question was parked; the result then carries `relayed_chief` (the note's entry id). `ah msg send` keeps a `chief@<team>` sender only when the sending process is the one the team record names as its Orchestrator. Terminal-only questions take no relay (`answer_relay_reserved`). The web Inbox does not list `q<k>` questions and cannot answer them.
 
 #### Park a pick from a lane
 
@@ -1156,11 +1156,12 @@ The close summary also adds `cleanup`, a map from member name to that member's [
 #### Spawn one roster member
 
 ```
-<ah> roster spawn-one <role> [--member <name>] [--model <M>] [--stream <s>] [--dry-run] [--allow-global] [--allow-main] [--replace-live] [--team <t>] [--orchestrator-pid <pid>] [--names-in-use <name>]
+<ah> roster spawn-one <role> [--member <name>] [--model <M>] [--effort <E>] [--stream <s>] [--dry-run] [--allow-global] [--allow-main] [--replace-live] [--team <t>] [--orchestrator-pid <pid>] [--names-in-use <name>]
 ```
 
 - `--stream` joins stream `<s>` (see the stream rows below).
 - `--model` launches the member on `M` this time only (a member with no model stored needs it: `member-model-undefined` below).
+- `--effort` launches the member at effort `E` this time only, in place of its roster row's: `low`, `medium`, `high`, `xhigh` or `max`. Any other value, or a member of a kind other than claude, is exit 2 with nothing launched. The member's record, and so the spawn output's `member.effort`, carries it. `spawn-ad-hoc --effort` is checked the same way.
 - `--names-in-use` renames as `create` does, across the role's roster members: each first takes its team record (one renamed away from its derived name, then one under it), a record found not live whose name is in use is renamed in place, and `--member` matches the final names.
 - Not skill-gated.
 - `--allow-global` is an accepted no-op — under Herdr the member name must be `[a-z][a-z0-9_-]`, at most 32 characters.
@@ -1299,11 +1300,13 @@ N and M are whole numbers from 1 to 16 (defaults 4 and 8), written to `streams.<
 <ah> roster lane-caps --max-lanes N [--team <t>]
 ```
 
-The top Orchestrator only (not carved). `N` is a whole number from 1 to 16 (default 6), written to the team record's `max_lanes`; anything else is refused `max-lanes-range` and writes nothing; with `--stream` it is refused `max-lanes-is-team-wide`.
+The top Orchestrator only (not carved), or the deputy on duty. `N` is a whole number from 1 to 16 (default 6), written to the team record's `max_lanes`; anything else is refused `max-lanes-range` and writes nothing; with `--stream` it is refused `max-lanes-is-team-wide`.
 
 Bare `lane-caps` prints `max_lanes`, `max_lanes_default` and `max_lanes_source` (`team`, `roster <block>`, `roster (default)` for the unnamed block, or `default`) with each lane's caps. The cap is the team record's `max_lanes`, else the team's roster block `max_lanes` (read live; an out-of-range block value is skipped and `doctor` warns), else 6; the spawn refusal names the same source.
 
 Lowering it below the live count dismisses no one; it refuses the next sub-orchestrator spawn (`sub-orchestrator-breadth`).
+
+Raising `max_lanes`, or a lane's `--members` cap, adds sessions to a machine every team shares, so the Orchestrator of every other live chief team gets one note saying what changed and who changed it. The output lists who was told under `told`. A lowering tells no one. A note that cannot be sent is one warning on stderr; the cap stays written.
 
 #### Run a lane's streams
 
@@ -1416,6 +1419,12 @@ Checklist items are not re-owned, and no team-history row is written: the `membe
 
 While a deputy is on duty, the chief keeps the Orchestrator's rights: it can still record the user's answers, park questions, change rules and lessons, and send requests with `--item`.
 
+The deputy on duty passes every check the chief passes: rules and lessons changes, `adr ask`, `work gate --ask`, `msg decision answer` (a non-dangerous decision needs no `--surrogate`), and the owner verbs `quit`, `pause`, `stop`, `disband`, `untrack`, `duty` and `lane-caps`, which a lane lead is still refused. A dismiss, `--despite-load` and `--kind custom` work for it as for the chief, and it needs no close green light. `ah proc list` and `ah proc stop` see the team's processes. `ah rules list` shows it the Orchestrator's view. It may also use `AskUserQuestion`, `SendUserFile`, `PushNotification` and `ExitPlanMode` from its own pane (off duty these are refused). `create` and `adopt` stay refused to it (`deputy-cannot-create`, `deputy-cannot-adopt`), and `resume` too (`member-cannot-resume`): each would record the deputy as the team's owner, and the team record keeps naming the chief. Other members, and the same deputy off duty, are refused as before.
+
+Each chief-level act the deputy makes sends `chief@<team>` one note, `DEPUTY-ACT: <verb> <target>: <what was recorded>` (a rules or lessons change, a decision answer, `adr ask`, `work gate --ask`, and a real run of `quit`, `pause`, `stop`, `disband`, `untrack`, `duty` or `lane-caps`; a plan, dry run or status read sends nothing). For `disband --close` and `untrack --all --commit`, which remove the team file, the note goes before the verb acts (`about to <verb>`). A note that cannot be sent is one warning; the act stands. The note does not ring the chief; the chief's deputy tally gains an acts count when it is above zero, and `ah msg next` reads them.
+
+`duty on` and `duty off` each send the deputy one event saying which it is now.
+
 `duty off`, and dismissing the deputy on duty, hand the deputy's open checklist items (those it holds, and any with the role `deputy-chief`) to `orchestrator@<team>`, waiting on the Orchestrator with the todo `take over from <deputy>: duty off`. An item waiting on the user only changes holder. `duty off` lists the moved items in `handed_over`; a hand-over that fails adds a line to `warnings` and duty still goes off.
 
 The chief's deputy tally ends with `N unread in the deputy's box, oldest Xm.` when entries sent since duty began have sat unacked for 5 minutes or more. The chief also gets one `deputy-idle` alarm per idle spell when a live, unpaused deputy has been idle for 10 minutes while checklist items have been reported or waiting on the Orchestrator that long.
@@ -1444,7 +1453,7 @@ What `ah-hook stream-label` runs; harmless by hand. `{rendered: true, label, pre
 
 #### Dismiss one member
 
-One call: `<ah> roster dismiss <name> [--team <t>]` closes a clean member at once and refuses one that is not clean (exit 2, `refused: not-clean`, its `reasons` and the `--close` command in `next`), where an untracked file last written before the member was spawned does not count as its dirt · plan: `… dismiss <name> --plan [--team <t>]` · close: `… dismiss <name> --close [--also-config] [--level <L>] [--team <t>]` (`--confirm`, `--plan-token <tok>` and `--allow-global` are accepted no-ops).
+One call: `<ah> roster dismiss <name> [--team <t>]` closes a clean member at once. A lead of the team (the user, the team's Orchestrator, a sub-orchestrator on its own lane's team, or the deputy on duty) is never refused for a member that is not clean: it prints one stderr line naming what is not clean, adds each reason to `warnings` as `not clean: <reason>`, and closes the member. A caller that is none of these gets the refusal (exit 2, `refused: not-clean`, its `reasons` and the `--close` command in `next`). An untracked file last written before the member was spawned does not count as its dirt · plan: `… dismiss <name> --plan [--team <t>]` · close: `… dismiss <name> --close [--also-config] [--level <L>] [--team <t>]` (`--confirm`, `--plan-token <tok>` and `--allow-global` are accepted no-ops).
 
 A member of a lane team counts as merged when every commit in its tree is on the lane's recorded branch, on the HEAD of the lane's work tree, or on an `origin` branch other than `origin/ah/wip/*`.
 
@@ -1462,7 +1471,13 @@ A **plan** for a member with no pane (a `terminal`-transport team member, a null
 
 With the worktree gate, the plan also prints `tmp: {path, kind, size_bytes}`.
 
-`--close` runs the [release check](#release-check) on the member: a held member is not closed, the result carries `held` and `release` and exits **3**; `--ignore-release <name>` closes it anyway, with a warning. A plan prints the member's release status in `release` and exits 0.
+`--close` runs the [release check](#release-check) on the member: a held member is not closed, the result carries `held` and `release` and exits **3**; `--ignore-release <name>` closes it anyway, with a warning. A plan prints the member's release status in `release` and exits 0. Any lead may pass `--ignore-release`, a sub-orchestrator included; `--kill` is still refused to a sub-orchestrator. When every member to close is held, the result carries `next`: the close command with `--ignore-release <name>` added for each held member. A hold means the close would lose the turn in progress, the member's private tmp and the processes it started, so read the report first, then run `next` in a second call.
+
+The `release` detail for a held member says what the lead needs to decide: what it is doing and how long since its last sign of life, an open request with no response, uncommitted work, commits no safe ref reaches, and how many processes it started that are still running.
+
+A close also prints `kept`, one `{member, tree, branch, head}` per closed member that has a work tree: a dismiss never removes the work tree or its branch.
+
+The agent-team skill-load check never bounces `dismiss`.
 
 **Several members, one confirm:** `… dismiss <a> <b> … [--team <t>]` plans them together (one `members` row each, `release` for all) and prints one `close_token` and one `next` only when every named member may close; a member that may not is listed in `failures` and no token is issued.
 
@@ -1594,6 +1609,8 @@ Owner only: appends a `classifier-triaged` peer row for the block, or for every 
 `<ah> roster checklist show [--all]` · `add <what> [--role <R>] [--stream <S>] [--todo <T>] [--ref <id>] [--parent b<N>]` · `set <id> [--state <S>] [--owner <M>] [--todo <T>] [--ref <id>] [--note <T>] [--option <label>]… [--class blocker|soon|eventually] [--parent b<N>|none]` (`--option` only with `--state waiting-user`: at most 4, each 1 to 64 characters, no repeats; a re-ask without it clears them; `--class` only with `--state waiting-user`: how urgent the question is, `soon` when not given; Needs-you and `show` sort blocker, soon, eventually) · `done <id> [--note <T>] [--commit <sha>]…` (each with `[--team <t>] [--cwd <abs cwd>]`).
 
 Every plan item of the team's streams plus loose ends in the reserved stream `_run`. Check it first on every wake. Output is JSON by default (`--plain` prints text): `add`/`set`/`done` give `{item, stream, state[, created]}`, `show` gives `{team, items, queue}`. An `add` of the same title in the same stream within 10 minutes returns the existing item with `created:false`.
+
+`set --ref <request id> …` and `done --ref <request id>` with no `<id>` act on the one item that lists that request (an auto item dropped as superseded does not count). When no item or more than one lists it, exit 2 with the items named and nothing written. Item ids are unchanged, and `set <id> --ref <id>` still links the request to that item. Commit shas cannot follow `done --ref`; give them with `done <id> <sha>… --commit`.
 
 States: `queued`, `dispatched`, `waiting-orch`, `blocked*`, `waiting-user*` (`waiting_user` is accepted), `dropped` (* needs `--note`); `done` is the verb `done <id>`, not a state. `--parent` links the item to a backlog epic or deliverable; only its shape is checked, not that the item exists.
 
@@ -1960,7 +1977,7 @@ Prints the session route, always `peers`: chain roles run only as peers. Any oth
 
 Any repository, any stack: queues until `k` of the machine's CPU tokens are free (default: the test-command registry's row for the command, else half the bucket), runs the command with the grant in `AH_TEST_TOKENS_GRANTED` and the runner's own parallelism setting sized to it, and caps it at 3 x the eta.
 
-`<ah> test plan --capacity B [--tokens k] -- <command…>` prints what it would do (row, tokens, environment, changed arguments). Rows: `policy/test-commands.json`, the user overlay `test-commands.json` in the user's `.claude/ah2` directory (adds, and exempts by id) and `<repo>/.claude/ah2/test-commands.json` (adds only). `AH_TEST_ADAPT=0` skips the registry step.
+`<ah> test status` shows who holds and who waits; `<ah> test level` and `<ah> test prio` change the live token level, the per-run cap and a waiting run's place (see [`ah test`](#ah-test)). `<ah> test plan --capacity B [--tokens k] -- <command…>` prints what it would do (row, tokens, environment, changed arguments). Rows: `policy/test-commands.json`, the user overlay `test-commands.json` in the user's `.claude/ah2` directory (adds, and exempts by id) and `<repo>/.claude/ah2/test-commands.json` (adds only). `AH_TEST_ADAPT=0` skips the registry step.
 
 #### Issue intake
 
@@ -2033,12 +2050,16 @@ Exit 0 prints `alarm.command exited 0 in <ms> ms`; exit 1 names the exit code, a
 *Who runs it:* you, agents.
 
 ```
-<ah> proc list [--team <t>] [--match <text>]
+<ah> proc list [--team <t>] [--match <text>] [--all]
 <ah> proc stop <pid>… [--grace <0-600 s, default 3>] [--dry-run]
 <ah> proc wait <pid>… [--timeout <0-600 s, default 60>]
 ```
 
 Find and stop a runaway process that you own: one that descends from your session or from a live member of a team you own, a lane you lead (members lent to it included), or a lane of your team whose lead's process is gone. Each stop is logged to `proc-audit.jsonl`. `list --match` keeps only the owned processes whose command line contains the text (case-sensitive), in place of `pgrep -f`; stop one by its pid.
+
+Each row of `list` is `pid, owner, rss_mb, elapsed_s, command, stoppable`; `stoppable` is `true` exactly when `ah proc stop` would take that pid. `list --all` adds the processes below every other live registered session of this home that a team record names, each with its `owner` (`<member>@<team>` or `orchestrator@<team>`) and `stoppable: false`. `--all` changes nothing about what `stop` accepts, and with `--team` it adds nothing.
+
+`list` (with or without `--all`, never with `--team`) also shows each `ahd` daemon of this state home, read from the same process table: a command line that contains ` serve ` and ends ` --ah-home <this home>`. Such a row has `owner: "ahd"`, `stoppable: false`, and a `kind`: `daemon` for the one on record (`hint: null`), or `unrecorded-daemon` for any other, whose `hint` says the user runs `ahd heal` and gives the `pgrep` line that finds it by hand. Other rows have no `kind` and no `hint`. A daemon of another home, and a helper such as `ahd heal` (its command line names no home), is not listed. `stop` refuses these pids as before.
 
 `wait` signals nothing and checks no ownership: it polls every 250 ms until every pid is gone and prints `{gone, alive}`; exit 0 when all are gone, 1 when the timeout passed with some alive.
 
@@ -2225,9 +2246,36 @@ Read-only answers about the protocol: whether the mesh allows one address to mes
 <ah> test run [--tokens <k>] [--eta small|medium|large|<seconds>] [--label <text>] -- <command…>
 <ah> test plan --capacity <b> [--tokens <k>] -- <command…>
 <ah> test plan --check -- <command…>
+<ah> test status [--json]
+<ah> test level [--tokens <N>] [--run-cap <N|none>] [--reset] [--why "<text>"]
+<ah> test prio <pid> high|normal|low [--why "<text>"]
+<ah> test sets define <name> -- <command>…
+<ah> test sets show [<name>]
+<ah> test sets drop <name>
 ```
 
-`run` runs a command holding CPU tokens from the machine-wide test bucket (capacity `AH_TEST_TOKENS`, default the larger of 2 and the CPU count minus 2), so several teams do not overload the machine. `plan --check` exits 0 when the command may run and 64 with a reason when it may not.
+`run` runs a command holding CPU tokens from the machine-wide test bucket (base capacity `AH_TEST_TOKENS`, default the larger of 2 and the CPU count minus 2), so several teams do not overload the machine. `plan --check` exits 0 when the command may run and 64 with a reason when it may not.
+
+**Live level and run cap.** The bucket has a *base* capacity (`AH_TEST_TOKENS`, or the default) and two optional live settings every team on the machine shares:
+
+- The **live level** replaces the base while it is set. A waiting run sees a change at its next attempt, and a run's request is cut to the level at each attempt. Lowering it stops and pauses nothing: no new grant happens until the held tokens fall under the new level. Raising it lets waiting runs in beside a long run that already holds tokens.
+- The **run cap** is the most tokens one run may take. Not set, it is three quarters of the capacity (at least 2, never more than the capacity). A run cut by it prints one line saying so and still runs. `none` removes the cap.
+
+Both are kept in the test pool's directory under `/private/tmp`, so a reboot clears them and the base applies again. Named pools have neither.
+
+- `status`: read only, any caller, takes no lock. Prints the capacity now and whether it is `live` (who set it, when, why) or `base`, the base and where it came from, the run cap, free tokens, each holder (label, pid, tokens, how long held), each waiter in grant order (position, label, pid, tokens wanted, priority, how long waiting), a line for each named pool, the other live chief teams, and the last five changes. `--json` prints the same as one object.
+- `level`: with no flag, prints the capacity lines of `status`. `--tokens` and `--run-cap` take a whole number of at least 1 (`--run-cap` also takes `none`); anything else, or `--reset` with another flag, is exit 2 with nothing changed. `--reset` removes both settings. A level above the machine's CPU count applies with a warning. It prints old → new.
+- `prio`: moves a waiting run to the front (`high`) or back (`low`) of the queue; `normal` is the default. Grant order is high, then normal, then low, oldest first inside each. The pid is the one `status` shows. A pid that already holds tokens is left alone (exit 0, it says so); a pid not in the default pool is exit 1. A run cannot choose its own priority.
+
+Only the user, a team's chief Orchestrator or its deputy on duty can run `level` and `prio` with a change (exit 2 for anyone else). The change applies at once and is never held for an answer. It also mails one note to the Orchestrator of every other live chief team (a lane is not one), saying what changed, who changed it, and the `--why` text, and appends a row to the pool's `journal.jsonl`. The command prints which teams were told; when they cannot be listed or a note cannot be sent, the change stands and it says who was not told. A note from another chief is information, never an order.
+
+`sets` records a repo's test sets once, for a repo with no `tests/run-set.sh` (where one exists, it names the sets and these are never read). The sets are a row of the state database on this machine, keyed by the repo, so every work tree and every team of the repo reads the same ones. Any session may run all three; `--cwd <dir>` (before `--`) names the repo.
+
+- `define <name> -- <command>…`: each argument after `--` is one whole command line; they run in order. It replaces the set and prints it as `{set, commands, by, at}` (`by` is your `member@team`, or `user`). When it replaces different commands it also prints one warning line on stderr naming the previous commands and who recorded them. It never refuses and never asks.
+- `show <name>`: `{set, commands, by, at}`; a name never defined gives `commands: []` and exit 0. `show` alone: an array of every set of the repo.
+- `drop <name>`: removes it and prints `{set, dropped}`; an unknown name is exit 0.
+
+A name is letters, digits, `.`, `_` and `-`, not starting with `-`; any other name, or a `define` with no command, is exit 2.
 
 #### `ah usage`
 
@@ -2351,7 +2399,7 @@ A `--parent` must be another backlog item whose kind outranks the item's (projec
 
 `import` adds each element of a JSON array through `add`; a re-import adds nothing. `export --json` prints `{as_of_ms, items}`: pass `as_of_ms` back as `--since` to get only later changes. `groomed` records one groom pass.
 
-`health [--json]` computes the groom health now: untriaged, stale (now/next untouched 14 days, in progress 3 days), the last groom, `due` (24 h since the last groom, or anything untriaged or stale) and `loop: STALLED` when the daemon's `backlog-watch` stamp is over 30 minutes old or the groom has been due over 24 hours.
+`health [--json]` computes the groom health now: untriaged, stale (now/next untouched 14 days, in progress 3 days), the last groom, `due` (24 h since the last groom, or anything untriaged or stale) and `loop: STALLED` when the daemon's `backlog-watch` stamp is over 30 minutes old or the groom has been due over 24 hours. A stamp that old whose daemon is no longer running does not stall the loop: `--json` then has `job: "not running"`. With no stamp at all it is `job: "not running"` and still stalled; otherwise `job: "running"`.
 
 The same block (short form) is status.json's `backlog`, and `ah roster status --plain` adds `backlog: due|ok`.
 
@@ -2929,7 +2977,7 @@ A `busy` hold clears when the member finishes a turn; a member that was interrup
 
 The work tree is the member's recorded work root, else the work root of its `expected_root`; a member with no team row
 uses the top level of the checkout holding the `cwd` on its latest peers row. A close that holds members closes the rest,
-lists the held ones under `held`, and exits 3. `--ignore-release <name>` closes the member it names through a `busy` or `store-unreadable` hold, with a warning. Without a name it overrides nothing. A sub-orchestrator may not pass it.
+lists the held ones under `held`, and exits 3. `--ignore-release <name>` closes the member it names through a `busy` or `store-unreadable` hold, with a warning. Without a name it overrides nothing. Any lead may pass it, a sub-orchestrator and the deputy on duty included.
 
 **Known limit.** Run from the **main** checkout, a legacy team recorded only in a worktree's own dir is
 not seen. Every team written from 0.113.0 on is in the home. Run `disband` from that worktree, or

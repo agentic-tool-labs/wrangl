@@ -125,9 +125,23 @@ internal static class RosterCli
             var prepareStart = Ah.Core.Time.PhaseTrace.Begin();
             Prepare(context);
             Ah.Core.Time.PhaseTrace.End("prepare", prepareStart);
+            // deputy-parity §5.2: whom to tell is read before the verb, which may end the duty; the note goes once the verb has succeeded
+            var actTeam = SubOrchestratorCarve.DeputyActTeam(context);
+            // Amendment 2: a verb that removes the team file is told before it acts; afterwards chief@T resolves to nothing
+            var toldBefore = actTeam is not null && SubOrchestratorCarve.ActRemovesTheTeam(context);
+            if (toldBefore)
+            {
+                SubOrchestratorCarve.TellChiefOfAct(context, actTeam!, before: true);
+            }
+
             var verbStart = Ah.Core.Time.PhaseTrace.Begin();
             var exit = handler(context);
             Ah.Core.Time.PhaseTrace.End("verb", verbStart);
+            if (exit == 0 && actTeam is not null && !toldBefore)
+            {
+                SubOrchestratorCarve.TellChiefOfAct(context, actTeam);
+            }
+
             return exit;
         }
         catch (OwnerRefusal refusal)

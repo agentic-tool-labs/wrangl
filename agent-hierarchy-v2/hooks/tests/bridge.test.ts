@@ -205,7 +205,7 @@ test('prompt.submit: two session.start runs before the first prompt both land on
 })
 
 // The notice bin/ah-hook gives a non-member SessionStart with no binary.
-const NOT_BUILT = 'Wrangl is installed but its native binary is not built, so its hooks are off: this session is not registered or tracked and has no Orchestrator directive. Ask the user to run sh "/p/scripts/install.sh" --apply --auto-rebuild in a terminal, then start a new session or send another prompt.'
+const NOT_BUILT = 'Wrangl is installed but its native binary is not built, so its hooks are off: this session is not registered or tracked and has no Orchestrator directive. Ask the user to run bash "/p/scripts/install.sh" --apply --auto-rebuild in a terminal, then start a new session or send another prompt.'
 const notice = (text: string) => ({ systemMessage: text, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } })
 const starts = (ran: { name: string; payload: any }[]) => ran.filter(r => r.name === 'sessionstart')
 

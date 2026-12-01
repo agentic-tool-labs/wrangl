@@ -73,8 +73,30 @@ internal static class LaneCapsVerb
             throw new RosterFailure("lane-caps: the team file changed under lane-caps; retry; nothing was written.");
         }
 
-        c.Out(new JsonObject { ["lane_caps"] = true, ["stream"] = ws, ["members"] = members, ["streams"] = streams });
+        var set = new JsonObject { ["lane_caps"] = true, ["stream"] = ws, ["members"] = members, ["streams"] = streams };
+        c.Out(members > current.Members ? Told(c, set, managerName, $"team {managerName}: member cap of lane {ws} {current.Members} → {members}") : set);
         return 0;
+    }
+
+    /// <summary>
+    /// team-tuning §3.8: a raised cap adds sessions to a machine every team shares, so the other live chief teams are told of it; a
+    /// lowering tells no one. The cap is already written: a note that could not be sent is one warning.
+    /// </summary>
+    private static JsonObject Told(RosterContext c, JsonObject output, string team, string change)
+    {
+        try
+        {
+            if (c.Services.TellOtherChiefs(team, change) is { Count: > 0 } lines)
+            {
+                output["told"] = TeardownSupport.Strings(lines);
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException and not OutOfMemoryException)
+        {
+            c.Warn($"lane-caps: the other chief teams were not told of this raise: {e.Message}");
+        }
+
+        return output;
     }
 
     private static int Show(RosterContext c)
@@ -113,7 +135,8 @@ internal static class LaneCapsVerb
             throw new RosterFailure("lane-caps: --max-lanes is team-wide; set --members/--streams in a separate lane-caps --stream <ws> call");
         }
 
-        if (c.Services.Roster.ReadTeamRecord(c.Dir, c.TeamFile).IsNull)
+        var before = c.Services.Roster.ReadTeamRecord(c.Dir, c.TeamFile);
+        if (before.IsNull)
         {
             throw new RosterFailure("lane-caps: no team record here; nothing was changed");
         }
@@ -125,6 +148,7 @@ internal static class LaneCapsVerb
             throw c.Refuse(new JsonObject { ["refused"] = "max-lanes-range", ["message"] = range }, range);
         }
 
+        var old = EffectiveLaneCap.Of(c, before).Value;
         var managerName = Path.GetFileNameWithoutExtension(c.Services.Roster.TeamPath(c.Dir, c.TeamFile));
         var result = c.Services.Hierarchy.StateCalls.UpdateTeam(
             c.Dir,
@@ -145,7 +169,8 @@ internal static class LaneCapsVerb
             throw new RosterFailure("lane-caps: the team file changed under lane-caps; retry; nothing was written.");
         }
 
-        c.Out(new JsonObject { ["lane_caps"] = true, ["max_lanes"] = maxLanes });
+        var set = new JsonObject { ["lane_caps"] = true, ["max_lanes"] = maxLanes };
+        c.Out(maxLanes > old ? Told(c, set, managerName, $"team {managerName}: lane cap (max_lanes) {old} → {maxLanes}") : set);
         return 0;
     }
 }

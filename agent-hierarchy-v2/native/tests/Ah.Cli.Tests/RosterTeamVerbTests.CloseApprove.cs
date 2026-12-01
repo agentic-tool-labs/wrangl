@@ -199,7 +199,7 @@ public sealed partial class RosterTeamVerbTests
     }
 
     [Fact]
-    public void ASubOrchestratorCannotCloseAnEmptyChildAndCannotUseIgnoreRelease()
+    public void ASubOrchestratorCannotCloseAnEmptyChildAndIgnoreReleaseIsNotRefusedAsAFlag()
     {
         ArrangeManaged();
         WriteTeam(ChildName, LiveTeamJson("tmux", string.Empty).Replace("\"version\":1,", "\"version\":1,\"parent\":{\"team\":\"mo\",\"stream\":\"ws1\"},", StringComparison.Ordinal));
@@ -209,7 +209,8 @@ public sealed partial class RosterTeamVerbTests
         Assert.Contains("close-empty-set", SoDisband(token).Stdout, StringComparison.Ordinal);
 
         var (_, flagOut, _) = Roster("disband", "--close", "--confirm", "--ignore-release", "--plan-token", token, "--team", ChildName);
-        Assert.Contains("close-flag-refused", flagOut, StringComparison.Ordinal);
+        Assert.DoesNotContain("close-flag-refused", flagOut, StringComparison.Ordinal);
+        Assert.Contains("close-empty-set", flagOut, StringComparison.Ordinal);
     }
 
     [Fact]

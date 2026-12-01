@@ -51,7 +51,9 @@ internal static class StreamReportVerb
 
         var roster = c.Services.Roster;
         var dir = c.Dir;
-        if (c.Proved().Carve is { Disagreement: null } carve)
+        // adr-58 (B9): the deputy on duty is no lane lead; it reports on a lane of its team as the team's owner does
+        var deputy = c.Proved().Carve is { Disagreement: null } proven && SubOrchestratorCarve.DutyDeputyOfOwnTeam(c, proven);
+        if (!deputy && c.Proved().Carve is { Disagreement: null } carve)
         {
             c.TeamFile = ChildOf(c, carve);
         }
@@ -65,11 +67,11 @@ internal static class StreamReportVerb
             name = c.TeamFile!;
         }
 
-        var manager = ManagerOwner(c, team);
+        var manager = ManagerOwner(c, team, deputy);
         string? by = null;
         if (roster.OwnedTeams(dir, c.Invoker()).Contains(c.TeamFile))
         {
-            by = c.Proved().Carve is { Disagreement: null } so ? so.Member : HierarchyModule.OrchestratorAddress(name);
+            by = !deputy && c.Proved().Carve is { Disagreement: null } so ? so.Member : HierarchyModule.OrchestratorAddress(name);
         }
         else if (manager is not null && (ManagerRecovers(c, team) || state == "paused" || team.Member("workstream")?.Member("state") is { IsText: true } held && held.AsString() == "paused"))
         {
@@ -207,10 +209,10 @@ internal static class StreamReportVerb
         return pid is { IsNumber: true } held && (c.Services.Callers?.OwnerProcessIsGone(held.AsNumber(), start) ?? false);
     }
 
-    /// <summary>The name of the managing team of <paramref name="child"/> when the caller owns it, else null.</summary>
-    private static string? ManagerOwner(RosterContext c, JsonValue child)
+    /// <summary>The name of the managing team of <paramref name="child"/> when the caller owns it (as its Orchestrator, or as its <paramref name="deputy"/> on duty), else null.</summary>
+    private static string? ManagerOwner(RosterContext c, JsonValue child, bool deputy)
     {
-        if (!c.Proved().Owns || child.Member("parent")?.Member("team") is not { IsText: true } managerName
+        if (!(c.Proved().Owns || deputy) || child.Member("parent")?.Member("team") is not { IsText: true } managerName
             || c.Services.Roster.ReadTeamRecord(c.Dir, managerName.AsString()) is not { IsMap: true } manager
             || !c.Services.Roster.IsTeamOwnedBy(manager, c.Invoker()))
         {

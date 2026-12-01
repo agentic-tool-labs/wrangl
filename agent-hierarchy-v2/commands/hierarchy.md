@@ -394,10 +394,11 @@ List message-file exchanges. Run and show verbatim in a code block:
 <ah> msg list --plain <--open|--closed|--all per the argument; default open> --cwd "$(pwd)"
 ```
 
-Each line is `id  to  slug  age  state`. The files live under the hierarchy
+Each line is `id  to  slug  age  state`. A message's path under the hierarchy
 runtime dir (`<git root>/.claude/ah2/msgs/`, or
 `~/.claude/ah2/hierarchy/<repo>/msgs/` outside a repo; `WRANGL_HIERARCHY_DIR`
-overrides both) — point the user there if they want to read one.
+overrides both) is its key in the state database: no file exists there. Read
+one with `<ah> msg show <id>`.
 
 ## `msgs off` / `msgs required`
 
@@ -441,8 +442,9 @@ count:
 <ah> msg sweep --plain --days <N or omit> --cwd "$(pwd)"
 ```
 
-Closed request/response pairs move to `msgs/archive/`; open exchanges are
-never touched. The same sweep runs silently at session startup.
+Closed request/response pairs move to `msgs/archive/` (a key in the state
+database, not a directory: no file exists there); open exchanges are never
+touched. The same sweep runs silently at session startup.
 
 ---
 
@@ -464,7 +466,7 @@ write is asked about first and nothing is written until the plan has been shown.
    `--auto-rebuild` or `--no-auto-rebuild`, `--login` when chosen):
 
    ```
-   sh "${CLAUDE_PLUGIN_ROOT}/scripts/install.sh" <flags>
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/install.sh" <flags>
    ```
 
    Show its output. The installer edits a shell startup file only when it runs at a terminal and the user agrees
@@ -481,7 +483,7 @@ different flags to get around a refusal.
 Check the install against the newest installed plugin version, writing nothing. Run:
 
 ```
-sh "${CLAUDE_PLUGIN_ROOT}/scripts/install.sh" --doctor
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/install.sh" --doctor
 ```
 
 Show its output: one row per layer (`ok`, `fixed`, `behind`, `info`), each `behind` row followed by a `fix:` line. When
@@ -497,7 +499,7 @@ Repair the install from the newest installed plugin version, with no questions. 
 background rebuild did not start. Run:
 
 ```
-sh "${CLAUDE_PLUGIN_ROOT}/scripts/install.sh" --doctor --apply
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/install.sh" --doctor --apply
 ```
 
 A session still on an older plugin hands over to the newest installed version's installer, so the newest version is
@@ -511,7 +513,7 @@ still behind (its `fix:` line says what to run); exit 2 means the home guard ref
 
 Reverse `install`. Mirrors it: say what will be removed (the binary, its sidecar and the install stamp under
 `~/.claude/ah2`, the link if it still points at that binary, the marked startup-file block, the login
-item), run `sh "${CLAUDE_PLUGIN_ROOT}/scripts/uninstall.sh"` without `--apply` and show the plan, ask for
+item), run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/uninstall.sh"` without `--apply` and show the plan, ask for
 consent, then run it with `--apply`. Offer `--remove-sdk` and `--remove-build-cache` as separate questions;
 neither is the default. Nothing else under `~/.claude/ah2` is touched.
 

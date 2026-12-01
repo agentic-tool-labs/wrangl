@@ -440,6 +440,77 @@ public sealed class ProcVerbTests
     }
 
     [Fact]
+    public void ListAllNamesTheOwnerOfAnotherTeamsProcessAndSaysItIsNotStoppable()
+    {
+        // team u: Orchestrator 400 (its registration is gone) with child 401; member rev is 500 with child 501
+        var table = Tree();
+        table.Rows[401] = (400, 401);
+        var roots = OrchestratorRoots(table);
+        var other = JsonText.Parse($$"""{"members":[{"name":"rev","pid":{{OtherMember}},"pid_start":"{{Start(500)}}"}]}""");
+        var others = ProcOwnership.RegisteredRoots(table, [(Trusted, new TeamOrchestrator("u", 400, Start(400)), other)], [(OtherMember, Start(500))]);
+        JsonValue? Row(JsonArray list, int pid) => list.Cast<JsonValue?>().FirstOrDefault(r => (int)r!.Value.Member("pid")!.Value.AsNumber() == pid);
+
+        var plain = ProcVerb.List(table.All()!, roots, Self, new Dictionary<int, long>(), Epoch);
+        Assert.Null(Row(plain, 501));
+        Assert.True(Row(plain, 151)!.Value.Member("stoppable")!.Value.IsTruthy);
+
+        var all = ProcVerb.List(table.All()!, [.. roots, .. others], Self, new Dictionary<int, long>(), Epoch, null, roots);
+        Assert.Equal("rev@u", Row(all, 501)!.Value.Member("owner")!.Value.AsString());
+        Assert.False(Row(all, 501)!.Value.Member("stoppable")!.Value.IsTruthy);
+        Assert.True(Row(all, 151)!.Value.Member("stoppable")!.Value.IsTruthy);
+        Assert.Null(ProcOwnership.Decide(table.All()!, roots, Self, 501).Owner);
+
+        // the nearest inputs that must not match: a session with no live registration, and a registration whose start is another process's
+        Assert.Null(Row(all, 401));
+        Assert.Empty(ProcOwnership.RegisteredRoots(table, [(Trusted, new TeamOrchestrator("u", 400, Start(400)), other)], [(OtherMember, Start(499))]));
+    }
+
+    [Fact]
+    public void ListShowsThisHomesDaemonsTheRecordedOneAndAnyOtherAndNoOtherHomes()
+    {
+        // home /h, daemon on record 700; none of these is below a root (all are children of launchd)
+        const string Home = "/h";
+        var table = Tree();
+        IReadOnlyList<ProcessNode> snapshot =
+        [
+            .. table.All()!,
+            new ProcessNode(700, Epoch.AddSeconds(700), "/x/ahd --plugin-root /p serve --ah-home /h", 1),
+            new ProcessNode(701, Epoch.AddSeconds(701), "/x/ahd serve --idle 5 --ah-home /h", 1),
+            new ProcessNode(702, Epoch.AddSeconds(702), "/x/ahd serve --ah-home /h-other", 1),
+            new ProcessNode(703, Epoch.AddSeconds(703), "/x/ahd heal --trigger x", 1),
+            new ProcessNode(704, Epoch.AddSeconds(704), "/x/ahd serve --ah-home /h --verbose", 1),
+        ];
+        JsonValue? Row(JsonArray list, int pid) => list.Cast<JsonValue?>().FirstOrDefault(r => (int)r!.Value.Member("pid")!.Value.AsNumber() == pid);
+        var roots = OrchestratorRoots(table);
+        var list = ProcVerb.List(snapshot, roots, Self, new Dictionary<int, long>(), Epoch.AddSeconds(1000), null, roots, Home, 700);
+
+        var daemon = Row(list, 700)!.Value;
+        Assert.Equal("ahd", daemon.Member("owner")!.Value.AsString());
+        Assert.Equal("daemon", daemon.Member("kind")!.Value.AsString());
+        Assert.True(daemon.Member("hint")!.Value.IsNull);
+        Assert.False(daemon.Member("stoppable")!.Value.IsTruthy);
+
+        var other = Row(list, 701)!.Value;
+        Assert.Equal("unrecorded-daemon", other.Member("kind")!.Value.AsString());
+        Assert.Equal(
+            "not the daemon on record for this home; the user runs \"ahd heal\", or find it by hand: pgrep -fl 'ahd.* serve .*--ah-home /h$'",
+            other.Member("hint")!.Value.AsString());
+        Assert.False(other.Member("stoppable")!.Value.IsTruthy);
+
+        // the nearest inputs that must not match: a home whose path only starts the same, a helper with no home, and a home that is not the last argument
+        Assert.Null(Row(list, 702));
+        Assert.Null(Row(list, 703));
+        Assert.Null(Row(list, 704));
+
+        // an owned row carries no kind and no hint; stop still refuses the daemon; with no home (--team) no ahd row is listed
+        Assert.Null(Row(list, 151)!.Value.Member("kind"));
+        Assert.Null(Row(list, 151)!.Value.Member("hint"));
+        Assert.Null(ProcOwnership.Decide(snapshot, roots, Self, 700).Owner);
+        Assert.Null(Row(ProcVerb.List(snapshot, roots, Self, new Dictionary<int, long>(), Epoch, null, roots), 700));
+        Assert.Null(Row(ProcVerb.List(snapshot, roots, Self, new Dictionary<int, long>(), Epoch, "heal", roots, Home, 700), 700));
+    }
+
+    [Fact]
     public void SleepingChildStopsOnTerm() => Assert.Equal("stopped", StopReal("sleep 30"));
 
     [Fact]

@@ -6,7 +6,8 @@ namespace Ah.Cli.Verbs;
 /// <summary>
 /// <c>ah doctor [--fix [--restart-daemon | --detach]]</c> (ah2-850): a thin locator. It takes the newer of the newest installed
 /// record's root and the caller's own root (the other when that one has no installer) and replaces itself with
-/// <c>/bin/sh &lt;root&gt;/scripts/install.sh --doctor [--apply] [--restart-daemon]</c>, so the checks are always the newest
+/// <c>bash &lt;root&gt;/scripts/install.sh --doctor [--apply] [--restart-daemon]</c> (the first <c>bash</c> on PATH, else
+/// <c>/bin/bash</c>), so the checks are always the newest
 /// installer's and the exit code is the script's. <c>--fix --detach</c> instead starts the background rebuild from that root, as
 /// <c>roster doctor --fix</c> does, prints one line and returns. No daemon, project or roster is needed.
 /// </summary>
@@ -67,9 +68,13 @@ internal static class InstallDoctorVerb
             return 0;
         }
 
-        context.Exec.Exec(["/bin/sh", script!, "--doctor", .. fix ? ["--apply"] : Array.Empty<string>(), .. restart ? ["--restart-daemon"] : Array.Empty<string>()]);
+        context.Exec.Exec([Bash(context.Env.GetVariable("PATH")), script!, "--doctor", .. fix ? ["--apply"] : Array.Empty<string>(), .. restart ? ["--restart-daemon"] : Array.Empty<string>()]);
         return 1;
     }
+
+    /// <summary>The first executable <c>bash</c> in an absolute directory of <paramref name="path"/>, else <c>/bin/bash</c>.</summary>
+    private static string Bash(string? path) =>
+        PathLookup.OnPath("bash", string.Join(':', (path ?? string.Empty).Split(':').Where(Path.IsPathRooted))) ?? "/bin/bash";
 
     /// <summary>The caller's environment with the plugin pinned to the newest installed root, for the rebuild start.</summary>
     private sealed class PinnedPlugin(IAhEnvironment inner, PluginInfo plugin) : IAhEnvironment

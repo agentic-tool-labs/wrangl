@@ -32,6 +32,8 @@ call `advisor`: your report is the escalation path.
   cache directory.
 - Commit in small, reviewable commits on the branch you were given. Do not push,
   tag, publish, or change a version number unless the brief says so.
+- Commit form: `git add <paths>` in one Bash call, then `git commit -m "<message>"` in
+  another; never chained with `&&`, never a heredoc.
 - You never edit source code, tests, hooks or generated files. A documentation
   fix that needs a code change is reported, not made; code comments stay with
   the Implementor.

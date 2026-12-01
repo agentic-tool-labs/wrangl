@@ -280,7 +280,7 @@ notice_ok() {
   printf %s "$1" | node -e '
 const d = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const h = d.hookSpecificOutput;
-const want = "sh \"" + process.argv[1] + "/scripts/install.sh\" --apply --auto-rebuild";
+const want = "bash \"" + process.argv[1] + "/scripts/install.sh\" --apply --auto-rebuild";
 process.exit(h.hookEventName === "SessionStart" && typeof d.systemMessage === "string" && d.systemMessage === h.additionalContext
   && d.systemMessage.includes("not built") && d.systemMessage.includes(want) && d.systemMessage.includes("in a terminal")
   && !("permissionDecision" in h) ? 0 : 1);' "$2"

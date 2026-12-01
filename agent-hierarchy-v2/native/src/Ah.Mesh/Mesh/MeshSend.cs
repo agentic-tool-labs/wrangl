@@ -107,6 +107,13 @@ internal sealed partial class MeshSend(
             {
                 addresses.Add(Js(reg.Get("address")));
             }
+
+            // deputy-parity §4.1: the registration's own word for chief@T is not believed here either, so no entry is stored from chief@T
+            // unless the team record names this process as its Orchestrator. The gate classifies and never stamps, so it is left as it was.
+            if (!gate && addresses.RemoveAll(a => a.StartsWith(CallerIdentity.ChiefPrefix, StringComparison.Ordinal) && !RecordedChief(reg, a)) > 0 && addresses.Count == 0)
+            {
+                throw new MailboxError("from_mismatch", "this session's only address is a chief@ address, and its team record names another process as its Orchestrator");
+            }
         }
 
         if (reg is not null && context is { } where && req.Get("session_id") is { IsText: true } session)
@@ -317,6 +324,11 @@ internal sealed partial class MeshSend(
     private bool OwnsByPredicate(JsonValue data, JsonObject? reg) =>
         reg?.Get("pid") is { IsNumber: true } pid && double.IsInteger(pid.AsNumber()) && pid.AsNumber() > 1 && pid.AsNumber() <= int.MaxValue
         && mailbox.OwnsTeam(data, Js(reg.Get("session_id")), (int)pid.AsNumber(), reg.Get("pid_start") is { IsText: true } start ? start.AsString() : null);
+
+    /// <summary>Whether the registration's process is the Orchestrator the team record names for the <c>chief@T</c> address <paramref name="chief"/> (Mailbox.IsRecordedChief).</summary>
+    private bool RecordedChief(JsonObject reg, string chief) =>
+        reg.Get("pid") is { IsNumber: true } pid && double.IsInteger(pid.AsNumber()) && pid.AsNumber() > 1 && pid.AsNumber() <= int.MaxValue
+        && mailbox.IsRecordedChief(reg, chief[CallerIdentity.ChiefPrefix.Length..], (int)pid.AsNumber());
 
     /// <summary>
     /// A member relaunched over a row the bare watch marked <c>bare</c>, whose recorded process is gone: the same session id is

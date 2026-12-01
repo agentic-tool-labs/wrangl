@@ -415,6 +415,27 @@ public sealed class MeshRoutesTests
         Assert.Equal((403, "removed_member"), (r.Status, Code(r.Body)));
     }
 
+    /// <summary>
+    /// deputy-parity §4.1: a registration's own word for chief@tm is not believed. The record names this pid with no start, which proves no
+    /// chief, so nothing is stored from chief@tm, with or without <c>--from</c> (the proven chief's sends are the 200 rows of the theory below).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NegativeAChiefAddressTheRecordDoesNotProveStoresNoEntryFromTheChief(bool named)
+    {
+        var rig = new Rig();
+        rig.Register("s-from", rig.TeamFile, "chief@tm");
+
+        var from = named ? "\"from\":\"chief@tm\"," : string.Empty;
+        var r = await rig.Call("POST /v1/send", body: $"{{\"to\":\"orchestrator@tm\",\"kind\":\"note\",\"text\":\"x\",{from}{rig.ContextBody}}}");
+
+        Assert.Equal((403, "from_mismatch"), (r.Status, Code(r.Body)));
+        Assert.DoesNotContain(
+            rig.Fx.Mailbox.ReadEntries(rig.Fx.Mailbox.BoxDirFor(rig.TeamFile, "orchestrator")).Entries,
+            e => e.Member("from") is { IsText: true } from && from.AsString() == "chief@tm");
+    }
+
     // ah2-745: the chief on leave may send its on-duty deputy any kind; everything else it sends is as before
     [Theory]
     [InlineData("chief@tm", true, "dep@tm", "brief", 200)]

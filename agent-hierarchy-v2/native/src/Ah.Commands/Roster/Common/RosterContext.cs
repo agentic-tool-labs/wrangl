@@ -40,8 +40,11 @@ internal sealed partial class RosterContext
     /// <summary>Set when the owning Orchestrator's <c>--despite-load</c> let this spawn through while the machine is overloaded.</summary>
     internal bool DespiteLoad { get; set; }
 
-    /// <summary>Whether the lane rules bind this caller: a proven sub-orchestrator, or the owner of a lane child's parent acting on that child.</summary>
-    internal bool LaneActor => ParentOwnerLane is not null || Proved().Carve is not null;
+    /// <summary>
+    /// Whether the lane rules bind this caller: a proven sub-orchestrator, or the owner of a lane child's parent acting on that child.
+    /// The deputy on duty of the team the command acts on is no lane actor: it is that team's Orchestrator for every rule (adr-58).
+    /// </summary>
+    internal bool LaneActor => ParentOwnerLane is not null || (Proved().Carve is { } carve && !SubOrchestratorCarve.OnDutyDeputy(this, carve));
 
     /// <summary>The verb word, the first positional of the invocation.</summary>
     internal string Command { get; }
