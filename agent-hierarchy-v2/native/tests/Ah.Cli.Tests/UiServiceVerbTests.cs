@@ -23,6 +23,8 @@ public sealed class UiServiceVerbTests
 
         internal Rig() => _runDir = Path.Combine(_root, "run");
 
+        internal string Home => _root;
+
         internal FakeLeaseServer Server { get; } = FakeLeaseServer.Start();
 
         internal StringWriter Out { get; } = new();
@@ -147,7 +149,7 @@ public sealed class UiServiceVerbTests
         var exit = await rig.RunAsync(true, "start", "--json");
 
         Assert.Equal(0, exit);
-        Assert.Equal([["/bin/ahd", "ui", "--service-hold", "100"]], rig.Spawned);
+        Assert.Equal([["/bin/ahd", "ui", "--service-hold", "100", "--ah-home", rig.Home]], rig.Spawned);
         Assert.Equal(1, rig.LeaseRequests);
         Assert.Equal(["http://127.0.0.1:4711/ui/"], rig.Opened);
         Assert.Contains("\"already_running\":false", rig.Out.ToString(), StringComparison.Ordinal);
@@ -213,7 +215,9 @@ public sealed class UiServiceVerbTests
         using var rig = new Rig();
         using var stop = new CancellationTokenSource();
         var accepted = rig.Server.AcceptAsync();
-        var exit = UiServiceVerb.RunAsync(["--service-hold", "100"], rig.Out, rig.Err, rig.Seams, rig.Service, stop.Token);
+        // the holder takes the home tag its spawner appends; any other trailing argument is still a usage error
+        Assert.Equal(UiVerb.UsageError, await rig.RunAsync(false, "--service-hold", "100", "--other", rig.Home));
+        var exit = UiServiceVerb.RunAsync(["--service-hold", "100", "--ah-home", rig.Home], rig.Out, rig.Err, rig.Seams, rig.Service, stop.Token);
         await accepted.WaitAsync(TimeSpan.FromSeconds(10));
         await rig.Server.HoldAsync(Grant);
         for (var i = 0; i < 200 && !File.Exists(rig.StatePath); i++)

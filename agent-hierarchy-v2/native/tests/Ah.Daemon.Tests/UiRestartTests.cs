@@ -111,7 +111,7 @@ public sealed class UiRestartTests
         await rig.H.Server.UiRestart;
 
         Assert.Single(rig.Machine.Spawned);
-        Assert.Equal(["/usr/bin/ahd", "ui", UiService.Hold, rig.H.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture)], rig.Machine.Spawned[0]);
+        Assert.Equal(["/usr/bin/ahd", "ui", UiService.Hold, rig.H.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture), "--ah-home", rig.H.Box.AhHome], rig.Machine.Spawned[0]);
         Assert.Equal(NewHolder, (int)rig.Record["pid"].AsNumber());
         rig.AssertNoLeaseAndNoBrowser();
     }

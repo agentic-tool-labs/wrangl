@@ -66,6 +66,12 @@ internal static class UiServiceVerb
         var json = rest.Remove("--json");
         if (args[0] == Hold)
         {
+            // a trailing --ah-home <home> is a tag for the process list only: it is never read to resolve the home
+            if (rest.Count == 3 && rest[1] == "--ah-home")
+            {
+                rest.RemoveRange(1, 2);
+            }
+
             return rest.Count == 1 && int.TryParse(rest[0], NumberStyles.None, CultureInfo.InvariantCulture, out var parent)
                 ? await HoldAsync(parent, seams, svc, stderr, stop).ConfigureAwait(false)
                 : Usage(stderr);

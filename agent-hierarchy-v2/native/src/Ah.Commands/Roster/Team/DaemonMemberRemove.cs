@@ -108,7 +108,7 @@ internal sealed class DaemonMemberRemove(IRosterCliServices services) : IMemberR
         int? uncommitted = seen.Tree is { } tree && ReleaseGate.Git(c, tree, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none") is { Ok: true } status
             ? status.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length
             : null;
-        var ahead = CheckpointVerb.CommitsAheadOfRun(c, seen.Tree, WorkTreeAssignment.TreeOf(c, c.Cwd)?.Root);
+        var ahead = CheckpointVerb.CommitsAheadOfRun(c, seen.Tree, WorkTreeAssignment.TreeOf(c, c.Cwd)?.Root, seen.Tree is null ? null : ReleaseGate.StreamBaseBranch(c, row, seen.Tree));
         var ids = new JsonArray();
         ids.AddRange(open.Select(static id => (JsonValue)id));
         return new JsonObject

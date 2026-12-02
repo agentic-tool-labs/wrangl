@@ -32,10 +32,24 @@ internal static class StopVerb
 
     private sealed record Target(string? Team, string Name, JsonValue Row, string Via);
 
-    private sealed record Job(string? Team, string Owner, string Id, string Label, int Pid, List<int> Kill, JobRecordFile Found, JsonObject Record)
+    // Listed is false when the table could not list the processes below Pid: only the pid itself is in Kill.
+    private sealed record Job(string? Team, string Owner, string Id, string Label, int Pid, List<int> Kill, JobRecordFile Found, JsonObject Record, bool Listed)
     {
         internal bool Background => Record.Get("background") is { IsTruthy: true };
+
+        /// <summary>The row with <c>descendants_listed: false</c> when the tree was not read; a row without the field means it was.</summary>
+        internal JsonObject Mark(JsonObject row)
+        {
+            if (!Listed)
+            {
+                row["descendants_listed"] = false;
+            }
+
+            return row;
+        }
     }
+
+    private static bool Unlisted(JsonObject row) => row.Get("descendants_listed") is { IsBool: true } listed && !listed.AsBool();
 
     private sealed record JobScan(List<Job> Stop, JsonArray Unverified, JsonArray Excluded);
 
@@ -112,14 +126,14 @@ internal static class StopVerb
         protect = Protected(c, table, covered);
         scan = ScanJobs(c, covered, table, protect);
         var (stopped, survivors) = StopJobs(c, panes, table, scan.Stop);
-        var running = StillRunning(c, table, targets);
+        var (running, unlisted) = StillRunning(c, table, targets);
 
         var results = new List<JsonObject>();
-        var failed = survivors.Count > 0 || signalled.Any(s => s.Get("ok") is { IsBool: true } ok && !ok.AsBool());
+        var failed = survivors.Count > 0 || stopped.Any(Unlisted) || signalled.Any(s => s.Get("ok") is { IsBool: true } ok && !ok.AsBool());
         foreach (var top in tops)
         {
             var teams = coveredBy[top ?? string.Empty];
-            var evidence = WriteEvidence(c, top, teams, stamp, since, reason, signalled, stopped, scan, survivors, running, drained[top ?? string.Empty]);
+            var evidence = WriteEvidence(c, top, teams, stamp, since, reason, signalled, stopped, scan, survivors, running, unlisted, drained[top ?? string.Empty]);
             var checkpoints = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var team in teams)
             {
@@ -135,7 +149,7 @@ internal static class StopVerb
                 _ = HoldStore.Change(c, team, _ => doc);
             }
 
-            results.Add(Result(c, top, teams, since, evidence, checkpoints[top ?? string.Empty], signalled, stopped, scan, survivors, running, drained[top ?? string.Empty]));
+            results.Add(Result(c, top, teams, since, evidence, checkpoints[top ?? string.Empty], signalled, stopped, scan, survivors, running, unlisted, drained[top ?? string.Empty]));
         }
 
         c.Out(results.Count == 1 ? results[0] : new JsonObject { ["verb"] = "stop", ["stops"] = Arr(results.Select(r => (JsonValue)r)) });
@@ -583,7 +597,8 @@ internal static class StopVerb
                 }
 
                 var kill = new List<int> { pid };
-                kill.AddRange((table.Descendants(pid) ?? []).Select(n => n.Pid));
+                var below = table.Descendants(pid);
+                kill.AddRange((below ?? []).Select(n => n.Pid));
                 if (protect.Contains(pid) || kill.Any(registered.Contains))
                 {
                     info["pid"] = pid;
@@ -593,7 +608,7 @@ internal static class StopVerb
 
                 scan.Stop.Add(new Job(
                     team, owner, id, label, pid, kill.Where(p => LaunchModule.IsSignalablePid(p) && !protect.Contains(p)).Distinct().ToList(),
-                    found, record));
+                    found, record, below is not null));
             }
         }
 
@@ -602,7 +617,8 @@ internal static class StopVerb
 
     /// <summary>
     /// A dismissed member's open background jobs with a verified pid: stopped as an emergency stop stops them, and the record of each
-    /// one whose processes are gone deleted, so no job-overdue alarm outlives the member. Empty when there were none.
+    /// one whose processes are gone deleted, so no job-overdue alarm outlives the member. Empty when there were none. The exception is a
+    /// job whose descendants could not be listed: its record is left open for the watch.
     /// </summary>
     internal static (JsonArray Stopped, JsonArray Unverified) StopMemberJobs(RosterContext c, string? team, string owner, List<string> warnings)
     {
@@ -641,7 +657,12 @@ internal static class StopVerb
         for (var i = 0; i < mine.Count; i++)
         {
             var ended = false;
-            if (!mine[i].Kill.Any(alive.Contains))
+            if (!mine[i].Listed)
+            {
+                // left open: the watch ends the record on its next tick when nothing of the job's group runs, and raises the overdue alarm when something does
+                warnings.Add($"dismiss: job {mine[i].Id} of {owner} was stopped (pid {mine[i].Pid}) but the processes below it could not be listed and may still be running");
+            }
+            else if (!mine[i].Kill.Any(alive.Contains))
             {
                 try
                 {
@@ -689,7 +710,7 @@ internal static class StopVerb
         }
 
         panes.Sleeper.Sleep(TimeSpan.FromSeconds(1));
-        var stopped = jobs.Select(j => new JsonObject
+        var stopped = jobs.Select(j => j.Mark(new JsonObject
         {
             ["team"] = j.Team is null ? JsonValue.Null : j.Team,
             ["member"] = j.Owner,
@@ -697,15 +718,19 @@ internal static class StopVerb
             ["pid"] = j.Pid,
             ["command"] = commands.GetValueOrDefault(j.Pid) is { } command ? command : j.Label,
             ["signal"] = j.Kill.Any(killed.Contains) ? "KILL" : j.Kill.Any(sent.Contains) ? "TERM" : "gone",
-        }).ToList();
+        })).ToList();
         var survivors = started.Keys.Where(Alive).Select(p => new JsonObject { ["pid"] = p, ["command"] = commands[p] is { } cmd ? cmd : JsonValue.Null }).ToList();
         return (stopped, survivors);
     }
 
-    /// <summary>Read only: every process below each stopped member's registration, which the member did not stop itself.</summary>
-    private static List<JsonObject> StillRunning(RosterContext c, IProcessTable table, List<Target> targets)
+    /// <summary>
+    /// Read only: every process below each stopped member's registration, which the member did not stop itself, and one row for each
+    /// registration the table could not list below: those members' processes are unknown, not none.
+    /// </summary>
+    private static (List<JsonObject> Running, List<JsonObject> Unlisted) StillRunning(RosterContext c, IProcessTable table, List<Target> targets)
     {
         var running = new List<JsonObject>();
+        var unlisted = new List<JsonObject>();
         var registrations = RegistrationPids(c);
         foreach (var target in targets)
         {
@@ -718,7 +743,13 @@ internal static class StopVerb
                     continue;
                 }
 
-                foreach (var node in table.Descendants(pid) ?? [])
+                if (table.Descendants(pid) is not { } below)
+                {
+                    unlisted.Add(new JsonObject { ["team"] = target.Team is null ? JsonValue.Null : target.Team, ["member"] = target.Name, ["pid"] = pid });
+                    continue;
+                }
+
+                foreach (var node in below)
                 {
                     running.Add(new JsonObject
                     {
@@ -732,14 +763,14 @@ internal static class StopVerb
             }
         }
 
-        return running;
+        return (running, unlisted);
     }
 
     // ---------------------------------------------------------------- evidence and output
 
     private static string WriteEvidence(
         RosterContext c, string? top, IReadOnlyList<string?> teams, string stamp, string since, string? reason, List<JsonObject> signalled, List<JsonObject> stopped,
-        JobScan scan, List<JsonObject> survivors, List<JsonObject> running, JsonObject drained)
+        JobScan scan, List<JsonObject> survivors, List<JsonObject> running, List<JsonObject> unlisted, JsonObject drained)
     {
         var names = teams.Select(t => t ?? "_default").ToHashSet(StringComparer.Ordinal);
         bool Mine(JsonObject o) => o.Get("team") is { IsText: true } t ? names.Contains(t.AsString()) : names.Contains("_default");
@@ -775,6 +806,11 @@ internal static class StopVerb
             ["members"] = members,
             ["drained"] = drained,
         };
+        if (unlisted.Any(Mine))
+        {
+            evidence["still_running_unlisted"] = Array(unlisted.Where(Mine));
+        }
+
         var path = HoldStore.Named(c, top, stamp, "stop-evidence.json");
         HoldStore.WriteFile(c, path, JsonText.Stringify(evidence, 2) + "\n");
         return path;
@@ -830,7 +866,7 @@ internal static class StopVerb
         ["status"] = "planned",
         ["teams"] = Arr(covered.Select(t => (JsonValue)(t ?? "_default"))),
         ["would_signal"] = Array(targets.Select(t => new JsonObject { ["team"] = t.Team is null ? JsonValue.Null : t.Team, ["member"] = t.Name, ["via"] = t.Via })),
-        ["would_stop_jobs"] = Array(scan.Stop.Select(j => new JsonObject
+        ["would_stop_jobs"] = Array(scan.Stop.Select(j => j.Mark(new JsonObject
         {
             ["team"] = j.Team is null ? JsonValue.Null : j.Team,
             ["member"] = j.Owner,
@@ -838,7 +874,7 @@ internal static class StopVerb
             ["pid"] = j.Pid,
             ["label"] = j.Label,
             ["processes"] = j.Kill.Count,
-        })),
+        }))),
         ["jobs_unverified"] = scan.Unverified,
         ["jobs_excluded"] = scan.Excluded,
         ["next"] = "Nothing was changed. Run the same command with --confirm to stop " + (tops.Count == 1 ? "the team." : "these teams."),
@@ -846,13 +882,23 @@ internal static class StopVerb
 
     private static JsonObject Result(
         RosterContext c, string? top, IReadOnlyList<string?> teams, string since, string evidence, string checkpoint, List<JsonObject> signalled, List<JsonObject> stopped,
-        JobScan scan, List<JsonObject> survivors, List<JsonObject> running, JsonObject drained)
+        JobScan scan, List<JsonObject> survivors, List<JsonObject> running, List<JsonObject> unlisted, JsonObject drained)
     {
         var names = teams.Select(t => t ?? "_default").ToHashSet(StringComparer.Ordinal);
         bool Mine(JsonObject o) => o.Get("team") is { IsText: true } t ? names.Contains(t.AsString()) : names.Contains("_default");
         var jobPids = stopped.Concat(survivors).Select(o => o.Get("pid")).OfType<JsonValue>().Where(p => p.IsNumber).Select(p => p.AsNumber()).ToHashSet();
         bool NotAJob(JsonObject o) => o.Get("pid") is not { IsNumber: true } p || !jobPids.Contains(p.AsNumber());
-        return new JsonObject
+        var flagged = stopped.Where(Mine).Where(Unlisted).Select(o => MemberPlanning.JsConvertText(o.Get("pid") ?? JsonValue.Null)).ToList();
+        var unread = flagged.Count == 0
+            ? string.Empty
+            : $"The processes below job pid {string.Join(", ", flagged)} could not be listed and may still be running. ";
+        var blind = unlisted.Where(Mine).Where(NotAJob).ToList();
+        if (blind.Count > 0)
+        {
+            unread += $"The session processes of {string.Join(", ", blind.Select(o => Text(o, "member")).Distinct())} could not be listed. ";
+        }
+
+        var result = new JsonObject
         {
             ["verb"] = "stop",
             ["team"] = top is null ? JsonValue.Null : top,
@@ -871,7 +917,13 @@ internal static class StopVerb
             ["session_processes"] = Array(running.Where(Mine).Where(NotAJob)),
             ["session_processes_note"] = "the members' own session processes; STOP keeps sessions alive, so these are expected and are not survivors",
             ["drained"] = drained,
-            ["next"] = $"Tell the user. Resume only on the user's order: ah roster resume --hold --team {HoldStore.TeamArg(top)} (it assesses first)",
+            ["next"] = unread + $"Tell the user. Resume only on the user's order: ah roster resume --hold --team {HoldStore.TeamArg(top)} (it assesses first)",
         };
+        if (blind.Count > 0)
+        {
+            result["session_processes_unlisted"] = Array(blind);
+        }
+
+        return result;
     }
 }

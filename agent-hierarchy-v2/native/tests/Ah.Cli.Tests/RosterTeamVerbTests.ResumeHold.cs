@@ -113,6 +113,62 @@ public sealed partial class RosterTeamVerbTests
         Assert.Contains($"(pid {pid}), now {(foreign ? "gone" : "alive")}", assessment, StringComparison.Ordinal);
     }
 
+    // ah2-963 S2: what the stop could not list is said in the assessment, never counted. Unflagged evidence (as written before the
+    // key and the field existed) reads as "listed": no sentence, a number in the cell.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void AStopAssessmentSaysWhatTheStopCouldNotList(bool flagged)
+    {
+        ArrangeTree();
+        _registrations = null;
+        TreeTeam("proj", Impl, kind: null);
+        var home = _treeHome;
+        var table = new StartsOnly(Ah.Platform.PlatformModule.CreateProcessTable(Ah.Platform.PlatformModule.CreateProcessRunner()));
+        _callers = new RecordingCallers { StartText = SelfStart, ProcessTable = table };
+        var job = new JsonObject { ["team"] = "proj", ["member"] = Impl, ["job_id"] = "j-1", ["pid"] = 4242, ["command"] = "sleep 600", ["signal"] = "TERM" };
+        var body = new JsonObject
+        {
+            ["members"] = new JsonArray { new JsonObject { ["name"] = Impl, ["team"] = "proj" } },
+            ["jobs_stopped"] = new JsonArray { job },
+        };
+        if (flagged)
+        {
+            job["descendants_listed"] = false;
+            body["still_running_unlisted"] = new JsonArray { new JsonObject { ["team"] = "proj", ["member"] = Impl, ["pid"] = 4243 } };
+        }
+
+        var evidence = Path.Combine(home, "stop-evidence.json");
+        File.WriteAllText(evidence, JsonText.Stringify(body, 2));
+        var hold = Path.Combine(home, "holds", "proj", "hold.json");
+        PutHold(hold, JsonText.Stringify(new JsonObject { ["v"] = 1, ["team"] = "proj", ["kind"] = "stop", ["phase"] = "stopped", ["since"] = "2026-11-04T00:00:00.000Z", ["evidence"] = evidence }, 2));
+
+        var (code, stdout, stderr) = Roster("resume", "--hold", "--team", "proj", "--cwd", Project, "--orchestrator-pid", Self);
+
+        Assert.True(code == 0, stdout + stderr);
+        var result = JsonText.Parse(stdout);
+        var assessment = File.ReadAllText(result.Member("assessment")!.Value.AsString());
+        var member = Assert.Single(result.Member("members")!.Value.AsArray());
+        Assert.Equal(0, (int)member.Member("still_running")!.Value.AsNumber());
+        if (flagged)
+        {
+            Assert.Contains("(pid 4242, TERM); the processes below it could not be listed\n", assessment, StringComparison.Ordinal);
+            Assert.Contains(
+                assessment[assessment.IndexOf("## May be damaged or incomplete", StringComparison.Ordinal)..].Split('\n'),
+                line => line.StartsWith($"- {Impl}: ", StringComparison.Ordinal) && line.Contains("the processes of the member's harness could not be listed at the stop", StringComparison.Ordinal));
+            Assert.Contains("| 1 | 0 | not listed |\n", assessment, StringComparison.Ordinal);
+            Assert.True(member.Member("still_running_unlisted")!.Value.AsBool());
+        }
+        else
+        {
+            Assert.Contains("(pid 4242, TERM)\n", assessment, StringComparison.Ordinal);
+            Assert.DoesNotContain("could not be listed", assessment, StringComparison.Ordinal);
+            Assert.Contains("| 1 | 0 | 0 |\n", assessment, StringComparison.Ordinal);
+            Assert.Null(member.Member("still_running_unlisted"));
+        }
+    }
+
     [Fact]
     public void NegativeAHeldResumeWhoseRecordNamesNoSnapshotRefusesAndTheTeamStaysHeld()
     {

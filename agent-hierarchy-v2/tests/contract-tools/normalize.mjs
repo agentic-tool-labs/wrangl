@@ -56,6 +56,7 @@ const inRange = (r, n) => (r.min === undefined || n > r.min) && (r.max === undef
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const UUID_SHAPE = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+const ISO_SHAPE = "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?";
 
 /** A glob over a `<root>/<path>`: `*` is any run inside one component, `**` any run. */
 const globRe = (g) => new RegExp(`^${g.split("**").map((part) => part.split("*").map(escapeRe).join("[^/]*")).join(".*")}$`);
@@ -151,9 +152,9 @@ export function createNormalizer({ rules }, ctx = {}) {
           // in a value position only a pid-named key (pid, ppid, orchestrator_pid, ...) holds the runner's pid: it becomes a quoted
           // string, so a normalized JSON text stays JSON. Any other field that happens to equal it (a duration, a count) is data.
           s = s.replace(new RegExp(`((?:"[A-Za-z0-9_]*pid"|\\b[A-Za-z0-9_]*pid)\\s*:\\s*)${escapeRe(p)}(?![0-9.A-Za-z])`, "gi"), `$1"${ph}"`);
-          // a UUID-shaped token is consumed whole, so a random id that happens to contain the pid's digits is not edited; a number
-          // after a colon is a value of some other key and stays
-          s = s.replace(new RegExp(`(${UUID_SHAPE})|(?<!:\\s*)(?<![0-9])${escapeRe(p)}(?![0-9])`, "g"), (m, uuid) => (uuid ? m : ph));
+          // a UUID-shaped or timestamp-shaped token is consumed whole, so a random id or a clock value (its fraction, its year) that
+          // happens to contain the pid's digits is not edited; a number after a colon is a value of some other key and stays
+          s = s.replace(new RegExp(`(${UUID_SHAPE}|${ISO_SHAPE})|(?<!:\\s*)(?<![0-9])${escapeRe(p)}(?![0-9])`, "g"), (m, whole) => (whole ? m : ph));
         }
         return s;
       }

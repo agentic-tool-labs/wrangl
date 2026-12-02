@@ -210,6 +210,25 @@ public sealed class ClientTests
         }
     }
 
+    [Fact]
+    public async Task StartWithTheHomeTagStartsAsWithoutItAndNeverReadsTheTag()
+    {
+        // the detached start a client launches carries --ah-home; the daemon it spawns still gets the home of AH_HOME, whatever the tag says
+        var rig = new ClientRig();
+        try
+        {
+            var r = await ClientRig.RunAsync("start", "--ah-home", "/elsewhere");
+
+            Assert.Equal(0, r.Code);
+            Assert.Equal("started", Parse(r.Out)["status"].AsString());
+            Assert.Equal(["/private/tmp/ahprobe.bin/ahd", "serve", "--ah-home", rig.Home], Assert.Single(rig.Spawner.Requests).Argv);
+        }
+        finally
+        {
+            await rig.StopAllAsync();
+        }
+    }
+
     [Theory]
     [InlineData("0")]
     [InlineData("-5")]
@@ -903,6 +922,7 @@ public sealed class ClientTests
     [InlineData("start", new[] { "extra" }, "unexpected argument \"extra\"")]
     [InlineData("drain", new[] { "--cwd" }, "--cwd needs a value")]
     [InlineData("start", new[] { "--require" }, "start does not take --require")]
+    [InlineData("stop", new[] { "--ah-home", "/h" }, "stop does not take --ah-home")]
     [InlineData("logs", new[] { "-n", "0" }, "-n must be a whole number from 1 to 1000")]
     [InlineData("logs", new[] { "-n", "1001" }, "-n must be a whole number from 1 to 1000")]
     [InlineData("logs", new[] { "-n", "x" }, "-n must be a whole number from 1 to 1000")]

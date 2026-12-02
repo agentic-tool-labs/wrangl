@@ -459,6 +459,21 @@ public sealed partial class TreeLanesTests
         AssertEqualsRebuild(model, reader);
     }
 
+    /// <summary>ah2-960: a hand-edited value is served by the one reader: escape, control and bidi characters stripped, trimmed, then cut at 60. StatusScreenClearTests and RosterVerbTests assert the same text for the same value.</summary>
+    [Fact]
+    public void AHandEditedMemberDisplayNameIsServedStrippedTrimmedAndCutAtSixty()
+    {
+        var reader = Truth();
+        var (model, clock) = Seeded(reader);
+        using var owner = model;
+        reader.Teams[TeamPath] = Doc("so", "dev", "qa").Replace(
+            "{\"name\":\"dev\"", "{\"name\":\"dev\",\"display_name\":\" \\u001b[31m\\u0007Win\\u202eston" + new string('x', 500) + "\"", StringComparison.Ordinal);
+        model.Emit("teams", TeamKey());
+        Drain(model, clock);
+
+        Assert.Equal("Winston" + new string('x', 53), JsonText.Parse(Body(model, $"member:{D}/default/dev")).Member("display_name")!.Value.AsString());
+    }
+
     [Theory]
     [InlineData("7")]
     [InlineData("\"  \"")]

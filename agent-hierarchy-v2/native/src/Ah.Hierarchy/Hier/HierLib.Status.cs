@@ -119,6 +119,15 @@ internal sealed partial class HierLib : IHierarchyStatus
         return string.Concat(points.Take(cap));
     }
 
+    internal const int DisplayNameCap = 60;
+
+    /// <summary>
+    /// ah2-960: a member row's display name as every surface serves it: control, escape and bidi characters stripped, trimmed, then cut at
+    /// <see cref="DisplayNameCap"/> characters. Null for a row with none: absent, not text, or blank once stripped.
+    /// </summary>
+    internal static string? ServedDisplayNameOf(JsonValue row) =>
+        row.Member("display_name") is { IsText: true } raw && CleanText(raw.AsString(), int.MaxValue).Trim() is { Length: > 0 } shown ? CleanText(shown, DisplayNameCap) : null;
+
     /// <summary><c>String.prototype.toWellFormed</c>: lone surrogates become U+FFFD.</summary>
     private static string WellFormed(string s)
     {

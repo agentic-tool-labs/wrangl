@@ -260,6 +260,21 @@ public sealed class RosterVerbTests : IDisposable
         Assert.Equal(stdout.IndexOf("display_name", StringComparison.Ordinal), stdout.LastIndexOf("display_name", StringComparison.Ordinal));
     }
 
+    /// <summary>ah2-960: a hand-edited value is served by the one reader: escape, control and bidi characters stripped, trimmed, then cut at 60. StatusScreenClearTests and TreeLanesTests assert the same text for the same value.</summary>
+    [Fact]
+    public void WhoamiServesAHandEditedDisplayNameStrippedTrimmedAndCutAtSixty()
+    {
+        WriteTeam(
+            "tm",
+            "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + Self + ",\"session_id\":\"orch\"},\"members\":[" +
+            "{\"name\":\"tm-dev\",\"role\":\"dev\",\"route\":\"pane\",\"transport_id\":\"%7\",\"display_name\":\" \\u001b[31m\\u0007Win\\u202eston" + new string('x', 500) + "\"}]}");
+
+        var (code, stdout, _) = Roster(["whoami", "--team", "tm"], new() { ["HERDR_PANE_ID"] = "%7" });
+
+        Assert.Equal(0, code);
+        Assert.Equal("Winston" + new string('x', 53), Parse(stdout).Member("member")!.Value.Member("display_name")!.Value.AsString());
+    }
+
     /// <summary>ah2-97 D2: the Orchestrator of a team its last dismiss left empty still gets that team from whoami.</summary>
     [Fact]
     public void WhoamiNamesTheTeamOfAnOrchestratorWhoseTeamHasNoMembersLeft()

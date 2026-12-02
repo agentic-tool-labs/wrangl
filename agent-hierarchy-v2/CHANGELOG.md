@@ -4,6 +4,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.85] - 2026-12-02
+
+A stop no longer reports a clean stop it could not see, and `dismiss` stops counting commits that are already merged.
+
+### Fixed
+
+- **A stop claimed "clean" when it could not list the processes below a job.** The job is still stopped, but its row now carries `descendants_listed: false`, the emergency stop (`ah roster stop --now`) exits 4 instead of 0, and `next` names the job's pid and says what may still be running. `dismiss` warns, and leaves that job's record open so the watch can end it, or raise the overdue alarm if something is still running
+- **A stop showed an empty `session_processes` for a member whose processes it could not list.** Such a member is now listed under `session_processes_unlisted`, and the resume assessment says "not listed" instead of a count. The exit code is unchanged
+- **`dismiss` counted commits already merged into the stream's base branch as unmerged.** It no longer does, and the line names each branch it compared
+- **A member's display name was cleaned differently on each surface.** One rule now applies everywhere: control, escape and bidirectional-text characters removed, trimmed, cut at 60 characters
+
+### Changed
+
+- **`ah proc list` shows this home's `ahd` helpers** (`heal`, the UI holder, the detached start) with `kind: "helper"` and a hint saying which. They carry `--ah-home <home>` on their command line so the list can tell whose they are; it is never used to find the home. `ah proc stop` is unchanged
+- **The process count in a held member's report says it includes the member's MCP servers.** See [CLI tools](docs/cli-tools.md)
+
 ## [2.0.84] - 2026-12-01
 
 The test token level now survives a reboot, and an install is quiet again.

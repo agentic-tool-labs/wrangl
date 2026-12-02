@@ -171,7 +171,8 @@ internal static class ProcVerb
     /// roots (<paramref name="roots"/> when not given). With <paramref name="home"/>, every process not listed under a root whose
     /// command line is a daemon of that state home (<see cref="Ah.DaemonClient.DaemonClientModule.IsDaemonCommand"/>) is listed too, as
     /// <c>owner: "ahd"</c>, never stoppable: <c>kind: "daemon"</c> when its pid is <paramref name="daemonPid"/> (the one on record),
-    /// else <c>"unrecorded-daemon"</c> with a <c>hint</c>.
+    /// else <c>"unrecorded-daemon"</c> with a <c>hint</c>. A helper of that home (<see cref="Ah.DaemonClient.DaemonClientModule.HelperKind"/>)
+    /// is listed the same way as <c>kind: "helper"</c>, its <c>hint</c> naming which.
     /// </summary>
     internal static JsonArray List(
         IReadOnlyList<ProcessNode> snapshot, IReadOnlyList<ProcRoot> roots, int ownPid, IReadOnlyDictionary<int, long> rss, DateTimeOffset now,
@@ -206,6 +207,20 @@ internal static class ProcVerb
                         ["rss_mb"] = JsonValue.FromNumber(Mb(kb)),
                         ["elapsed_s"] = node.Started is { } since ? JsonValue.FromNumber(Math.Max(0, Math.Round((now - since).TotalSeconds))) : JsonValue.Null,
                         ["command"] = line,
+                    }));
+                }
+                else if (home is not null && node.Command is { } helperLine && Ah.DaemonClient.DaemonClientModule.HelperKind(helperLine, home) is { } helper)
+                {
+                    rows.Add((kb, new JsonObject
+                    {
+                        ["pid"] = JsonValue.FromNumber(node.Pid),
+                        ["owner"] = "ahd",
+                        ["kind"] = "helper",
+                        ["stoppable"] = false,
+                        ["hint"] = $"an \"ahd {helper}\" helper of this home, not the daemon",
+                        ["rss_mb"] = JsonValue.FromNumber(Mb(kb)),
+                        ["elapsed_s"] = node.Started is { } since ? JsonValue.FromNumber(Math.Max(0, Math.Round((now - since).TotalSeconds))) : JsonValue.Null,
+                        ["command"] = helperLine,
                     }));
                 }
 

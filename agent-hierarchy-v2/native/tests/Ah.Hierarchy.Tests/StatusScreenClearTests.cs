@@ -97,6 +97,15 @@ public sealed class StatusScreenClearTests
         Assert.DoesNotContain("display_name", plain["t-reviewer"], StringComparison.Ordinal);
     }
 
+    /// <summary>ah2-960: a hand-edited value is served by the one reader: escape, control and bidi characters stripped, trimmed, then cut at 60. RosterVerbTests and TreeLanesTests assert the same text for the same value.</summary>
+    [Fact]
+    public void AHandEditedDisplayNameIsServedStrippedTrimmedAndCutAtSixtyOnTheStatusRow()
+    {
+        var named = RowsWith(",\"display_name\":\" \\u001b[31m\\u0007Win\\u202eston" + new string('x', 500) + "\"");
+
+        Assert.Contains("\"display_name\":\"Winston" + new string('x', 53) + "\"", named["t-reviewer"], StringComparison.Ordinal);
+    }
+
     /// <summary>Negative: a value that is not non-blank text (hand-edited) is no display name, and the row is the unchanged one.</summary>
     [Theory]
     [InlineData(",\"display_name\":7")]

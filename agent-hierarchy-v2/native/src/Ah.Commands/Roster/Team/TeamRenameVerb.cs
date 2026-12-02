@@ -284,9 +284,9 @@ internal static class TeamRenameVerb
     internal static string? Of(JsonValue record) =>
         record.Member("display_name") is { IsText: true } v && v.AsString().Trim() is { Length: > 0 } s ? s : null;
 
-    /// <summary>A member row's display name as the CLI serves it (ah2-856 Amendment 2): <see cref="Of"/>, cut at <see cref="MaxChars"/> characters as the slices cut it; JSON null for none.</summary>
+    /// <summary>A member row's display name as the CLI serves it (ah2-856 Amendment 2): the one served reader (ah2-960); JSON null for none.</summary>
     internal static JsonValue Served(JsonValue row) =>
-        Of(row) is { } shown ? string.Concat(shown.EnumerateRunes().Take(MaxChars).Select(static r => r.ToString())) : JsonValue.Null;
+        Ah.Hierarchy.HierarchyModule.ServedDisplayName(row) is { } shown ? shown : JsonValue.Null;
 
     private static JsonObject Refused(string reason, string detail) => new() { ["refused"] = new JsonObject { ["reason"] = reason, ["detail"] = detail } };
 }

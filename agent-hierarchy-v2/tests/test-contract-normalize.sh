@@ -50,6 +50,8 @@ OUT=$(nzp 7421 stdout '128c44e3-6c3a-4e90-7421-bcfa8d43071d-7421')
 check "...a pid directly after a UUID (not part of it) is still <PID>" '[ "$OUT" = "128c44e3-6c3a-4e90-7421-bcfa8d43071d-<PID>" ]'
 OUT=$(nzp 7421 stdout '128c44e3-6c3a-4e90-7421-bcfa8d43071')
 check "...an id one hex digit short of a UUID is not protected" '[ "$OUT" = "128c44e3-6c3a-4e90-<PID>-bcfa8d43071" ]'
+OUT=$(nzp 123 stdout 'pid 123 at 2026-12-01T16:49:44.123Z and 16:49:44.123')
+check "runner-pid: a timestamp whose fraction digits equal the pid is still <ISO:1> (ah2-915); a clock time with no date is not protected" '[ "$OUT" = "pid <PID> at <ISO:1> and 16:49:44.<PID>" ]'
 
 # the doctor marketplace row: status and detail are masked as a consistent pair only; an inconsistent pair stays visible
 pair() { nzs stdout "$(printf '"name": "marketplace",\n      "status": "%s",\n      "detail": "%s"' "$1" "$2")"; }
