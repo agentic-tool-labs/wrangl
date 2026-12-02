@@ -360,6 +360,75 @@ public sealed partial class RosterTeamVerbTests
     public void NegativeWithAReleaseRefSetAReleaseBranchDoesNotCount() =>
         Assert.Equal("ahead", StatusOfACommitPushedTo("refs/heads/ah/release-2.5.0", "origin/main"));
 
+    /// <summary>
+    /// ah2-968: the release row of a member of stream s1 whose branch holds one commit. The branch was cut from <c>run</c>, which is checked
+    /// out in a second work tree; dismiss runs from the main checkout, a third directory, which never gets the commit. With
+    /// <paramref name="merged"/> the branch is merged --no-ff into <c>run</c> from that second work tree. The stream records its base as the
+    /// branch name, or as the sha of the run tip with <paramref name="shaBase"/>.
+    /// </summary>
+    private (string Status, string Detail, string Main) ReleaseOfAStreamCommit(bool merged, bool shaBase = false, bool baseIsCallersBranch = false)
+    {
+        ArrangeCleanImplementor();
+        var runTree = Path.Combine(_sandbox.Root, "run-tree");
+        var tree = Path.Combine(_sandbox.Root, "member-tree");
+        RealGit("worktree", "add", "-q", "-b", "run", runTree);
+        RealGit("worktree", "add", "-q", "-b", "member-branch", tree, "run");
+        File.WriteAllText(Path.Combine(tree, "member.txt"), "work");
+        RealGit("-C", tree, "add", "member.txt");
+        RealGit("-C", tree, "commit", "-q", "-m", "member work");
+        if (merged)
+        {
+            RealGit("-C", runTree, "merge", "-q", "--no-ff", "-m", "Merge stream s1", "member-branch");
+        }
+
+        var recorded = shaBase ? RealGit("rev-parse", "run") : baseIsCallersBranch ? RealGit("rev-parse", "--abbrev-ref", "HEAD") : "run";
+        var member = CleanMember(Impl, "%1", "s1").TrimEnd('}') + $",\"expected_root\":\"{tree}\"}}";
+        WriteTeam(
+            "proj",
+            LiveTeamJson("tmux", member).Replace("\"session_id\":null", $"\"session_id\":\"{OrchSession}\"", StringComparison.Ordinal).TrimEnd('}')
+            + ",\"streams\":{\"s1\":{\"state\":\"done\",\"base\":\"" + recorded + "\"}}}");
+        var row = PlanOne().Out.Member("release")!.Value.Member("statuses")!.Value.AsArray().Single(s => s.Member("member")!.Value.AsString() == Impl);
+        return (row.Member("status")!.Value.AsString(), row.Member("detail")!.Value.AsString(), RealGit("rev-parse", "--abbrev-ref", "HEAD"));
+    }
+
+    [Fact]
+    public void AStreamBranchMergedNoFfIntoItsBaseFromAnotherWorkTreeIsNotAheadWhenDismissRunsFromAThirdDirectory()
+    {
+        var (status, detail, _) = ReleaseOfAStreamCommit(merged: true);
+
+        Assert.NotEqual("ahead", status);
+        Assert.DoesNotContain("commit(s)", detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegativeAStreamBranchWithOneCommitNotMergedIntoItsBaseIsAheadByOneAndTheTextNamesTheRefsCompared()
+    {
+        var (status, detail, main) = ReleaseOfAStreamCommit(merged: false);
+
+        Assert.Equal("ahead", status);
+        Assert.StartsWith("1 commit(s) in ", detail, StringComparison.Ordinal);
+        Assert.Contains($" not on run, {main} or the release: member-branch at ", detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStreamBaseThatIsTheBranchAtTheCallersDirectoryIsNamedOnce()
+    {
+        var (status, detail, main) = ReleaseOfAStreamCommit(merged: false, baseIsCallersBranch: true);
+
+        Assert.Equal("ahead", status);
+        Assert.Contains($" not on {main} or the release: member-branch at ", detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegativeAStreamWhoseBaseIsRecordedOnlyAsAShaCountsAsBeforeThoughTheBranchWasMerged()
+    {
+        var (status, detail, main) = ReleaseOfAStreamCommit(merged: true, shaBase: true);
+
+        Assert.Equal("ahead", status);
+        Assert.StartsWith("1 commit(s) in ", detail, StringComparison.Ordinal);
+        Assert.Contains($" not on {main} or the release: member-branch at ", detail, StringComparison.Ordinal);
+    }
+
     /// <summary>The plan for a live member whose own branch holds one commit, merged --no-ff into a pushed train when <paramref name="merged"/>.</summary>
     private JsonValue PlanOfAMemberCommit(bool merged)
     {

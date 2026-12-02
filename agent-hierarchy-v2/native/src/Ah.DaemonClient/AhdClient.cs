@@ -372,6 +372,25 @@ internal sealed class AhdClient(DaemonClientDependencies deps) : IDaemonClient
         commandLine.Contains(" serve ", StringComparison.Ordinal) && commandLine.EndsWith($" --ah-home {home}", StringComparison.Ordinal);
 
     /// <summary>
+    /// Which helper of state home <paramref name="home"/> <paramref name="commandLine"/> is: <c>heal</c>, <c>ui</c> or <c>start</c> when it
+    /// runs an executable whose name is exactly <c>ahd</c> with that verb after it, is not a daemon (<c> serve </c>) and ends
+    /// <c> --ah-home &lt;home&gt;</c>; null otherwise. Exact, as <see cref="IsDaemonCommand"/> is.
+    /// </summary>
+    internal static string? HelperKind(string commandLine, string home)
+    {
+        // the executable as a whole name: `ahd` or a path ending `/ahd`, so `ahd-tui` and a line that only mentions ahd are not it
+        var exe = commandLine.StartsWith("ahd ", StringComparison.Ordinal) ? 0 : commandLine.IndexOf("/ahd ", StringComparison.Ordinal);
+        if (exe < 0 || commandLine.Contains(" serve ", StringComparison.Ordinal) || !commandLine.EndsWith($" --ah-home {home}", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return HelperVerbs.FirstOrDefault(verb => commandLine.IndexOf($" {verb} ", exe, StringComparison.Ordinal) >= 0);
+    }
+
+    private static readonly string[] HelperVerbs = ["heal", "ui", "start"];
+
+    /// <summary>
     /// Appends one line to the daemon log saying who did what and why. A line that cannot be written is dropped: the
     /// log never blocks a start or a stop.
     /// </summary>
@@ -488,7 +507,7 @@ internal sealed class AhdClient(DaemonClientDependencies deps) : IDaemonClient
                 : [deps.SelfExecutable, "heal"];
             var log = Path.Combine(_paths.Home, "logs", "heal-" + deps.Clock.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture) + ".log");
             deps.Writer.Mkdir(Path.GetDirectoryName(log)!);
-            return deps.Spawner.SpawnDetached(new DetachedSpawnRequest([.. head, "--trigger", trigger], deps.AhEnvironment.AhHome, SpawnEnvironment(), log));
+            return deps.Spawner.SpawnDetached(new DetachedSpawnRequest([.. head, "--trigger", trigger, "--ah-home", deps.AhEnvironment.AhHome], deps.AhEnvironment.AhHome, SpawnEnvironment(), log));
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
@@ -524,7 +543,7 @@ internal sealed class AhdClient(DaemonClientDependencies deps) : IDaemonClient
                 ? new[] { deps.SelfExecutable, "--plugin-root", root, "start" }
                 : [deps.SelfExecutable, "start"];
             LogAction("launch-start", $"reason={reason}");
-            return deps.Spawner.SpawnDetached(new DetachedSpawnRequest(head, deps.AhEnvironment.AhHome, SpawnEnvironment(), _paths.Log));
+            return deps.Spawner.SpawnDetached(new DetachedSpawnRequest([.. head, "--ah-home", deps.AhEnvironment.AhHome], deps.AhEnvironment.AhHome, SpawnEnvironment(), _paths.Log));
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {

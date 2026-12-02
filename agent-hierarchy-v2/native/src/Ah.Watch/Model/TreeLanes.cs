@@ -21,9 +21,8 @@ internal static class LaneParts
 
     public static JsonValue TextOrNull(JsonValue record, string name) => Text(record, name) is { } text ? text : JsonValue.Null;
 
-    /// <summary>A member row's display name (ah2-856) as served: trimmed non-blank text, at most 60 characters; null for absent, blank or not text.</summary>
-    public static string? DisplayName(JsonValue row) =>
-        Text(row, "display_name")?.Trim() is { Length: > 0 } shown ? string.Concat(shown.EnumerateRunes().Take(60).Select(static r => r.ToString())) : null;
+    /// <summary>A member row's display name (ah2-856) as served: the one served reader (ah2-960); null for absent, blank or not text.</summary>
+    public static string? DisplayName(JsonValue row) => Ah.Hierarchy.HierarchyModule.ServedDisplayName(row);
 
     /// <summary>The epoch ms of an ISO timestamp, or 0 when it is missing or not a timestamp.</summary>
     public static long Ms(string? text) =>

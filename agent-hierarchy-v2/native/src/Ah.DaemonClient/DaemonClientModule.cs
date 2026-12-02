@@ -123,6 +123,14 @@ public static class DaemonClientModule
         return AhdClient.IsDaemonCommand(commandLine, home);
     }
 
+    /// <inheritdoc cref="AhdClient.HelperKind"/>
+    public static string? HelperKind(string commandLine, string home)
+    {
+        ArgumentNullException.ThrowIfNull(commandLine);
+        ArgumentNullException.ThrowIfNull(home);
+        return AhdClient.HelperKind(commandLine, home);
+    }
+
     /// <summary>The pid of the daemon on record for <paramref name="client"/>'s state home; null when none is recorded.</summary>
     public static long? RecordedDaemonPid(IDaemonClient client)
     {

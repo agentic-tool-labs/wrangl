@@ -183,7 +183,8 @@ public sealed class AhdHealWiringTests : IDisposable
         var lifecycle = new AhdLifecycle(new AhdClient(Deps(callerIsUser: false)));
         var stderr = new StringWriter();
 
-        var code = await lifecycle.RunAsync("heal", ["--force"], new StringWriter(), stderr, TestContext.Current.CancellationToken);
+        // the home tag a spawned heal carries is accepted and changes nothing
+        var code = await lifecycle.RunAsync("heal", ["--force", "--ah-home", _home], new StringWriter(), stderr, TestContext.Current.CancellationToken);
 
         Assert.Equal(1, code);
         Assert.Contains("only the user", stderr.ToString(), StringComparison.Ordinal);
@@ -406,7 +407,7 @@ public sealed class AhdHealWiringTests : IDisposable
         Assert.Null(await client.EnsureAsync(new EnsureOptions(BudgetMs: 400, Hook: true), TestContext.Current.CancellationToken));
 
         // no daemon over the held life lock; the detached start (ah2-566 K2) waits for it to be freed
-        Assert.Equal(["/x/ahd", "start"], Assert.Single(_rig.Spawns));
+        Assert.Equal(["/x/ahd", "start", "--ah-home", _home], Assert.Single(_rig.Spawns));
         Assert.Contains("ahd-client replace-failed reason=could not start or reach the daemon: life lock held caller=", Log(), StringComparison.Ordinal);
         Assert.DoesNotContain("pgrep", Log(), StringComparison.Ordinal);
     }
@@ -427,7 +428,7 @@ public sealed class AhdHealWiringTests : IDisposable
 
         Assert.Null(await client.EnsureAsync(new EnsureOptions(BudgetMs: 400, Hook: true), TestContext.Current.CancellationToken));
 
-        Assert.Equal(["/x/ahd", "start"], Assert.Single(_rig.Spawns));
+        Assert.Equal(["/x/ahd", "start", "--ah-home", _home], Assert.Single(_rig.Spawns));
         Assert.Contains("ahd-client replace-failed reason=the daemon is still draining caller=", Log(), StringComparison.Ordinal);
         Assert.Contains("ahd-client launch-start reason=replace-failed caller=", Log(), StringComparison.Ordinal);
 
@@ -444,7 +445,7 @@ public sealed class AhdHealWiringTests : IDisposable
         RecordDaemon();
         _rig.Alive = false;
         Assert.Null(await new AhdClient(Deps()).EnsureAsync(new EnsureOptions(Start: false), TestContext.Current.CancellationToken));
-        Assert.Equal(["/x/ahd", "start"], Assert.Single(_rig.Spawns));
+        Assert.Equal(["/x/ahd", "start", "--ah-home", _home], Assert.Single(_rig.Spawns));
         Assert.Contains("ahd-client launch-start reason=no-daemon caller=", Log(), StringComparison.Ordinal);
     }
 
@@ -473,7 +474,7 @@ public sealed class AhdHealWiringTests : IDisposable
         RecordDaemon();
         _rig.CommandLineOfDaemon = "/usr/bin/vim notes.txt";
         Assert.Null(await new AhdClient(Deps()).EnsureAsync(new EnsureOptions(Start: false), TestContext.Current.CancellationToken));
-        Assert.Equal(["/x/ahd", "start"], Assert.Single(_rig.Spawns));
+        Assert.Equal(["/x/ahd", "start", "--ah-home", _home], Assert.Single(_rig.Spawns));
     }
 
     [Fact]
@@ -617,7 +618,7 @@ public sealed class AhdHealWiringTests : IDisposable
         // recorded, alive and silent: one detached heal, named with its trigger
         _rig.Answer = static () => throw new TimeoutException("no answer");
         Assert.Equal(7777, client.LaunchHeal("direct-write"));
-        Assert.Equal(["/x/ahd", "heal", "--trigger", "direct-write"], Assert.Single(_rig.Spawns));
+        Assert.Equal(["/x/ahd", "heal", "--trigger", "direct-write", "--ah-home", _home], Assert.Single(_rig.Spawns));
 
         // AH_DAEMON=off probes nothing, so there is no failed probe to act on
         Assert.Null(new AhdClient(Deps(daemonOff: true)).LaunchHeal("direct-write"));

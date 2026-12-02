@@ -103,8 +103,9 @@ validation and reads/writes only, so validation lives in one place.
   ah roster stop --now [--team <T> | --all] [--confirm] [--grace <seconds>] [--reason <text>] [--cwd <path>]
     Emergency stop at the user's order: the team goes on hold, each member is told to stop all its work, and the background jobs a member
     registered with a verified pid are stopped. No session is killed. Without --confirm it prints what it would do and changes nothing.
-    Exit 0 when every registered job stopped and every target was signalled (by pane or by mail); 4 when a job survived or a target could be
-    signalled neither by pane nor by mail; 2 on a refusal or error. The members' own session processes are listed under session_processes
+    Exit 0 when every registered job stopped and every target was signalled (by pane or by mail); 4 when a job survived, the processes below
+    a stopped job could not be listed (its row says descendants_listed: false), or a target could be signalled neither by pane nor by mail;
+    2 on a refusal or error. The members' own session processes are listed under session_processes
     and never affect the exit code.
   ah roster resume --all [--yes] [--cwd <path>]
     After a reboot or herdr restart: bring back every top team this session owns, lanes included. A quit hold resumes as --hold does, a stopped team is listed with its

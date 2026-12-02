@@ -14,14 +14,19 @@ public sealed partial class RosterTeamVerbTests
 
     private const string JobPidStart = "Fri Oct 30 01:00:00 2026";
 
-    /// <summary>A table where the given pids live with start <see cref="JobPidStart"/> until signalled; no ancestry.</summary>
-    private sealed class JobTable(HashSet<int> alive) : Ah.Abstractions.IProcessTable
+    /// <summary>
+    /// A table where the given pids live with start <see cref="JobPidStart"/> until signalled; no ancestry. Nothing is below any pid,
+    /// or, with <paramref name="listed"/> false, what is below a pid cannot be said.
+    /// </summary>
+    private sealed class JobTable(HashSet<int> alive, bool listed = true) : Ah.Abstractions.IProcessTable
     {
         public IReadOnlyList<int>? Ancestors(int pid) => null;
 
         public bool? HasAncestor(int pid, int candidate) => null;
 
         public string? StartTime(long pid) => alive.Contains((int)pid) ? JobPidStart : null;
+
+        public IReadOnlyList<Ah.Abstractions.ProcessNode>? Descendants(int pid) => listed ? [] : null;
     }
 
     /// <summary>State calls whose PutJob fails; every other call goes to the real engine.</summary>
@@ -67,14 +72,14 @@ public sealed partial class RosterTeamVerbTests
 
     private JsonValue Row(string id) => JsonValue.FromObject(Ah.Watch.WatchModule.JobRecordFiles(JobGraph().Hierarchy.Status, Path.Combine(Hierarchy, "jobs", "proj")).Single(f => f.Id == id).Record);
 
-    private (int Code, JsonValue Out, string Stderr) DismissA(HashSet<int> alive, List<(int Pid, int Signal)> signals)
+    private (int Code, JsonValue Out, string Stderr) DismissA(HashSet<int> alive, List<(int Pid, int Signal)> signals, bool listed = true)
     {
         WriteTeam("proj", LiveTeamJson("tmux", string.Join(",", Member("implementor", "proj-a", "%1"), Member("implementor", "proj-b", "%2"))));
         ScriptGit();
         _withPanes = true;
         _callers = new RecordingCallers
         {
-            ProcessTable = new JobTable(alive),
+            ProcessTable = new JobTable(alive, listed),
             Signal = (pid, signal) =>
             {
                 signals.Add((pid, signal));
@@ -103,12 +108,36 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal("j-mine", stopped.Member("job_id")!.Value.AsString());
         Assert.Equal("TERM", stopped.Member("signal")!.Value.AsString());
         Assert.True(stopped.Member("row_ended")!.Value.AsBool());
+
+        // negative for ah2-963: "nothing below it" is a real answer, so no flag and no warning
+        Assert.Null(stopped.Member("descendants_listed"));
+        Assert.DoesNotContain("could not be listed", JsonText.Stringify(result, 0), StringComparison.Ordinal);
         Assert.Equal([(JobPid, 15)], signals);
         Assert.True(Row(mine).Member("ended_at") is { IsText: true });
         Assert.Equal("dismissed", Row(mine).Member("exit")!.Value.AsString());
         Assert.Null(Row(other).Member("ended_at"));
         Assert.Null(Row(foreground).Member("ended_at"));
         Assert.Null(result.Member("jobs_unverified"));
+    }
+
+    // ah2-963: identity proven, tree unreadable. The job pid is still stopped; the row, a warning and the open record say what was not seen.
+    [Fact]
+    public void DismissCloseOfAJobWhoseDescendantsCannotBeListedStopsItSaysSoAndLeavesItsRecordOpen()
+    {
+        var mine = PutJobRow("j-mine", "proj-a", background: true, JobPid);
+        var signals = new List<(int Pid, int Signal)>();
+
+        var (code, result, stderr) = DismissA([JobPid], signals, listed: false);
+
+        Assert.True(code == 0, stderr);
+        var stopped = Assert.Single(result.Member("jobs_stopped")!.Value.AsArray());
+        Assert.False(stopped.Member("descendants_listed")!.Value.AsBool());
+        Assert.False(stopped.Member("row_ended")!.Value.AsBool());
+        Assert.Contains(
+            result.Member("warnings")!.Value.AsArray(),
+            w => w.AsString() == $"dismiss: job j-mine of proj-a was stopped (pid {JobPid}) but the processes below it could not be listed and may still be running");
+        Assert.Equal([(JobPid, 15)], signals);
+        Assert.Null(Row(mine).Member("ended_at"));
     }
 
     [Fact]

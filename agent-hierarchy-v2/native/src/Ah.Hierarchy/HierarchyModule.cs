@@ -780,6 +780,9 @@ public static partial class HierarchyModule
     public static string RecordVerdict(JsonValue record, double nowMs, string? tag = null, bool dispatchOpen = false, bool codex = false, bool? live = true, double? debounceMs = null) =>
         HierLib.RecordVerdictOf(record, nowMs, tag, dispatchOpen, codex, live, debounceMs);
 
+    /// <summary>ah2-960: the one reader of a member row's display name as it is served: control, escape and bidi characters stripped, trimmed, cut at 60 characters; null for none.</summary>
+    public static string? ServedDisplayName(JsonValue row) => HierLib.ServedDisplayNameOf(row);
+
     /// <summary>The activity a session's own hook event signals, by hook event name.</summary>
     public static IReadOnlyList<KeyValuePair<string, string>> SelfState { get; } =
         [new("UserPromptSubmit", "working"), new("Stop", "idle"), new("Notification", "blocked")];

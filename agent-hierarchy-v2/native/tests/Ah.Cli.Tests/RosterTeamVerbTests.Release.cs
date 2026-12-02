@@ -548,6 +548,25 @@ public sealed partial class RosterTeamVerbTests
         Assert.Contains($"--ignore-release {Impl}", output.Member("next")!.Value.AsString(), StringComparison.Ordinal);
     }
 
+    /// <summary>ah2-968: the count is every process below the member's harness process, and the text says its MCP servers are in it.</summary>
+    [Fact]
+    public void AHeldMembersDetailCountsEveryProcessBelowItsHarnessAndSaysThatIncludesItsMcpServers()
+    {
+        WriteTeam("proj", LiveTeamJson("tmux", OneImplementor.Replace("\"model\"", "\"pid\":900,\"pid_start\":\"" + CwdTable.Start + "\",\"model\"", StringComparison.Ordinal)));
+        PeerUp(Impl, "%1");
+        ScriptGit();
+        Activity("sess-impl.json", "working", DateTimeOffset.UtcNow);
+        // 901 and 902 are below the harness 900; 903 is another session's process and is not counted
+        var table = new CwdTable([new(900, Project), new(901, Project), new(902, Project), new(903, Project)]);
+        table.Below[900] = [901, 902];
+        _callers = new RecordingCallers { ProcessTable = table };
+
+        var (_, status, detail, _) = PlanOfImplementor();
+
+        Assert.Equal("busy", status);
+        Assert.EndsWith("; 2 process(es) it started still running, including its MCP servers", detail, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ABareIgnoreReleaseOverridesNoHold()
     {

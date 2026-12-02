@@ -184,7 +184,8 @@ public static class UiService
             TryDelete(svc);
         }
 
-        _ = svc.Spawn([svc.ProcessPath, "ui", Hold, svc.Self.ToString(CultureInfo.InvariantCulture)]);
+        // the home (the run dir's parent) rides last on the holder's command line, so the process list can tell whose it is
+        _ = svc.Spawn([svc.ProcessPath, "ui", Hold, svc.Self.ToString(CultureInfo.InvariantCulture), "--ah-home", Path.GetDirectoryName(svc.RunDir) ?? svc.RunDir]);
         var deadline = DateTime.UtcNow + svc.StartWait;
         while (true)
         {

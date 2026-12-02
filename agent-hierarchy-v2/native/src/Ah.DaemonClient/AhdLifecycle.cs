@@ -372,9 +372,11 @@ internal sealed class AhdLifecycle(AhdClient client, Func<string, CancellationTo
 
     // ---------------------------------------------------------------- the command line
 
+    // start and heal take --ah-home as a tag only: it puts the home on a spawned helper's command line for the process list, and is
+    // never read to resolve the home (that is AH_HOME).
     private static readonly Dictionary<string, string[]> Verbs = new(StringComparer.Ordinal)
     {
-        ["start"] = ["idle-exit-ms"],
+        ["start"] = ["idle-exit-ms", "ah-home"],
         ["stop"] = AllFlagsOf,
         ["restart"] = AllFlagsOf,
         ["drain"] = ["require"],
@@ -382,7 +384,7 @@ internal sealed class AhdLifecycle(AhdClient client, Func<string, CancellationTo
         ["health"] = AllFlagsOf,
         ["version"] = AllFlagsOf,
         ["logs"] = ["n"],
-        ["heal"] = ["force", "trigger"],
+        ["heal"] = ["force", "trigger", "ah-home"],
     };
 
     public async Task<int> RunMsgAliasAsync(string verb, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken = default)

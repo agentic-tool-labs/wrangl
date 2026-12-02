@@ -442,7 +442,7 @@ internal static class ResumeHold
         return open;
     }
 
-    private sealed record Reassessed(string Name, string? Team, JsonObject Now, bool Gone, bool HeadChanged, bool Dirty, int Stopped, int Unverified, int Running, List<string> Notes);
+    private sealed record Reassessed(string Name, string? Team, JsonObject Now, bool Gone, bool HeadChanged, bool Dirty, int Stopped, int Unverified, int Running, List<string> Notes, bool Unlisted = false);
 
     private static bool Alive(RosterContext c, JsonValue process)
     {
@@ -461,6 +461,9 @@ internal static class ResumeHold
         var stopped = evidence.Get("jobs_stopped") is { IsArray: true } js ? js.AsArray() : new JsonArray();
         var unverified = evidence.Get("jobs_unverified") is { IsArray: true } ju ? ju.AsArray() : new JsonArray();
         var running = evidence.Get("still_running") is { IsArray: true } sr ? sr.AsArray() : new JsonArray();
+
+        // absent in evidence written before the key existed: that reads as "listed"
+        var unlisted = evidence.Get("still_running_unlisted") is { IsArray: true } su ? su.AsArray() : new JsonArray();
         var signalled = evidence.Get("signalled") is { IsArray: true } sg ? sg.AsArray() : new JsonArray();
         var survivors = evidence.Get("job_survivors") is { IsArray: true } sv ? sv.AsArray() : new JsonArray();
         var rows = new List<Reassessed>();
@@ -516,7 +519,13 @@ internal static class ResumeHold
                 notes.Add($"{stillAlive.Count} process(es) of the member's harness are still running");
             }
 
-            rows.Add(new Reassessed(name, memberTeam, now, false, headChanged, dirty, stopped.Count(Mine), unverified.Count(Mine), running.Count(Mine), notes));
+            var notListed = unlisted.Any(Mine);
+            if (notListed)
+            {
+                notes.Add("the processes of the member's harness could not be listed at the stop");
+            }
+
+            rows.Add(new Reassessed(name, memberTeam, now, false, headChanged, dirty, stopped.Count(Mine), unverified.Count(Mine), running.Count(Mine), notes, notListed));
         }
 
         var since = HoldStore.Field(own, "since");
@@ -531,7 +540,7 @@ internal static class ResumeHold
         var members2 = new JsonArray();
         foreach (var r in rows)
         {
-            members2.Add(new JsonObject
+            var member = new JsonObject
             {
                 ["name"] = r.Name,
                 ["head_changed"] = r.HeadChanged,
@@ -540,7 +549,13 @@ internal static class ResumeHold
                 ["jobs_stopped"] = r.Stopped,
                 ["jobs_unverified"] = r.Unverified,
                 ["still_running"] = r.Running,
-            });
+            };
+            if (r.Unlisted)
+            {
+                member["still_running_unlisted"] = true;
+            }
+
+            members2.Add(member);
         }
 
         c.Out(new JsonObject { ["verb"] = "resume", ["from"] = "stop", ["status"] = "assessed", ["assessment"] = path, ["members"] = members2, ["other_held_teams"] = OtherHeldTeams(c, team) });
@@ -561,7 +576,7 @@ internal static class ResumeHold
             var headThen = MemberPlanning.Text(then.Member("head")) ?? "-";
             var headNow = MemberPlanning.Text(r.Now.Get("head") ?? JsonValue.Null) ?? "-";
             var ops = r.Now.Get("git_ops") is { IsArray: true } o ? o.AsArray().Count : 0;
-            text.Append($"| {r.Name} | {via} | {headThen} | {headNow} | {(r.HeadChanged ? "yes" : "no")} | {(r.Dirty ? "yes" : "no")} | {ops} | {r.Stopped} | {r.Unverified} | {r.Running} |\n");
+            text.Append($"| {r.Name} | {via} | {headThen} | {headNow} | {(r.HeadChanged ? "yes" : "no")} | {(r.Dirty ? "yes" : "no")} | {ops} | {r.Stopped} | {r.Unverified} | {(r.Unlisted ? "not listed" : $"{r.Running}")} |\n");
         }
 
         text.Append("\n## In flight at the stop\n");
@@ -574,7 +589,7 @@ internal static class ResumeHold
             text.Append($"- Open requests: {(open.Count == 0 ? "none" : string.Join(", ", open))}\n");
             foreach (var j in (evidence.Get("jobs_stopped") is { IsArray: true } a ? a.AsArray() : new JsonArray()).Where(Mine))
             {
-                text.Append($"- Job stopped by ah: {MemberPlanning.Text(j.Member("command")) ?? "?"} (pid {MemberPlanning.JsConvertText(j.Member("pid"))}, {MemberPlanning.Text(j.Member("signal")) ?? "?"})\n");
+                text.Append($"- Job stopped by ah: {MemberPlanning.Text(j.Member("command")) ?? "?"} (pid {MemberPlanning.JsConvertText(j.Member("pid"))}, {MemberPlanning.Text(j.Member("signal")) ?? "?"}){(j.Member("descendants_listed") is { IsBool: true } listed && !listed.AsBool() ? "; the processes below it could not be listed" : string.Empty)}\n");
             }
 
             foreach (var j in (evidence.Get("jobs_unverified") is { IsArray: true } b ? b.AsArray() : new JsonArray()).Where(Mine))

@@ -479,6 +479,12 @@ public sealed class ProcVerbTests
             new ProcessNode(702, Epoch.AddSeconds(702), "/x/ahd serve --ah-home /h-other", 1),
             new ProcessNode(703, Epoch.AddSeconds(703), "/x/ahd heal --trigger x", 1),
             new ProcessNode(704, Epoch.AddSeconds(704), "/x/ahd serve --ah-home /h --verbose", 1),
+            new ProcessNode(705, Epoch.AddSeconds(705), "/x/ahd heal --trigger x --ah-home /h", 1),
+            new ProcessNode(706, Epoch.AddSeconds(706), "/x/ahd heal --trigger x --ah-home /h-other", 1),
+            new ProcessNode(707, Epoch.AddSeconds(707), "/x/ahd ui --service-hold 9 --ah-home /h", 1),
+            new ProcessNode(708, Epoch.AddSeconds(708), "/x/ahd --plugin-root /p start --ah-home /h", 1),
+            new ProcessNode(709, Epoch.AddSeconds(709), "/x/ahd-tui start --ah-home /h", 1),
+            new ProcessNode(710, Epoch.AddSeconds(710), "sh -c echo ahd ui --ah-home /h", 1),
         ];
         JsonValue? Row(JsonArray list, int pid) => list.Cast<JsonValue?>().FirstOrDefault(r => (int)r!.Value.Member("pid")!.Value.AsNumber() == pid);
         var roots = OrchestratorRoots(table);
@@ -501,6 +507,20 @@ public sealed class ProcVerbTests
         Assert.Null(Row(list, 702));
         Assert.Null(Row(list, 703));
         Assert.Null(Row(list, 704));
+
+        // a helper that carries this home is listed, never stoppable, its hint naming it; one of another home is not (703: none at all)
+        var helper = Row(list, 705)!.Value;
+        Assert.Equal("ahd", helper.Member("owner")!.Value.AsString());
+        Assert.Equal("helper", helper.Member("kind")!.Value.AsString());
+        Assert.Equal("an \"ahd heal\" helper of this home, not the daemon", helper.Member("hint")!.Value.AsString());
+        Assert.False(helper.Member("stoppable")!.Value.IsTruthy);
+        Assert.Null(Row(list, 706));
+
+        // each kind of helper names itself; an executable that is not exactly ahd, and a line that only mentions ahd, are not helpers
+        Assert.Equal("an \"ahd ui\" helper of this home, not the daemon", Row(list, 707)!.Value.Member("hint")!.Value.AsString());
+        Assert.Equal("an \"ahd start\" helper of this home, not the daemon", Row(list, 708)!.Value.Member("hint")!.Value.AsString());
+        Assert.Null(Row(list, 709));
+        Assert.Null(Row(list, 710));
 
         // an owned row carries no kind and no hint; stop still refuses the daemon; with no home (--team) no ahd row is listed
         Assert.Null(Row(list, 151)!.Value.Member("kind"));

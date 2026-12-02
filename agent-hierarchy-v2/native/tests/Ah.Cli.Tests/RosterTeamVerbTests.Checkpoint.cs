@@ -246,7 +246,8 @@ public sealed partial class RosterTeamVerbTests
         var (status, detail) = ReleaseStatusOfImpl();
 
         Assert.Equal("ahead", status);
-        Assert.StartsWith($"1 commit(s) in {Project} not on the run's branch or the release: ", detail, StringComparison.Ordinal);
+        // ah2-968: the text names the branch at the caller's directory (the member has no stream, so no base branch)
+        Assert.StartsWith($"1 commit(s) in {Project} not on ah/feature or the release: ", detail, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -654,8 +654,12 @@ internal static class CheckpointVerb
         return state.Dirty ? new Judged(Name, "dirty", "its work tree has uncommitted changes", false) : new Judged(Name, "clean", string.Empty, true);
     }
 
-    /// <summary>How many commits of the member's tree are beyond the run's branch and the release ref; null when that cannot be read.</summary>
-    internal static int? CommitsAheadOfRun(RosterContext c, string? memberTree, string? runTree)
+    /// <summary>
+    /// How many commits of the member's tree are beyond the HEAD of <paramref name="runTree"/> (the caller's work tree), the release ref and,
+    /// when given, the tip of the local branch <paramref name="baseBranch"/> (ah2-968: the base of the member's stream, see
+    /// <see cref="ReleaseGate.StreamBaseBranch"/>); null when that cannot be read.
+    /// </summary>
+    internal static int? CommitsAheadOfRun(RosterContext c, string? memberTree, string? runTree, string? baseBranch = null)
     {
         if (memberTree is null || runTree is null)
         {
@@ -674,7 +678,7 @@ internal static class CheckpointVerb
         // A ship lands on the remote's ah/release-* branches too (ReleaseWatch.Tips); ah.releaseRef, when set, is the only release.
         string[] branches = BranchHygiene.Configured(c, runTree) is null ? ["--glob=refs/remotes/origin/ah/release-*"] : [];
         // b372: the whole-tree pathspec drops a commit whose tree equals its parent's, so an empty wip(resume) commit is not unreleased work
-        var ahead = ReleaseGate.Git(c, memberTree, ["rev-list", "--count", "HEAD", "--not", sha, .. shipped, .. branches, "--", ":/"]);
+        var ahead = ReleaseGate.Git(c, memberTree, ["rev-list", "--count", "HEAD", "--not", sha, .. baseBranch is null ? Array.Empty<string>() : ["refs/heads/" + baseBranch], .. shipped, .. branches, "--", ":/"]);
         return ahead.Ok && int.TryParse(ahead.Stdout.Trim(), out var count) ? count : null;
     }
 

@@ -271,7 +271,7 @@ internal static partial class ReleaseGate
             notes.Add(("dirty", $"uncommitted work in {tree}"));
         }
 
-        if (AheadNote(c, tree) is { } ahead)
+        if (AheadNote(c, tree, member) is { } ahead)
         {
             notes.Add(ahead);
         }
@@ -325,16 +325,17 @@ internal static partial class ReleaseGate
 
                 // adr-56: in a lane's child team the safe refs decide; elsewhere the run's branch and the release, as for a member that closes
                 var offLane = CleanClose.OffLaneBranch(c, c.Services.Roster.ReadTeamRecord(c.Dir, c.TeamFile), tree, out var lane);
-                if ((lane ? offLane : AheadNote(c, tree)?.Detail) is { } commits)
+                if ((lane ? offLane : AheadNote(c, tree, member)?.Detail) is { } commits)
                 {
                     parts.Add(commits);
                 }
             }
         }
 
+        // ah2-968: the count is every process below the member's harness process, so the text names the MCP servers it includes
         MemberTmp.SnapshotDescendants(c, [member]);
         parts.Add(c.HarnessDescendants.TryGetValue(name, out var below) && below is not null
-            ? $"{below.Count} process(es) it started still running"
+            ? $"{below.Count} process(es) it started still running, including its MCP servers"
             : "the processes it started cannot be read");
         return string.Join("; ", parts);
     }
@@ -362,10 +363,26 @@ internal static partial class ReleaseGate
     private static Verdict Noted(string name, List<(string Status, string Detail)> notes) =>
         new(name, notes[0].Status, string.Join("; ", notes.Select(static n => n.Detail)), true, Warn: true);
 
-    /// <summary>What sits in the tree beyond the run's branch and the release, by branch and sha; null when nothing does.</summary>
-    private static (string Status, string Detail)? AheadNote(RosterContext c, string tree)
+    /// <summary>
+    /// ah2-968: the local branch the member's stream was opened from, when the stream's record names one as its <c>base</c>; null for a
+    /// member with no stream, or a base that is no local branch of the repository of <paramref name="tree"/> (a sha, say).
+    /// </summary>
+    internal static string? StreamBaseBranch(RosterContext c, JsonValue member, string tree) =>
+        MemberPlanning.Text(member.Member("stream")) is { Length: > 0 } stream
+        && MemberPlanning.Text(c.Services.Launch!.Streams.StreamsOf(c.Services.Roster.ReadTeamRecord(c.Dir, c.TeamFile)).Get(stream)?.Member("base")) is { Length: > 0 } recorded
+        && BranchHygiene.HeadOf(c, tree, recorded) is not null
+            ? recorded
+            : null;
+
+    /// <summary>
+    /// What sits in the tree beyond the base branch of the member's stream, the branch at the caller's directory and the release, by
+    /// branch and sha; null when nothing does. The text names the refs compared.
+    /// </summary>
+    private static (string Status, string Detail)? AheadNote(RosterContext c, string tree, JsonValue member)
     {
-        var ahead = CheckpointVerb.CommitsAheadOfRun(c, tree, WorkTreeAssignment.TreeOf(c, c.Cwd)?.Root);
+        var runTree = WorkTreeAssignment.TreeOf(c, c.Cwd)?.Root;
+        var baseBranch = StreamBaseBranch(c, member, tree);
+        var ahead = CheckpointVerb.CommitsAheadOfRun(c, tree, runTree, baseBranch);
         if (ahead == 0)
         {
             return null;
@@ -373,9 +390,15 @@ internal static partial class ReleaseGate
 
         string Read(params string[] args) => Git(c, tree, args) is { Ok: true } read && read.Stdout.Trim() is { Length: > 0 } text ? text : "unknown";
         var place = $"{Read("rev-parse", "--abbrev-ref", "HEAD")} at {Read("rev-parse", "HEAD")}";
-        return ahead is { } count
-            ? ("ahead", $"{count} commit(s) in {tree} not on the run's branch or the release: {place}")
-            : ("stale", $"cannot tell whether {tree} holds unshipped commits: {place}");
+        if (ahead is not { } count)
+        {
+            return ("stale", $"cannot tell whether {tree} holds unshipped commits: {place}");
+        }
+
+        // a count means runTree was read; a detached HEAD there has no branch name
+        var caller = Git(c, runTree!, "rev-parse", "--abbrev-ref", "HEAD") is { Ok: true } at && at.Stdout.Trim() is { Length: > 0 } name && name != "HEAD" ? name : $"the HEAD of {runTree}";
+        // a base that is the branch at the caller's directory is named once
+        return ("ahead", $"{count} commit(s) in {tree} not on {(baseBranch is null || baseBranch == caller ? string.Empty : baseBranch + ", ")}{caller} or the release: {place}");
     }
 
     /// <summary>The id of an open request (no response) whose <c>to_name</c> is <paramref name="name"/>, or null.</summary>
@@ -435,7 +458,7 @@ internal static partial class ReleaseGate
             return new Verdict(name, "stale", failure, true, Warn: true);
         }
 
-        var ahead = AheadNote(c, tree);
+        var ahead = AheadNote(c, tree, member);
         var unshipped = ahead is { } note ? "; " + note.Detail : string.Empty;
         return state.Dirty
             ? new Verdict(name, "not-running-dirty", "the session is not running and its work tree has uncommitted changes" + unshipped, true, Warn: true)
