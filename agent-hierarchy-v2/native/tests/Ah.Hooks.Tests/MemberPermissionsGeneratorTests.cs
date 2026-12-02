@@ -51,6 +51,10 @@ public sealed class MemberPermissionsGeneratorTests
         bool Cleans(string command) => MemberPermissionsGenerator.Cleanup.Any(r => MemberPermissionsGenerator.GlobMatches(r["Bash(".Length..^1], command));
         Assert.True(Cleans("rm -rf /private/tmp/ahprobe.Ab12Cd"));
         Assert.True(Cleans("chmod -R u+w /tmp/ahprobe.Ab12Cd"));
+        Assert.True(Cleans("find /tmp -maxdepth 1 -name 'ahprobe*' -mmin +60"));
+        Assert.True(Cleans("rm -rf /tmp/claude-501"));
+        Assert.False(Cleans("find /tmp/other -maxdepth 1 -name 'ahprobe*' -mmin +60"));
+        Assert.False(Cleans("rm -rf /tmp/claudette"));
         Assert.False(Cleans("rm -rf /private/tmp/other.Ab12Cd"));
         Assert.False(Cleans("rm -rf /Users/example/ahprobe.Ab12Cd"));
         Assert.False(Cleans("chmod -R 777 /tmp/ahprobe.Ab12Cd"));

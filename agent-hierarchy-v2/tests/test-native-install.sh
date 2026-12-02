@@ -363,6 +363,36 @@ out="$(path_row "$BASEPATH" --no-path)"
 check "PATH skip (negative): --no-path still skips the step for its own reason" sh -c 'printf %s "$1" | grep -q "Skipping PATH setup" && ! printf %s "$1" | grep -q "already on .PATH"' _ "$out"
 check "PATH skip: the dry runs wrote nothing" test ! -e "$HOME/.zshrc"
 
+# --- ah2-990: a prefix that is not on PATH gets one warning, which says how to fix it ------------------------
+# "Log out and back in" only where a login adds the prefix; otherwise the line to add, and the file when it is known.
+out="$(path_row "$BASEPATH")"
+check "ah2-990 a prefix not on PATH: one warning naming it, not to quit Herdr, and the line to add to the rc file" sh -c '[ "$(printf %s "$1" | grep -c "warning: $2 is not on PATH in this session")" -eq 1 ] && printf %s "$1" | grep -qF "Quitting Herdr is not the fix: that closes its sessions. To fix it, add this line to $3/.zshrc: export PATH=\"$2:\$PATH\""' _ "$out" "$T/bin" "$HOME"
+check "ah2-990 ... and it does not say to log out: no login adds that prefix (nearest non-match)" sh -c '! printf %s "$1" | grep -q "Log out and back in"' _ "$out"
+out="$(path_row "$BASEPATH" --no-path)"
+check "ah2-990 --no-path: the warning names the line and no file" sh -c 'printf %s "$1" | grep -qF "To fix it, add this line to your shell'"'"'s startup file: export PATH=\"$2:\$PATH\""' _ "$out" "$T/bin"
+out="$(PATH="$BASEPATH" SHELL=/bin/tcsh bash "$INSTALL" --prefix "$T/bin" 2>&1)"
+check "ah2-990 a shell that is not zsh or bash: the line and no file" sh -c 'printf %s "$1" | grep -qF "To fix it, add this line to your shell'"'"'s startup file: export PATH=\"$2:\$PATH\""' _ "$out" "$T/bin"
+out="$(path_row "$T/bin:$BASEPATH")"; out2="$(path_row "$T/bin:$BASEPATH" --no-path)"
+check "ah2-990 a prefix on PATH hears nothing of it, with or without --no-path (nearest non-match)" sh -c '! printf "%s\n%s" "$1" "$2" | grep -q "is not on PATH in this session"' _ "$out" "$out2"
+# ~/.local/bin with a ~/.profile that names it: a login adds it, so the fix is to log out and back in.
+printf 'if [ -d "$HOME/.local/bin" ] ; then\n    PATH="$HOME/.local/bin:$PATH"\nfi\n' > "$HOME/.profile"
+out="$(PATH="$BASEPATH" SHELL=/bin/zsh bash "$INSTALL" --prefix "$HOME/.local/bin" 2>&1)"
+check "ah2-990 ~/.local/bin that ~/.profile adds: log out and back in, and no line to add" sh -c 'printf %s "$1" | grep -q "Quitting Herdr is not the fix: that closes its sessions. Log out and back in to fix it.$" && ! printf %s "$1" | grep -q "To fix it, add this line"' _ "$out"
+out="$(PATH="$BASEPATH" SHELL=/bin/zsh bash "$INSTALL" --prefix "$HOME/.local/bin" --no-path 2>&1)"
+check "ah2-990 ... and under --no-path too" grep -q "Log out and back in to fix it.$" <<<"$out"
+out="$(path_row "$BASEPATH")"
+check "ah2-990 that ~/.profile and another prefix: the line, not a login (nearest non-match)" sh -c 'printf %s "$1" | grep -q "To fix it, add this line" && ! printf %s "$1" | grep -q "Log out and back in"' _ "$out"
+printf 'PATH="$HOME/bin:$PATH"\n' > "$HOME/.profile"
+out="$(PATH="$BASEPATH" SHELL=/bin/zsh bash "$INSTALL" --prefix "$HOME/.local/bin" 2>&1)"
+check "ah2-990 ~/.local/bin and a ~/.profile that does not name it: the line, not a login (nearest non-match)" sh -c 'printf %s "$1" | grep -q "To fix it, add this line" && ! printf %s "$1" | grep -q "Log out and back in"' _ "$out"
+rm -f "$HOME/.profile"
+# An ahd link in a directory that is on PATH does not make ah findable, so the warning still prints.
+# (P-11 above left that link in $HOME/bin.)
+out="$(path_row "$HOME/bin:$BASEPATH")"
+check "ah2-990 ahd linked in a directory on PATH: the step says so, and the warning still prints, once, with the line" sh -c 'printf %s "$1" | grep -q "$2/bin/ahd already links to" && [ "$(printf %s "$1" | grep -c "warning: $3 is not on PATH in this session")" -eq 1 ] && printf %s "$1" | grep -qF "add this line to your shell'"'"'s startup file: export PATH=\"$3:\$PATH\""' _ "$out" "$HOME" "$T/bin"
+out="$(path_row "$HOME/bin:$T/bin:$BASEPATH")"
+check "ah2-990 ... and with the prefix on PATH as well, none (nearest non-match)" sh -c '! printf %s "$1" | grep -q "is not on PATH in this session"' _ "$out"
+
 # --- P-12: a wrong contract is never placed ----------------------------------------------------------------
 printf 'old binary\n' > "$AH_HOME/bin/ahd"
 old_sum="$(cksum < "$AH_HOME/bin/ahd")"
@@ -1437,5 +1467,29 @@ out="$(AH_TEST_SQLITE_DIRS="$T/squn" FAKE_OS=Linux FAKE_ARCH=x86_64 FAKE_LDCONFI
 check "ah2-965 only the unversioned name, as a file in a library directory: nothing said" sh -c '! printf %s "$1" | grep -q "SQLite library"' _ "$out"
 out="$(sq Darwin "$T/ldc-without")"
 check "ah2-958 macOS is not checked (nearest non-match)" sh -c '! printf %s "$1" | grep -q "SQLite library"' _ "$out"
+
+# --- ah2-991: a missing git is named, with the command that installs it, before any build ------------------------
+# The PATH of these runs is the fakes and one directory of links to every program of /usr/bin and /bin but git.
+mkdir -p "$T/nogit" "$T/gitbin"
+for f in /usr/bin/* /bin/*; do [ "$(basename "$f")" = git ] || ln -sf "$f" "$T/nogit/"; done
+printf '#!/bin/sh\nexit 0\n' > "$T/gitbin/git"; chmod +x "$T/gitbin/git"
+nogit() { # nogit OS [install.sh arguments]: one run on OS with no git on PATH
+  local os="$1"; shift
+  FAKE_OS="$os" FAKE_ARCH=x86_64 PATH="$T/aptbin:$PLAT:$FAKEBIN:$T/nogit" bash "$INSTALL" --prefix "$T/bin" "$@" 2>&1
+}
+p0="$(publishes)"
+out="$(nogit Linux --apply)"; rc=$?
+check "ah2-991 Linux --apply with no git: stopped, naming git and the Debian command" both 1 "$rc" 'error: git is not installed — run: sudo apt-get install git$' "$out"
+out="$(nogit Darwin --apply)"; rc=$?
+check "ah2-991 macOS --apply with no git: stopped, naming the Xcode command line tools" both 1 "$rc" 'error: git is not installed — run: xcode-select --install$' "$out"
+check "ah2-991 ... and before any build" test "$(publishes)" -eq "$p0"
+if ! command -v apt-get >/dev/null 2>&1; then
+  out="$(FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$PLAT:$FAKEBIN:$T/nogit" bash "$INSTALL" --prefix "$T/bin" --apply 2>&1)"; rc=$?
+  check "ah2-991 ... and with no apt-get, your package manager" both 1 "$rc" 'error: git is not installed — install git with your package manager$' "$out"
+fi
+out="$(nogit Linux)"
+check "ah2-991 ... and with no --apply, a warning" grep -q 'warning: git is not installed' <<<"$out"
+out="$(FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$T/gitbin:$T/aptbin:$PLAT:$FAKEBIN:$T/nogit" bash "$INSTALL" --prefix "$T/bin" 2>&1)"
+check "ah2-991 git on PATH: nothing said of it (nearest non-match)" sh -c '! printf %s "$1" | grep -q "git is not installed"' _ "$out"
 
 [ "$FAIL" -eq 0 ]

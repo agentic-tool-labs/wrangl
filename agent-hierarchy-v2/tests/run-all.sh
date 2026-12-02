@@ -68,7 +68,7 @@
 #      retries without a bound.
 #   4. No test runs against the user's real home or daemon (the hermetic rules in tests/lib-hermetic.sh).
 #   5. Tokens. Every run of this script, in any lane, first takes ah_bucket_heavy (tests/lib-tokens.sh) of the B machine-wide test tokens
-#      (tests/with-slot.sh; B is AH_TEST_TOKENS, default max(2, cpus - 2); <AH_SLOTS_DIR> defaults to /private/tmp/ahprobe.slots),
+#      (tests/with-slot.sh; B is AH_TEST_TOKENS, default max(2, cpus - 2); <AH_SLOTS_DIR> defaults to ah_pool_dir's answer),
 #      waiting in order and printing its queue position, and runs that many workers: -j is capped at the grant
 #      (AH_TEST_TOKENS_GRANTED). Anything else heavy (a `dotnet test`, a mutation sweep) goes through the same bucket:
 #      `bash tests/with-slot.sh --eta <seconds|small|medium|large> [--tokens <k>] <command>`. A command already inside a

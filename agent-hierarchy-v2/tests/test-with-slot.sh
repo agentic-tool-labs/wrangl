@@ -3,7 +3,7 @@
 #   2 tokens, 4 contenders of 1 token: at most 2 run at once, and all 4 run; the command's exit code is passed through;
 #   a stale lease (holder pid gone) is reaped, and a path it did not make is left alone; a lease with a live holder is never
 #   taken over (the waiter gives up with exit 75 and does not run); a nested call takes no tokens; AH_TEST_SLOTS=0 is off; a
-#   pool directory outside /private/tmp/ahprobe.* is refused; run-all.sh caps -j at the tokens granted.
+#   pool directory outside /private/tmp/ahprobe.* and /tmp/ahprobe.* is refused; run-all.sh caps -j at the tokens granted.
 #   Tokens: a request counts tokens, not runs; a head request that does not fit blocks smaller ones behind it (FIFO); a holder
 #   killed with -9 frees its tokens; --tokens is clamped to the capacity, below 1 is refused, and the grant is exported.
 #   --eta is optional (default medium) and the run is capped at 3 x the ETA: TERM, KILL 10 s later, one journal line, exit 124.
@@ -79,6 +79,17 @@ OUT=$(AH_SLOTS_DIR="$SB/slots6" AH_TEST_SLOTS=0 bash "$WS" --eta 600 echo off 2>
 check "AH_TEST_SLOTS=0: the command runs and no slot directory is made" '[ $RC = 0 ] && [ "$OUT" = off ] && [ ! -e "$SB/slots6" ]'
 OUT=$(AH_SLOTS_DIR=/tmp/not-ours AH_TEST_TOKENS=2 bash "$WS" --eta 600 echo no 2>&1); RC=$?
 check "a slot directory outside /private/tmp/ahprobe.* is refused (exit 2) and nothing is created" '[ $RC = 2 ] && [ ! -e /tmp/not-ours ]'
+check "...and the refusal names both accepted prefixes" 'echo "$OUT" | grep -q "outside /private/tmp/ahprobe\.\* and /tmp/ahprobe\.\*: /tmp/not-ours"'
+# the prefix of a host with no /private/tmp; here /tmp is a link to /private/tmp, so this is the test's own sandbox by its other name
+OUT=$(AH_SLOTS_DIR="/tmp/${SB#/private/tmp/}/slots-tmp" AH_TEST_TOKENS=2 bash "$WS" --eta 600 echo tmp-ok 2>&1); RC=$?
+check "a slot directory under /tmp/ahprobe.* is accepted: the command runs and the pool is made there" '[ $RC = 0 ] && [ "$OUT" = tmp-ok ] && [ -d "$SB/slots-tmp/held" ]'
+OUT=$(AH_SLOTS_DIR=/tmp/ahprobe. AH_TEST_TOKENS=2 bash "$WS" --eta 600 echo no 2>&1); RC=$?
+check "...but /tmp/ahprobe. with nothing after the dot is refused (exit 2) and nothing is created" '[ $RC = 2 ] && [ ! -e /tmp/ahprobe. ]'
+OUT=$(AH_SLOTS_DIR="/tmp/${SB#/private/tmp/}/../ahprobe.up" AH_TEST_TOKENS=2 bash "$WS" --eta 600 echo no 2>&1); RC=$?
+check "...and a /tmp/ahprobe.* path with .. is still refused (exit 2)" '[ $RC = 2 ] && echo "$OUT" | grep -q "with \.\.:" && [ ! -e /tmp/ahprobe.up ]'
+OUT=$(unset AH_SLOTS_DIR; . "$PLUGIN/tests/lib-tokens.sh"; ah_pool_dir)
+if [ -d /private/tmp ]; then WANT=/private/tmp/ahprobe.slots; else WANT=/tmp/ahprobe.slots; fi
+check "with no AH_SLOTS_DIR the pool is ahprobe.slots in /private/tmp where that exists, else in /tmp" '[ "$OUT" = "$WANT" ]'
 OUT=$(AH_SLOTS_DIR="$SB/slots7" AH_TEST_SLOTS=x bash "$WS" --eta 600 echo no 2>&1); RC=$?
 check "a non-numeric AH_TEST_SLOTS is refused (exit 2)" '[ $RC = 2 ]'
 

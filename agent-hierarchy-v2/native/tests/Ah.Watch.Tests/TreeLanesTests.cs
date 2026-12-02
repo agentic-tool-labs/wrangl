@@ -506,8 +506,9 @@ public sealed partial class TreeLanesTests
     }
 
     [Fact]
-    public void AKnownDirsChangeUpdatesTheTeamListAndEqualsARebuild()
+    public void ATeamOfADirectoryTheKnownDirsIndexDoesNotHoldIsStillListed()
     {
+        // ah2-994: the daemon knows the directory from a registration's team file alone; no hook noted it in the index
         var reader = Truth();
         var (model, clock) = Seeded(reader);
         using var owner = model;
@@ -515,8 +516,22 @@ public sealed partial class TreeLanesTests
         model.Emit("known-dirs", KnownDirsLane.Key);
         Drain(model, clock);
 
-        Assert.Equal("{\"teams\":[]}", Body(model, "list:teams"));
+        Assert.Equal("{\"teams\":[{\"id\":\"team:" + D + "/default\",\"name\":\"default\",\"display_name\":null,\"dir_id\":\"" + D + "\"}]}", Body(model, "list:teams"));
         AssertEqualsRebuild(model, reader);
+    }
+
+    [Fact]
+    public void NegativeATeamFileOfADirectoryTheDaemonDoesNotHoldIsNotListed()
+    {
+        const string Other = "/elsewhere/.claude/ah2";
+        var reader = Truth();
+        var (model, clock) = Seeded(reader);
+        using var owner = model;
+        reader.Teams[Other + "/team.json"] = Doc("so2", "dev");
+        model.Emit("teams", TeamLane.KeyOf(Other, Other + "/team.json"));
+        Drain(model, clock);
+
+        Assert.Equal("{\"teams\":[{\"id\":\"team:" + D + "/default\",\"name\":\"default\",\"display_name\":null,\"dir_id\":\"" + D + "\"}]}", Body(model, "list:teams"));
     }
 
     [Fact]

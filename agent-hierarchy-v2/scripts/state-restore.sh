@@ -124,7 +124,7 @@ $path  ->  $aside"
   mkdir -p "$(dirname "$path")" || { failed=true; break; }
   if [ "$kind" = dir ]; then
     mkdir -p "$path" || { failed=true; break; }
-    (cd "$from_abs/payload/$id" && find . -print0 | cpio -0 -pdm "$path" >/dev/null 2>&1) || { echo "state-restore: copying $id failed" >&2; failed=true; break; }
+    (set -o pipefail; cd "$from_abs/payload/$id" && tar -cf - . | (cd "$path" && tar -xpf -)) || { echo "state-restore: copying $id failed" >&2; failed=true; break; }
     diff -rq "$from_abs/payload/$id" "$path" >/dev/null 2>&1 || { echo "state-restore: $path differs from payload/$id after the copy" >&2; failed=true; break; }
   else
     cp -p "$from_abs/payload/$id" "$path" || { failed=true; break; }

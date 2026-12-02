@@ -37,9 +37,11 @@ back (your edited one is kept as a backup beside it):
 ah herdr install --replace-layout
 ```
 
-**`ah` must be on Herdr's PATH.** The sidebar runs `ah` to read your teams. Herdr started from the Finder loads your
-login shell's PATH. If `ah` is not on it, the sidebar says "ah is not on Herdr's PATH". The installer links `ah` into
-`~/.local/bin` by default.
+**Herdr must be able to find `ah`.** The sidebar runs `ah` to read your teams. Herdr started from the Finder loads your
+login shell's PATH. The installer links `ah` into `~/.local/bin` by default, and on macOS and Linux the sidebar looks
+there when `ah` is not on Herdr's PATH. If `ah` is in neither place (for example after an install with another
+`--prefix`), the sidebar says "ah is not on Herdr's PATH". The installer warns when its folder is not on PATH and says
+how to fix it.
 
 ## Switch to the Wrangl layout
 
@@ -250,7 +252,7 @@ A check for updates runs when the Wrangl layout opens, then hourly.
 
 | The sidebar says | What to do |
 |---|---|
-| ah is not on Herdr's PATH | Put the folder that holds `ah` (by default `~/.local/bin`) on your login shell's PATH, then restart Herdr. |
+| ah is not on Herdr's PATH | `ah` is not on Herdr's PATH and not in `~/.local/bin`. Put the folder that holds `ah` on your login shell's PATH, then log out and back in. Quitting Herdr is not the fix: that closes its sessions. |
 | ahd not running | The sidebar retries by itself, waiting a little longer each time, up to 30 seconds. On this computer it never starts the daemon itself: run `ahd start`, or see [The daemon](../docs/daemon.md). |
 | ah did not answer | The daemon is slow or busy. It retries by itself. |
 | ah is stuck (restart ahd) | Run `ahd restart`. |

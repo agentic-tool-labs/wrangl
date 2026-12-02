@@ -18,7 +18,12 @@
 
 ah_ncpu() { sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4; }
 
-ah_pool_dir() { echo "${AH_SLOTS_DIR:-/private/tmp/ahprobe.slots}"; }
+# AH_SLOTS_DIR, else ahprobe.slots in /private/tmp where that directory exists (macOS), else in /tmp
+ah_pool_dir() {
+  if [ -n "${AH_SLOTS_DIR:-}" ]; then echo "$AH_SLOTS_DIR"
+  elif [ -d /private/tmp ]; then echo /private/tmp/ahprobe.slots
+  else echo /tmp/ahprobe.slots; fi
+}
 
 # the one line of a pool file, when it is a positive integer
 ah_pool_number() { # <file name>

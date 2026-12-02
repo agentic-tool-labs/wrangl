@@ -27,8 +27,8 @@ internal static class MemberPermissionsGenerator
     [
         "Bash(rm -rf /private/tmp/ahprobe.*)", "Bash(rm -rf /tmp/ahprobe.*)",
         "Bash(chmod -R u+w /private/tmp/ahprobe.*)", "Bash(chmod -R u+w /tmp/ahprobe.*)",
-        "Bash(find /private/tmp -maxdepth 1 -name 'ahprobe*' *)",
-        "Bash(rm -rf $TMPDIR/*)", "Bash(rm -rf /private/tmp/claude-*)", "Bash(rm -rf /var/folders/*)",
+        "Bash(find /private/tmp -maxdepth 1 -name 'ahprobe*' *)", "Bash(find /tmp -maxdepth 1 -name 'ahprobe*' *)",
+        "Bash(rm -rf $TMPDIR/*)", "Bash(rm -rf /private/tmp/claude-*)", "Bash(rm -rf /tmp/claude-*)", "Bash(rm -rf /var/folders/*)",
     ];
 
     internal static readonly string[] Tools = ["Read", "Edit", "Write", "Glob", "Grep", "NotebookEdit", "SendMessage"];

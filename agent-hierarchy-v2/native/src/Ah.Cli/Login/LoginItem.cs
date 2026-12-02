@@ -147,7 +147,7 @@ internal sealed class SystemdItem(CliContext context) : LoginItem(context)
     internal override byte[] Render(string binary) => Encoding.UTF8.GetBytes(
         Marker + "\n"
         + "[Unit]\nDescription=Start the ahd daemon at login\n\n"
-        + "[Service]\nType=oneshot\nExecStart=" + binary + " login run\n\n"
+        + "[Service]\nType=oneshot\nRemainAfterExit=yes\nKillMode=process\nExecStart=\"" + binary + "\" login run\n\n"
         + "[Install]\nWantedBy=default.target\n");
 
     internal override bool OwnedBy(string existingText) =>
@@ -172,6 +172,13 @@ internal sealed class SystemdItem(CliContext context) : LoginItem(context)
         const string prefix = "ExecStart=";
         var line = unitText.Split('\n').FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
         var binary = line is null ? null : line[prefix.Length..].Replace(" login run", string.Empty, StringComparison.Ordinal).Trim();
+
+        // Render quotes the path; a unit written before it did has the bare path.
+        if (binary is { Length: >= 2 } && binary[0] == '"' && binary[^1] == '"')
+        {
+            binary = binary[1..^1];
+        }
+
         if (binary is null || !File.Exists(binary))
         {
             return $"the unit names a binary that does not exist ({binary ?? "none"})";

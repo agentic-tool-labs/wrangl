@@ -9,6 +9,7 @@
 # It never edits Claude Code settings, shell rc files or permission rules itself (the claude CLI and the plugin
 # installer do their own, consented, writes) and never uses sudo.
 # WRANGL_BOOTSTRAP_TTY (tests only): the terminal to ask on, default /dev/tty.
+# WRANGL_BOOTSTRAP_ZLIB_H (tests only): the zlib header to look for on Linux, default /usr/include/zlib.h.
 set -euo pipefail
 
 usage() {
@@ -82,6 +83,33 @@ version_ge() {
     if ((10#${a[i]:-0} < 10#${b[i]:-0})); then return 1; fi
   done
   return 0
+}
+
+# prereq_problem SKIP_BUILD: one line naming everything this machine lacks, with the command that installs it; nothing
+# when it lacks nothing. git always; the C toolchain of the build unless SKIP_BUILD is 1. The plugin's scripts/install.sh
+# makes the same checks (git_problem, toolchain_problem), but it runs only after the marketplace and the plugin are in.
+prereq_problem() {
+  local names="" pkgs="" zlib_pkg=zlib-devel fix=""
+  command -v git >/dev/null 2>&1 || { names="git"; pkgs="git"; }
+  if [ "$(uname -s)" = Darwin ]; then
+    if [ "$1" != 1 ] && ! xcode-select -p >/dev/null 2>&1 && ! command -v cc >/dev/null 2>&1; then
+      names="${names:+$names, }the Xcode command line tools"
+    fi
+    fix="run: xcode-select --install"
+  else
+    if command -v apt-get >/dev/null 2>&1; then fix="run: sudo apt-get install"; zlib_pkg=zlib1g-dev
+    elif command -v dnf >/dev/null 2>&1; then fix="run: sudo dnf install"
+    elif command -v zypper >/dev/null 2>&1; then fix="run: sudo zypper install"
+    elif command -v pacman >/dev/null 2>&1; then fix="run: sudo pacman -S"; zlib_pkg=zlib
+    fi
+    if [ "$1" != 1 ]; then
+      command -v clang >/dev/null 2>&1 || { names="${names:+$names, }clang"; pkgs="${pkgs:+$pkgs }clang"; }
+      [ -f "${WRANGL_BOOTSTRAP_ZLIB_H:-/usr/include/zlib.h}" ] \
+        || { names="${names:+$names, }the zlib development headers"; pkgs="${pkgs:+$pkgs }$zlib_pkg"; }
+    fi
+    if [ -n "$fix" ]; then fix="$fix $pkgs"; else fix="install them with your package manager"; fi
+  fi
+  [ -z "$names" ] || printf '%s\n' "not installed: $names — $fix"
 }
 
 # json_records JSON KEY VALUE: one line per object whose string field KEY is VALUE.
@@ -159,6 +187,9 @@ main() {
   elif ! version_ge "$cv" "$MIN_CLAUDE"; then
     die "Claude Code $cv is too old; Wrangl needs $MIN_CLAUDE or later. Update Claude Code (\`claude update\`) and run this again."
   fi
+  local lacking
+  lacking=$(prereq_problem "$skip_build")
+  [ -z "$lacking" ] || die "$lacking"$'\n'"Nothing was changed. Install that and run this again."
 
   # ---- what is there already (read-only)
   local markets mrec mkind="" mloc="" have_market=0 have_plugin=0

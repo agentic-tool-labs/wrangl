@@ -232,7 +232,8 @@ while IFS="$TAB" read -r id role path; do
   [ -n "$id" ] || continue
   if [ -d "$path" ]; then
     mkdir -p "$out_abs/payload/$id"
-    copy_list "$role" "$path" | (cd "$path" && cpio -0 -pdm "$out_abs/payload/$id" >/dev/null 2>&1) || failed=true
+    # the list names every directory and file to copy, so tar must not descend into a listed directory on its own
+    copy_list "$role" "$path" | (set -o pipefail; cd "$path" && tar --null --no-recursion -T - -cf - | (cd "$out_abs/payload/$id" && tar -xpf -)) || failed=true
     while IFS= read -r s; do
       [ -n "$s" ] && left_out="$left_out
 $path/${s#./}"

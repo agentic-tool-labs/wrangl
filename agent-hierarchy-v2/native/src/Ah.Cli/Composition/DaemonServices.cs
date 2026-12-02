@@ -1197,7 +1197,7 @@ internal sealed class DaemonServices
 
     /// <summary>
     /// The directory of stored QA results, the one <c>tests/run-set.sh</c> writes: <c>AH_RESULTS_DIR</c> when it is set and (symbolic links
-    /// resolved) lies under <c>$HOME/.claude/ah2/qa-results</c> or <c>/private/tmp/ahprobe.*</c>, otherwise that default root.
+    /// resolved) lies under <c>$HOME/.claude/ah2/qa-results</c> or a test sandbox (<c>/tmp/ahprobe.*</c> or <c>/private/tmp/ahprobe.*</c>), otherwise that default root.
     /// </summary>
     internal static string QaResultsRoot(string home, string? configured, Func<string, string> realPath)
     {
@@ -1209,7 +1209,7 @@ internal sealed class DaemonServices
 
         var real = realPath(configured);
         var underRoot = new[] { root, realPath(root) }.Any(r => real == r || real.StartsWith(r + "/", StringComparison.Ordinal));
-        return underRoot || real.StartsWith("/private/tmp/ahprobe.", StringComparison.Ordinal) && real.Length > "/private/tmp/ahprobe.".Length
+        return underRoot || Ah.Core.Text.RealPathResolver.IsUnderProbeSandbox(real)
             ? real
             : root;
     }

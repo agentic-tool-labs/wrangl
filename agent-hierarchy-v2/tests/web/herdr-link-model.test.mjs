@@ -2,8 +2,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { targetOf, runnerOf, paneOf, UNRESOLVED, CHECKING } from "../../herdr-desktop/mods/ah2/target-model.js";
-import { readFileSync } from "node:fs";
-import { terminalFinder, qaModel, sendAnswer, NO_REPLY, readThread } from "../../herdr-desktop/mods/ah2/model.js";
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// The sh command lines target-model.js runs ah through on this computer off Windows (ah2-990), written out here so a change to them is seen.
+const OR_PREFIX_AH = 'command -v ah >/dev/null 2>&1 || PATH="$HOME/.local/bin:$PATH"; ';
+const VIA_PREFIX = 'command -v "$0" >/dev/null 2>&1 || PATH="$HOME/.local/bin:$PATH"; exec "$0" "$@"';
+import { terminalFinder, qaModel, sendAnswer, NO_REPLY, readThread, pollExec } from "../../herdr-desktop/mods/ah2/model.js";
 import { readItemLog } from "../../herdr-desktop/mods/ah2/board-model.js";
 import { Link, UNREACHABLE, NO_ANSWER, TOO_OLD } from "../../herdr-desktop/mods/ah2/link-model.js";
 
@@ -72,10 +79,10 @@ test("a runner runs ah where the target is, and says why when it cannot", async 
   assert.deepEqual(wslInstall, ["wsl.exe", ["--exec", "sh", "-c", 'HERDR_APP_HOME="$(wslpath -u "$1")" exec ah herdr install', "sh", "C:\\h"], { timeout: 60000 }]);
   calls.length = 0;
   await runnerOf(exec, read, { kind: "machine", name: "m" }, { platform: "macos" }).install("/h", {});
-  assert.deepEqual(calls[0], ["sh", ["-c", 'HERDR_APP_HOME="$1" exec ah herdr install', "sh", "/h"], {}], "off Windows the install is unchanged");
+  assert.deepEqual(calls[0], ["sh", ["-c", `${OR_PREFIX_AH}HERDR_APP_HOME="$1" exec ah herdr install`, "sh", "/h"], {}], "off Windows the install runs on this computer, home unconverted");
   calls.length = 0;
   await runnerOf(exec, read, { kind: "local" }, { platform: "macos" }).install("/h", {}, ["--replace-layout"]);
-  assert.deepEqual(calls[0], ["sh", ["-c", 'HERDR_APP_HOME="$1" exec ah herdr install --replace-layout', "sh", "/h"], {}], "the Settings button's flag is appended");
+  assert.deepEqual(calls[0], ["sh", ["-c", `${OR_PREFIX_AH}HERDR_APP_HOME="$1" exec ah herdr install --replace-layout`, "sh", "/h"], {}], "the Settings button's flag is appended");
 
   // the reasons a view shows
   const reason = (p) => p.then(() => "ok", (e) => e.down ?? `no reason: ${e.message}`);
@@ -108,8 +115,51 @@ test("in a herdr check a runner runs no ah and reads no file, whatever the targe
   assert.deepEqual(calls, [], "herdr's exec and readTextFile are never called");
   assert.equal(missing, 0, "auto WSL: nothing ran, so onMissingWsl is not told");
   // the nearest input that must not match: check false runs as today
-  await runnerOf(exec, read, { kind: "local" }, { check: false }).exec("ah", ["where"]);
+  await runnerOf(exec, read, { kind: "local" }, { platform: "windows", check: false }).exec("ah", ["where"]);
   assert.deepEqual(calls, [["ah", ["where"], {}]]);
+});
+
+test("on this computer off Windows, ah and ahd missing from PATH are found in ~/.local/bin (ah2-990)", async () => {
+  const calls = [];
+  const exec = async (cmd, args, opts) => (calls.push([cmd, args, opts]), { code: 0, stdout: "", stderr: "" });
+  const local = (platform) => runnerOf(exec, async () => "text", { kind: "local" }, { platform });
+  await local("linux").exec("ah", ["where"], { timeout: 10000 });
+  await local("macos").exec("ahd", ["ui", "start"]);
+  assert.deepEqual(calls, [["sh", ["-c", VIA_PREFIX, "ah", "where"], { timeout: 10000 }], ["sh", ["-c", VIA_PREFIX, "ahd", "ui", "start"], {}]]);
+  // the nearest inputs that must not match: another command here, ah on Windows, ah on a herdr machine
+  calls.length = 0;
+  await local("linux").exec("cat", ["--", "/h/x"]);
+  await local("windows").exec("ah", ["where"]);
+  await runnerOf(exec, async () => "text", { kind: "machine", name: "m" }, { platform: "linux" }).exec("ah", ["where"]);
+  assert.deepEqual(calls, [["cat", ["--", "/h/x"], {}], ["ah", ["where"], {}], ["ah", ["where"], { on: "m" }]]);
+  // a platform herdr has not told yet (null, the default) is not Windows: the sh line
+  calls.length = 0;
+  await runnerOf(exec, async () => "text", { kind: "local" }).exec("ah", ["where"]);
+  assert.deepEqual(calls, [["sh", ["-c", VIA_PREFIX, "ah", "where"], {}]]);
+  // in neither place, sh exits 127: a rejection, which the poll reads as ah not being on Herdr's PATH
+  const exits = (code) => runnerOf(async () => ({ code, stdout: "", stderr: "" }), async () => "text", { kind: "local" }, { platform: "linux" });
+  await assert.rejects(exits(127).exec("ah", ["where"]), { message: "ah: No such file or directory" });
+  await assert.rejects(pollExec(() => exits(127).exec("ah", ["where"]), async () => new Promise(() => {}), 35000, { abandoned: 0 }), { message: "ah is not on Herdr's PATH" });
+  // the nearest inputs that must not match: another failing exit of ah, and 127 from a command that is not run through sh
+  assert.equal((await exits(1).exec("ah", ["where"])).code, 1);
+  assert.equal((await exits(127).exec("cat", ["--", "/h/x"])).code, 127);
+
+  // the command line itself, in a real sh: a home whose .local/bin holds ah, and a PATH that does or does not hold another ah
+  const home = mkdtempSync(join(tmpdir(), "ahprobe."));
+  try {
+    const stub = (dir, says) => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "ah"), `#!/bin/sh\necho "${says} $*"\n`, { mode: 0o755 });
+    };
+    stub(join(home, ".local/bin"), "prefix");
+    stub(join(home, "onpath"), "path");
+    const sh = (PATH, args) => execFileSync("sh", ["-c", ...args], { env: { HOME: home, PATH }, encoding: "utf8" }).trim();
+    assert.equal(sh("/usr/bin:/bin", [VIA_PREFIX, "ah", "where", "a b"]), "prefix where a b", "not on PATH: the one in ~/.local/bin, arguments kept");
+    assert.equal(sh(`${join(home, "onpath")}:/usr/bin:/bin`, [VIA_PREFIX, "ah", "where"]), "path where", "on PATH: that one runs (nearest non-match)");
+    assert.equal(sh("/usr/bin:/bin", [`${OR_PREFIX_AH}HERDR_APP_HOME="$1" exec ah herdr install`, "sh", "/h"]), "prefix herdr install", "the install line too");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("on a herdr machine target, a terminal's M/ prefix is stripped to match ah's pane id", () => {

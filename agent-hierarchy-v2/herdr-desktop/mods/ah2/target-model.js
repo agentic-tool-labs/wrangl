@@ -42,6 +42,10 @@ const slow = (e) => /longer than/.test(e?.message ?? String(e));
 // told when an auto WSL target finds no wsl.exe, so the next target is unresolved. `check` (herdr's checking()): a herdr check runs no
 // ah and reads no file in ah's home, so exec and install reject as down and read is null, whatever the target.
 export const CHECKING = "Not run during a herdr check";
+// ah and ahd are installed into ~/.local/bin, which the PATH herdr was started with can lack (ah2-990). The start of an sh command line
+// that runs `name`: when `name` is not on PATH, that folder is put on it.
+const orPrefix = (name) => `command -v ${name} >/dev/null 2>&1 || PATH="$HOME/.local/bin:$PATH"; `;
+const VIA_PREFIX = `${orPrefix('"$0"')}exec "$0" "$@"`;
 export function runnerOf(exec, readTextFile, t, { platform = null, onMissingWsl = null, check = false } = {}) {
   if (check) {
     const no = () => Promise.reject(down(CHECKING));
@@ -60,7 +64,11 @@ export function runnerOf(exec, readTextFile, t, { platform = null, onMissingWsl 
     if (t.kind === "unresolved") return Promise.reject(down(UNRESOLVED));
     if (t.kind === "machine") return exec(cmd, args, { ...opts, on: t.name }).catch(failed);
     if (t.kind === "wsl") return exec("wsl.exe", [...(t.distro ? ["-d", t.distro] : []), "--exec", cmd, ...args], opts).catch(failed);
-    return exec(cmd, args, opts);
+    // this computer, off Windows: ah and ahd run through sh, so one missing from PATH is still found in its install folder
+    const viaSh = platform !== "windows" && (cmd === "ah" || cmd === "ahd");
+    const ran = exec(viaSh ? "sh" : cmd, viaSh ? ["-c", VIA_PREFIX, cmd, ...args] : args, opts);
+    // sh exits 127 when the command is in neither place. That is a rejection here, which is what the callers read as ah not being on Herdr's PATH.
+    return viaSh ? ran.then((r) => (r?.code === 127 ? Promise.reject(new Error(`${cmd}: No such file or directory`)) : r)) : ran;
   };
   return {
     target: t,
@@ -71,7 +79,7 @@ export function runnerOf(exec, readTextFile, t, { platform = null, onMissingWsl 
     // `flags`: constant install flags (`--replace-layout`), appended to the command line.
     install: (appHome, opts, flags = []) => (platform === "windows" && t.kind !== "local"
       ? run("sh", ["-c", `HERDR_APP_HOME="$(wslpath -u "$1")" exec ah herdr install${flags.map((f) => ` ${f}`).join("")}`, "sh", appHome], opts)
-      : exec("sh", ["-c", `HERDR_APP_HOME="$1" exec ah herdr install${flags.map((f) => ` ${f}`).join("")}`, "sh", appHome], opts)),
+      : exec("sh", ["-c", `${orPrefix("ah")}HERDR_APP_HOME="$1" exec ah herdr install${flags.map((f) => ` ${f}`).join("")}`, "sh", appHome], opts)),
   };
 }
 

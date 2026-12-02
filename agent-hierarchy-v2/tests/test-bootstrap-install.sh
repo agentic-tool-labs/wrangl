@@ -19,7 +19,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/ahprobe.XXXXXX")
 hermetic_on_exit 'rm -rf "$T"'
 FAKE="$T/fake"; LOG="$FAKE/log"; ROOT="$T/plugin root"   # the space is deliberate
 mkdir -p "$T/bin" "$T/winbin" "$T/home" "$ROOT/scripts"
-export AH_TEST_FAKE_BIN="$T/bin"
+export AH_TEST_FAKE_BIN="$T/bin:$T/claudebin"
 BASEPATH=/usr/bin:/bin
 if PATH=$BASEPATH command -v claude >/dev/null 2>&1; then echo "FAIL: a real claude is on $BASEPATH; the test cannot isolate it"; exit 1; fi
 
@@ -42,6 +42,10 @@ echo "installer [$*]" >>"$FAKE/log"
 EOF
 printf '#!/bin/bash\necho MINGW64_NT-10.0\n' >"$T/winbin/uname"
 chmod +x "$T/bin/claude" "$T/winbin/uname"
+# The prerequisites the bootstrap looks for are there in every case but the ones that take them away: a git and a clang
+# beside the fake claude, and a zlib header the runs are pointed at.
+for t in git clang; do printf '#!/bin/bash\nexit 0\n' >"$T/bin/$t"; chmod +x "$T/bin/$t"; done
+: >"$T/zlib.h"
 
 WRANGL_PLUGIN='{"id": "wrangl@wrangl", "version": "2.0.0", "scope": "user", "enabled": true, "installPath": "'"$ROOT"'"}'
 fresh() {   # a machine with neither the marketplace nor the plugin
@@ -53,7 +57,7 @@ fresh() {   # a machine with neither the marketplace nor the plugin
 }
 boot() {   # boot ARGS...: run the bootstrap; no terminal unless TTYF names an answers file; output in $OUT, exit code in $RC
   RC=0
-  OUT=$(env HOME="$T/home" PATH="${XPATH:-}$T/bin:$BASEPATH" FAKE="$FAKE" WRANGL_BOOTSTRAP_TTY="${TTYF:-$T/no-tty}" \
+  OUT=$(env HOME="$T/home" PATH="${XPATH:-}$T/bin:$BASEPATH" FAKE="$FAKE" WRANGL_BOOTSTRAP_TTY="${TTYF:-$T/no-tty}" WRANGL_BOOTSTRAP_ZLIB_H="$T/zlib.h" \
     ${CCD:+"CLAUDE_CONFIG_DIR=$CCD"} bash "$BOOT" "$@" </dev/null 2>&1) || RC=$?
 }
 market() {   # market KIND FIELD VALUE: a configured marketplace named wrangl
@@ -172,6 +176,56 @@ check "an unparseable version warns and continues" '[ "$RC" = 0 ] && grep -q "wa
 # ---- OS: not macOS or Linux is refused
 fresh; XPATH="$T/winbin:" boot --yes
 check "a Windows uname is refused before anything runs" '[ "$RC" != 0 ] && grep -q "macOS or Linux" <<<"$OUT" && [ -z "$(changes)" ]'
+
+# ---- prerequisites (ah2-991, ah2-993): git and the build's C toolchain are named before anything is changed
+# A Linux uname, and a PATH of the named fake tools, the fake claude and links to every program of /usr/bin and /bin but
+# the ones looked for; the zlib header is there only when ZH names a file.
+mkdir -p "$T/linbin" "$T/farm" "$T/gitbin" "$T/clangbin" "$T/aptbin" "$T/claudebin"
+printf '#!/bin/bash\necho Linux\n' >"$T/linbin/uname"
+for f in /usr/bin/* /bin/*; do
+  case "$(basename "$f")" in git|clang|cc|xcode-select|apt-get|dnf|zypper|pacman|claude|uname) ;; *) ln -sf "$f" "$T/farm/";; esac
+done
+cp "$T/bin/git" "$T/gitbin/git"; cp "$T/bin/git" "$T/clangbin/clang"; cp "$T/bin/git" "$T/aptbin/apt-get"; cp "$T/bin/claude" "$T/claudebin/claude"
+chmod +x "$T/linbin/uname"
+pre() {   # pre "DIR:..." ARGS...: the bootstrap on that Linux with the tools of the named directories
+  local dirs=$1; shift
+  RC=0
+  OUT=$(env HOME="$T/home" PATH="$dirs${UN:-$T/linbin}:$T/claudebin:$T/farm" FAKE="$FAKE" WRANGL_BOOTSTRAP_TTY="$T/no-tty" \
+    WRANGL_BOOTSTRAP_ZLIB_H="${ZH:-$T/no-zlib.h}" bash "$BOOT" "$@" </dev/null 2>&1) || RC=$?
+}
+fresh; pre "$T/aptbin:" --yes
+check "no git, clang or zlib header: exits non-zero, names all three and the one Debian command, changes nothing" \
+  '[ "$RC" != 0 ] && grep -qx "error: not installed: git, clang, the zlib development headers — run: sudo apt-get install git clang zlib1g-dev" <<<"$OUT" && grep -q "Nothing was changed" <<<"$OUT" && [ -z "$(changes)" ]'
+fresh; pre "" --yes
+check "... and with no known package manager, says to use yours" '[ "$RC" != 0 ] && grep -qx "error: not installed: git, clang, the zlib development headers — install them with your package manager" <<<"$OUT" && [ -z "$(changes)" ]'
+fresh; pre "$T/gitbin:$T/clangbin:$T/aptbin:" --yes
+check "only the zlib header missing: it alone is named (git and clang are the nearest non-matches)" \
+  '[ "$RC" != 0 ] && grep -qx "error: not installed: the zlib development headers — run: sudo apt-get install zlib1g-dev" <<<"$OUT" && [ -z "$(changes)" ]'
+fresh; ZH="$T/zlib.h" pre "$T/gitbin:$T/aptbin:" --yes
+check "only clang missing: it alone is named" '[ "$RC" != 0 ] && grep -qx "error: not installed: clang — run: sudo apt-get install clang" <<<"$OUT" && [ -z "$(changes)" ]'
+fresh; ZH="$T/zlib.h" pre "$T/clangbin:$T/aptbin:" --plan
+check "only git missing: it alone is named, under --plan too" '[ "$RC" != 0 ] && grep -qx "error: not installed: git — run: sudo apt-get install git" <<<"$OUT"'
+fresh; ZH="$T/zlib.h" pre "$T/gitbin:$T/clangbin:$T/aptbin:" --yes
+EXPECT="claude plugin marketplace add agentic-tool-labs/wrangl
+claude plugin install wrangl@wrangl --scope user
+installer []
+installer [--apply --auto-rebuild]"
+check "all three there: nothing said, and the install runs (nearest non-match)" '[ "$RC" = 0 ] && ! grep -q "not installed" <<<"$OUT" && [ "$(changes)" = "$EXPECT" ]'
+fresh; pre "$T/gitbin:$T/aptbin:" --yes --skip-build
+check "--skip-build builds nothing, so a missing toolchain does not stop it" '[ "$RC" = 0 ] && ! grep -q "not installed" <<<"$OUT" && grep -q "plugin install" "$LOG"'
+fresh; pre "$T/aptbin:" --yes --skip-build
+check "--skip-build with no git: stopped, naming git alone" '[ "$RC" != 0 ] && grep -qx "error: not installed: git — run: sudo apt-get install git" <<<"$OUT" && [ -z "$(changes)" ]'
+# macOS (UN: a Darwin uname): no git, no xcode-select and no cc, then a git and a cc
+mkdir -p "$T/macbin" "$T/ccbin"
+printf '#!/bin/bash\necho Darwin\n' >"$T/macbin/uname"; chmod +x "$T/macbin/uname"
+cp "$T/bin/git" "$T/ccbin/cc"
+fresh; UN="$T/macbin" pre "" --yes
+check "macOS with no git and no command line tools: exits non-zero, names both and xcode-select --install, changes nothing" \
+  '[ "$RC" != 0 ] && grep -qx "error: not installed: git, the Xcode command line tools — run: xcode-select --install" <<<"$OUT" && [ -z "$(changes)" ]'
+fresh; UN="$T/macbin" pre "$T/ccbin:" --yes
+check "macOS with a cc but no git: git alone is named" '[ "$RC" != 0 ] && grep -qx "error: not installed: git — run: xcode-select --install" <<<"$OUT" && [ -z "$(changes)" ]'
+fresh; UN="$T/macbin" pre "$T/gitbin:$T/ccbin:" --yes
+check "macOS with a git and a cc: nothing said, and the install runs (nearest non-match)" '[ "$RC" = 0 ] && ! grep -q "not installed" <<<"$OUT" && [ "$(changes)" = "$EXPECT" ]'
 
 # ---- a failing plugin install stops before the plugin installer and says what was done
 fresh; touch "$FAKE/install-fails"; boot --yes

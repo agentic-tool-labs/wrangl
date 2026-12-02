@@ -880,7 +880,10 @@ internal sealed class WorktreeComposer : ISliceComposer
     }
 }
 
-/// <summary><c>list:teams</c>: the teams of the known directories, sorted by id.</summary>
+/// <summary>
+/// <c>list:teams</c>: every team of the teams lane, sorted by id. The lane holds only teams of the daemon's directories, so a directory
+/// known from a registration's team file alone lists its teams too, as their <c>team:</c> and <c>team-summary:</c> slices do (ah2-994).
+/// </summary>
 internal sealed class TeamListComposer : ISliceComposer
 {
     public string SlicePrefix => TreeIds.TeamList;
@@ -893,15 +896,14 @@ internal sealed class TeamListComposer : ISliceComposer
 
     public SliceChange Compose(string sliceId, IRecordView records)
     {
-        if (sliceId != TreeIds.TeamList || records.Get(KnownDirsLane.LaneName, KnownDirsLane.Key) is not { IsAbsent: false } known)
+        if (sliceId != TreeIds.TeamList || records.Get(KnownDirsLane.LaneName, KnownDirsLane.Key) is not { IsAbsent: false })
         {
             return new SliceChange(sliceId, null);
         }
 
-        var dirs = known.Value.Member("dirs") is { IsArray: true } d ? d.AsArray().Where(static x => x.IsText).Select(static x => x.AsString()).ToHashSet(StringComparer.Ordinal) : [];
         var teams = new JsonArray();
         var asOf = 0L;
-        foreach (var team in TreeData.Teams(records).Where(t => dirs.Contains(t.Dir)).OrderBy(static t => TreeIds.Team(t.Dir, t.Name), StringComparer.Ordinal))
+        foreach (var team in TreeData.Teams(records).OrderBy(static t => TreeIds.Team(t.Dir, t.Name), StringComparer.Ordinal))
         {
             teams.Add(JsonValue.FromObject(new JsonObject { ["id"] = TreeIds.Team(team.Dir, team.Name), ["name"] = team.Name, ["display_name"] = LaneParts.TextOrNull(team.Value, "display_name"), ["dir_id"] = team.DirId }));
             asOf = Math.Max(asOf, team.AsOfMs);
