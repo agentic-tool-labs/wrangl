@@ -27,7 +27,7 @@ internal sealed class StatusLane(IViewStateReader reader, Func<IReadOnlyList<str
     private static readonly Node Member = new(
         ("name", null), ("role", null), ("label", null), ("kind", null), ("route", null), ("session_id", null), ("live", null), ("activity", null), ("activity_at", null),
         ("blocked_by", null), ("focusable", null), ("stream", null), ("last_tool", null), ("last_tool_at", null), ("blocked_note", null), ("context_used", null),
-        ("work_tree", null), ("branch", null), ("last_report_line", null), ("last_report_at", null));
+        ("work_tree", null), ("branch", null), ("last_report_line", null), ("last_report_at", null), ("display_name", null));
 
     private static readonly Node DispatchState = new(("at", null), ("state", null), ("reason", null));
 

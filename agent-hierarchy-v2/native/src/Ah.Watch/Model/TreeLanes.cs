@@ -21,6 +21,10 @@ internal static class LaneParts
 
     public static JsonValue TextOrNull(JsonValue record, string name) => Text(record, name) is { } text ? text : JsonValue.Null;
 
+    /// <summary>A member row's display name (ah2-856) as served: trimmed non-blank text, at most 60 characters; null for absent, blank or not text.</summary>
+    public static string? DisplayName(JsonValue row) =>
+        Text(row, "display_name")?.Trim() is { Length: > 0 } shown ? string.Concat(shown.EnumerateRunes().Take(60).Select(static r => r.ToString())) : null;
+
     /// <summary>The epoch ms of an ISO timestamp, or 0 when it is missing or not a timestamp.</summary>
     public static long Ms(string? text) =>
         text is not null && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var when) ? when.ToUnixTimeMilliseconds() : 0;
@@ -165,6 +169,11 @@ internal sealed class TeamLane(IViewStateReader reader, Func<IReadOnlyList<strin
                     ["pid"] = LaneParts.NumberOrNull(row, "pid"),
                     ["pid_start"] = LaneParts.TextOrNull(row, "pid_start"),
                 };
+                if (LaneParts.DisplayName(row) is { } shown)
+                {
+                    entry["display_name"] = shown;
+                }
+
                 if (LaneParts.Text(row, "expected_root") is { } expectedRoot)
                 {
                     entry["expected_root"] = expectedRoot;
@@ -225,6 +234,17 @@ internal sealed class TeamLane(IViewStateReader reader, Func<IReadOnlyList<strin
         if (LaneParts.Text(doc, "display_name") is { } displayName)
         {
             value["display_name"] = displayName;
+        }
+
+        // ah2-848: the team's own transport and herdr flavour, each only when its record names one, so the summary can say which herdr app the team is in.
+        if (LaneParts.Text(doc, "transport") is { Length: > 0 } teamTransport)
+        {
+            value["transport"] = teamTransport;
+        }
+
+        if (LaneParts.Text(doc, Ah.Core.Mux.HerdrFlavour.Field) is { Length: > 0 } teamFlavour)
+        {
+            value[Ah.Core.Mux.HerdrFlavour.Field] = teamFlavour;
         }
 
         if (doc.Member("closed") is { IsMap: true } closed && LaneParts.Text(closed, "at") is { } closedAt)

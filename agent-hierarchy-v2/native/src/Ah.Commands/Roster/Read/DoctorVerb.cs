@@ -797,6 +797,11 @@ internal static partial class DoctorVerb
 
     private static Check Identity(RosterContext c)
     {
+        if (c.Services.BootAnchorProblem is { } anchor)
+        {
+            return new Check("red", $"no process start can be told on this machine, so every identity check refuses: {anchor}");
+        }
+
         var raw = c.Env("CLAUDE_PID");
         if (string.IsNullOrEmpty(raw))
         {

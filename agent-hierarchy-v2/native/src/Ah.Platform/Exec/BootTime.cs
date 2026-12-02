@@ -11,6 +11,12 @@ internal static class BootTime
     {
         try
         {
+            if (LinuxProcInfo.Supported)
+            {
+                // The instant the oldest starts of this boot were computed from; null with no usable anchor, never the live value.
+                return LinuxProcInfo.BootInstant();
+            }
+
             if (OperatingSystem.IsLinux())
             {
                 return File.Exists("/proc/stat") ? ParseProcStat(File.ReadAllText("/proc/stat")) : null;

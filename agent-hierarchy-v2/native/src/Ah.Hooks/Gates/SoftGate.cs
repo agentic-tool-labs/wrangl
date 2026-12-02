@@ -39,6 +39,7 @@ internal static class SoftGate
             if (member is not null && Unconsumed(all, member, approvedBy ?? rule))
             {
                 Record(c, dir, approvedBy ?? rule, "approved", key, 0, reason, member);
+                SpendTwin(c, all, approvedBy ?? rule, key, reason, member);
                 return HookEmit.Silent;
             }
 
@@ -124,6 +125,24 @@ internal static class SoftGate
     {
         int Last(string outcome) => rows.FindLastIndex(r => r.Text("outcome") == outcome && r.Text("member") == member && r.Text("rule") == rule);
         return Last("approve") > Last("approved");
+    }
+
+    // ah2-910: an approval written under two dirs is one approval. The row just used names the other dir in `twin`; an `approved` row
+    // there spends that copy too. A failure is logged and never undoes the lift.
+    private static void SpendTwin(GateContext c, List<JsonValue> rows, string rule, string key, string reason, string member)
+    {
+        try
+        {
+            var used = rows.FindLast(r => r.Text("outcome") == "approve" && r.Text("member") == member && r.Text("rule") == rule);
+            if (used.IsMap && used.Text("twin") is { Length: > 0 } twin)
+            {
+                Record(c, twin, rule, "approved", key, 0, reason, member);
+            }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            c.LogError(e);
+        }
     }
 
     // What a bounced call's rows say of the approval that would have lifted it: none on record, the last one used, or no member to match.

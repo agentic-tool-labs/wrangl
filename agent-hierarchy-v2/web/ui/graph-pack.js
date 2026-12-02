@@ -31,7 +31,7 @@ function memberRowsOf(slices, team) {
     const stream = streamOf(slices, t, slices.get(id)?.body.placement?.stream ?? null);
     const ctx = m.state === "gone" ? null : m.ctx;
     const item = currentItem(slices, t, stream, m);
-    return { id, name: shortName(id, m.label), title: m.title, role: m.role, state: m.running ? "running" : m.state, word: stateWord(m.state, m.running).toLowerCase(), duty: m.duty === "away" ? DUTY_TITLE.away : m.duty === "on" ? `${m.role} · ${DUTY.on}` : null, share: m.share, ctx: ctx?.text ?? null, model: m.model ?? "", stream, item: item?.key ?? null };
+    return { id, name: shortName(id, m.label), ...(m.real ? { spoken: m.title } : {}), title: m.title, role: m.role, state: m.running ? "running" : m.state, word: stateWord(m.state, m.running).toLowerCase(), duty: m.duty === "away" ? DUTY_TITLE.away : m.duty === "on" ? `${m.role} · ${DUTY.on}` : null, share: m.share, ctx: ctx?.text ?? null, model: m.model ?? "", stream, item: item?.key ?? null };
   });
 }
 
@@ -461,7 +461,7 @@ export class GraphMap extends Live {
             <g class="gm-leaves">${leaves.map((n) => {
               const r = rowsById.get(n.data.id) ?? n.data.m;
               const pick = () => this.onMember(n.data.id);
-              return html`<g key=${n.data.id} class=${`gm-leaf st-${r.state}${selected === n.data.id ? " selected" : ""}`} data-r=${round(n.r)} transform=${`translate(${round(n.x)},${round(n.y)})`} tabindex="0" role="button" aria-pressed=${selected === n.data.id} aria-label=${`${r.role || "member"} ${r.name}, ${r.duty ? `${r.duty}, ` : ""}${r.word}${r.ctx ? `, context ${r.ctx}` : ""}`} ...${hoverProps(this.store, n.data.id, "card")} onClick=${(e) => (e.stopPropagation(), pick())} onKeyDown=${this.activate(pick)}>
+              return html`<g key=${n.data.id} class=${`gm-leaf st-${r.state}${selected === n.data.id ? " selected" : ""}`} data-r=${round(n.r)} transform=${`translate(${round(n.x)},${round(n.y)})`} tabindex="0" role="button" aria-pressed=${selected === n.data.id} aria-label=${`${r.role || "member"} ${r.spoken ?? r.name}, ${r.duty ? `${r.duty}, ` : ""}${r.word}${r.ctx ? `, context ${r.ctx}` : ""}`} ...${hoverProps(this.store, n.data.id, "card")} onClick=${(e) => (e.stopPropagation(), pick())} onKeyDown=${this.activate(pick)}>
                 <circle class="body" r=${round(n.r)} />
                 <circle class="track" r=${round(n.r * 0.86)} stroke-width=${round(n.r * 0.1)} />
                 <path class="busy" d=${ringOf(n, r.share)} />

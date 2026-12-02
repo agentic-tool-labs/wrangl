@@ -4,6 +4,41 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.83] - 2026-12-01
+
+A plan run can open one draft pull request per item, a member can carry a display name, and Linux and Intel macOS take another step toward being supported. Linux is still not a verified platform.
+
+### Fixed
+
+- **A lane lead was refused when it disbanded its own child team** unless the Orchestrator had given a green light. It no longer needs one: the safety report comes first, and a member that is working now still closes only by the call that names it. `--kill` is still refused to a lane lead
+- **`stream-done` judged the wrong branch when a stream's work tree had been switched to another branch.** It now judges the branch the tree is on, says so, and records the branch it judged. It does this only when that is safe, since the verb can end in a branch delete: never the golden branch, the default branch, the stream's base, or another stream's branch
+- **An approval written under two directories was used up in only one.** Using one now spends its twin
+- **The deputy tally counted `ahd`'s own alarms as escalations.** They are now counted on their own (`, 2 alarms`)
+- **An `adr settle` that named no decider left it empty.** It now records the caller, and never replaces one already stored
+- **On Linux, the daemon could not find the SQLite library.** Every SQLite load now tries `libsqlite3.so.0`, then `libsqlite3.so`, and a missing library is one clear line, not a stack trace
+- **Two skill files were over their size limit** and are trimmed. No rule in them changed
+
+### Added
+
+- **Stacked draft PRs for a plan run.** `--stacked-prs` (or "one draft PR per item", "stack the PRs") gives each item its own branch and its own draft PR, each into the one before it where items depend on each other. A plan run without the flag opens no PR, as before. The run says in one line when stacked PRs will get no CI until their base merges, naming the workflow files
+- **Display names.** A member can carry a name like "Winston", shown beside its real name. The real name stays the address: messages, `dismiss` and every `--member` still take it. Without display names, everything works as it does today
+  - Set one with `ah roster rename --member <name> "<text>"`, remove it with `--clear`, or use the **Rename** button on a member's page in the web UI or the Herdr sidebar
+  - `--display-name "<text>"` on `spawn-one` and `spawn-ad-hoc` sets it at launch, and on `roster add` and `roster edit` sets the default for a roster row. Text of 1 to 60 characters with no control characters; bad text on a spawn is ignored and the output says why
+  - It is drawn in the web UI, the Herdr sidebar and the Claude Code pane. The only other change, with none set, is a `display_name: null` key in the JSON of `ah roster teams --members`, `ah roster whoami` and a member's slice in the web UI
+- **Herdr TUI teams in the desktop sidebar.** A team running in Herdr's terminal app is listed under **In herdr TUI** with a **TUI** badge, and clicking one of its members opens that member's page in the browser, starting the web page first if it is not running
+- **Linux and Intel macOS groundwork.** File details are read through `statx` on Linux x64 and arm64, and through the `$INODE64` entry points on Intel macOS. On Linux, the daemon identifies a caller's process when it runs as the same user in the same process-id space and says why when it cannot, and process start times come from `/proc` with a per-boot anchor file (`$HOME/.claude/ah2/run/boot-anchor`). `ah roster doctor` shows a red `identity` row, and the daemon logs one line, when no start time can be worked out. The installer now checks for the SQLite library before the build. `scripts/linux-probe.sh` is a read-only probe that writes a report of what a Linux machine does. See [Troubleshooting](docs/troubleshooting.md#verified-platforms)
+
+### Changed
+
+- **The installer no longer stops on an unverified platform.** It warns and builds
+- **SQLite is verified at install.** After the build the installer uses the binary it just built to prove the state database can be opened. If SQLite is missing, too old or not loadable, the install stops with one line saying what to install and places nothing
+- **`ahd serve` does not start without a working SQLite library.** It prints that one line and exits, with or without a database file, also when the library is older than 3.24
+- **The install smoke test comes up under any umask.** With umask 002 its sandbox was group-writable and the daemon rightly refused it, so the install failed
+
+### Known issues
+
+- **Linux and Intel macOS are not verified platforms.** The installer warns there and builds. On Linux the daemon starts and the read verbs answer; a team has not been run there yet
+
 ## [2.0.82] - 2026-12-01
 
 Any lead can dismiss a member, a deputy on duty has the chief's rights, and the machine's test tokens can be raised, lowered and queued from the command line.

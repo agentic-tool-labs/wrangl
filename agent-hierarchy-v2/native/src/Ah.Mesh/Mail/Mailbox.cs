@@ -808,13 +808,18 @@ internal sealed partial class Mailbox(
             // deputy-parity §5.2: ah's own note of a chief-level act the deputy made is counted on its own, like a brief: never escalated or waiting
             static bool IsAct(JsonValue e) => e.Member("kind") is { IsText: true } k && k.AsString() == "note"
                 && e.Member("text") is { IsText: true } t && t.AsString().StartsWith(MeshModule.DeputyActPrefix, StringComparison.Ordinal);
+            // ah2-911: ahd's own event mail to the chief is an alarm, counted on its own: never escalated, still waiting while unacked
+            static bool IsAlarm(JsonValue e) => e.Member("kind") is { IsText: true } k && k.AsString() == "event"
+                && e.Member("from") is { IsText: true } f && f.AsString() == "ahd";
             var briefs = toChief.Count(r => IsBrief(r.Entry));
             var acts = toChief.Count(r => IsAct(r.Entry));
-            var escalated = toChief.Count - briefs - acts;
+            var alarms = toChief.Count(r => IsAlarm(r.Entry));
+            var escalated = toChief.Count - briefs - acts - alarms;
             var waiting = toChief.Count(r => !IsBrief(r.Entry) && !IsAct(r.Entry) && r.Entry.Member("id") is { IsText: true } id && !chiefAcked(id.AsString()));
             var briefClause = briefs switch { 0 => "", 1 => ", 1 brief", _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {briefs} briefs") };
             var actClause = acts switch { 0 => "", 1 => ", 1 act", _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {acts} acts") };
-            var counted = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Deputy on duty ({team}): {handled} handled, {escalated} escalated{briefClause}{actClause}, {waiting} waiting on you.");
+            var alarmClause = alarms switch { 0 => "", 1 => ", 1 alarm", _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {alarms} alarms") };
+            var counted = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Deputy on duty ({team}): {handled} handled, {escalated} escalated{briefClause}{actClause}{alarmClause}, {waiting} waiting on you.");
             lines.Add(counted + unreadClause);
             // the age is shown but never compared: the line is re-told only when a count changes
             compared.Add(unread.Count == 0 ? counted : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{counted} {unread.Count} unread"));

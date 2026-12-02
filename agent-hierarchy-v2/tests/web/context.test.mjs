@@ -89,7 +89,7 @@ test("the tree, rail and graph show the context of the mock members", async () =
   m.store.setUi({ view: "graph" });
   await until(() => find(m.root, "g.gm-leaf").length > 0, "graph leaves");
   await settle();
-  const leaf = find(m.root, "g.gm-leaf").find((g) => g.getAttribute("aria-label").includes(" implementor-1,"));
+  const leaf = find(m.root, "g.gm-leaf").find((g) => /[ (]implementor-1\)?,/.test(g.getAttribute("aria-label")));
   assert.match(leaf.getAttribute("aria-label"), /, context 41%$/, "the leaf says 41% in its label");
   assert.ok(find(leaf, "text.t1").map(text).includes("41%"), "the leaf's centre reads 41%");
 });

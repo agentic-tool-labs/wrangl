@@ -107,13 +107,13 @@ internal static class TeamRecords
 internal static class SpawnOne
 {
     private static readonly string[] SpawnOneFlags =
-        ["cwd", "dry-run", "allow-global", "allow-main", "team", "orchestrator-pid", "member", "model", "effort", "names-in-use", "stream", "split", "here", "tab", "replace-live", "lane-members", "lane-streams", "headless", "prompt", LoadThrottle.DespiteLoadFlag];
+        ["cwd", "dry-run", "allow-global", "allow-main", "team", "orchestrator-pid", "member", "model", "effort", "names-in-use", "stream", "split", "here", "tab", "replace-live", "lane-members", "lane-streams", "headless", "prompt", "display-name", LoadThrottle.DespiteLoadFlag];
 
     private static readonly string[] AdHocFlags =
     [
         "role", "model", "effort", "route", "kind", "harness", "command", "args", "auto-mode", "on-missing", "cwd", "dry-run",
         "allow-global", "allow-main", "team", "orchestrator-pid", "names-in-use", "stream", "split", "here", "tab", "replace-live", "lane-members", "lane-streams",
-        LoadThrottle.DespiteLoadFlag,
+        "display-name", LoadThrottle.DespiteLoadFlag,
     ];
 
     /// <summary><paramref name="Indeterminate"/> is already narrowed to the undecided member that still holds its name: one with no recent sign of life holds nothing.</summary>
@@ -1033,6 +1033,27 @@ internal static class SpawnOne
             newRecord["placed_by"] = placedBy;
         }
 
+        // ah2-856 §3.3: the flag when given (empty text: none); else the replaced row's own display name, or none when it has none;
+        // else, for a new row, the template's: the roster row's default, or on a resume the snapshot row's. A value that breaks the
+        // rule is none and noted; the spawn never fails on it.
+        var nameFlagGiven = c.Opts.Has("display-name");
+        string? freshNameNote = null;
+        var freshName = !nameFlagGiven ? TeamRenameVerb.Usable(member.Get("display_name"), out freshNameNote)
+            : c.Opts.Text("display-name") is { Length: > 0 } flagged ? TeamRenameVerb.Usable(JsonValue.FromString(flagged), out freshNameNote)
+            : null;
+        string? nameNote = null;
+        void PutName(string? shown)
+        {
+            if (shown is null)
+            {
+                newRecord.Remove("display_name");
+            }
+            else
+            {
+                newRecord["display_name"] = shown;
+            }
+        }
+
         // The row is written before the launch so the new session finds itself at start; a failed launch takes it back out.
         JsonObject? outTeam = null;
         JsonObject? journaled = null;
@@ -1091,12 +1112,19 @@ internal static class SpawnOne
                 rowsOfTheRoleBeforeLaunch = freshMembers.Where(Matches).Skip(1).ToList();
                 var list = new JsonArray();
                 var replaced = false;
+                PutName(freshName);
+                nameNote = freshNameNote;
                 foreach (var m in freshMembers)
                 {
                     if (!replaced && Matches(m))
                     {
                         priorRow = m;
                         CarryFirstSpawn(c, newRecord, m);
+                        if (!nameFlagGiven)
+                        {
+                            PutName(TeamRenameVerb.Usable(m.Member("display_name"), out nameNote));
+                        }
+
                         list.Add(newRecord);
                         replaced = true;
                     }
@@ -1383,6 +1411,11 @@ internal static class SpawnOne
         Copy(spawnOut, "team_id", outTeam!, "team_id");
         Copy(spawnOut, "roster_level", outTeam!, "roster_level");
         spawnOut["launch_cwd"] = spawn.Get("launch_cwd") ?? JsonValue.Null;
+        if (nameNote is not null)
+        {
+            spawnOut["display_name_note"] = nameNote;
+        }
+
         if (superseded.Count > 0)
         {
             spawnOut["superseded"] = superseded;
@@ -2101,6 +2134,13 @@ internal static class SpawnOne
             row["command"] = command;
         }
 
+        // ah2-856 §3.3: an ad hoc row is always new and has no roster row, so it takes the flag or nothing
+        string? nameNote = null;
+        if (c.Opts.Text("display-name") is { Length: > 0 } flagged && TeamRenameVerb.Usable(JsonValue.FromString(flagged), out nameNote) is { } shown)
+        {
+            row["display_name"] = shown;
+        }
+
         row["expected_root"] = services.Hierarchy.Messages.RealCwd(c.Cwd);
         var spawnedAt = Ah.Core.Time.Timestamps.ToIsoString(services.Clock.UtcNow);
         if (spawn is not null)
@@ -2253,6 +2293,11 @@ internal static class SpawnOne
             CopyUnconfirmed(adHocLaunched, result);
         }
 
+        if (nameNote is not null)
+        {
+            result["display_name_note"] = nameNote;
+        }
+
         TeamRegistration.Report(result, TeamRegistration.RegisterTeam(c, dir, outTeam!), c);
         OrchestratorSession.Warn(c, result);
         Copy(result, "team_id", outTeam!, "team_id");
@@ -2364,6 +2409,12 @@ internal static class MemberFlags
         if (opts.Text("on-missing") is { } onMissing)
         {
             member["onMissing"] = onMissing;
+        }
+
+        // ah2-856: the text as given. `add` checks it against the display-name rule; a spawn takes it or notes why not.
+        if (opts.Text("display-name") is { Length: > 0 } displayName)
+        {
+            member["display_name"] = displayName;
         }
 
         return member;

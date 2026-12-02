@@ -69,3 +69,18 @@ test("the call: the bridge first with the real team; through ah only when nothin
   assert.equal(renameOutcome(lost).done, false, "a call ahd did not answer keeps the dialog open");
   assert.deepEqual(renameOutcome({ status: 200, reply: {} }), { done: true, error: null });
 });
+
+// ah2-856: the same call renames a member: the bridge body names it by its real name, the ah fallback adds --member, and an older ahd's
+// 404 for the unknown route is a failure the dialog shows, never a team rename.
+test("a member rename: the bridge with the member's real name; through ah with --member; an unknown route keeps the dialog open", async () => {
+  const posted = [];
+  const ran = [];
+  const exec = async (cmd, args) => (ran.push([cmd, ...args]), { code: 0, stdout: JSON.stringify({ ok: true }), stderr: "" });
+  await teamRename(exec, async (body) => (posted.push(body), { status: 200, reply: { ok: true } }), "d1/mgr", "Winston", { member: "mgr-implementor" });
+  assert.deepEqual([posted, ran], [[{ dir: "d1", team: "mgr", member: "mgr-implementor", display_name: "Winston" }], []]);
+  await teamRename(exec, async () => null, "d1/mgr", null, { member: "mgr-implementor", workRoot: "/w" });
+  assert.deepEqual(ran.at(-1), ["ah", "roster", "rename", "--clear", "--team", "mgr", "--member", "mgr-implementor", "--cwd", "/w"]);
+  const old = await teamRename(exec, async () => ({ status: 404, reply: { error: "not_found" } }), "d1/mgr", "Winston", { member: "mgr-implementor" });
+  assert.equal(renameOutcome(old).done, false);
+  assert.equal(ran.length, 1, "a 404 from ahd is an answer: nothing goes through ah");
+});

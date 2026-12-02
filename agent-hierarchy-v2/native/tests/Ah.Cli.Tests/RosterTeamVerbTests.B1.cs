@@ -205,12 +205,12 @@ public sealed partial class RosterTeamVerbTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData(WalkSo)]
-    public void B1ACloseWithNoGrantIsRefused(string? marker)
+    public void B1ADisbandWithNoGrantIsNotRefused(string? marker)
     {
         ArrangeB1(marker, live: false);
         var token = B1Token();
 
-        Assert.Equal("close-no-green-light", RefusalCode("disband", "--close", "--confirm", "--plan-token", token, "--team", ChildName));
+        Assert.Equal("none", RefusalCode("disband", "--close", "--confirm", "--plan-token", token, "--team", ChildName));
     }
 
     [Theory]
@@ -335,7 +335,7 @@ public sealed partial class RosterTeamVerbTests
     [InlineData(WalkSo, true, "mo-ws2")]
     public void B2TheRestrictionsHoldOnEveryTeamTheSubOrchestratorOwns(string? marker, bool second, string target)
     {
-        var (mo, moStart) = ArrangeB1TwoTeams(marker, second);
+        _ = ArrangeB1TwoTeams(marker, second);
 
         var untrack = Roster("untrack", Impl, "--team", target, "--commit");
         Assert.NotEqual(0, untrack.Code);
@@ -344,13 +344,9 @@ public sealed partial class RosterTeamVerbTests
         _sandbox.ClearPeers(Hierarchy);
         AppendGoneRow(Impl, target);
         var plan = JsonText.Parse(Roster("disband", "--team", target).Stdout).Member("close_token")!.Value.AsString();
-        Assert.Equal("close-no-green-light", RefusalCode("disband", "--close", "--confirm", "--plan-token", plan, "--team", target));
-        var grant = _sandbox.TeamText(TeamPath("mo")).Replace(
-            "\"state\":\"open\",\"sub_orchestrator\":\"" + WalkSo + "\"",
-            "\"state\":\"open\",\"sub_orchestrator\":\"" + WalkSo + "\",\"close_grants\":[" + B1Grant(plan, "disband", mo, moStart).Replace(ChildName, target, StringComparison.Ordinal) + "]",
-            StringComparison.Ordinal);
-        _sandbox.PlantTeam(TeamPath("mo"),grant);
+        // ah2-923: no grant is recorded; --kill is still refused, and the plain close is not
         Assert.Equal("close-flag-refused", RefusalCode("disband", "--close", "--confirm", "--kill", "--plan-token", plan, "--team", target));
+        Assert.Equal("none", RefusalCode("disband", "--close", "--confirm", "--plan-token", plan, "--team", target));
     }
 
     [Fact]

@@ -884,7 +884,7 @@ Each team row's `members` counts the agents: members that are live or whose live
 
 #### List teams
 
-`<ah> roster teams [--json] [--orchestrator-pid <pid>] [--members]`. `--members` adds `member_status: [{name, session_id, pane_id, verdict, why}]` to each row: one answer per member, where `verdict` is `live`, `dead`, `unknown`, or what blocks a live member (`blocked-on-job`, `waiting-on-slot`).
+`<ah> roster teams [--json] [--orchestrator-pid <pid>] [--members]`. `--members` adds `member_status: [{name, display_name, session_id, pane_id, verdict, why}]` to each row (`display_name` is `null` when the member has none): one answer per member, where `verdict` is `live`, `dead`, `unknown`, or what blocks a live member (`blocked-on-job`, `waiting-on-slot`).
 
 The top-level object also carries `live_sessions: {members, harnesses}`, for example `{"members": 9, "harnesses": 14}`. `members` is the sum of the teams' `members` counts (live or indeterminate rows only, each session once). `harnesses` is the number of Claude sessions running on this machine, every repo and non-ah session included, or `null` when the process list cannot be read. `--worktrees` does not print it.
 
@@ -919,18 +919,18 @@ Replaces the block at that level. `--pack` (repeatable, or a comma list) writes 
 #### Add roster member
 
 ```
-<ah> roster add [level] [--level <L>] [--roster <r>] --role <R> [--model <M>] [--effort <E>] [--route peer|subagent|pane] [--kind <K>] [--args '<json>'] [--auto-mode <A>] [--adapter appserver|off] [--on-missing auto]
+<ah> roster add [level] [--level <L>] [--roster <r>] --role <R> [--model <M>] [--effort <E>] [--route peer|subagent|pane] [--kind <K>] [--args '<json>'] [--auto-mode <A>] [--adapter appserver|off] [--on-missing auto] [--display-name "<text>"]
 ```
 
-`--route subagent` only for a legwork role (else exit 2); `--on-missing` is `auto`, its default and only value; a model and an effort are stored only when given, so a member added without `--model` is asked for one when it is spawned.
+`--route subagent` only for a legwork role (else exit 2); `--on-missing` is `auto`, its default and only value; a model and an effort are stored only when given, so a member added without `--model` is asked for one when it is spawned. `--display-name` is the display name every member spawned from this row starts with (1 to 60 characters; see [Display names](#display-names)); text that breaks that rule is exit 2 and nothing is written.
 
 #### Edit roster member
 
 ```
-<ah> roster edit [level] [--level <L>] [--roster <r>] --member <name> [--role <R>] [--model <M>] [--effort <E>] [--route …] [--kind <K>] [--args '<json>'] [--auto-mode <A>] [--adapter appserver|off] [--on-missing …]
+<ah> roster edit [level] [--level <L>] [--roster <r>] --member <name> [--role <R>] [--model <M>] [--effort <E>] [--route …] [--kind <K>] [--args '<json>'] [--auto-mode <A>] [--adapter appserver|off] [--on-missing …] [--display-name "<text>"]
 ```
 
-`--model ""`, `--effort ""` and `--adapter ""` clear the field; `--adapter off` opts a Codex member out of the app-server adapter, which is on by default once a Codex version has been checked; `--adapter` on another kind is exit 2.
+`--model ""`, `--effort ""`, `--adapter ""` and `--display-name ""` clear the field; `--adapter off` opts a Codex member out of the app-server adapter, which is on by default once a Codex version has been checked; `--adapter` on another kind is exit 2.
 
 #### Remove roster member
 
@@ -1156,7 +1156,7 @@ The close summary also adds `cleanup`, a map from member name to that member's [
 #### Spawn one roster member
 
 ```
-<ah> roster spawn-one <role> [--member <name>] [--model <M>] [--effort <E>] [--stream <s>] [--dry-run] [--allow-global] [--allow-main] [--replace-live] [--team <t>] [--orchestrator-pid <pid>] [--names-in-use <name>]
+<ah> roster spawn-one <role> [--member <name>] [--model <M>] [--effort <E>] [--stream <s>] [--dry-run] [--allow-global] [--allow-main] [--replace-live] [--team <t>] [--orchestrator-pid <pid>] [--names-in-use <name>] [--display-name "<text>"]
 ```
 
 - `--stream` joins stream `<s>` (see the stream rows below).
@@ -1172,7 +1172,7 @@ The close summary also adds `cleanup`, a map from member name to that member's [
 
 #### Spawn an ad hoc member
 
-`<ah> roster spawn-ad-hoc <role> [--model <M>] [--effort <E>] [--kind <K>] [--harness <name> --command <cmd>] [--route peer|pane] [--args '<json>'] [--auto-mode <A>] [--on-missing …] [--stream <s>] [--dry-run] [--allow-global] [--allow-main] [--replace-live] [--team <t>] [--orchestrator-pid <pid>] [--names-in-use <name>]` (`--role <role>` is accepted in place of the positional; `--names-in-use` renames the derived name as `create` does; `--stream` joins stream `<s>`, see below).
+`<ah> roster spawn-ad-hoc <role> [--model <M>] [--effort <E>] [--kind <K>] [--harness <name> --command <cmd>] [--route peer|pane] [--args '<json>'] [--auto-mode <A>] [--on-missing …] [--stream <s>] [--dry-run] [--allow-global] [--allow-main] [--replace-live] [--team <t>] [--orchestrator-pid <pid>] [--names-in-use <name>] [--display-name "<text>"]` (`--role <role>` is accepted in place of the positional; `--names-in-use` renames the derived name as `create` does; `--stream` joins stream `<s>`, see below).
 
 - No roster needed.
 - Not skill-gated.
@@ -1350,13 +1350,26 @@ The hook refuses a declared sub-orchestrator that names an owner verb outside th
 
 Refused to an agent session in the hook (a member marker, a subagent, a restricted role) and in the CLI to a caller whose nearest registered session is a member (`member-cannot-role-set|remove`). A plain session outside any team still runs them, and `role list` is open to everyone.
 
+#### Display names
+
+A member can carry a display name such as "Winston", shown beside its real name by the web page, the Herdr sidebar and the Claude Code pane (`<display name> (<real name>)`). It is a label only. The real name stays the address: `ah msg`, `dismiss`, every `--member` and every gate still take the real name. With no display name set, everything works as it did before; the only trace is a `display_name: null` key in the JSON of `ah roster teams --members`, `ah roster whoami` and the member's slice.
+
+```
+<ah> roster rename --member <name> "<display name>" [--team <t>]
+<ah> roster rename --member <name> --clear [--team <t>]
+```
+
+Run by the user or the team's Orchestrator, as `rename` for the team itself is; a member is refused. A display name is 1 to 60 characters after trimming, with no control characters or line breaks. `--member` takes the real name only; a name that is in no row of the team is refused (`not-found`), as is text that breaks the rule, and nothing is written. Prints `{ok, team, member, display_name, previous, by, also_named}`; `also_named` lists the real names of other members that carry the same text (names need not be unique). `rename` without `--member` still renames the team, as before.
+
+A member starts with a display name from `--display-name "<text>"` on `spawn-one` or `spawn-ad-hoc`, else from the roster row's (set with `roster add --display-name` or `roster edit --display-name`). The flag wins over the row; `--display-name ""` starts the member with none. A spawn never fails on bad text: the member starts with no display name and the output says why in `display_name_note`. The web page and the Herdr mod have a **Rename** button on a member's page that does the same.
+
 #### Approve a sub-orchestrator's close
 
 ```
 <ah> roster close-approve --team <child> --verb dismiss|disband [<member>] [--plan-token <t>]
 ```
 
-Run by the managing team's Orchestrator. Bare, prints the close plan, its release status and the token and writes nothing. With the current token, appends a grant (valid 30 minutes, the newest 20 kept) to `streams.<ws>.close_grants` of the managing team. Refuses an empty set (`untrack` instead) and a stale token. The sub-orchestrator then runs the close with the same `--plan-token`.
+Run by the managing team's Orchestrator. A sub-orchestrator needs no green light for `dismiss` or for `disband` of its own child team: the release check reports first, and a member that is working now still closes only by the call that names it. The verb and its grants are kept. Bare, prints the close plan, its release status and the token and writes nothing. With the current token, appends a grant (valid 30 minutes, the newest 20 kept) to `streams.<ws>.close_grants` of the managing team. Refuses an empty set (`untrack` instead) and a stale token. The sub-orchestrator then runs the close with the same `--plan-token`.
 
 #### Stream board
 
@@ -1392,6 +1405,8 @@ Output adds `tab_closed: <tab>`, or `tab_kept: "panes unknown"|"foreign pane"|"h
 
 Local-only runs: when a rule with the key `local-only` applies to the team (`ah rules add --team <t> --key local-only --text "commits local only, never push"`, or `--repo`/`--global`; an `off` or proposed row does not count), a stream whose commits are not in golden is done with `verdict: "local-only"` instead of the `unshipped-commits` refusal. `unshipped` keeps the count, a `local-only:` warning says so, and nothing is archived: the branch and worktree stay. Uncommitted changes are still refused (`worktree-dirty`).
 
+If the stream's work tree has been switched to another branch, a first run judges the branch the tree is on, not the recorded one, and says so in `warnings`; the result carries `branch_followed: {recorded, current}`, and the stream's record keeps the branch judged and `switched_from`. It follows only when it is safe, because stream-done can end in a branch delete: the tree must be on a named branch with commits, and that branch must not be the golden branch, the default branch (`main`, `master`, the main checkout's branch, or the target of `origin/HEAD`), the stream's base, or the branch of another stream. In any doubt it judges the recorded branch.
+
 `--dry-run` writes and renames nothing. Unknown name: `unknown-stream`. Also records `done_at` (UTC), warns when the checklist still lists In progress items, and sets the checklist's `State:` word to done.
 
 #### Hand a member to a lane
@@ -1421,7 +1436,7 @@ While a deputy is on duty, the chief keeps the Orchestrator's rights: it can sti
 
 The deputy on duty passes every check the chief passes: rules and lessons changes, `adr ask`, `work gate --ask`, `msg decision answer` (a non-dangerous decision needs no `--surrogate`), and the owner verbs `quit`, `pause`, `stop`, `disband`, `untrack`, `duty` and `lane-caps`, which a lane lead is still refused. A dismiss, `--despite-load` and `--kind custom` work for it as for the chief, and it needs no close green light. `ah proc list` and `ah proc stop` see the team's processes. `ah rules list` shows it the Orchestrator's view. It may also use `AskUserQuestion`, `SendUserFile`, `PushNotification` and `ExitPlanMode` from its own pane (off duty these are refused). `create` and `adopt` stay refused to it (`deputy-cannot-create`, `deputy-cannot-adopt`), and `resume` too (`member-cannot-resume`): each would record the deputy as the team's owner, and the team record keeps naming the chief. Other members, and the same deputy off duty, are refused as before.
 
-Each chief-level act the deputy makes sends `chief@<team>` one note, `DEPUTY-ACT: <verb> <target>: <what was recorded>` (a rules or lessons change, a decision answer, `adr ask`, `work gate --ask`, and a real run of `quit`, `pause`, `stop`, `disband`, `untrack`, `duty` or `lane-caps`; a plan, dry run or status read sends nothing). For `disband --close` and `untrack --all --commit`, which remove the team file, the note goes before the verb acts (`about to <verb>`). A note that cannot be sent is one warning; the act stands. The note does not ring the chief; the chief's deputy tally gains an acts count when it is above zero, and `ah msg next` reads them.
+Each chief-level act the deputy makes sends `chief@<team>` one note, `DEPUTY-ACT: <verb> <target>: <what was recorded>` (a rules or lessons change, a decision answer, `adr ask`, `work gate --ask`, and a real run of `quit`, `pause`, `stop`, `disband`, `untrack`, `duty` or `lane-caps`; a plan, dry run or status read sends nothing). For `disband --close` and `untrack --all --commit`, which remove the team file, the note goes before the verb acts (`about to <verb>`). A note that cannot be sent is one warning; the act stands. The note does not ring the chief; the chief's deputy tally gains an acts count when it is above zero, and `ah msg next` reads them. Alarms that `ahd` itself mails the chief (`event` mail from `ahd`) are counted on their own (`, 2 alarms`) and are not counted as escalated.
 
 `duty on` and `duty off` each send the deputy one event saying which it is now.
 
@@ -1647,7 +1662,7 @@ Read-only, writes nothing, exit 0 whenever the lookup ran. Matches this session'
 
 The path alone names the team, whether or not its file exists (a member starts before `create --commit` writes it, and outlives a reap, disband or untrack that removes it); with no file there is no record, so `member` is `null` and `reason` is `no-team`.
 
-Output: `member: {name, role, route}|null`, `team` (`null` for the legacy `team.json`), `team_file`, `orchestrator: {pid, session_id, live, send_to}|null`, `answered_by`: `env` | `pane` | `null`, `reason`: `null` | `no-pane-id` | `no-team` | `not-a-member` | `ambiguous` (then `candidates: [{team, name}]`).
+Output: `member: {name, display_name, role, route}|null` (`display_name` is `null` when the member has none), `team` (`null` for the legacy `team.json`), `team_file`, `orchestrator: {pid, session_id, live, send_to}|null`, `answered_by`: `env` | `pane` | `null`, `reason`: `null` | `no-pane-id` | `no-team` | `not-a-member` | `ambiguous` (then `candidates: [{team, name}]`).
 
 An `WRANGL_TEAM_FILE` that is not a team file of this repo is never followed; it is reported, beside that real outcome, as `env_team_invalid: {value, kind, why}` with `kind` `other-repo` (a well-formed team file of another repo's hierarchy dir) or `malformed`, and is absent when the variable is unset or accepted. `session_id` is passed through as recorded, and is `null` on every path the agent-team skill uses.
 
@@ -1839,7 +1854,7 @@ Exit 2 for a Claude member, an unknown `--prompt` or `--choice`, or an option no
 <ah> roster approve <member> <rule> --cwd <abs>
 ```
 
-Orchestrator-run. Appends one `{type: soft-gate, rule, outcome: approve, member}` row to gates.jsonl; the member's next call that `<rule>` (today `worktree`) would bounce goes through and is recorded `approved`, and the call after that bounces again. An approval written before the member asks also works. Exit 2 when `<member>` is in no team of this hierarchy. Prints `{status: approved, member, rule, dir, dirs, covers}`.
+Orchestrator-run. Appends one `{type: soft-gate, rule, outcome: approve, member}` row to gates.jsonl; the member's next call that `<rule>` (today `worktree`) would bounce goes through and is recorded `approved`, and the call after that bounces again. An approval written before the member asks also works. An approval written under two directories of the same checkout (the one the member's gate reads and the one you ran `approve` from) is one approval: the two rows name each other as `twin`, and using one spends the other. Exit 2 when `<member>` is in no team of this hierarchy. Prints `{status: approved, member, rule, dir, dirs, covers}`.
 
 The row is written under the member's recorded work tree (`dir`), or under `--cwd` when no such tree is on record. When `--cwd` belongs to a different tree, it is written there too; `dirs` lists every place.
 
@@ -1942,6 +1957,8 @@ Run by `install.sh` for the user's own terminal, never by an agent: see [Lifecyc
 ```
 
 Read-only JSON, one row per thing that can be wrong; `--check` exits 1 on any red row With a grants document it adds `gate-*` rows: mode and the normalisation note (`ok`), a moved or missing work tree and a member without a record (`red`), tmp alias, size over 1 GiB, dismissed leftovers over 7 days and an unignored tmp root (`warn`; over 4 GiB `red`), gate internal errors and a tripped breaker in the last 24 h (`red`), grants documents left in a work tree's own pool (`warn`) and member scratch left in the team home (`ok`).
+
+An `identity` row is `red` when no process start can be told on this machine (on Linux, the boot anchor file `$HOME/.claude/ah2/run/boot-anchor` cannot be used), because then every identity check refuses; its detail says why. The daemon writes one line to its log when this starts and one when it clears.
 
 An `ahd-build` row compares `install.json`'s version and contract with the plugin's and, when ahd is behind, says why it was not rebuilt and the fix (`/wrangl:hierarchy update`, or `/wrangl:hierarchy install` when not installed); `ok` when current or a rebuild is in progress, else `warn`.
 

@@ -44,3 +44,28 @@ test("an asker address of a lane's orchestrator reads Sub-Orchestrator; the top 
   assert.deepEqual(askerLabel(slices, "d1", "lane-herdr", "orchestrator"), { label: "Sub-Orchestrator", title: "Sub-Orchestrator of lane-herdr" });
   for (const who of ["orchestrator@ah2", "architect@lane-herdr", "orchestrator@gone-team", "", null]) assert.equal(askerLabel(slices, "d1", "ah2", who), null);
 });
+
+// ah2-856: a member's display name through the same rule. Set: the display name, the real name in the title and `real`; none: exactly
+// as before, field for field, with no `real` key; a lane's orchestrator stays Sub-Orchestrator whatever it carries.
+test("a display name: shown first with the real name beside it; none changes nothing; the lane rule still wins", () => {
+  assert.deepEqual(memberLabel("member:d1/ah2/implementor-1", "implementor-1", "implementor", null, "Winston"),
+    { label: "Winston", role: "implementor", title: "Winston (implementor-1)", real: "implementor-1" });
+  for (const none of [undefined, null, "", "   ", 7, "implementor-1"]) {
+    assert.deepEqual(memberLabel("member:d1/ah2/implementor-1", "implementor-1", "implementor", null, none), { label: "implementor-1", role: "implementor", title: "implementor-1" });
+  }
+  assert.deepEqual(memberLabel("member:d1/lane-herdr/@orchestrator", "@orchestrator", "orchestrator", "lane-herdr", "Boss"),
+    { label: "Sub-Orchestrator", role: "sub-orchestrator", title: "Sub-Orchestrator of lane-herdr" });
+
+  const slices = slicesOf(team("ah2"), team("lane-herdr", "ah2"));
+  const member = (name, display_name) => [`member:d1/ah2/${name}`, { body: { name, role: "implementor", ...(display_name === undefined ? {} : { display_name }) } }];
+  for (const [id, s] of [member("implementor-1", "Winston"), member("implementor-2", "Winston"), member("reviewer", null), member("architect")]) slices.set(id, s);
+  const of = (name) => memberOf(slices, slices.get("team:d1/ah2"), `member:d1/ah2/${name}`);
+  // two members sharing a name: each its own id, name and real name
+  assert.deepEqual([of("implementor-1").label, of("implementor-1").real, of("implementor-2").label, of("implementor-2").real], ["Winston", "implementor-1", "Winston", "implementor-2"]);
+  for (const name of ["reviewer", "architect"]) assert.deepEqual([of(name).label, of(name).title, "real" in of(name)], [name, name, false]);
+  // a bare name resolves through its held member slice; one not held is its real name
+  assert.deepEqual(nameIn(slices, "d1", "ah2", "implementor-1"), { label: "Winston", role: "", title: "Winston (implementor-1)", real: "implementor-1" });
+  assert.deepEqual(nameIn(slices, "d1", "ah2", "gone-member"), { label: "gone-member", role: "", title: "gone-member" });
+  assert.equal(partyName({ dir_id: "d1", team: "ah2", to: "implementor-2" }, "to", slices), "Winston");
+  assert.equal(partyName({ dir_id: "d1", team: "ah2", to: "implementor-2" }, "to"), "implementor-2");
+});

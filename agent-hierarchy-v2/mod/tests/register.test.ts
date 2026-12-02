@@ -1286,6 +1286,17 @@ test('a focusable member row draws its name as the Button and the rest as toned 
   expect(await buttonCount(narrow)).toBe(0)
 })
 
+test('a member with a display name draws it as text around the Button, whose label stays the name it focuses', async ($, on) => {
+  const { calls, ui } = await focusPane($, on, focusDoc({ display_name: 'Ada' }))
+  const row = noTabs(await ui.drawn()).children[0].children[1]
+  expect(row.children.map((c: any) => c.type)).toEqual(['Text', 'Text', 'Box', 'Text', 'Text'])
+  expect(row.children[1].children).toEqual(['Ada ('])
+  expect(row.children[2].children[0]).toMatchObject({ type: 'Button', props: { plain: true, label: 'demo-architect' } })
+  expect(row.children[3].children).toEqual([')'])
+  await ui.press({ key: 'ah-name-demo-architect' })
+  expect(calls.map((c) => c.argv[3])).toEqual(['demo-architect'])
+})
+
 // ---- toast_seconds
 const TOASTING = { options: { toast_seconds: 30 } }
 // (The kit rejects a string for a number option, so string forms are covered by the pure mapping's tests.)

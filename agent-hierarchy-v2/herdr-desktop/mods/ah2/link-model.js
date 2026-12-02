@@ -140,19 +140,36 @@ export class Link {
   }
 
   async find(r) {
+    const { port, off } = await this.look(r, r.target.kind !== "local");
+    if (off) this.toExec("AH_UI=off");
+    this.port = port;
+    return port !== null;
+  }
+
+  // The live bridge's port from `ah where`; with `start`, and none live, the service lease first. Resolves to { port, off }: the
+  // port or null, and `off` when the start says the page is disabled.
+  async look(r, start) {
     const live = async () => {
       const w = await r.exec("ah", ["where"], { timeout: 10000 }).catch(() => null);
       const ui = w?.code === 0 ? json(w.stdout)?.ui : null;
       return ui?.live && Number.isInteger(ui.port) ? ui.port : null;
     };
     let port = await live();
-    if (port === null && r.target.kind !== "local") {
+    let off = false;
+    if (port === null && start) {
       const lease = await r.exec("ahd", ["ui", "start", "--no-open", "--json"], { timeout: 30000 }).catch(() => null);
-      if (/browser UI disabled/.test(lease?.stderr ?? "")) this.toExec("AH_UI=off");
+      off = /browser UI disabled/.test(lease?.stderr ?? "");
       if (lease?.code === 0) port = await live();
     }
-    this.port = port;
-    return port !== null;
+    return { port, off };
+  }
+
+  // ah2-848: make the page live for a user's click (a TUI member's row), on any target, this computer included: what `find` does for
+  // a remote one. The port found is stored; nothing else the link has learnt changes. Resolves to { port, off } (look's).
+  async pageLive() {
+    const got = await this.look(this.runnerNow(), true);
+    if (got.port !== null) this.port = got.port;
+    return got;
   }
 
   // One request, bounded as model.js pollExec bounds an exec: a deadline `timeout` + 5 s, a given-up request counted in `held` until
@@ -209,11 +226,12 @@ export class Link {
     return this.post("/ui/v1/team-close", body, timeout, sleep);
   }
 
-  // Rename a team (rename-model.js teamRename): POST /ui/v1/team-rename, by the same rules as teamClose.
-  async teamRename(body, timeout, sleep = this.sleep) {
+  // Rename a team (rename-model.js teamRename): POST /ui/v1/team-rename, by the same rules as teamClose; ah2-856: a member with
+  // `path` /ui/v1/member-rename.
+  async teamRename(body, timeout, sleep = this.sleep, path = "/ui/v1/team-rename") {
     const r = this.runnerNow();
     if (!this.execWhy && this.port === null && r.target.kind !== "unresolved") await this.discover(r);
-    return this.post("/ui/v1/team-rename", body, timeout, sleep);
+    return this.post(path, body, timeout, sleep);
   }
 
   async post(path, body, timeout, sleep) {

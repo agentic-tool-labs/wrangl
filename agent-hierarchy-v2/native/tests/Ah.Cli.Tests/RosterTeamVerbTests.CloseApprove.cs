@@ -165,23 +165,33 @@ public sealed partial class RosterTeamVerbTests
         Assert.True(code == 0, stderr);
     }
 
-    [Fact]
-    public void ASubOrchestratorWithoutAGrantACloseWithAnotherVerbOrTeamOrTokenIsRefused()
+    /// <summary>ah2-923: a disband by the lane lead reads no grant, so a grant for another verb or another token changes nothing.</summary>
+    [Theory]
+    [InlineData("none")]
+    [InlineData("other-verb")]
+    [InlineData("other-token")]
+    public void ASubOrchestratorsDisbandClosesWithNoGrantOrWithOneForAnotherVerbOrToken(string grant)
     {
         ArrangeManaged();
         var token = PlanToken();
+        var open = "\"state\":\"open\",\"sub_orchestrator\":\"" + SoName + "\"";
+        if (grant != "none")
+        {
+            var recorded = grant == "other-verb" ? Grant(token, verb: "dismiss") : Grant("ffffffffffffffff" + token);
+            WriteTeam("mo", _sandbox.TeamText(ManagerPath).Replace(open, open + ",\"close_grants\":[" + recorded + "]", StringComparison.Ordinal));
+        }
+
         AsSubOrchestrator();
-        Assert.Contains("close-no-green-light", SoDisband(token).Stdout, StringComparison.Ordinal);
 
-        WriteTeam("mo", _sandbox.TeamText(ManagerPath).Replace("\"state\":\"open\",\"sub_orchestrator\":\"" + SoName + "\"", "\"state\":\"open\",\"sub_orchestrator\":\"" + SoName + "\",\"close_grants\":[" + Grant(token, verb: "dismiss") + "]", StringComparison.Ordinal));
-        Assert.Contains("close-no-green-light", SoDisband(token).Stdout, StringComparison.Ordinal);
+        var (code, stdout, stderr) = SoDisband(token);
 
-        WriteTeam("mo", _sandbox.TeamText(ManagerPath).Replace("\"close_grants\":[" + Grant(token, verb: "dismiss") + "]", "\"close_grants\":[" + Grant("ffffffffffffffff" + token) + "]", StringComparison.Ordinal));
-        Assert.Contains("close-no-green-light", SoDisband(token).Stdout, StringComparison.Ordinal);
+        Assert.True(code == 0, stdout + stderr);
+        Assert.DoesNotContain("close-no-green-light", stdout, StringComparison.Ordinal);
     }
 
+    /// <summary>ah2-923: an expired grant, or one from a previous orchestrator, no longer stops the lane lead's disband.</summary>
     [Fact]
-    public void AnExpiredOrForeignGrantDoesNotLetASubOrchestratorClose()
+    public void AnExpiredOrForeignGrantNoLongerStopsASubOrchestratorsDisband()
     {
         ArrangeManaged();
         var token = PlanToken();
@@ -189,13 +199,14 @@ public sealed partial class RosterTeamVerbTests
         AsSubOrchestrator();
 
         WriteTeam("mo", _sandbox.TeamText(ManagerPath).Replace(open, open + ",\"close_grants\":[" + Grant(token, expires: "2020-01-01T00:00:00.000Z") + "]", StringComparison.Ordinal));
-        var (_, expiredOut, expiredErr) = SoDisband(token);
-        Assert.Contains("close-green-light-expired", expiredOut, StringComparison.Ordinal);
-        Assert.Contains("expired", expiredErr, StringComparison.Ordinal);
+        var (expiredCode, expiredOut, expiredErr) = SoDisband(token);
+        Assert.True(expiredCode == 0, expiredOut + expiredErr);
+        Assert.DoesNotContain("close-green-light-expired", expiredOut, StringComparison.Ordinal);
 
         ArrangeManaged("[" + Grant(token, session: "sess-previous") + "]");
-        var (_, foreignOut, _) = SoDisband(token);
-        Assert.Contains("close-green-light-replaced", foreignOut, StringComparison.Ordinal);
+        var (foreignCode, foreignOut, foreignErr) = SoDisband(token);
+        Assert.True(foreignCode == 0, foreignOut + foreignErr);
+        Assert.DoesNotContain("close-green-light-replaced", foreignOut, StringComparison.Ordinal);
     }
 
     [Fact]

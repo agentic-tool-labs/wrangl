@@ -111,6 +111,12 @@ when it is at rest between turns, so a quiet Orchestrator never looks like a stu
 When exactly one live Herdr terminal belongs to the member, clicking the row focuses that terminal. Otherwise the row
 is not clickable.
 
+**Teams running in Herdr's terminal app (TUI).** A team whose members run in the Herdr TUI, not in this desktop app,
+is listed under its own **In herdr TUI** header, after the desktop teams, and carries a **TUI** badge beside its name.
+A member of such a team, in a team that is not itself a TUI one, carries the badge on its row. Its terminal is not in
+this app, so clicking its row opens the member's page in your browser instead. If the web page is not running, the
+click starts it; if it cannot be started, the status line says why.
+
 ### Alerts, other agents and the status line
 
 - **Alert lines** start with `⚠`. Alerts meant only for the Orchestrator are left out, as on the

@@ -87,7 +87,8 @@ internal static class DaemonComposition
                 HardExit = static () => System.Diagnostics.Process.GetCurrentProcess().Kill(),
                 ThreadCpuNs = PlatformModule.ThreadCpuNs,
                 Locks = io.Locks,
-                StartRefusal = () => TestModeStart.Refusal(daemonEnv, io.Files) ?? TestModeStart.PrivateMultiplexers(daemonEnv, io.Files, ProcessEnvironment(), Environment.SetEnvironmentVariable),
+                AnchorProblem = PlatformModule.BootAnchorProblem,
+                StartRefusal = () => TestModeStart.Refusal(daemonEnv, io.Files) ?? SqliteStartRefusal(Ah.StateDb.StateDbModule.LibraryLoadProblem()) ?? TestModeStart.PrivateMultiplexers(daemonEnv, io.Files, ProcessEnvironment(), Environment.SetEnvironmentVariable),
                 UiAnswer = UiAnswer(graph, services.HierarchyDirs),
                 UiTeamClose = new UiTeamCloseSupport(
                     dir => Ah.Watch.WatchModule.DirOfId(dir, services.HierarchyDirs()) ?? services.HierarchyDirs().FirstOrDefault(known => known == dir),
@@ -302,6 +303,12 @@ internal static class DaemonComposition
 
         return environment;
     }
+
+    /// <summary>
+    /// Why <c>ahd serve</c> does not start when the SQLite library cannot be loaded or is too old (ah2-962): the daemon cannot run
+    /// without its database, whether or not a database file exists yet. Null when the library is usable.
+    /// </summary>
+    internal static string? SqliteStartRefusal(string? libraryLoadProblem) => libraryLoadProblem is null ? null : $"ahd: {libraryLoadProblem}";
 
     /// <summary>
     /// The daemon's content cache over the state database. A database that cannot be used (library missing or too old, damaged, newer

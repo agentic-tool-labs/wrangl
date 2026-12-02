@@ -497,7 +497,9 @@ internal static partial class MeshRoutes
             pidStart ??= d.Binder.StartOf(claimedPid);
             if (!d.Binder.Binds(claimedPid, pidStart, request.PeerPid))
             {
-                return NotAdmitted(harness, $"pid {claimedPid} is not the caller's own process or one of its ancestors with that start time");
+                return NotAdmitted(harness, request.PeerReason is { } peerReason
+                    ? $"pid {claimedPid} is not the caller's own process or one of its ancestors with that start time: {peerReason}"
+                    : $"pid {claimedPid} is not the caller's own process or one of its ancestors with that start time");
             }
 
             if (IsClaudeHarness(body))

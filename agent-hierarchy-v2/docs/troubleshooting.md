@@ -38,26 +38,40 @@ of `ah roster doctor`.
 | A hook seems to do nothing | a hook failed; Claude Code shows that only under `--debug` | the `hook-errors` row of `ah roster doctor`, or read `~/.claude/ah2/hierarchy/hook-errors.jsonl` |
 | A permission prompt appears for `…/bin/ah roster` | the plugin's allow hook did not recognise the command | [Permission prompts for `ah`](#permission-prompts-for-ah) |
 | `ah` (v1) still answers in one project | that repository's `.claude/settings.json` turns v1 back on under `enabledPlugins` | remove `ah@agent-tools` there; see [Wrangl and ah v1](../README.md#ah2-and-ah-v1) |
-| The installer says Wrangl `is not verified on` your platform and stops before the build | the platform is not in the table below | [Verified platforms](#verified-platforms) |
+| The installer warns that Wrangl `is not verified on` your platform | the platform is not verified; the installer builds anyway | [Verified platforms](#verified-platforms) |
 
 ### Verified platforms
 
 A platform is an operating system, a processor architecture and a C library. It is verified when the file-metadata
 layout the program reads was checked there, the native tests and the installer pass there, and a team can register
-and exchange a message there. The installer builds only on a verified platform.
+and exchange a message there. The installer builds on every platform; on one that is not verified it warns first.
 
 | Platform | State | What the installer does |
 |---|---|---|
 | macOS, Apple silicon (`osx-arm64`) | verified | builds |
-| Linux x64 or arm64 with glibc (`linux-x64`, `linux-arm64`) | being brought up, not verified | stops before the build, unless `AH_ALLOW_UNVERIFIED_PLATFORM=1` is set |
-| macOS, Intel (`osx-x64`) | being brought up, not verified | stops before the build, unless `AH_ALLOW_UNVERIFIED_PLATFORM=1` is set |
-| Linux with musl (Alpine) | not supported | stops before the build; the variable does not change that |
+| Linux x64 or arm64 with glibc (`linux-x64`, `linux-arm64`) | being brought up, not verified | prints one warning, then builds |
+| macOS, Intel (`osx-x64`) | being brought up, not verified | prints one warning, then builds |
+| Linux with musl (Alpine) | not supported | warns that the build is likely to fail, then builds |
 
-Setting `AH_ALLOW_UNVERIFIED_PLATFORM=1` is for testing a platform that is being brought up: the build may fail, and
-a program that builds may not work. Set it where Claude Code is started as well (your shell profile, for example):
-after a plugin update the rebuild runs in the background from Claude Code, and without the variable there it stops.
-Without `--apply` the installer only prints a warning. `ah doctor` still runs its
-checks on any platform; only a build is stopped.
+On a platform that is not verified the build may fail, and a program that builds may not work. The rebuild that runs
+in the background from Claude Code after a plugin update warns and builds the same way. `ah doctor` runs its checks
+on any platform.
+
+**What to expect on Linux today.** Linux is still not a verified platform. The installer warns and builds; the
+daemon starts and the read verbs answer. A team has not been run there yet, so do not rely on one.
+
+- **SQLite.** The daemon loads the system SQLite library by its versioned name (`libsqlite3.so.0`, then
+  `libsqlite3.so`). The installer checks for it before the build and stops with one line if it is missing. On
+  Debian and Ubuntu: `sudo apt-get install libsqlite3-0`. If the daemon cannot load it at run time, it says so in one
+  line, not a stack trace.
+- **"The daemon cannot tell which session or user is calling, so it accepts no writes from it".** The reason follows
+  the colon. On Linux the daemon identifies a caller only when it runs as the same user and is visible to the daemon
+  under the same process id, so a caller in another container or pid namespace, or as another user, is refused.
+- **`ah roster doctor` shows a red `identity` row.** No process start time can be worked out on this machine, so every
+  identity check refuses. The row gives the reason; the daemon log carries the same line.
+- **Reporting what your machine does.** `bash scripts/linux-probe.sh`, run from the plugin's directory on the Linux
+  machine, reads your system, changes nothing and needs no root. It writes a plain-text report and prints its path.
+  Read it before you send it anywhere.
 
 ## Teams and sessions
 

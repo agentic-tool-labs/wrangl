@@ -44,19 +44,21 @@ internal static partial class Sqlite
 
     internal static string CurrentPlatform() => OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsLinux() ? "linux" : "other";
 
+    /// <summary>
+    /// The resolver is installed before the first call into the library, whichever call that is: every entry point below is a
+    /// member of this class, so none can run before this.
+    /// </summary>
+    static Sqlite() => InstallResolver();
+
     /// <summary>Installs the resolver for this assembly once.</summary>
     internal static void InstallResolver() => _ = ResolverInstalled.Value;
 
-    private static nint Resolve(string name, Assembly assembly, DllImportSearchPath? searchPath)
+    /// <summary>The first of <paramref name="platform"/>'s candidates that <paramref name="tryLoad"/> loads, tried in order; 0 when none loads.</summary>
+    internal static nint LoadFirst(string platform, Func<string, nint?> tryLoad)
     {
-        if (name != Library)
+        foreach (var candidate in Candidates(platform))
         {
-            return 0;
-        }
-
-        foreach (var candidate in Candidates(CurrentPlatform()))
-        {
-            if (NativeLibrary.TryLoad(candidate, assembly, searchPath, out var handle))
+            if (tryLoad(candidate) is { } handle && handle != 0)
             {
                 return handle;
             }
@@ -64,6 +66,11 @@ internal static partial class Sqlite
 
         return 0;
     }
+
+    private static nint Resolve(string name, Assembly assembly, DllImportSearchPath? searchPath) =>
+        name == Library
+            ? LoadFirst(CurrentPlatform(), candidate => NativeLibrary.TryLoad(candidate, assembly, searchPath, out var handle) ? handle : null)
+            : 0;
 
     [LibraryImport(Library, EntryPoint = "sqlite3_libversion_number")]
     internal static partial int LibVersionNumber();

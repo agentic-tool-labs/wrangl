@@ -10,7 +10,15 @@ namespace Ah.Platform;
 /// The process table as the system <c>ps</c> reports it, asked by absolute path so the caller's PATH cannot decide who a process's
 /// ancestors are. Inside a <see cref="ProcessSnapshotScope"/> every question is answered from one <c>ps -ax</c> reading.
 /// </summary>
-internal sealed class ProcessTable(IProcessRunner runner, TimeSpan? psLimit = null, TimeSpan? cwdLimit = null) : IProcessTable
+/// <param name="runner">Runs <c>ps</c> and <c>lsof</c>.</param>
+/// <param name="psLimit">How long one <c>ps</c> may take.</param>
+/// <param name="cwdLimit">How long one <c>lsof</c> may take.</param>
+/// <param name="kernelRows">
+/// What a reading's rows become once the kernel reader has been asked; null is this system's own rule (Linux: every parent and
+/// start from the reader, and no reading at all without a usable anchor). Tests supply it to stage that case on any system.
+/// </param>
+internal sealed class ProcessTable(
+    IProcessRunner runner, TimeSpan? psLimit = null, TimeSpan? cwdLimit = null, Func<Dictionary<int, ProcessTable.Row>, Dictionary<int, ProcessTable.Row>?>? kernelRows = null) : IProcessTable
 {
     private const int HopLimit = 64;
 
@@ -104,7 +112,7 @@ internal sealed class ProcessTable(IProcessRunner runner, TimeSpan? psLimit = nu
             return null;
         }
 
-        if (NativeProcInfo.Supported)
+        if (KernelProcInfo.Supported)
         {
             return KernelWalk(pid, until, KernelHop);
         }
@@ -171,7 +179,7 @@ internal sealed class ProcessTable(IProcessRunner runner, TimeSpan? psLimit = nu
     /// is unanswered. Each hop is a separate question, so a parent pid that exits and is reused between two of them would hand
     /// the walk a stranger's ancestry; a parent never starts after its child, so a hop that does ends the walk unanswered.
     /// </summary>
-    internal static List<int>? KernelWalk(int pid, Func<int, bool>? until, Func<int, (int Parent, long StartMicros)?> hop)
+    internal static List<int>? KernelWalk(int pid, Func<int, bool>? until, Func<int, (int Parent, long Order)?> hop)
     {
         if (hop(pid) is not var (parent, childStart))
         {
@@ -205,8 +213,33 @@ internal sealed class ProcessTable(IProcessRunner runner, TimeSpan? psLimit = nu
         return chain;
     }
 
-    private static (int Parent, long StartMicros)? KernelHop(int pid) =>
-        NativeProcInfo.TryLookupMicros(pid, out var parent, out long start) ? (parent, start) : null;
+    private static (int Parent, long Order)? KernelHop(int pid) => KernelProcInfo.Hop(pid);
+
+    private readonly object _anchorGate = new();
+    private IReadOnlyList<BootSegment>? _anchor;
+    private long _anchorAt;
+    private bool _anchorRead;
+
+    /// <summary>The Linux boot anchor, read again and checked against the live boot instant at most once a second; null when there is no usable one.</summary>
+    private IReadOnlyList<BootSegment>? Anchor()
+    {
+        lock (_anchorGate)
+        {
+            var now = Stopwatch.GetTimestamp();
+            if (!_anchorRead || now - _anchorAt >= ShareTicks)
+            {
+                _anchor = LinuxProcInfo.ReadAnchor(out _);
+                _anchorAt = now;
+                _anchorRead = true;
+            }
+
+            return _anchor;
+        }
+    }
+
+    /// <summary>What the kernel reader of this system says of <paramref name="pid"/>: its parent and its start text. False when it does not know the process, or cannot tell its start.</summary>
+    private bool KernelLookup(int pid, out int parent, out string start) =>
+        LinuxProcInfo.Supported ? LinuxProcInfo.TryLookup(pid, Anchor(), out parent, out start) : NativeProcInfo.TryLookup(pid, out parent, out start);
 
     public string? StartTime(long pid)
     {
@@ -225,9 +258,9 @@ internal sealed class ProcessTable(IProcessRunner runner, TimeSpan? psLimit = nu
             return SnapRow(slot, pid, full: false) is { } row ? row.Start : null;
         }
 
-        if (NativeProcInfo.Supported)
+        if (KernelProcInfo.Supported)
         {
-            return NativeProcInfo.TryLookup(pid, out _, out var kernelStart) ? kernelStart : null;
+            return KernelLookup(pid, out _, out var kernelStart) ? kernelStart : null;
         }
 
         return PsCandidates.FirstOrDefault(File.Exists) is { } ps ? Ask(ps, "lstart=", pid, PsUtcEnvironment) : null;
@@ -245,9 +278,9 @@ internal sealed class ProcessTable(IProcessRunner runner, TimeSpan? psLimit = nu
             return SnapRow(slot, (int)pid, full: false) is { } row ? InLocalZone(row.Start) : null;
         }
 
-        if (NativeProcInfo.Supported)
+        if (KernelProcInfo.Supported)
         {
-            return NativeProcInfo.TryLookup((int)pid, out _, out var kernelStart) ? InLocalZone(kernelStart) : null;
+            return KernelLookup((int)pid, out _, out var kernelStart) ? InLocalZone(kernelStart) : null;
         }
 
         return PsCandidates.FirstOrDefault(File.Exists) is { } ps ? Ask(ps, "lstart=", (int)pid, PsEnvironment) : null;
@@ -351,6 +384,9 @@ internal sealed class ProcessTable(IProcessRunner runner, TimeSpan? psLimit = nu
 
         public int Group => group;
 
+        /// <summary>This row with its parent and start replaced: what <c>ps</c> said of the terminal, group and command, what the kernel reader said of the rest.</summary>
+        internal Row With(int kernelParent, string kernelStart) => new(kernelParent, tty, kernelStart, command, group);
+
         public string? Command => command.IsEmpty ? null : (_command ??= Encoding.UTF8.GetString(command.Span).Trim()) is { Length: > 0 } text ? text : null;
     }
 
@@ -393,9 +429,9 @@ internal sealed class ProcessTable(IProcessRunner runner, TimeSpan? psLimit = nu
     /// </summary>
     private Row? SnapRow(ProcessSnapshotScope.Slot slot, int pid, bool full)
     {
-        if (!full && NativeProcInfo.Supported)
+        if (!full && KernelProcInfo.Supported)
         {
-            return NativeProcInfo.TryLookup(pid, out var parent, out var start) ? new Row(parent, null, start, null) : null;
+            return KernelLookup(pid, out var parent, out var start) ? new Row(parent, null, start, null) : null;
         }
 
         if ((slot.Shared ? slot.Get(ReadShared) : slot.Get(Read)) is not { } snapshot)
@@ -408,7 +444,7 @@ internal sealed class ProcessTable(IProcessRunner runner, TimeSpan? psLimit = nu
             return row;
         }
 
-        if (!slot.Shared || Age(snapshot) < RefreshFloorTicks || (NativeProcInfo.Supported && !NativeProcInfo.TryLookup(pid, out _, out _)))
+        if (!slot.Shared || Age(snapshot) < RefreshFloorTicks || (KernelProcInfo.Supported && !KernelLookup(pid, out _, out _)))
         {
             return null;
         }
@@ -540,7 +576,45 @@ internal sealed class ProcessTable(IProcessRunner runner, TimeSpan? psLimit = nu
             return null;
         }
 
-        return new Snapshot(RowsOf(result.Stdout, groups), Stopwatch.GetTimestamp());
+        var rows = RowsOf(result.Stdout, groups);
+        if (kernelRows is not null)
+        {
+            rows = kernelRows(rows);
+        }
+        else if (LinuxProcInfo.Supported)
+        {
+            // One anchor for the whole reading: whether it is usable and every row's start come from the same list.
+            var anchor = Anchor();
+            rows = WithKernelStarts(rows, anchor is not null, (int pid, out int parent, out string start) => LinuxProcInfo.TryLookup(pid, anchor, out parent, out start));
+        }
+
+        return rows is null ? null : new Snapshot(rows, Stopwatch.GetTimestamp());
+    }
+
+    internal delegate bool KernelAnswer(int pid, out int parent, out string start);
+
+    /// <summary>
+    /// The rows of a Linux reading with every parent and start taken from the kernel reader, so no start that leaves this table
+    /// comes from the <c>lstart</c> column. A row the reader cannot answer is dropped: its process has exited. With no usable
+    /// anchor no start can be told at all, and there is no reading (null): "cannot say", never "no processes".
+    /// </summary>
+    internal static Dictionary<int, Row>? WithKernelStarts(Dictionary<int, Row> rows, bool anchorUsable, KernelAnswer lookup)
+    {
+        if (!anchorUsable)
+        {
+            return null;
+        }
+
+        var kept = new Dictionary<int, Row>(rows.Count);
+        foreach (var (pid, row) in rows)
+        {
+            if (lookup(pid, out var parent, out var start))
+            {
+                kept[pid] = row.With(parent, start);
+            }
+        }
+
+        return kept;
     }
 
     /// <summary>

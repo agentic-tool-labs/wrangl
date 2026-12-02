@@ -195,10 +195,15 @@ internal sealed class StateDbFile : IStateDb, IFileCache
     internal static SchemaAccess Decide(int dbVersion, int binaryVersion) =>
         dbVersion == binaryVersion ? SchemaAccess.Normal : dbVersion < binaryVersion ? SchemaAccess.DbOlder : SchemaAccess.DbNewer;
 
-    internal static string MissingLibraryMessage() =>
-        "SQLite >= 3.24 not found: " + (OperatingSystem.IsMacOS()
-            ? "install it (for example: brew install sqlite) so that libsqlite3.dylib can be loaded"
-            : "install your distribution's SQLite library package (libsqlite3.so.0)");
+    internal static string MissingLibraryMessage() => "SQLite >= 3.24 not found: " + InstallHint();
+
+    /// <summary>What to install for a usable SQLite library: the end of the missing-library and the too-old messages.</summary>
+    private static string InstallHint() => OperatingSystem.IsMacOS()
+        ? "install it (for example: brew install sqlite) so that libsqlite3.dylib can be loaded"
+        : "install your distribution's SQLite library package (libsqlite3.so.0)";
+
+    /// <summary>The message when the library cannot be loaded or is older than the minimum, else null.</summary>
+    internal static string? LibraryLoadProblem(Func<int> libraryVersion) => LibraryProblem(libraryVersion)?.Detail;
 
     internal static StateDbFile Open(string ahHome, bool mayCreate) => Open(ahHome, mayCreate, Sqlite.LibVersionNumber, SchemaPlan.Production);
 
@@ -426,15 +431,20 @@ internal sealed class StateDbFile : IStateDb, IFileCache
         try
         {
             Sqlite.InstallResolver();
-            return libraryVersion() >= StateDbModule.MinimumLibraryVersion
+            var version = libraryVersion();
+            return version >= StateDbModule.MinimumLibraryVersion
                 ? null
-                : new StateDbStatus(StateDbAvailability.LibraryTooOld, MissingLibraryMessage());
+                : new StateDbStatus(StateDbAvailability.LibraryTooOld, $"SQLite {Dotted(version)} is too old: {Dotted(StateDbModule.MinimumLibraryVersion)} or later is needed; {InstallHint()}");
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
         {
             return new StateDbStatus(StateDbAvailability.LibraryMissing, MissingLibraryMessage());
         }
     }
+
+    /// <summary>A library version number (3024000) as its dotted text (3.24.0).</summary>
+    private static string Dotted(int version) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{version / 1_000_000}.{version / 1_000 % 1_000}.{version % 1_000}");
 
     private static StateDbFile TryOpen(string directory, string path, bool mayCreate, SchemaPlan plan)
     {

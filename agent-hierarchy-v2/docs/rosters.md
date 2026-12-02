@@ -35,6 +35,7 @@ then `/wrangl:agent-roster add` adds a member per role. Each member has these ke
   `{ "role": "architect", "kind": "codex", "model": "gpt-6-astra", "route": "pane" }`;
   any other non-Claude kind takes its model flag in `args`.
 - `effort` — reasoning effort, where the model supports it. **`kind: claude` only.**
+- `display_name` — optional: the display name every member spawned from this row starts with (1 to 60 characters, no control characters). A label shown beside the real name, never an address. Set with `ah roster add --display-name` or `edit --display-name "<text>"`; `--display-name ""` removes it. `spawn-one --display-name` overrides it for one spawn.
 - `route` — `peer` (a separate live session, reached with SendMessage),
   `subagent` (spawned in-process by the Agent tool), or `pane` (driven through
   its Herdr pane). A non-claude kind **must** be `pane`.

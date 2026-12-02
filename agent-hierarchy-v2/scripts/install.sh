@@ -348,6 +348,31 @@ toolchain_problem() {
     esac
 }
 
+# On Linux, what to say when neither name ah and the daemon load SQLite by (libsqlite3.so.0, then libsqlite3.so:
+# Sqlite.Candidates in native/src/Ah.StateDb, the one list) can be found: not listed by `ldconfig -p`, and not a file in a
+# usual library directory or in a directory of LD_LIBRARY_PATH. Nothing when one is found, and nothing on macOS.
+# (A test points AH_TEST_SQLITE_DIRS at its own directories.)
+sqlite_problem() {
+    [ "$(uname -s)" = Linux ] || return 0
+    local ldc d dirs="/lib /lib64 /usr/lib /usr/lib64 /usr/local/lib /lib/*-linux-gnu /usr/lib/*-linux-gnu"
+    [ "${AH_TEST:-}" = 1 ] && [ -n "${AH_TEST_SQLITE_DIRS:-}" ] && dirs="$AH_TEST_SQLITE_DIRS"
+    ldc=$(command -v ldconfig 2>/dev/null) || ldc=/sbin/ldconfig
+    "$ldc" -p 2>/dev/null | grep -qE '^[[:space:]]*libsqlite3\.so(\.0)?[[:space:]]' && return 0
+    for d in $dirs; do
+        [ -e "$d/libsqlite3.so.0" ] || [ -e "$d/libsqlite3.so" ] || continue
+        return 0
+    done
+    local IFS=:
+    for d in ${LD_LIBRARY_PATH:-}; do
+        [ -n "$d" ] || continue
+        [ -e "$d/libsqlite3.so.0" ] || [ -e "$d/libsqlite3.so" ] || continue
+        return 0
+    done
+    local fix="install your distribution's SQLite library package"
+    command -v apt-get >/dev/null 2>&1 && fix="run: sudo apt-get install libsqlite3-0"
+    echo "the SQLite library the daemon loads (libsqlite3.so.0) was not found — $fix"
+}
+
 # The SDK version this dotnet builds this repo with: `--version` run in native/, because the dotnet host takes global.json
 # from its working directory upward and native/global.json is what picks the SDK. Status 1 when it has none to offer.
 sdk_version_for_build() {
@@ -1115,6 +1140,11 @@ remove_stage() {
 # Under --rebuild-only a failed step is recorded in the stamp, then the run fails.
 fail_step() {
     err "$*"
+    fail_said
+}
+
+# The rest of fail_step, for a failure whose one line has already been printed.
+fail_said() {
     if $rebuild_only && $apply && [ -f "$stamp" ]; then
         # Only last_rebuild changes: the binary on disk is still the old one, so the rest of the stamp stays true.
         local failed tmp
@@ -1131,31 +1161,21 @@ step "Toolchain"
 rid=$(detect_rid) || exit 1
 say "Detected runtime identifier: $rid"
 
-# Said here, before the toolchain check and any SDK download or build: a platform Wrangl is not verified on is not
-# built on unless AH_ALLOW_UNVERIFIED_PLATFORM=1 is set (an environment variable, so the background rebuild behaves as
-# the terminal run did). musl has no override.
+# Said here, before the toolchain check and any SDK download or build: a platform Wrangl is not verified on gets one
+# warning, and the run goes on to the build. Never a stop, in the terminal run and the background rebuild alike.
 if is_musl; then
-    if $apply; then
-        fail_step "this Linux uses the musl C library (Alpine), which Wrangl does not support; nothing was built. A Linux with glibc is needed."
-    fi
-    say "warning: this Linux uses the musl C library (Alpine), which Wrangl does not support (a real run will stop here)"
+    say "warning: this Linux uses the musl C library (Alpine), which Wrangl does not support; the build is likely to fail"
 elif ! is_verified_rid "$rid"; then
-    if [ "${AH_ALLOW_UNVERIFIED_PLATFORM:-}" = 1 ]; then
-        say "warning: Wrangl is not verified on $rid (verified: $verified_rids); going on because AH_ALLOW_UNVERIFIED_PLATFORM=1 is set"
-    elif $apply; then
-        fail_step "Wrangl is not verified on $rid yet, so nothing was built. Verified: $verified_rids. To build anyway, set AH_ALLOW_UNVERIFIED_PLATFORM=1 and run this again."
-    else
-        say "warning: Wrangl is not verified on $rid (verified: $verified_rids); a real run will stop here unless AH_ALLOW_UNVERIFIED_PLATFORM=1 is set"
-    fi
+    say "warning: Wrangl is not verified on $rid (verified: $verified_rids); building anyway"
 fi
 
-problem=$(toolchain_problem)
-if [ -n "$problem" ]; then
+for problem in "$(sqlite_problem)" "$(toolchain_problem)"; do
+    [ -n "$problem" ] || continue
     if $apply; then
         fail_step "$problem"
     fi
     say "warning: $problem (a real run will stop here until it is fixed)"
-fi
+done
 
 dotnet_cmd=""
 bootstrap_sdk=false
@@ -1239,13 +1259,20 @@ if $apply; then
     say "Building ahd and ahd-tui $plugin_version (contract $contract) for $rid ..."
     # publish-native.sh also fails on a compiler log that says a verb will always throw, and serve-starts the staged ahd in a
     # throwaway home, so a binary whose daemon cannot start never reaches the move below.
+    # That start is the proof that SQLite works for the built binary (ah2-962): when it does not, publish-native.sh says
+    # the one line on stderr and exits 3, and the run stops here with nothing more said. Another SDK would not change it,
+    # so no retry; nothing has been placed or linked yet, and the installed binary, if any, is as it was.
     # Env rather than flags: no build server or node is left running after the build.
     publish_stage() { # publish_stage DIR: builds with $dotnet_cmd into DIR
+        local rc
         DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 \
             MSBUILDDISABLENODEREUSE=1 UseSharedCompilation=false \
             bash "$script_dir/publish-native.sh" --dotnet "$dotnet_cmd" --native "$plugin_root/native" --rid "$rid" --out "$1" \
             --version "$plugin_version" --contract "$contract" --name "$plugin_name" --artifacts "$1/artifacts" \
             --restore-log "$1/restore.log"
+        rc=$?
+        [ "$rc" -eq 3 ] && fail_said
+        return "$rc"
     }
     restage() { rm -rf "$stage" && mkdir -p "$stage" || fail_step "cannot create $stage"; }
     # An out-of-date SDK (an advisory on a package it supplies), or a failed build with the system SDK, is offered the

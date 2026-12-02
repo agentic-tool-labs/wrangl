@@ -56,6 +56,9 @@ public sealed record DaemonDependencies(
     /// <summary>The core behind <c>GET</c> and <c>POST /ui/v1/rules</c>; null leaves both answering 503.</summary>
     public UiRulesSupport? UiRules { get; init; }
 
+    /// <summary>Why no process start can be told on this machine, or null when starts can be told; logged at start and when it changes. Null asks nothing.</summary>
+    public Func<string?>? AnchorProblem { get; init; }
+
     /// <summary>The file this daemon runs from, whose identity at start an anonymous drain is checked against (ah2-214); null checks nothing, so every anonymous drain is refused.</summary>
     public string? BinaryPath { get; init; } = Environment.ProcessPath;
 }

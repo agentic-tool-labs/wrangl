@@ -2,7 +2,7 @@ import { html } from "./h.js";
 import { Live, differ } from "./live-component.js";
 import { Age, EtaChip } from "./ticker.js";
 import { ageText, ageOf } from "./store.js";
-import { teamRows } from "./select.js";
+import { heldName, teamRows } from "./select.js";
 import { TeamCloseButton, TeamCloseNote } from "./team-close.js";
 import { memberLink } from "./member-summary.js";
 // ponytail: board-r2 made the Board kanban only, so BoardIcicle (board-icicle.js) is unreachable from here; the file stays for
@@ -113,7 +113,7 @@ const ItemTable = ({ s, cols, first, lastHead, target }) => html`<li class="pl-i
       <tbody>${s.items.map((r) => {
         const st = BY_STATE.get(r.state);
         const cell = {
-          owner: r.owner ? memberLink(r.ownerId, r.owner) : r.queued ? `waiting for ${r.queued.role ?? "a member"}` : NONE,
+          owner: r.owner ? memberLink(r.ownerId, r.ownerShown?.label ?? r.owner, r.ownerShown?.tip) : r.queued ? `waiting for ${r.queued.role ?? "a member"}` : NONE,
           role: r.role ?? NONE,
           todo: r.todo ?? NONE,
           since: r.stateSince ? html`<${Age} key=${r.stateSince} text=${ageSince(r.stateSince)} />` : NONE,
@@ -171,9 +171,11 @@ export class PlansView extends Live {
       return items ?? this.cache.get(s.id) ?? null;
     };
     const marks = new Map(teams.flatMap((t) => t.streams).map((s) => [s.id, marksOf(s, { since: sinceOf(s), snapshot: this.track.seen[scopeOf(s)]?.[s.stream], items: held(s) })]));
+    // ah2-856: a stream owner with a display name reads by it, the real name in the tooltip; with none the served label stays
+    const shownOwner = (s) => (({ label, tip }) => (tip ? { ownerLabel: label, ownerTitle: tip } : {}))(s.owner ? heldName(slices, ownerId(s, s.owner), s.owner) : {});
     const withMark = (s) => {
       const m = marks.get(s.id);
-      return { ...s, mark: { changed: m.changed, stream: m.stream, new: [...m.items.values()].filter((x) => x.kind === "new").length, moved: [...m.items.values()].filter((x) => x.kind === "moved").length, done: [...m.items.values()].filter((x) => x.kind === "done").length, removed: m.removed } };
+      return { ...s, ...shownOwner(s), mark: { changed: m.changed, stream: m.stream, new: [...m.items.values()].filter((x) => x.kind === "new").length, moved: [...m.items.values()].filter((x) => x.kind === "moved").length, done: [...m.items.values()].filter((x) => x.kind === "done").length, removed: m.removed } };
     };
     const marked = teams.map((t) => ({ ...t, streams: t.streams.map(withMark) }));
     this.covered = marked;
@@ -240,7 +242,7 @@ export class PlansView extends Live {
         const stalled = q ? q.stalled && q.eligible.length > 0 : false;
         // Waiting: stalled since, or waiting with the time left to the server's stall time (the Queue's countdown), or none served.
         const wait = q ? `${stalled ? "stalled" : "waiting"}${q.queuedSince ? ` ${durText(now - q.queuedSince)}` : ""}${stalled ? "" : q.stallAt === null ? " · no stall time" : q.stallAt > now ? ` · stalls in ${durText(q.stallAt - now)}` : ""}` : null;
-        return { ...r, raw, bare, ownerId: r.owner ? ownerId(s, r.owner) : null, mark: itemMark(s, { key: raw }), queued: q ? { wait, stalled, role: q.role, could: q.eligible, last: q.lastDispatch ? `${durText(now - q.lastDispatch)} ago` : "never" } : null };
+        return { ...r, raw, bare, ownerId: r.owner ? ownerId(s, r.owner) : null, ...(r.owner ? { ownerShown: heldName(slices, ownerId(s, r.owner), r.owner) } : {}), mark: itemMark(s, { key: raw }), queued: q ? { wait, stalled, role: q.role, could: q.eligible, last: q.lastDispatch ? `${durText(now - q.lastDispatch)} ago` : "never" } : null };
       }).filter((r) => !changesOnly || r.mark);
     };
     const withItems = (s) => ({ ...s, items: itemRowsOf(s) });
@@ -262,7 +264,7 @@ export class PlansView extends Live {
     const blRows = layout === "list" && blDir && !changesOnly ? backlogColumn(slices.get(backlogId(blDir))?.body).map((g) => {
       const rows = g.rows.filter((r) => !q0 || [r.key, r.title].some((v) => v.toLowerCase().includes(q0)));
       const shown = blAll.includes(`wave:${g.wave}`) ? rows : rows.slice(0, WAVE_CAP);
-      return { wave: g.wave, label: g.label, total: rows.length, open: blAll.includes(`wave:${g.wave}`), rows: shown.map((r) => ({ key: r.key, title: r.title, state: r.state, size: r.size ?? null, holder: r.holder ?? null, holderId: r.holder && mk ? `member:${mk}/${r.holder}` : null })) };
+      return { wave: g.wave, label: g.label, total: rows.length, open: blAll.includes(`wave:${g.wave}`), rows: shown.map((r) => ({ key: r.key, title: r.title, state: r.state, size: r.size ?? null, holder: r.holder ?? null, holderId: r.holder && mk ? `member:${mk}/${r.holder}` : null, ...(r.holder && mk ? { holderShown: heldName(slices, `member:${mk}/${r.holder}`, r.holder) } : {}) })) };
     }).filter((g) => g.total > 0) : [];
     const list = layout === "list" ? {
       cols: Object.keys(has).filter((k) => listRows.some(has[k])),
@@ -501,7 +503,7 @@ export class PlansView extends Live {
                 <table class="pl-itable pl-btable">
                   <colgroup><col class="c-wave" /><col class="c-item" /><col class="c-bstate" /><col class="c-owner" /><col class="c-size" /></colgroup>
                   <thead><tr><th scope="col">Wave</th><th scope="col">Item</th><th scope="col">State</th><th scope="col">Owner</th><th scope="col">Size</th></tr></thead>
-                  ${m.list.backlog.map((g) => html`<tbody key=${g.wave}>${g.rows.map((r) => html`<tr key=${r.key} class="pl-irow"><td>${g.label}</td><td class="pl-ititle" title=${r.title}><span class="mono pl-sub">${r.key}</span> ${r.title}</td><td>${STATE_LABEL[r.state] ?? r.state}</td><td>${r.holder ? memberLink(r.holderId, r.holder) : NONE}</td><td>${r.size ?? NONE}</td></tr>`)}
+                  ${m.list.backlog.map((g) => html`<tbody key=${g.wave}>${g.rows.map((r) => html`<tr key=${r.key} class="pl-irow"><td>${g.label}</td><td class="pl-ititle" title=${r.title}><span class="mono pl-sub">${r.key}</span> ${r.title}</td><td>${STATE_LABEL[r.state] ?? r.state}</td><td>${r.holder ? memberLink(r.holderId, r.holderShown?.label ?? r.holder, r.holderShown?.tip) : NONE}</td><td>${r.size ?? NONE}</td></tr>`)}
                     ${g.total > WAVE_CAP ? html`<tr class="pl-bmore"><td class="num">${g.rows.length} of ${g.total}</td><td colspan="4"><button type="button" class="tab" onClick=${() => this.setUi({ boardAll: (store.state.ui.boardAll ?? []).includes(`wave:${g.wave}`) ? store.state.ui.boardAll.filter((x) => x !== `wave:${g.wave}`) : [...(store.state.ui.boardAll ?? []), `wave:${g.wave}`] })}>${g.open ? `Show fewer in ${g.label}` : `Show all ${g.total} in ${g.label}`}</button></td></tr>` : null}</tbody>`)}
                 </table>
               </section>` : null,

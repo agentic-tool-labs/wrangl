@@ -4,7 +4,7 @@ import { Rows } from "./rows.js";
 import { createStore, retryGate } from "./store.js";
 import { EtaChip } from "./ticker.js";
 import { Live } from "./live-component.js";
-import { firstTeam, laneChildren, memberIds, sparksOf, partyName, partyIdOf, summaryIdOf, teamIdOf, teamLeaseIds, teamRows, teamSummary } from "./select.js";
+import { firstTeam, laneChildren, memberIds, sparksOf, partyName, routeTip, partyIdOf, summaryIdOf, teamIdOf, teamLeaseIds, teamRows, teamSummary } from "./select.js";
 import { FlowStage, graphUi, readPrefs, shortName } from "./graph.js";
 import { activityIds, flowActive, flowExtras, flowNodes, graphSources, jobsUnder, lapseAt, subagentsUnder, underOf, workLeaseIds } from "./flow-model.js";
 import { ticker } from "./ticker.js";
@@ -191,7 +191,7 @@ class PairDialog extends Live {
               <span class="t">${hhmm(b.created)}</span>
               <span class=${`kind ${b.open ? "brief" : "response"}`}>${b.open ? "brief" : "done"}</span>
               <span class="slug">${b.slug}</span>
-              <span class="route">${partyName(b, "from", this.props.store.state.slices)} → ${partyName(b, "to", this.props.store.state.slices)}</span>
+              <span class="route" title=${routeTip(b, this.props.store.state.slices)}>${partyName(b, "from", this.props.store.state.slices)} → ${partyName(b, "to", this.props.store.state.slices)}</span>
             </button>
             ${on ? html`<div class="pair-body" aria-busy=${text ? "false" : "true"}>
               ${text?.gone ? html`<p class="dim">no longer available</p>` : text ? html`<h3>Brief</h3>
@@ -487,7 +487,7 @@ export class App extends Live {
       <${HoverCard} store=${store} />
       ${s.expand ? html`<${ExpandOverlay} key=${s.expand} store=${store} memberId=${s.expand} onClose=${this.onExpandClose} />` : null}
       ${s.help ? html`<${HelpDialog} store=${store} onClose=${this.onHelpClose} />` : null}
-      ${s.rename ? html`<${TeamRenameDialog} key=${s.rename} store=${store} teamId=${s.rename} />` : null}
+      ${s.rename ? html`<${TeamRenameDialog} key=${s.rename} store=${store} id=${s.rename} />` : null}
       ${s.rules ? html`<${RulesDialog} key=${s.teamId} store=${store} team=${s.teamId?.split("/").pop() ?? null} onClose=${this.onRulesClose} />` : null}
       ${s.sitrep === "open" ? html`<${SitrepDialog} key=${store.state.ui.team} store=${store} teamId=${store.state.ui.team} name=${store.state.ui.team.split("/").pop()} onClose=${this.onSitrepClose} />` : null}
       ${s.pair ? html`<${PairDialog} key=${s.pair.join("|")} store=${store} pair=${s.pair} onClose=${this.onPairClose} />` : null}

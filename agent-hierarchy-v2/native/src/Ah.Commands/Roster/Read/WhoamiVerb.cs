@@ -159,6 +159,7 @@ internal static class WhoamiVerb
         {
             memberOut = Obj(
                 ("name", RosterJson.OrNull(member.Member("name"))),
+                ("display_name", TeamRenameVerb.Served(member)),
                 ("role", RosterJson.OrNull(member.Member("role"))),
                 ("route", RosterJson.OrNull(member.Member("route"))));
         }

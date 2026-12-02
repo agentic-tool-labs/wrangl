@@ -12,10 +12,17 @@ internal sealed class FileReader : IFileReader
     private const uint TypeDirectory = 0x4000;
     private const uint TypeSymlink = 0xA000;
 
+    private const string Supported = "macOS arm64, macOS x64, Linux x64 and Linux arm64";
+
+    /// <summary>The fields a <see cref="FileStat"/> is built from; a reply without one of them is refused.</summary>
+    private const uint RequiredStatxFields = Libc.StatxType | Libc.StatxMode | Libc.StatxUid | Libc.StatxMtime | Libc.StatxCtime | Libc.StatxIno | Libc.StatxSize;
+
     private readonly bool _statSupported;
 
-    /// <summary>Whether this process can read inode and uid: macOS on arm64 only, the one layout checked on a real host.</summary>
-    internal static bool StatSupportedHere => OperatingSystem.IsMacOS() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
+    /// <summary>Whether this process can read inode and uid: macOS or Linux, on arm64 or x64.</summary>
+    internal static bool StatSupportedHere =>
+        (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
+        && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture is System.Runtime.InteropServices.Architecture.X64 or System.Runtime.InteropServices.Architecture.Arm64;
 
     internal FileReader()
         : this(StatSupportedHere)
@@ -34,7 +41,7 @@ internal sealed class FileReader : IFileReader
         if (!_statSupported)
         {
             throw new PlatformNotSupportedException(
-                "IFileReader.ReadNoFollow reads the opened file's type and size, which are implemented for macOS arm64 only; this host has not been verified.");
+                $"IFileReader.ReadNoFollow reads the opened file's type and size, which are implemented for {Supported} only; this host has not been verified.");
         }
 
         var fd = Libc.Open(path, Libc.ONoFollow | Libc.ONonBlock | Libc.OCloexec);
@@ -52,18 +59,13 @@ internal sealed class FileReader : IFileReader
         }
 
         using var handle = new Microsoft.Win32.SafeHandles.SafeFileHandle(fd, ownsHandle: true);
-        if (Libc.FStat(fd, out var st) != 0)
+        var failed = ReadRaw(path, fd, followSymlinks: true, out var st);
+        if (failed is { } statErrno)
         {
-            throw new IOException($"fstat failed for '{path}': errno {Libc.Errno}");
+            throw new IOException($"fstat failed for '{path}': errno {statErrno}");
         }
 
-        var kind = (st.Mode & TypeMask) switch
-        {
-            TypeFile => FileKind.File,
-            TypeDirectory => FileKind.Directory,
-            TypeSymlink => FileKind.Symlink,
-            _ => FileKind.Other,
-        };
+        var kind = KindOf(st.Mode);
         if (kind != FileKind.File)
         {
             return new NoFollowRead(kind, st.Size, []);
@@ -271,13 +273,12 @@ internal sealed class FileReader : IFileReader
         if (!_statSupported)
         {
             throw new PlatformNotSupportedException(
-                "IFileReader.Stat reads inode and uid, which are implemented for macOS arm64 only; this host has not been verified.");
+                $"IFileReader.Stat reads inode and uid, which are implemented for {Supported} only; this host has not been verified.");
         }
 
-        var rc = followSymlinks ? Libc.Stat(path, out var st) : Libc.LStat(path, out st);
-        if (rc != 0)
+        var failed = ReadRaw(path, -1, followSymlinks, out var st);
+        if (failed is { } errno)
         {
-            var errno = Libc.Errno;
             if (errno is Libc.Enoent or Libc.Enotdir)
             {
                 return null;
@@ -286,16 +287,89 @@ internal sealed class FileReader : IFileReader
             throw new IOException($"stat failed for '{path}': errno {errno}");
         }
 
-        var type = st.Mode & TypeMask;
-        var kind = type switch
-        {
-            TypeFile => FileKind.File,
-            TypeDirectory => FileKind.Directory,
-            TypeSymlink => FileKind.Symlink,
-            _ => FileKind.Other,
-        };
-        return new FileStat(kind, st.Size, (st.MtimeSec * 1000.0) + (st.MtimeNsec / 1e6), st.Ino, st.Mode, st.Uid, (ulong)(uint)st.Device, (st.MtimeSec * 1_000_000_000L) + st.MtimeNsec, (st.CtimeSec * 1_000_000_000L) + st.CtimeNsec);
+        return new FileStat(KindOf(st.Mode), st.Size, (st.MtimeSec * 1000.0) + (st.MtimeNsec / 1e6), st.Ino, st.Mode, st.Uid, st.Device, (st.MtimeSec * 1_000_000_000L) + st.MtimeNsec, (st.CtimeSec * 1_000_000_000L) + st.CtimeNsec);
     }
+
+    /// <summary>
+    /// Refuses a statx reply the kernel did not fill completely: a field outside <paramref name="mask"/> holds no value,
+    /// and a <see cref="FileStat"/> is never built from one.
+    /// </summary>
+    internal static void RequireStatxFields(uint mask, string path)
+    {
+        var missing = RequiredStatxFields & ~mask;
+        if (missing != 0)
+        {
+            throw new IOException($"statx for '{path}' did not return every required field: missing mask 0x{missing:x} (returned 0x{mask:x})");
+        }
+    }
+
+    private static FileKind KindOf(uint mode) => (mode & TypeMask) switch
+    {
+        TypeFile => FileKind.File,
+        TypeDirectory => FileKind.Directory,
+        TypeSymlink => FileKind.Symlink,
+        _ => FileKind.Other,
+    };
+
+    /// <summary>
+    /// The one operating-system call: <paramref name="fd"/> when it is not negative, else <paramref name="path"/>.
+    /// Null when it succeeded, else the errno.
+    /// </summary>
+    private static int? ReadRaw(string path, int fd, bool followSymlinks, out RawStat raw)
+    {
+        raw = default;
+        if (OperatingSystem.IsMacOS())
+        {
+            int rc;
+            DarwinStat st;
+            if (System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64)
+            {
+                rc = fd >= 0 ? Libc.FStatInode64(fd, out st) : followSymlinks ? Libc.StatInode64(path, out st) : Libc.LStatInode64(path, out st);
+            }
+            else
+            {
+                rc = fd >= 0 ? Libc.FStat(fd, out st) : followSymlinks ? Libc.Stat(path, out st) : Libc.LStat(path, out st);
+            }
+
+            if (rc != 0)
+            {
+                return Libc.Errno;
+            }
+
+            raw = new RawStat(st.Mode, st.Size, st.Ino, st.Uid, (ulong)(uint)st.Device, st.MtimeSec, st.MtimeNsec, st.CtimeSec, st.CtimeNsec);
+            return null;
+        }
+
+        const string requirement = "reading a file's inode and owner on Linux needs the statx system call (Linux 4.11, glibc 2.28)";
+        int result;
+        LinuxStatx sx;
+        try
+        {
+            result = fd >= 0
+                ? Libc.Statx(fd, string.Empty, Libc.AtEmptyPath, Libc.StatxBasicStats, out sx)
+                : Libc.Statx(Libc.AtFdCwd, path, followSymlinks ? Libc.AtNoAutomount : Libc.AtNoAutomount | Libc.AtSymlinkNoFollow, Libc.StatxBasicStats, out sx);
+        }
+        catch (EntryPointNotFoundException e)
+        {
+            throw new PlatformNotSupportedException($"{requirement}; this C library has no statx.", e);
+        }
+
+        if (result != 0)
+        {
+            var errno = Libc.Errno;
+            return errno == Libc.EnosysLinux
+                ? throw new PlatformNotSupportedException($"{requirement}; this kernel answered ENOSYS.")
+                : errno;
+        }
+
+        RequireStatxFields(sx.Mask, path);
+
+        // The device is only ever compared with another device from this reader, so major and minor are kept whole.
+        raw = new RawStat(sx.Mode, (long)sx.Size, sx.Ino, sx.Uid, ((ulong)sx.DeviceMajor << 32) | sx.DeviceMinor, sx.MtimeSec, sx.MtimeNsec, sx.CtimeSec, sx.CtimeNsec);
+        return null;
+    }
+
+    private readonly record struct RawStat(uint Mode, long Size, ulong Ino, uint Uid, ulong Device, long MtimeSec, long MtimeNsec, long CtimeSec, long CtimeNsec);
 
     private static int Utf8Compare(string a, string b) =>
         Encoding.UTF8.GetBytes(a).AsSpan().SequenceCompareTo(Encoding.UTF8.GetBytes(b));

@@ -6,8 +6,11 @@ namespace Ah.Mesh;
 internal static partial class MeshRoutes
 {
     /// <summary>The 403 for a caller the predicate refused, with the predicate's code.</summary>
-    private static RouteResponse CallerRefusal(string code) => Error(403, code, code switch
+    /// <param name="code">The predicate's code.</param>
+    /// <param name="peerReason">Why the connection's peer has no pid, when the host said why; it is added to the anonymous answer only.</param>
+    private static RouteResponse CallerRefusal(string code, string? peerReason = null) => Error(403, code, code switch
     {
+        CallerIdentity.AnonymousCode when peerReason is not null => $"the daemon cannot tell which session or user is calling, so it accepts no writes from it: {peerReason}",
         CallerIdentity.AnonymousCode => "the daemon cannot tell which session or user is calling, so it accepts no writes from it",
         CallerIdentity.AmbiguousSession => "this process holds several sessions; name one with session_id",
         CallerIdentity.UserOnly => "only the user may do this",
@@ -23,7 +26,7 @@ internal static partial class MeshRoutes
     {
         var principal = mailbox.PrincipalOf(request.PeerPid);
         var choice = CallerIdentity.Choose(principal, hint, write);
-        return (principal, choice, choice.Refusal is { } code ? CallerRefusal(code) : null);
+        return (principal, choice, choice.Refusal is { } code ? CallerRefusal(code, request.PeerReason) : null);
     }
 
     /// <summary>

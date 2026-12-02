@@ -10,8 +10,9 @@ import { ah } from "./ah.js";
 import { Link } from "./link-model.js";
 import { teamRename, renameForm, renameOutcome } from "./rename-model.js";
 
-export const openRename = (id, label, current, real, workRoot = null) =>
-  openOverlay({ mod: "ah2", props: { view: "rename", team: id, label, current: current ?? "", real, workRoot }, kind: "dialog", key: "ah2-rename", width: 400, height: 228 });
+// ah2-856: `member` (a real name) renames that member of the team instead, from its member sheet.
+export const openRename = (id, label, current, real, workRoot = null, member = null) =>
+  openOverlay({ mod: "ah2", props: { view: "rename", team: id, label, current: current ?? "", real, workRoot, member }, kind: "dialog", key: "ah2-rename", width: 400, height: 228 });
 
 export function renameInit(v, cx) {
   const p = props();
@@ -52,7 +53,9 @@ function renameSend(v, cx, text) {
   cx.spawn(async (cx) => {
     const sleep = (ms) => cx.sleep(ms);
     const link = new Link({ fetch: globalThis.fetch, runner: ah, sleep, backoff: [2000] });
-    const got = await teamRename(ah().exec, (body, t) => link.teamRename(body, t, sleep), p.team, text === null ? null : text.trim(), { workRoot: p.workRoot, sleep });
+    const member = typeof p.member === "string" && p.member !== "" ? p.member : null;
+    const path = member === null ? "/ui/v1/team-rename" : "/ui/v1/member-rename";
+    const got = await teamRename(ah().exec, (body, t) => link.teamRename(body, t, sleep, path), p.team, text === null ? null : text.trim(), { workRoot: p.workRoot, sleep, member });
     const out = renameOutcome(got);
     if (out.done) {
       closeOverlay(p.overlay);
@@ -92,7 +95,7 @@ export function renameView(v, t) {
         .accessibility_label(f.problem ? `Display name. ${f.problem}` : "Display name")
         .child(Input.new(v.rnInput).flex_1().h_full().text_size(12.5).text_color(t.foreground)))
       .child(div().min_h(16).text_size(11.5).text_color(t.blocked).child(f.problem ?? ""))
-      .child(div().text_size(11.5).text_color(t.muted).child(`Shown wherever the team is named. Commands and addresses keep ${p.real}.`))
+      .child(div().text_size(11.5).text_color(t.muted).child(`Shown wherever the ${p.member ? "member" : "team"} is named. Commands and addresses keep ${p.real}.`))
       .when(Boolean(v.rn.error), (el) => el.child(div().mt(4).text_size(11.5).text_color(t.blocked).child(v.rn.error))))
     .child(h_flex().h(48).px(16).gap(8).flex_none().items_center().justify_end().border_t(1).border_color(t.border)
       .child(button("save", "Save", true, (_e, cx) => renameSend(v, cx, v.rnInput.value())))

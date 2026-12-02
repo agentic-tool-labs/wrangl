@@ -1,8 +1,9 @@
 // ah2-207: the Wrangl pane draws each team as a tree (model.js teamTree, treeRows), each row in the Graph's colours (graph-model.js rowMark).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sidebarModel, teamTree, treeRows, teamTotals, teamScope, soOnce } from "../../herdr-desktop/mods/ah2/model.js";
-import { cardStyle, rowMark } from "../../herdr-desktop/mods/ah2/graph-model.js";
+import { readFileSync } from "node:fs";
+import { sidebarModel, teamTree, treeRows, teamTotals, teamScope, soOnce, memberClick } from "../../herdr-desktop/mods/ah2/model.js";
+import { cardStyle, rowMark, memberPageLink } from "../../herdr-desktop/mods/ah2/graph-model.js";
 import { isActive } from "../../herdr-desktop/mods/ah2/flow-model.js";
 
 const NOW = Date.parse("2026-11-18T12:00:00Z");
@@ -235,6 +236,29 @@ test("on duty the members in no lane nest under the deputy, after the chief; cou
   assert.deepEqual([tm.working, tm.blocked, tm.needsYou], [off.working, off.blocked, off.needsYou]);
   // folding the deputy hides its members and keeps its row
   assert.deepEqual(treeRows(teamTree(tm), (n) => n.key !== "d1/ah2/ah2-deputy-chief").map((r) => r.node.name ?? r.node.team.name), ["orchestrator", "ah2-deputy-chief"]);
+});
+
+// ah2-848: the served herdr flavour marks a TUI team, and decides a member row's click (model.js memberClick), over the mod's fixture
+test("a team served as tui is marked; a tui member opens its page unlooked-up, any other focuses its terminal or does nothing", () => {
+  const fixture = JSON.parse(readFileSync(new URL("../../herdr-desktop/fixture/events.json", import.meta.url), "utf8"));
+  const teams = sidebarModel(new Map(fixture.slices.map((s) => [s.id, s])), NOW).teams.sort((a, b) => a.name.localeCompare(b.name));
+  assert.deepEqual(teams.map((t) => [t.name, t.flavour, t.tui]), [["ah2-tm4", "core", false], ["engram-rc", "tui", true]]);
+  // negative: a lane that serves no flavour (a daemon older than the field) is not a TUI team, nor are its members
+  const lane = teams[0].lanes[0];
+  assert.deepEqual([lane.flavour, lane.tui, ...lane.members.map((mb) => mb.flavour)], [null, false, null, null, null]);
+  const tm4 = Object.fromEntries(teams[0].members.map((mb) => [mb.name, mb]));
+  const asked = [];
+  const find = (mb) => (asked.push(mb.name), mb.pane === "t1" ? "addr-t1" : null);
+  // the mixed member: tui in a core team; a finder that would resolve it is never asked
+  assert.deepEqual(memberClick(tm4.architect, () => "addr-shared"), { web: true });
+  assert.deepEqual(memberClick(tm4.architect, find), { web: true });
+  assert.deepEqual(memberClick(tm4.orchestrator, find), { focus: "addr-t1" });
+  assert.equal(memberClick(tm4.implementor, find), null);
+  assert.deepEqual(asked, ["orchestrator", "implementor"]);
+  // a gone tui member still opens its page; the row's key is the member id the page link takes
+  const gone = teams[1].members.find((mb) => mb.state === "gone");
+  assert.deepEqual(memberClick(gone, find), { web: true });
+  assert.equal(memberPageLink(4100, gone.key).url, "http://127.0.0.1:4100/ui/#/member/member%3A9f8e7d6c%2Fengram-rc%2Fimplementor");
 });
 
 test("off duty, or a duty naming no member of the team, the tree is as before", () => {

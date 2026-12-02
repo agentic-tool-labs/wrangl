@@ -36,9 +36,17 @@ internal static class ApproveVerb
         // so a --cwd dir that differs gets the row too. The gate uses whichever it reads.
         var dir = GateDirOf(c, member, team.Team);
         var dirs = new JsonArray();
-        foreach (var into in new[] { dir, c.Dir }.Distinct(StringComparer.Ordinal))
+        // ah2-910: two spellings of one dir are one row; two rows name each other in `twin`, so the gate that uses one spends the other.
+        string[] targets = MsgRows.PoolKey(dir) == MsgRows.PoolKey(c.Dir) ? [dir] : [dir, c.Dir];
+        foreach (var into in targets)
         {
-            c.Services.Hierarchy.Roster.AppendGateRouted(into, new JsonObject { ["type"] = "soft-gate", ["rule"] = rule, ["outcome"] = "approve", ["member"] = member });
+            var row = new JsonObject { ["type"] = "soft-gate", ["rule"] = rule, ["outcome"] = "approve", ["member"] = member };
+            if (targets.Length == 2)
+            {
+                row["twin"] = into == dir ? c.Dir : dir;
+            }
+
+            c.Services.Hierarchy.Roster.AppendGateRouted(into, row);
             dirs.Add(into);
         }
 

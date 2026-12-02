@@ -271,6 +271,12 @@ internal sealed class DaemonServer : IAsyncDisposable
         _band.Write();
         WriteInfo();
         Log($"listening on {_sock} version {_version} pid {_deps.ProcessId} root {_root}");
+        if (_deps.AnchorProblem is not null)
+        {
+            NoteAnchor(null);
+            _timers.Add(new Timer(NoteAnchor, null, AnchorCheckPeriod, AnchorCheckPeriod));
+        }
+
         StartJobs();
         _timers.Add(new Timer(UiIdleTick, null, UiIdleCheckPeriod, UiIdleCheckPeriod));
         if (_settings.HandleSignals)
@@ -311,7 +317,44 @@ internal sealed class DaemonServer : IAsyncDisposable
         RequestShutdown(0);
     }
 
+    private static readonly TimeSpan AnchorCheckPeriod = TimeSpan.FromSeconds(10);
+    private readonly object _anchorGate = new();
+    private string? _anchorProblem;
+
+    /// <summary>
+    /// One log line when this machine cannot tell a process start (every identity check then refuses), and one when it can again:
+    /// at start and at each change, never per request.
+    /// </summary>
+    private void NoteAnchor(object? state)
+    {
+        try
+        {
+            var now = _deps.AnchorProblem?.Invoke();
+            lock (_anchorGate)
+            {
+                if ((now is null) == (_anchorProblem is null))
+                {
+                    return;
+                }
+
+                _anchorProblem = now;
+            }
+
+            Log(AnchorLine(now));
+        }
+        catch (Exception)
+        {
+            // the line is telemetry: it never stops the daemon
+        }
+    }
+
+    /// <summary>The log line for a change of the anchor state: the reason when starts cannot be told, else that they can again.</summary>
+    internal static string AnchorLine(string? problem) => problem is null
+        ? "boot anchor: usable again; process starts can be told"
+        : $"boot anchor: no process start can be told, so every identity check refuses: {problem}";
+
     private const string PeerPidItem = "ah.peer-pid";
+    private const string PeerReasonItem = "ah.peer-reason";
 
     /// <summary>
     /// Reads the connector's pid when the connection is accepted, before any request byte is read: on macOS a later read names
@@ -321,7 +364,12 @@ internal sealed class DaemonServer : IAsyncDisposable
     {
         if (_deps.Peers is { } peers && context.Features.Get<IConnectionSocketFeature>()?.Socket is { } accepted)
         {
-            context.Items[PeerPidItem] = peers.PeerPid(accepted);
+            var reading = peers.Read(accepted);
+            context.Items[PeerPidItem] = reading.Pid;
+            if (reading.Reason is { } reason)
+            {
+                context.Items[PeerReasonItem] = reason;
+            }
         }
 
         return next(context);
@@ -342,6 +390,10 @@ internal sealed class DaemonServer : IAsyncDisposable
 
     private static int? PeerPidOf(HttpContext ctx) =>
         ctx.Features.Get<IConnectionItemsFeature>()?.Items.TryGetValue(PeerPidItem, out var pid) == true && pid is int value ? value : null;
+
+    /// <summary>Why the connection's peer has no pid, when the platform said why; null otherwise.</summary>
+    private static string? PeerReasonOf(HttpContext ctx) =>
+        ctx.Features.Get<IConnectionItemsFeature>()?.Items.TryGetValue(PeerReasonItem, out var reason) == true ? reason as string : null;
 
     /// <summary>
     /// Reloading the default config files starts a file watcher, sampled on macOS calling sync() here: on a machine with busy disks
@@ -1067,7 +1119,8 @@ internal sealed class DaemonServer : IAsyncDisposable
                 ctx.Request.Headers.ToDictionary(static h => h.Key.ToLowerInvariant(), static h => h.Value.ToString(), StringComparer.Ordinal),
                 body,
                 match.Parameters,
-                PeerPidOf(ctx));
+                PeerPidOf(ctx),
+                PeerReasonOf(ctx));
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, _drainCts.Token);
             RouteResponse response;
             var handling = Stopwatch.GetTimestamp();
@@ -1544,7 +1597,8 @@ internal sealed class DaemonServer : IAsyncDisposable
                 field,
                 PeerPidOf(ctx),
                 Header("Ah-Client-Version"),
-                Header("Ah-Caller")));
+                Header("Ah-Caller"),
+                PeerReasonOf(ctx)));
         }
         catch (Exception)
         {

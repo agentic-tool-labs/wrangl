@@ -356,6 +356,7 @@ internal static class TeamsVerb
             result.Add(new JsonObject
             {
                 ["name"] = name,
+                ["display_name"] = TeamRenameVerb.Served(m),
                 ["session_id"] = RosterJson.OrNull(record?.Member("session_id")),
                 ["pane_id"] = RosterJson.OrNull(m.Member("transport_id")),
                 ["verdict"] = split < 0 ? text : text[..split],

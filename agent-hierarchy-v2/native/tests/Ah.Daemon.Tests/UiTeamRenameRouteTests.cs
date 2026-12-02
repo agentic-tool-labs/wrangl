@@ -36,9 +36,9 @@ public sealed class UiTeamRenameRouteTests
                 : null);
     }
 
-    private static async Task<(HttpStatusCode Status, JsonValue Body)> PostAsync(UiRig rig, UiGrant grant, string body, Action<HttpRequestMessage>? tweak = null)
+    private static async Task<(HttpStatusCode Status, JsonValue Body)> PostAsync(UiRig rig, UiGrant grant, string body, Action<HttpRequestMessage>? tweak = null, string path = "/ui/v1/team-rename")
     {
-        using var reply = await rig.SendAsync(grant.Port, HttpMethod.Post, "/ui/v1/team-rename", request =>
+        using var reply = await rig.SendAsync(grant.Port, HttpMethod.Post, path, request =>
         {
             request.Content = UiRig.Json(body);
             tweak?.Invoke(request);
@@ -99,6 +99,58 @@ public sealed class UiTeamRenameRouteTests
 
         Assert.Equal(expected, status);
         Assert.Empty(fake.Calls);
+    }
+
+    // ---- POST /ui/v1/member-rename (ah2-856 S1)
+
+    private const string MemberPath = "/ui/v1/member-rename";
+
+    [Fact]
+    public async Task TheMemberRoutePassesTheMemberToTheSameCoreAndTheTeamRouteNeverDoes()
+    {
+        var (rig, grant, fake) = await OpenAsync();
+        await using var owner = rig;
+
+        var (set, _) = await PostAsync(rig, grant, $$"""{"dir":"{{DirId}}","team":"t1","member":"t1-implementor","display_name":"Winston"}""", path: MemberPath);
+        var (cleared, _) = await PostAsync(rig, grant, $$"""{"dir":"{{DirId}}","team":"t1","member":"t1-implementor","display_name":null}""", path: MemberPath);
+        // a member field on the team route is ignored: the team route renames the team
+        var (team, _) = await PostAsync(rig, grant, $$"""{"dir":"{{DirId}}","team":"t1","member":"t1-implementor","display_name":"Ops"}""");
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK), (set, cleared, team));
+        Assert.Equal(("t1-implementor", "Winston", "ui"), (fake.Calls[0].Get("member")!.Value.AsString(), fake.Calls[0].Get("display_name")!.Value.AsString(), fake.Calls[0].Get("by")!.Value.AsString()));
+        Assert.True(fake.Calls[1].Get("display_name")!.Value.IsNull);
+        Assert.Null(fake.Calls[2].Get("member"));
+    }
+
+    [Theory]
+    [InlineData("""{"dir":"abcd1234","team":"t1","display_name":"x"}""", HttpStatusCode.BadRequest)]
+    [InlineData("""{"dir":"abcd1234","team":"t1","member":"","display_name":"x"}""", HttpStatusCode.BadRequest)]
+    [InlineData("""{"dir":"abcd1234","team":"t1","member":7,"display_name":"x"}""", HttpStatusCode.BadRequest)]
+    [InlineData("""{"dir":"abcd1234","team":"t1","member":"m"}""", HttpStatusCode.BadRequest)]
+    [InlineData("""{"dir":"nope","team":"t1","member":"m","display_name":"x"}""", HttpStatusCode.Conflict)]
+    public async Task NegativeTheMemberRouteWithNoMemberOrABadBodyReachesNoCore(string body, HttpStatusCode expected)
+    {
+        var (rig, grant, fake) = await OpenAsync();
+        await using var owner = rig;
+
+        var (status, _) = await PostAsync(rig, grant, body, path: MemberPath);
+
+        Assert.Equal(expected, status);
+        Assert.Empty(fake.Calls);
+    }
+
+    [Fact]
+    public async Task TheMemberRouteAnswers400ForInvalidTextAnd409ForAnUnknownTeam()
+    {
+        var (rig, grant, _) = await OpenAsync();
+        await using var owner = rig;
+
+        var (invalid, _) = await PostAsync(rig, grant, $$"""{"dir":"{{DirId}}","team":"long","member":"m","display_name":"x"}""", path: MemberPath);
+        var (gone, goneBody) = await PostAsync(rig, grant, $$"""{"dir":"{{DirId}}","team":"gone","member":"m","display_name":"x"}""", path: MemberPath);
+
+        Assert.Equal(HttpStatusCode.BadRequest, invalid);
+        Assert.Equal(HttpStatusCode.Conflict, gone);
+        Assert.Equal("unknown-team", goneBody.Member("reason")!.Value.AsString());
     }
 
     [Fact]

@@ -71,6 +71,7 @@
       "body": {
         "id": "member:f28aaefa/mgr/dev",
         "name": "dev",
+        "display_name": null,
         "role": "implementor",
         "session": null,
         "activity": null,
@@ -109,6 +110,7 @@
       "body": {
         "id": "member:f28aaefa/mgr/gone",
         "name": "gone",
+        "display_name": null,
         "role": "implementor",
         "session": null,
         "activity": null,

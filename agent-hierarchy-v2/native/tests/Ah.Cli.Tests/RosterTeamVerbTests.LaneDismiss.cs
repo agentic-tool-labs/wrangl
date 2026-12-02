@@ -212,14 +212,55 @@ public sealed partial class RosterTeamVerbTests
         Assert.False(Killed("%1"));
     }
 
+    /// <summary>ah2-923: a lane lead's disband of its own child team closes it with no grant recorded.</summary>
     [Fact]
-    public void ALaneLeadsDisbandOfTheChildTeamStillNeedsTheManagersGreenLight()
+    public void ALaneLeadsDisbandOfTheChildTeamNeedsNoGreenLight()
     {
         ArrangeLaneMember();
         var token = PlanToken();
         AsSubOrchestrator();
 
-        Assert.Contains("close-no-green-light", SoDisband(token).Stdout, StringComparison.Ordinal);
+        var (code, stdout, stderr) = SoDisband(token);
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.True(Killed("%1"));
+        Assert.DoesNotContain("close_grants", _sandbox.TeamText(ManagerPath), StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-923: the safety report still comes first. A member working now is held, and only the call that names it closes it.</summary>
+    [Fact]
+    public void ALaneLeadsDisbandWithAMemberWorkingNowHoldsAndTheCallNamingItCloses()
+    {
+        ArrangeLaneMember();
+        Activity("sess-impl.json", "working", DateTimeOffset.UtcNow);
+        var token = PlanToken();
+        AsSubOrchestrator();
+
+        var held = SoDisband(token);
+
+        Assert.Equal(3, held.Code);
+        Assert.False(Killed("%1"));
+
+        var (code, stdout, stderr) = Roster("disband", "--close", "--confirm", "--plan-token", token, "--ignore-release", Impl, "--team", ChildName);
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.True(Killed("%1"));
+    }
+
+    /// <summary>Negative: a lane lead disbands only its own child team; a member that is no lead is refused as before.</summary>
+    [Fact]
+    public void NegativeALaneLeadCannotDisbandATeamThatIsNotItsChildAndAMemberCannotDisband()
+    {
+        ArrangeLaneMember();
+        AsSubOrchestrator();
+
+        Assert.Equal("not-child-team", RefusalCode("disband", "--close", "--confirm", "--team", "mo"));
+        Assert.False(Killed("%1"));
+
+        WriteTeam("proj", LiveTeamJson("tmux", TwoPeers, GonePid().ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        AsMember("proj-reviewer");
+
+        Assert.Equal("member-cannot-disband", RefusalCode("disband", "--close", "--confirm", "--team", "proj"));
         Assert.False(Killed("%1"));
     }
 }

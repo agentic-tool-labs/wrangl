@@ -52,6 +52,7 @@ internal sealed class RejectionLog(IClock clock, string path, IRawFileWriter wri
                 ["client_version"] = record.ClientVersion is null ? JsonValue.Null : record.ClientVersion,
                 ["caller"] = record.Caller is null ? JsonValue.Null : record.Caller,
             };
+            if (record.PeerReason is { } reason) line["peer_reason"] = reason;
             if (repeated > 0) line["repeated"] = repeated;
             RotatedJsonl.Append(writer, appender, path, JsonText.ToUtf8(line, 0));
         }

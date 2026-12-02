@@ -43,6 +43,11 @@ internal sealed partial class HierLib
                 {
                     tx.Execute("UPDATE adrs SET decided_by = ?3 WHERE hier_dir = ?1 AND n = ?2", dir, n, decidedBy);
                 }
+                else if (by is not null)
+                {
+                    // ah2-911: a settle that names no decider records the caller, and never replaces a stored one
+                    tx.Execute("UPDATE adrs SET decided_by = ?3 WHERE hier_dir = ?1 AND n = ?2 AND decided_by IS NULL", dir, n, by);
+                }
 
                 ChangeState(tx, dir, n, title, status, to, OpArgs.Text(adr, "note"), by, ms);
                 break;

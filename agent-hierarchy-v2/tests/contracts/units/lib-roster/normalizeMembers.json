@@ -55,6 +55,34 @@
       ]
     },
     {
+      "id": "keeps-display-name",
+      "args": [
+        [
+          {
+            "role": "implementor",
+            "name": "x",
+            "display_name": "Winston",
+            "model": "sonnet"
+          },
+          {
+            "role": "reviewer",
+            "name": "y",
+            "display_name": null
+          }
+        ]
+      ],
+      "expect": [
+        {
+          "role": "implementor",
+          "model": "sonnet",
+          "display_name": "Winston"
+        },
+        {
+          "role": "reviewer"
+        }
+      ]
+    },
+    {
       "id": "keeps-adapter",
       "args": [
         [

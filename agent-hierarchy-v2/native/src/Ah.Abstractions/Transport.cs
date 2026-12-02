@@ -31,7 +31,8 @@ public sealed record RejectionRecord(
     string? Field,
     int? PeerPid,
     string? ClientVersion,
-    string? Caller);
+    string? Caller,
+    string? PeerReason = null);
 
 /// <summary>The bounded record of requests the daemon answered outside 2xx. Recording never throws.</summary>
 public interface IRejectionLog

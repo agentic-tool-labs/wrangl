@@ -46,10 +46,13 @@ internal static unsafe partial class NativeProcInfo
             return false;
         }
 
-        var at = DateTimeOffset.FromUnixTimeMilliseconds(micros / 1000).UtcDateTime;
-        start = string.Create(CultureInfo.InvariantCulture, $"{at:ddd MMM} {at.Day,2} {at:HH:mm:ss} {at:yyyy}");
+        start = StartText(DateTimeOffset.FromUnixTimeMilliseconds(micros / 1000).UtcDateTime);
         return true;
     }
+
+    /// <summary>A start instant (UTC) as the one start text: spaced as <c>ps -o lstart=</c> prints it. The Linux reader prints through this too.</summary>
+    internal static string StartText(DateTime at) =>
+        string.Create(CultureInfo.InvariantCulture, $"{at:ddd MMM} {at.Day,2} {at:HH:mm:ss} {at:yyyy}");
 
     /// <summary>The parent and the start time, in microseconds since the epoch, of <paramref name="pid"/>; false as for the text form.</summary>
     internal static bool TryLookupMicros(int pid, out int parent, out long startMicros)

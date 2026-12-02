@@ -12,14 +12,14 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Button, Popover } from "gpui-base";
 import { readTextFile, theme, run, props, agents, terminals, setAgentOrder, closeOverlay, notify, shared, setShared, placement, checking, nextCommand } from "herdr";
 import { REBUILD_KEY, REBUILD_EVERY_MS, REBUILD_WATCH_MS, rebuildStep, rebuildGaveUp, rebuildNotify } from "./rebuild-model.js";
-import { STATES, applyReply, age, counts, deskModel, needsMark, blockedText, sidebarModel, sitrepModel, qaModel, qaSubs, loadingOf, terminalFinder, STUCK, retryMs, activitySubs, dotSubs, rowTrack, paneTree, teamTotals } from "./model.js";
+import { STATES, applyReply, age, counts, deskModel, needsMark, blockedText, sidebarModel, sitrepModel, qaModel, qaSubs, loadingOf, terminalFinder, memberClick, STUCK, retryMs, activitySubs, dotSubs, rowTrack, paneTree, teamTotals } from "./model.js";
 import { runText, underTip } from "./flow-model.js";
 import { qaInit, qaPrune, qaTake, qaView, qaScope } from "./qa.js";
 import { boardSubs } from "./board-model.js";
 import { boardInit, boardLeave, boardView } from "./board.js";
 import { feedSubs } from "./feed-model.js";
 import { feedView } from "./feed.js";
-import { graphSubs, leaveGraph, rowMark, roleHue, laneHue, roleIcon, dotColor, dotAt, trackOf, travelsOf, travelClock, DOT_MS } from "./graph-model.js";
+import { graphSubs, leaveGraph, rowMark, roleHue, laneHue, roleIcon, dotColor, dotAt, trackOf, travelsOf, travelClock, DOT_MS, memberPageLink } from "./graph-model.js";
 import { graphView, graphInit, light as isLight } from "./graph-view.js";
 import { tabsView, tabsInit, menuView, panelTabsView } from "./tabs.js";
 import { openView, closeOf, shownIn, isDocked, deskWindow, teamDesk, setTeamDesk, openTeamDesk } from "./dock.js";
@@ -578,7 +578,7 @@ export default class Ah2 extends View {
         .pr(8).gap(4).flex().items_center().rounded(6)
         .text_size(11).font_semibold().text_color(t.muted)
         .tooltip(`${tm.label}${pinTip}${realTip}${counts(c) ? ` · ${counts(c)}` : ""}${goalTip}`)
-        .accessibility_label(`${tm.label}${lane ? ", lane" : ""}${pinTip}. ${counts(c) || "nothing running"}${goalTip}`)
+        .accessibility_label(`${tm.label}${lane ? ", lane" : ""}${tm.tui ? ", in herdr TUI" : ""}${pinTip}. ${counts(c) || "nothing running"}${goalTip}`)
         // the disclosure: collapse the team to this header line, or expand it
         .when(!lane, (el) => el.child(Button.new(`team-fold-${tm.id}`).w(16).h(24).flex().flex_none().items_center().justify_center().rounded(4).cursor_pointer()
           .text_size(10).text_color(t.muted).border(1).border_color(t.chrome).focus((s) => s.border_color(t.accent))
@@ -594,6 +594,8 @@ export default class Ah2 extends View {
             .child(div().min_w(0).truncate().child(tm.label))
             .child(div().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.muted).child(tm.goal))
           : div().flex_auto().min_w(0).truncate().child(tm.label)))
+        // ah2-848: a team or lane in herdr TUI says so beside its name
+        .when(tm.tui, (el) => el.child(this.tuiBadge(t, `team-tui-${tm.id}`).flex_none()))
         // needs you as a count pill, so the name keeps its room (the words are in the tooltip and the label)
         .when(c.needsYou > 0, (el) => el.child(div().h(16).px(5).flex().flex_none().items_center().rounded(8).border(1).border_color(t.blocked)
           .font_family(MONO).text_size(10.5).font_medium().text_color(t.foreground).child(String(c.needsYou))))
@@ -631,6 +633,10 @@ export default class Ah2 extends View {
     const hidden = (n) => n.children.flatMap((c) => [...(c.alerts ?? []), ...(c.kind === "lane" ? c.team.alerts.filter((a) => !a.member && drawn(a)) : []), ...hidden(c)]);
     // ah2-325 D8: a collapsed team keeps every alert of its own, its members' and its lanes' under its header
     const allAlerts = (tm) => [...tm.alerts.filter(drawn), ...tm.lanes.flatMap(allAlerts)];
+    // ah2-848: whether a member's own team (or lane) is a TUI one; a `tui` member of any other team carries the badge on its row
+    const tuiTeamOf = new Map();
+    const own = (tm) => { tm.members.forEach((mb) => tuiTeamOf.set(mb.key, tm.tui)); tm.lanes.forEach(own); };
+    teams.forEach(own);
     const team = (tm) => {
       rows.push(header(tm, false, null));
       if (collapsedOf(tm)) {
@@ -655,7 +661,7 @@ export default class Ah2 extends View {
         } else if (n.item) {
           rows.push(this.under(t, n.item, lead, parent, lt, now));
         } else {
-          rows.push(this.member(t, n, lead, lt, terminalOf, order, linked));
+          rows.push(this.member(t, n, lead, lt, terminalOf, order, linked, n.flavour === "tui" && !tuiTeamOf.get(n.key)));
           for (const a of n.alerts) rows.push(alert(tm.id, a, r));
         }
         if (r.kids && !r.open) for (const a of hidden(n)) rows.push(alert(tm.id, a, r));
@@ -668,7 +674,11 @@ export default class Ah2 extends View {
     else if (m.count === 0) body = [this.note(t, "No teams running.")];
     else if (teams.length === 0) body = [this.note(t, `${m.count === 1 ? "The running team is" : `All ${m.count} running teams are`} hidden.`, "Show them in Wrangl settings (the … menu).")];
     else {
-      teams.forEach((tm) => team(tm));
+      // ah2-848: the desktop teams, then the TUI ones under their own header (drawn only when one is shown), then Other agents
+      teams.filter((tm) => !tm.tui).forEach((tm) => team(tm));
+      const tui = teams.filter((tm) => tm.tui);
+      if (tui.length > 0) rows.push(this.section(t, "In herdr TUI"));
+      tui.forEach((tm) => team(tm));
       body = rows;
     }
 
@@ -676,12 +686,13 @@ export default class Ah2 extends View {
     travelClock(travel, cx, travelsOf(travel, dots, now) && !reduced, 33);
 
     // A hidden team's or collapsed lane's members are ah2's too: hiding them must not move them under Other agents.
-    const claim = (list) => list.forEach((tm) => { tm.members.forEach((mb) => terminalOf(mb) && linked.add(terminalOf(mb))); claim(tm.lanes); });
+    // ah2-848: through the model's click rule, so a `tui` member's pane id never claims a desktop terminal that shares it
+    const claim = (list) => list.forEach((tm) => { tm.members.forEach((mb) => { const to = memberClick(mb, terminalOf)?.focus; if (to) linked.add(to); }); claim(tm.lanes); });
     claim(m.teams);
     // Everything the built-in list showed stays: agents with no ah2 row go under Other agents.
     const others = agents().filter((a) => !linked.has(a.address));
     const otherRows = others.length === 0 || this.status === "loading" ? [] : [
-      h_flex().h(30).px(8).items_center().text_size(11).font_semibold().text_color(t.muted).child("Other agents"),
+      this.section(t, "Other agents"),
       ...others.map((a) => {
         const state = AGENT_STATE[a.status] ?? "unknown";
         const s = { state, ...STATES[state] };
@@ -705,9 +716,11 @@ export default class Ah2 extends View {
       this.sentOrder = order;
     }
 
-    const foot = this.status === "down" ? `${this.reason} · retrying`
+    // ah2-848: a TUI member's click starting ahd's web page, or why it could not, holds the foot line (openPage)
+    const page = this.pageNote && now < this.pageNote.until ? this.pageNote.text : null;
+    const foot = page ?? (this.status === "down" ? `${this.reason} · retrying`
       : this.status === "loading" ? "ahd · connecting"
-      : `ahd · ${m.count} ${m.count === 1 ? "team" : "teams"}${hiddenN ? ` · ${hiddenN} hidden` : ""} · updated ${age(now - this.updated)}`;
+      : `ahd · ${m.count} ${m.count === 1 ? "team" : "teams"}${hiddenN ? ` · ${hiddenN} hidden` : ""} · updated ${age(now - this.updated)}`);
 
     return v_flex().id("root").size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(13)
       .child(h_flex().h(41).pt(14).pb(5).pl(16).pr(8).gap(6).flex_none().items_center()
@@ -764,8 +777,12 @@ export default class Ah2 extends View {
   // A member's row (ah2-207 D3/D4): its role's icon in its Flow lane's colour (ah2-265 D6, graph-model.js laneHue), drawn at the Graph's
   // gone strength when gone or with no signal (D8), its state's glyph and mark as the Graph gives them (graph-model.js
   // rowMark), the name, what it is on, the age. The glyph and the words carry the state; the colour only adds to it.
-  member(t, mb, lead, lt, terminalOf, order, linked) {
-    const address = terminalOf(mb);
+  // ah2-848: the click is the model's (memberClick): a `tui` member opens its web page, never looked up as a terminal; `badge` (the
+  // member is `tui`, its team is not) draws the TUI badge after what it is on, before the age.
+  member(t, mb, lead, lt, terminalOf, order, linked, badge = false) {
+    const click = memberClick(mb, terminalOf);
+    const address = click?.focus ?? null;
+    const web = Boolean(click?.web);
     if (address && !linked.has(address)) {
       order.push(address);
       linked.add(address);
@@ -773,14 +790,16 @@ export default class Ah2 extends View {
     const mk = rowMark({ role: mb.role, state: mb.state, running: mb.state === "running" }, lt);
     const quiet = mb.state === "idle" || mb.state === "gone" || mb.state === "unknown";
     const word = mb.what === mb.word.toLowerCase() || mb.what === "blocked"; // model.js memberRow: no item, the state's word
-    // ah2-220: a lane's orchestrator reads Sub-Orchestrator; its tooltip names the lane (select.js memberLabel)
+    // ah2-220: a lane's orchestrator reads Sub-Orchestrator; its tooltip names the lane (select.js memberLabel). ah2-856: a display name
+    // shows alone in this narrow row, as a team's does; its title, the tooltip, names the real name
     const who = mb.title !== mb.name ? mb.title : `${mb.name}${mb.role && mb.role !== mb.name ? ` (${mb.role})` : ""}`;
     const full = `${who} · ${mb.word} · ${mb.what}${mb.age ? ` · ${mb.age}` : ""}`;
     // Every row has the ring border, linked or not, so their columns line up.
-    const row = this.ring(t, address ? Button.new(`m-${mb.key}`) : h_flex().id(`m-${mb.key}`), t.chrome)
+    const row = this.ring(t, address || web ? Button.new(`m-${mb.key}`) : h_flex().id(`m-${mb.key}`), t.chrome)
       .flex_1().min_w(0).h(30).pl(4).pr(8).gap(6).flex().items_center().rounded(6).text_size(12.5)
-      .tooltip(`${full} · peer session`) // ah2-225 B4: told apart from a subagent row without colour
-      .accessibility_label(address ? `${full}, peer session. Focus its terminal` : `${full}, peer session`)
+      .tooltip(`${full} · peer session${web ? " · herdr TUI · opens in the browser" : ""}`) // ah2-225 B4: told apart from a subagent row without colour
+      .accessibility_label(web ? `${full}, peer session in herdr TUI. Open its page in the browser`
+        : address ? `${full}, peer session. Focus its terminal` : `${full}, peer session`)
       .child(svg(roleIcon(mb.role)).size(14).flex_none().text_color(mb.role === "orchestrator" ? (lt ? "#8a6100" : "#e6b84a") // ah2-274: the Orchestrator's crown is gold
           : laneHue(mb.role, mb.column, lt) ?? t.foreground)
         .when(mb.state === "gone" || mb.state === "unknown", (el) => el.opacity(0.4)))
@@ -788,10 +807,60 @@ export default class Ah2 extends View {
       // what it is on gives way first, then the name (to 40 px); a bare state word ("idle") never does, so the state is never lost
       .child(div().flex_auto().min_w(40).truncate().text_color(quiet ? t.muted : t.foreground).child(mb.label))
       .child(div().when(word, (el) => el.flex_none()).when(!word, (el) => el.flex_shrink(100).min_w(0)).truncate().text_size(12).text_color(t.muted).child(mb.what))
+      // gives way after what it is on, before the name; a bare state word keeps its width over it
+      .when(badge, (el) => el.child(this.tuiBadge(t, `m-tui-${mb.key}`).flex_shrink(10).min_w(0).overflow_hidden()))
       .child(div().w(28).flex_none().text_right().font_family(MONO).text_size(11).text_color(t.muted).child(mb.age));
-    return div().flex().w_full().gap(4).child(lead).child(address
+    return div().flex().w_full().gap(4).child(lead).child(web
+      ? row.cursor_pointer().hover((el) => el.bg(t.hover)).on_click((_e, cx) => this.openPage(mb.key, cx))
+      : address
       ? row.cursor_pointer().hover((el) => el.bg(t.hover)).on_click(() => run("pane.focus", { terminal: address }))
       : row);
+  }
+
+  // ah2-848: a list section's header ("In herdr TUI", "Other agents")
+  section(t, text) {
+    return h_flex().h(30).px(8).items_center().text_size(11).font_semibold().text_color(t.muted).child(text);
+  }
+
+  // ah2-848: the TUI badge, the "subagent" tag's form with a solid border, muted text and border only (every theme holds)
+  tuiBadge(t, id) {
+    return div().id(id).h(16).px(5).flex().items_center().rounded(4).border(1).border_color(t.muted)
+      .text_size(10.5).text_color(t.muted)
+      .tooltip("Runs in herdr TUI. Click a member to open its page in the browser.")
+      .child("TUI");
+  }
+
+  // ah2-848: a TUI member's row click: its web page (graph-model.js memberPageLink) in the browser. Port not known: the foot line says
+  // the page is starting, the Link makes it live (link-model.js pageLive), then the page opens. It cannot start: the foot line says
+  // why for about 6 s; no dialog, no retry. One start at a time; a click while one runs does nothing.
+  openPage(id, cx) {
+    const open = (port, cx) => {
+      const { url } = memberPageLink(port, id);
+      if (url) cx.open_url(url);
+    };
+    if (this.link?.port) return open(this.link.port, cx);
+    if (this.pageStarting) return;
+    this.pageStarting = true;
+    this.pageNote = { text: "Starting ahd's web page…", until: Infinity };
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const got = (await this.link?.pageLive().catch(() => null)) ?? { port: null, off: false };
+      this.pageStarting = false;
+      // the port is stored (pageLive): if this task's cx cannot open the browser, a second click opens it from the click's own cx
+      let text = null;
+      if (got.port !== null) {
+        try {
+          open(got.port, cx);
+        } catch {
+          text = "ahd's web page is up · click the row again to open it";
+        }
+      } else text = got.off ? "ahd's web page is off (AH_UI=off)" : "ahd's web page did not start · run ahd ui start";
+      this.pageNote = text ? { text, until: Date.now() + 6000 } : null;
+      cx.notify();
+      if (!text) return;
+      await cx.sleep(6000);
+      cx.notify();
+    });
   }
 
   // ah2-225 B1/B3: a job's or subagent's leaf row under its parent: the job mark or the subagent's role icon (the generic one when its

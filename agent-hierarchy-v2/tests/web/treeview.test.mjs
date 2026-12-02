@@ -21,7 +21,8 @@ test("the tree is team, worktrees grouped by work root, members, then the open b
   assert.ok(kinds.indexOf("worktree") > 0);
   const design = rows.findIndex((r) => r.kind === "worktree" && r.label === "design");
   assert.deepEqual(rows.slice(design + 1, design + 3).map((r) => r.label), ["architect", "reviewer"], "architect and reviewer share one worktree; the brief the architect SENT is not listed under it");
-  const impl1 = rows.findIndex((r) => r.kind === "member" && r.label === "implementor-1");
+  const impl1 = rows.findIndex((r) => r.kind === "member" && (r.real ?? r.label) === "implementor-1");
+  assert.equal(rows[impl1].label, "Winston", "ah2-856: the mock's display name, the real name beside it");
   assert.equal(rows[impl1].count, 1);
   assert.deepEqual([rows[impl1 + 1].kind, rows[impl1 + 1].label], ["brief", "ui-r6a"], "the brief addressed to implementor-1, though it is older than its last 3 exchanges");
   assert.equal(rows.find((r) => r.kind === "member" && r.label === "orchestrator").count, 0, "the orchestrator sent briefs; none is addressed to it");
@@ -78,7 +79,7 @@ test("collapsing a row hides exactly its children", () => {
   assert.equal(all.length - cut.length, 2, "the two members of the design worktree");
   assert.equal(cut.find((r) => r.key === wt.key).open, false);
   assert.equal(flattenTree(slices, team, new Set([team.id])).length, 1, "a collapsed team is one row");
-  const m = all.find((r) => r.kind === "member" && r.label === "implementor-1");
+  const m = all.find((r) => r.kind === "member" && (r.real ?? r.label) === "implementor-1");
   assert.equal(all.length - flattenTree(slices, team, new Set([m.key])).length, 1, "its one open brief");
 });
 

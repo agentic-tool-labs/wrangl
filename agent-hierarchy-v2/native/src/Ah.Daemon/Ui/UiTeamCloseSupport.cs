@@ -12,7 +12,15 @@ public sealed record UiTeamCloseSupport(Func<string, string?> ResolveDir, Func<J
 /// </summary>
 internal static class TeamRenameRoute
 {
-    internal static (int Status, JsonObject Reply, string Outcome) Run(UiTeamCloseSupport support, ReadOnlySpan<byte> body, string by)
+    internal static (int Status, JsonObject Reply, string Outcome) Run(UiTeamCloseSupport support, ReadOnlySpan<byte> body, string by) => Run(support, body, by, member: false);
+
+    /// <summary>
+    /// <c>POST /ui/v1/member-rename</c> (ah2-856): the same table with <c>member</c>, the real name of a member of the team; the same core
+    /// sets that member's display name. A member the team has no row for is 409 <c>not-found</c>.
+    /// </summary>
+    internal static (int Status, JsonObject Reply, string Outcome) RunMember(UiTeamCloseSupport support, ReadOnlySpan<byte> body, string by) => Run(support, body, by, member: true);
+
+    private static (int Status, JsonObject Reply, string Outcome) Run(UiTeamCloseSupport support, ReadOnlySpan<byte> body, string by, bool member)
     {
         if (!JsonText.TryParse(body, out var parsed) || parsed.Kind != JsonKind.Map)
         {
@@ -30,6 +38,12 @@ internal static class TeamRenameRoute
             return Bad("bad-request", "team must be a non-empty string");
         }
 
+        var memberName = member ? obj.Str("member") : null;
+        if (member && memberName is not { Length: > 0 })
+        {
+            return Bad("bad-request", "member must be a non-empty string");
+        }
+
         if (obj.Get("display_name") is not { } name || !(name.IsText || name.IsNull))
         {
             return Bad("bad-request", "display_name must be a string, or null to clear");
@@ -40,7 +54,13 @@ internal static class TeamRenameRoute
             return (409, new JsonObject { ["refused"] = true, ["reason"] = "unknown-dir", ["detail"] = dirId }, "unknown-dir");
         }
 
-        var result = support.Rename!(new JsonObject { ["dir"] = dir, ["team"] = team, ["display_name"] = name, ["by"] = by });
+        var input = new JsonObject { ["dir"] = dir, ["team"] = team, ["display_name"] = name, ["by"] = by };
+        if (memberName is not null)
+        {
+            input["member"] = memberName;
+        }
+
+        var result = support.Rename!(input);
         if (result.Get("refused") is not { IsMap: true } refused)
         {
             return (200, result, name.IsNull ? "cleared" : "renamed");

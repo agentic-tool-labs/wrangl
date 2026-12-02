@@ -24,7 +24,11 @@ internal static class StreamDoneGate
     /// The gate's decision. <c>Verdict</c> null means stream-done behaves exactly as before this gate (not in a git checkout, or a
     /// done stream with nothing left to archive). <c>Archivable</c>: the verdict lets step 6 run once the members are gone.
     /// </summary>
-    internal sealed record Plan(string? Verdict, string? Reason, string? HeadSha, int? Unshipped, bool Archivable, ArchivePlan? Archive, string? ArchiveSkipped, List<string> Warnings);
+    internal sealed record Plan(string? Verdict, string? Reason, string? HeadSha, int? Unshipped, bool Archivable, ArchivePlan? Archive, string? ArchiveSkipped, List<string> Warnings)
+    {
+        /// <summary>ah2-912: set when the branch judged is the one the work tree is on, not the recorded one.</summary>
+        internal (string Recorded, string Current)? Followed { get; init; }
+    }
 
     private static readonly Plan Off = new(null, null, null, null, false, null, null, []);
 
@@ -143,6 +147,18 @@ internal static class StreamDoneGate
             return Off with { Verdict = "no-branch", Reason = reason ?? merged };
         }
 
+        // ah2-912: a first run judges the branch the work tree is on when that is safe to follow; every doubt keeps the recorded one
+        var release = BranchHygiene.Release(c, root);
+        var streams = BranchHygiene.AllStreams(c);
+        var warnings = new List<string>();
+        (string Recorded, string Current)? followed = null;
+        if (TreeBranchToFollow(c, root, prior, branch, release, streams, IsThis) is { } current)
+        {
+            followed = (branch, current);
+            warnings.Add($"the tree is on {current}, not the recorded {branch}; judged {current}; {branch} is left as it is");
+            branch = current;
+        }
+
         if (BranchHygiene.HeadOf(c, root, branch) is not { } head)
         {
             CheckClean(c, prior);
@@ -150,14 +166,11 @@ internal static class StreamDoneGate
         }
 
         // step 3: the gate
-        var release = BranchHygiene.Release(c, root);
         if (release.State == BranchHygiene.RefState.Invalid)
         {
             throw BranchHygiene.RefuseInvalid(c, "stream-done", release);
         }
 
-        var streams = BranchHygiene.AllStreams(c);
-        var warnings = new List<string>();
         int? count = null;
         string verdict;
         if (merged is not null)
@@ -206,12 +219,47 @@ internal static class StreamDoneGate
         {
             // the unshipped commits are the run's only copy: nothing is archived, so the branch and work tree stay
             warnings.Add($"local-only: the run's rules say it never pushes; {count} commit(s) of {branch} are not in {release.Ref} and stay on {branch}");
-            return new Plan(verdict, reason, head, count, false, null, null, warnings);
+            return new Plan(verdict, reason, head, count, false, null, null, warnings) { Followed = followed };
         }
 
         var (archive, skipped, archiveWarnings) = PlanArchive(c, dir, team, name, root, branch, head, prior, streams, IsThis);
         warnings.AddRange(archiveWarnings);
-        return new Plan(verdict, reason, head, count, true, archive, skipped, warnings);
+        return new Plan(verdict, reason, head, count, true, archive, skipped, warnings) { Followed = followed };
+    }
+
+    /// <summary>
+    /// ah2-912: the branch the recorded work tree is on, when stream-done may judge it in place of <paramref name="recorded"/>; else null.
+    /// It ends in a branch delete, so it is followed only when the tree exists on a named branch that has a head, differs from the
+    /// recorded one, is not golden, not the default branch by any rule (origin/HEAD's target, <c>main</c>, <c>master</c>, the branch
+    /// of the main checkout), not the stream's base, and is recorded by no other stream. Golden unresolved or invalid: not followed.
+    /// </summary>
+    private static string? TreeBranchToFollow(
+        RosterContext c, string root, JsonValue prior, string recorded, BranchHygiene.ReleaseRef release, List<BranchHygiene.StreamRow> streams, Func<BranchHygiene.StreamRow, bool> isThis)
+    {
+        if (!release.Active || MemberPlanning.Text(prior.Member("worktree")) is not { Length: > 0 } tree || !c.Services.Files.Exists(tree))
+        {
+            return null;
+        }
+
+        var trees = BranchHygiene.Worktrees(c, root);
+        if (trees.FirstOrDefault(w => SamePath(c, w.Path, tree)).Branch is not { Length: > 0 } current || current == recorded || BranchHygiene.HeadOf(c, root, current) is null)
+        {
+            return null;
+        }
+
+        var excluded = new List<string?> { BranchHygiene.BranchPart(c, root, release.Ref!), "main", "master", trees.FirstOrDefault().Branch };
+        if (ReleaseGate.Git(c, root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD") is { Ok: true } originHead && originHead.Stdout.Trim() is { Length: > 0 } target)
+        {
+            excluded.Add(BranchHygiene.BranchPart(c, root, target));
+        }
+
+        if (MemberPlanning.Text(prior.Member("base")) is { Length: > 0 } baseRef)
+        {
+            excluded.Add(baseRef);
+            excluded.Add(BranchHygiene.BranchPart(c, root, baseRef));
+        }
+
+        return excluded.Contains(current) || streams.Any(r => !isThis(r) && r.Branch == current) ? null : current;
     }
 
     /// <summary>

@@ -258,4 +258,38 @@ public sealed partial class TreeLanesTests
         Assert.Equal(Iso(read.StateAtMs), Text(states.Member(MemberId(model, "dev"))!.Value, "state_at"));
         Assert.Null(states.Member(MemberId(model, "qa"))!.Value.Member("state_at"));
     }
+
+    // ah2-848: a herdr team with no recorded flavour serves tui on the body and on every member; a tmux team serves the field nowhere.
+    // Amendment 2: a recorded flavour is read case-insensitively, so "Core" serves core.
+    [Theory]
+    [InlineData("herdr", "tui", null)]
+    [InlineData("tmux", null, null)]
+    [InlineData("herdr", "core", "Core")]
+    public void TheSummaryServesTheHerdrFlavourOnlyForATeamOnHerdr(string transport, string? flavour, string? recorded)
+    {
+        var reader = FiveStates();
+        var stamp = recorded is null ? "" : "\"herdr_flavour\":\"" + recorded + "\",";
+        reader.Teams[TeamPath] = reader.Teams[TeamPath].Replace("{\"team_id\"", "{\"transport\":\"" + transport + "\"," + stamp + "\"team_id\"", StringComparison.Ordinal);
+        var (model, _) = SeededWithActivity(reader);
+        using var owner = model;
+
+        var body = Summary(model);
+        var states = body.Member("member_states")!.Value;
+        Assert.Equal(flavour, body.Member("herdr_flavour")?.AsString());
+        Assert.Equal(5, states.AsObject().Keys.Count);
+        Assert.All(states.AsObject().Keys, k => Assert.Equal(flavour, states.Member(k)!.Value.Member("herdr_flavour")?.AsString()));
+    }
+
+    // ah2-848 Amendment 1: the teams lane record carries the team's transport and herdr flavour only when its document names them.
+    [Fact]
+    public void TheTeamsLaneRecordCarriesTransportAndFlavourOnlyWhenTheDocumentNamesThem()
+    {
+        var plain = TeamLane.ValueOf(Canon, TeamPath, "default", Ah.Core.Json.JsonText.Parse(Doc("so", "dev")));
+        var core = TeamLane.ValueOf(Canon, TeamPath, "default", Ah.Core.Json.JsonText.Parse(Doc("so", "dev").Replace("{\"team_id\"", "{\"transport\":\"herdr\",\"herdr_flavour\":\"core\",\"team_id\"", StringComparison.Ordinal)));
+
+        Assert.DoesNotContain("transport", plain.Keys);
+        Assert.DoesNotContain("herdr_flavour", plain.Keys);
+        Assert.Equal(["herdr", "core"], [core["transport"].AsString(), core["herdr_flavour"].AsString()]);
+        Assert.Equal(plain.Keys.Count + 2, core.Keys.Count);
+    }
 }

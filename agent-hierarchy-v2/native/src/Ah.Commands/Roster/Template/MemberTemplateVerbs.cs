@@ -171,6 +171,17 @@ internal static class MemberTemplateVerbs
         }
 
         var member = MemberFlags.FromFlags(c, role, "add");
+        if (member.Get("display_name") is { IsText: true } addShown)
+        {
+            // ah2-856: the role's default display name, under the rule `ah roster rename` applies
+            if (TeamRenameVerb.Invalid(addShown.AsString(), out var trimmed) is { } why)
+            {
+                throw new RosterFailure($"add: {why}; nothing was changed");
+            }
+
+            member["display_name"] = trimmed;
+        }
+
         var addRoute = CheckedRoute(c, member, container, givenNow: true);
         if (member.Get("onMissing") is not null && IsText(addRoute, "subagent"))
         {
@@ -298,6 +309,21 @@ internal static class MemberTemplateVerbs
 
         SetOrClear(updated, "model", opts.Text("model"));
         SetOrClear(updated, "effort", opts.Text("effort"));
+        if (opts.Text("display-name") is { Length: > 0 } editShown)
+        {
+            // ah2-856: the role's default display name, under the rule `ah roster rename` applies; empty text removes it
+            if (TeamRenameVerb.Invalid(editShown, out var trimmed) is { } why)
+            {
+                throw new RosterFailure($"edit: {why}; nothing was changed");
+            }
+
+            updated["display_name"] = trimmed;
+        }
+        else
+        {
+            SetOrClear(updated, "display_name", opts.Text("display-name"));
+        }
+
         if (opts.Text("route") is { } routeFlag)
         {
             updated["route"] = routeFlag;

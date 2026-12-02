@@ -13,6 +13,7 @@
 {
   "member": {
     "name": "alpha-reviewer",
+    "display_name": null,
     "role": "reviewer",
     "route": "peer"
   },
@@ -41,6 +42,7 @@
 {
   "member": {
     "name": "beta-reviewer",
+    "display_name": null,
     "role": "reviewer",
     "route": "peer"
   },
@@ -101,6 +103,7 @@
 {
   "member": {
     "name": "gamma-one",
+    "display_name": null,
     "role": "reviewer",
     "route": "peer"
   },
@@ -151,6 +154,7 @@
 {
   "member": {
     "name": "alpha-reviewer",
+    "display_name": null,
     "role": "reviewer",
     "route": "peer"
   },
@@ -225,6 +229,7 @@
 {
   "member": {
     "name": "alpha-reviewer",
+    "display_name": null,
     "role": "reviewer",
     "route": "peer"
   },
@@ -270,6 +275,7 @@
 {
   "member": {
     "name": "alpha-reviewer",
+    "display_name": null,
     "role": "reviewer",
     "route": "peer"
   },
@@ -303,6 +309,7 @@
 {
   "member": {
     "name": "beta-reviewer",
+    "display_name": null,
     "role": "reviewer",
     "route": "peer"
   },
@@ -331,6 +338,7 @@
 {
   "member": {
     "name": "alpha-reviewer",
+    "display_name": null,
     "role": "reviewer",
     "route": "peer"
   },
@@ -359,6 +367,7 @@
 {
   "member": {
     "name": "alpha-reviewer",
+    "display_name": null,
     "role": "reviewer",
     "route": "peer"
   },

@@ -24,11 +24,17 @@
 # its own; fails on that line in a project's publish output; and, after both publishes, starts `ahd serve` from the output
 # directory in a throwaway home and requires it to come up (and then stops it).
 #
+# That start is also the proof that SQLite works for this binary: the daemon loads the library through its own resolver,
+# checks its version, and creates, writes and reads its state database in the throwaway home. A daemon that refuses to
+# start for SQLite, that logs its database as unusable, or that comes up with no database file, fails with exit code 3
+# and ONE line of why on stderr: the line itself under --smoke-only; "publish-native: <the line>" for a publish, which
+# also writes the bare line to <out>/sqlite-problem.
+#
 # Beside each binary it writes <binary>.contract ({"version","contract"}), through the function scripts/install.sh writes the
 # installed pair's sidecars with, so the tests that run a published ahd find the sidecars the installed one has.
 #
 # Exit codes: 0 both published and the daemon started; 2 a usage error, a publish failed (the project is named on stderr),
-# the guard line was seen, or the smoke test failed.
+# the guard line was seen, or the smoke test failed; 3 the smoke test failed because SQLite does not work for the binary.
 
 # This script is bash. Started by another shell (`sh publish-native.sh` is dash on Ubuntu), it runs itself again under bash
 # before anything bash-only is read. POSIX sh only, and nothing may be sourced above it.
@@ -95,8 +101,10 @@ check_aot_log() {
 }
 
 # smoke_serve AHD: starts `AHD serve` in a throwaway test-mode home and waits for it to write its run file, then stops it.
+# Its status: 0 it came up with a working database; 3 SQLite does not work for it, with the one line in SMOKE_SQLITE; else 1.
 SMOKE_SB=""
 SMOKE_PID=""
+SMOKE_SQLITE=""
 # smoke_cleanup: stops the smoke daemon this script started and removes its sandbox; runs on any exit, and on an interrupt.
 smoke_cleanup() {
     if [ -n "$SMOKE_PID" ] && kill -0 "$SMOKE_PID" 2>/dev/null; then
@@ -114,7 +122,8 @@ smoke_serve() {
     trap 'exit 130' INT TERM HUP
     sb="$(mktemp -d /tmp/ahprobe.XXXXXX)" || { echo "publish-native: cannot create a smoke sandbox" >&2; return 1; }
     SMOKE_SB="$sb"
-    mkdir -p "$sb/home" "$sb/ah/run"
+    # Under umask 077 whatever the caller's: the daemon refuses to bind in a run directory that group or others can write.
+    (umask 077 && mkdir -p "$sb/home" "$sb/ah/run") || { echo "publish-native: cannot create a smoke sandbox" >&2; return 1; }
     env -i PATH="$PATH" HOME="$sb/home" AH_HOME="$sb/ah" AH_TEST=1 "$ahd" serve --ah-home "$sb/ah" > "$sb/serve.log" 2>&1 &
     pid=$!
     SMOKE_PID="$pid"
@@ -129,13 +138,20 @@ smoke_serve() {
         kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null
     fi
     wait "$pid" 2>/dev/null
-    if ! $up; then
+    # The daemon's own words for SQLite: its refusal to start ("ahd: SQLite ..."), or its database not being usable
+    # ("ahd state database: ..."). A daemon that came up says neither and has made its database file.
+    SMOKE_SQLITE="$(sed -n -e 's/^[^ ]* ahd: \(SQLite .*\)$/\1/p' -e 's/^[^ ]* ahd state database: \(.*\)$/\1/p' "$sb/serve.log" | head -n 1)"
+    if [ -z "$SMOKE_SQLITE" ] && $up && [ ! -f "$sb/ah/state/ah.db" ]; then
+        SMOKE_SQLITE="SQLite check failed: the built ahd started but did not create its state database"
+    fi
+    if [ -z "$SMOKE_SQLITE" ] && ! $up; then
         echo "publish-native: $ahd serve did not come up; its output:" >&2
         head -c 1500 "$sb/serve.log" >&2
         echo >&2
     fi
     SMOKE_PID=""
     smoke_cleanup
+    [ -z "$SMOKE_SQLITE" ] || return 3
     $up
 }
 
@@ -144,7 +160,9 @@ if [ -n "$check_log" ]; then
     exit 0
 fi
 if [ -n "$smoke_only" ]; then
-    smoke_serve "$smoke_only" || exit 2
+    smoke_serve "$smoke_only"; smoke_rc=$?
+    [ "$smoke_rc" -eq 3 ] && { echo "$SMOKE_SQLITE" >&2; exit 3; }
+    [ "$smoke_rc" -eq 0 ] || exit 2
     exit 0
 fi
 
@@ -226,5 +244,7 @@ if $smoke; then
         echo "publish-native: no ahd at $out/ahd to smoke-test" >&2
         exit 2
     fi
-    smoke_serve "$out/ahd" || { echo "publish-native: the published ahd cannot start its daemon" >&2; exit 2; }
+    smoke_serve "$out/ahd"; smoke_rc=$?
+    [ "$smoke_rc" -eq 3 ] && { printf '%s\n' "$SMOKE_SQLITE" > "$out/sqlite-problem"; echo "publish-native: $SMOKE_SQLITE" >&2; exit 3; }
+    [ "$smoke_rc" -eq 0 ] || { echo "publish-native: the published ahd cannot start its daemon" >&2; exit 2; }
 fi

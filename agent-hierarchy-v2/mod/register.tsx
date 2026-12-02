@@ -1108,11 +1108,13 @@ export const register: Register = (on, options) => {
         {sections.map((sec) => (
           <Box key={sec.key} flexDirection="column" {...(sec.bordered ? { borderStyle: 'round', ...(sec.color === null ? { borderDimColor: true } : { borderColor: sec.color }) } : {})}>
             {sec.title !== '' ? <Text bold {...colorProps(sec.color)}>{sec.title}</Text> : null}
-            {sec.rows.map(({ indent, icon, iconColor, focus, tone, text }) => (
+            {sec.rows.map(({ indent, icon, iconColor, focus, shown, tone, text }) => (
               <Box flexDirection="row">
                 {indent > 0 ? <Text>{' '.repeat(indent)}</Text> : null}
                 {icon !== null ? <Text {...colorProps(iconColor)}>{icon + ' '}</Text> : null}
+                {focus !== null && shown ? <Text dimColor={tone === 'idle'}>{shown.slice(0, -(focus.length + 1))}</Text> : null}
                 {focus !== null ? <Box key={'ah-focus-' + focus}><Button key={'ah-name-' + focus} plain label={focus} dimColor={tone === 'idle'} hover={{ underline: true }} onPress={() => focusMember($, focus)} /></Box> : null}
+                {focus !== null && shown ? <Text dimColor={tone === 'idle'}>{')'}</Text> : null}
                 <Text {...toneProps(tone)}>{text}</Text>
               </Box>
             ))}
