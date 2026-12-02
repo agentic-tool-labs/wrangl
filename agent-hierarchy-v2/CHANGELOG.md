@@ -4,6 +4,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.86] - 2026-12-02
+
+Linux fixes from a first real install, and from an audit for code that assumed macOS.
+
+### Fixed
+
+- **The Herdr pane showed no teams for a project outside a git repository.** The daemon's team list left out a team whose directory was not in its known-directories index, while the team's own summary was served, so the web UI showed it and the pane did not. The list now names every team the daemon holds
+- **The Herdr pane could not run `ah` when `~/.local/bin` was not on Herdr's PATH.** On this computer the pane now looks in `~/.local/bin` when `ah` or `ahd` is not on PATH. The installer warns when its folder is not on PATH and says how to fix it
+- **`ah test run` failed on Linux before the command started.** The test slot directory was `/private/tmp/ahprobe.slots`, which exists only on macOS. It is `/tmp/ahprobe.slots` where `/private/tmp` does not exist, and `AH_SLOTS_DIR` may name either. A file's age is now read correctly with GNU `stat`
+- **On Linux the login item killed the daemon it had just started.** The systemd unit now leaves the daemon running. A machine that already has the old unit gets the new one from `ahd login on`: run it once after updating
+- **State backup and restore needed `cpio`,** which many Linux installs lack, and hid the error. They use `tar`, and show what failed
+- **The installers did not check for git, and checked for clang and the zlib headers only after the plugin was installed.** Both now name what is missing, with the command to install it, before anything is changed
+- **A stored QA result directory under `/tmp/ahprobe.*` was ignored,** and the installer's checksum helper reported success with no `shasum` or `sha256sum`
+
+### Changed
+
+- **A member's generated allow list has `/tmp` rows beside its `/private/tmp` rows** for removing its own probe and scratch directories
+
 ## [2.0.85] - 2026-12-02
 
 A stop no longer reports a clean stop it could not see, and `dismiss` stops counting commits that are already merged.

@@ -348,6 +348,24 @@ toolchain_problem() {
     esac
 }
 
+# What to say when git is not on PATH (ah2-991): ah runs it for work trees and commits. Nothing when it is there.
+git_problem() {
+    command -v git >/dev/null 2>&1 && return 0
+    local fix="install git with your package manager"
+    if [ "$(uname -s)" = Darwin ]; then
+        fix="run: xcode-select --install"
+    elif command -v apt-get >/dev/null 2>&1; then
+        fix="run: sudo apt-get install git"
+    elif command -v dnf >/dev/null 2>&1; then
+        fix="run: sudo dnf install git"
+    elif command -v zypper >/dev/null 2>&1; then
+        fix="run: sudo zypper install git"
+    elif command -v pacman >/dev/null 2>&1; then
+        fix="run: sudo pacman -S git"
+    fi
+    echo "git is not installed — $fix"
+}
+
 # On Linux, what to say when neither name ah and the daemon load SQLite by (libsqlite3.so.0, then libsqlite3.so:
 # Sqlite.Candidates in native/src/Ah.StateDb, the one list) can be found: not listed by `ldconfig -p`, and not a file in a
 # usual library directory or in a directory of LD_LIBRARY_PATH. Nothing when one is found, and nothing on macOS.
@@ -420,6 +438,29 @@ path_entry_present() {
         [ "${entry%/}" = "$want" ] && return 0
     done
     return 1
+}
+
+# Said by the PATH step when the prefix is not on this run's PATH (ah2-990): a program started before the install, the
+# herdr desktop app among them, keeps the PATH it was started with. The text says "Herdr", not "herdr desktop": that
+# name is the herdr desktop step's, which a run outside the app never prints.
+# $1 is "relogin" when this run's rc edit will add the prefix at the next login; otherwise it is the line to add, and $2
+# the file to add it to when the installer knows it. A prefix a login adds by itself (login_adds_prefix) is "relogin" too.
+warn_prefix_off_path() {
+    path_entry_present "$prefix" && return 0
+    local fix where="${2:-}"
+    [ -n "$where" ] || where="your shell's startup file"
+    if [ "$1" = relogin ] || login_adds_prefix; then
+        fix="Log out and back in to fix it."
+    else
+        fix="To fix it, add this line to $where: $1"
+    fi
+    say "warning: $prefix is not on PATH in this session, so a program that is already running (Herdr too) cannot find ah or ahd there. Quitting Herdr is not the fix: that closes its sessions. $fix"
+}
+
+# True when a login adds the prefix with no edit: it is ~/.local/bin and ~/.profile names that folder (Ubuntu's adds it
+# when the folder exists, ah2-990).
+login_adds_prefix() {
+    [ "$(norm_dir "$prefix")" = "$(norm_dir "$HOME/.local/bin")" ] && grep -qF '.local/bin' "$HOME/.profile" 2>/dev/null
 }
 
 is_homebrew_prefix_dir() {
@@ -1169,7 +1210,7 @@ elif ! is_verified_rid "$rid"; then
     say "warning: Wrangl is not verified on $rid (verified: $verified_rids); building anyway"
 fi
 
-for problem in "$(sqlite_problem)" "$(toolchain_problem)"; do
+for problem in "$(git_problem)" "$(sqlite_problem)" "$(toolchain_problem)"; do
     [ -n "$problem" ] || continue
     if $apply; then
         fail_step "$problem"
@@ -1429,9 +1470,11 @@ if $rebuild_only; then
 elif $no_path; then
     step "PATH"
     say "Skipping PATH setup (--no-path)."
+    warn_prefix_off_path "export PATH=\"$prefix:\$PATH\""
 else
     step "PATH"
     symlink_path=""
+    rc_edited=false
     case "$(path_entry_present "$prefix" && echo yes)" in
         yes)
             say "$prefix is already on \$PATH; not touching any startup file."
@@ -1527,11 +1570,20 @@ esac
                         fi
                         install_path_block "$rc_file" "$block_content"
                         say "Updated $rc_file to add $prefix to \$PATH"
+                        rc_edited=true
                     else
                         say "Not editing $rc_file. Add this line yourself:"
                         say "  $path_advice"
                     fi
                 fi
+            fi
+            # After an ahd link too: that link does not make ah findable by name. No rc file was looked for then.
+            if $rc_edited; then
+                warn_prefix_off_path relogin
+            elif [ -n "$symlink_path" ]; then
+                warn_prefix_off_path "export PATH=\"$prefix:\$PATH\""
+            else
+                warn_prefix_off_path "$path_advice" "$rc_file"
             fi
             ;;
     esac
@@ -1565,6 +1617,8 @@ sha256_of() {
         shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1
     elif command -v sha256sum >/dev/null 2>&1; then
         sha256sum "$1" 2>/dev/null | cut -d' ' -f1
+    else
+        return 1
     fi
 }
 

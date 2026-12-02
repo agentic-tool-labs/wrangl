@@ -183,11 +183,15 @@ public static partial class WatchModule
         return SlotReader.StateOf(records, session);
     }
 
-    /// <summary>The directory of the with-slot pools: <c>AH_SLOTS_DIR</c>, else the default under the temporary directory.</summary>
+    /// <summary>
+    /// The directory of the with-slot pools: <c>AH_SLOTS_DIR</c>, else <c>ahprobe.slots</c> in <c>/private/tmp</c> where that
+    /// directory exists, else in <c>/tmp</c> (the rule of <c>ah_pool_dir</c> in tests/lib-tokens.sh).
+    /// </summary>
     public static string SlotsRoot(IAhEnvironment environment)
     {
         ArgumentNullException.ThrowIfNull(environment);
-        return environment.GetVariable("AH_SLOTS_DIR") is { Length: > 0 } custom ? custom : "/private/tmp/ahprobe.slots";
+        return environment.GetVariable("AH_SLOTS_DIR") is { Length: > 0 } custom ? custom
+            : Directory.Exists("/private/tmp") ? "/private/tmp/ahprobe.slots" : "/tmp/ahprobe.slots";
     }
 
     /// <summary>The member facts the queue rules read, from the described members and the team record's member rows; <paramref name="onJob"/> is asked with the member's session id.</summary>

@@ -338,7 +338,7 @@ public sealed class LoginTests
         var unit = System.Text.Encoding.UTF8.GetString(item.Render("/opt/ah/bin/ahd"));
 
         Assert.StartsWith(SystemdItem.Marker + "\n[Unit]\n", unit);
-        Assert.Contains("Type=oneshot\nExecStart=/opt/ah/bin/ahd login run\n", unit);
+        Assert.Contains("[Service]\nType=oneshot\nRemainAfterExit=yes\nKillMode=process\nExecStart=\"/opt/ah/bin/ahd\" login run\n\n", unit);
         Assert.EndsWith("[Install]\nWantedBy=default.target\n", unit);
         Assert.True(item.OwnedBy(unit));
         Assert.False(item.OwnedBy("[Unit]\nDescription=someone else's\n"));
@@ -346,6 +346,52 @@ public sealed class LoginTests
             [["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", "--now", "ahd-login.service"]],
             item.StartCommands(loaded: false, unitChanged: true));
         Assert.Empty(item.StartCommands(loaded: true, unitChanged: false));
+    }
+
+    [Fact]
+    public void SystemdBrokenReasonReadsTheQuotedPathAndTheBarePathOfAnOlderUnit()
+    {
+        using var harness = new Harness();
+        var item = new SystemdItem(harness.Context);
+        var binary = Path.Combine(harness.Sandbox.Home, "with space", "ahd");
+        Directory.CreateDirectory(Path.GetDirectoryName(binary)!);
+        File.WriteAllText(binary, string.Empty);
+        var unit = System.Text.Encoding.UTF8.GetString(item.Render(binary));
+        var older = "[Service]\nType=oneshot\nExecStart=" + binary + " login run\n";
+
+        Assert.Null(item.BrokenReason(unit, loaded: true));
+        Assert.Null(item.BrokenReason(older, loaded: true));
+        Assert.Equal(
+            $"the unit names a binary that does not exist ({binary}x)",
+            item.BrokenReason(unit.Replace(binary, binary + "x", StringComparison.Ordinal), loaded: true));
+        Assert.Equal(
+            $"the unit names a binary that does not exist (\"{binary})",
+            item.BrokenReason(older.Replace("=" + binary, "=\"" + binary, StringComparison.Ordinal), loaded: true));
+    }
+
+    [Fact]
+    public void OnRewritesAnEnabledSystemdUnitWrittenWithoutKillMode()
+    {
+        using var harness = new Harness();
+        var item = new SystemdItem(harness.Context);
+        var wanted = System.Text.Encoding.UTF8.GetString(item.Render(Real(harness.Context.ProcessPath)));
+        var older = wanted
+            .Replace("RemainAfterExit=yes\nKillMode=process\n", string.Empty, StringComparison.Ordinal)
+            .Replace("\"", string.Empty, StringComparison.Ordinal);
+        Directory.CreateDirectory(Path.GetDirectoryName(item.UnitPath)!);
+        File.WriteAllText(item.UnitPath, older);
+
+        var code = Verbs.LoginVerb.Run(harness.Context, ["on"], new StringWriter(), new StringWriter(), item);
+
+        Assert.Equal(0, code);
+        Assert.Equal(wanted, File.ReadAllText(item.UnitPath));
+        Assert.Equal(["daemon-reload", "enable"], harness.Runner.Calls.Where(c => c[2] is "daemon-reload" or "enable").Select(c => c[2]));
+
+        harness.Runner.Calls.Clear();
+        code = Verbs.LoginVerb.Run(harness.Context, ["on"], new StringWriter(), new StringWriter(), item);
+
+        Assert.Equal(0, code);
+        Assert.DoesNotContain(harness.Runner.Calls, c => c[2] is "daemon-reload" or "enable");
     }
 
     [Fact]

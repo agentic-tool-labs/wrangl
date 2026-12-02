@@ -24,7 +24,8 @@
 #   AH_TEST_SLOTS      0 disables the limiter: the command runs at once. Any other number is the legacy name of AH_TEST_TOKENS.
 #   AH_TEST_ADAPT      0 skips the registry step: no row tokens, no environment, no added arguments (the default size then applies).
 #   AH_TEST_SLOT_WAIT  longest wait for the tokens in seconds (default 3600); then exit 75 and the command does not run.
-#   AH_SLOTS_DIR       the pool directory (default /private/tmp/ahprobe.slots); only a /private/tmp/ahprobe.* path is accepted.
+#   AH_SLOTS_DIR       the pool directory (default /private/tmp/ahprobe.slots, or /tmp/ahprobe.slots where there is no /private/tmp);
+#                      only a /private/tmp/ahprobe.* or /tmp/ahprobe.* path is accepted.
 #   AH_SLOT_POOL       a named pool (lower-case letters, digits, '-'): its own bucket and queue, so one kind of work excludes only
 #                      its own kind. Unset is the default test pool.
 #   AH_SLOT_POOL_SLOTS capacity B of a named pool, in tokens (default 1).
@@ -60,7 +61,7 @@ ROOT=$(cd "$HERE/.." && pwd)
 . "$ROOT/tests/lib-pid.sh"
 . "$ROOT/tests/lib-tokens.sh"
 
-SLOTS_DIR="${AH_SLOTS_DIR:-/private/tmp/ahprobe.slots}"
+SLOTS_DIR="$(ah_pool_dir)"
 POOL="${AH_SLOT_POOL:-}"
 WAIT="${AH_TEST_SLOT_WAIT:-3600}"
 
@@ -128,8 +129,8 @@ if [ -z "$POOL" ] && [ "$K" != 0 ]; then
 fi
 case "$WAIT" in ''|*[!0-9]*) echo "with-slot: AH_TEST_SLOT_WAIT must be a number of seconds" >&2; exit 2;; esac
 case "$SLOTS_DIR" in
-  /private/tmp/ahprobe.?*) ;;
-  *) echo "with-slot: refusing a slot directory outside /private/tmp/ahprobe.*: $SLOTS_DIR" >&2; exit 2;;
+  /private/tmp/ahprobe.?*|/tmp/ahprobe.?*) ;;
+  *) echo "with-slot: refusing a slot directory outside /private/tmp/ahprobe.* and /tmp/ahprobe.*: $SLOTS_DIR" >&2; exit 2;;
 esac
 case "$SLOTS_DIR" in */../*|*/..) echo "with-slot: refusing a slot directory with ..: $SLOTS_DIR" >&2; exit 2;; esac
 
@@ -229,7 +230,7 @@ mkdir -p "$POOLDIR/q" "$POOLDIR/held" || { echo "with-slot: cannot create $POOLD
 
 # kill -0 is a builtin: it needs no fork, so an overloaded machine cannot make a live process look dead the way a failed `ps` would
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
-mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
 rand() { echo "$RANDOM$RANDOM"; }
 # the start time as the process table reports it in UTC, the text every other pid-plus-start check compares
 start_of() { TZ=UTC LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//; s/ *$//'; }
