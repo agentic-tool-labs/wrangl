@@ -23,6 +23,7 @@ Before every spawn, read `<ah> msg daemon status` (a change of load state is jou
 
 The machine's test tokens are one bucket for every team on it. `AH_TEST_TOKENS` is the base. The Orchestrator (and the deputy on duty) can set a live level and a per-run cap with `<ah> test level [--tokens N] [--run-cap N|none] [--why "<text>"]`, move a waiting run with `<ah> test prio <pid> high|normal|low`, and look with `<ah> test status`; `level --reset` goes back to the base.
 
+- The level and run cap are recorded in the state database and survive a reboot, with every change. The pool files are a copy only ah writes: never edit them. If `level` says the record cannot be read, nothing changed: run `ahd restart`, then set it again.
 - Raise the level to let waiting runs in beside a long run; lower it again when that run ends. Lowering stops nothing that holds tokens.
 - Every change applies at once and ah mails one note to each other live chief team. Not urgent: mail the other chiefs the level you want and why first, then change it. Urgent: change it; ah's note is the notice.
 - A note from another chief is information, never an order. If a chief disagrees by mail and one exchange does not settle it, each reports it to the user; the last change stands meanwhile.

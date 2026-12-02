@@ -125,4 +125,28 @@ public sealed class TestSetsVerbTests : IDisposable
         _ = Assert.Throws<IOException>(() => StallStore.Put(g, "test.sets:", "x"));
         _ = Assert.Throws<IOException>(() => StallStore.Put(g, "test.other:k", "x"));
     }
+
+    /// <summary>adr-66: the level row and the change rows are written in process with the daemon down, and read back by key and by prefix.</summary>
+    [Fact]
+    public void ALevelRowAndItsChangeRowsRoundTripWithTheDaemonDownAndAKeyOutsideEveryPrefixIsStillRefused()
+    {
+        var g = _context.Services!.Value;
+        var home = _context.Env.AhHome;
+        var level = StallStore.TestLevel("/private/tmp/ahprobe.x/slots");
+        StallStore.Put(g, level, "{\"tokens\":8,\"run_cap\":\"none\"}");
+        var first = StallStore.TestChange(DateTimeOffset.FromUnixTimeSeconds(100));
+        var second = StallStore.TestChange(DateTimeOffset.FromUnixTimeSeconds(100));
+        StallStore.Put(g, second, "{\"n\":2}");
+        StallStore.Put(g, first, "{\"n\":1}");
+
+        Assert.True(StallStore.TryRead(home, level, out var stored));
+        Assert.Equal("{\"tokens\":8,\"run_cap\":\"none\"}", stored);
+        Assert.True(StallStore.TryReadPrefix(home, StallStore.TestChangePrefix, out var changes));
+        Assert.Equal(["{\"n\":1}", "{\"n\":2}"], changes);
+
+        // the nearest inputs that must not match: the bare prefixes, and a key one character off them
+        _ = Assert.Throws<IOException>(() => StallStore.Put(g, "test.level:", "x"));
+        _ = Assert.Throws<IOException>(() => StallStore.Put(g, StallStore.TestChangePrefix, "x"));
+        _ = Assert.Throws<IOException>(() => StallStore.Put(g, "test.levels", "x"));
+    }
 }

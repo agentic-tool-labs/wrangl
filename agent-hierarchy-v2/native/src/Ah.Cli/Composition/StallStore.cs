@@ -27,8 +27,21 @@ internal static class StallStore
 
     private const string TestSetsPrefix = "test.sets:";
 
+    /// <summary>The test token level in force of one pool directory (adr-66): <c>{tokens, run_cap, by, at, why}</c>.</summary>
+    internal static string TestLevel(string pool) => TestLevelPrefix + pool;
+
+    private const string TestLevelPrefix = "test.level:";
+
+    /// <summary>The key prefix of the change rows of the test token level and of run priorities, one row per change, never pruned.</summary>
+    internal const string TestChangePrefix = "test.change:";
+
+    /// <summary>A new change row key: the time first, then this process and its own running clock, so the keys sort by time and two rows of one process never share one.</summary>
+    internal static string TestChange(DateTimeOffset at) => string.Create(
+        System.Globalization.CultureInfo.InvariantCulture,
+        $"{TestChangePrefix}{at.ToUnixTimeMilliseconds():D15}-{Environment.ProcessId:D10}-{System.Diagnostics.Stopwatch.GetTimestamp():D20}");
+
     /// <summary>The meta key prefixes the <c>stall</c> domain may write; any other key is refused.</summary>
-    internal static readonly string[] Keys = ["stall.", "overdue.", "wake.printed.", TestSetsPrefix];
+    internal static readonly string[] Keys = ["stall.", "overdue.", "wake.printed.", TestSetsPrefix, TestLevelPrefix, TestChangePrefix];
 
     /// <summary>How many journal rows are kept; an append deletes the older ones.</summary>
     internal const int JournalKeep = 5000;
@@ -52,6 +65,42 @@ internal static class StallStore
             }
 
             value = reader.Query("SELECT value FROM meta WHERE key = ?1", key) is [[string text]] ? text : null;
+            return true;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Why the store cannot be read, in the reader's own words; empty when it can.</summary>
+    public static string Unreadable(string ahHome)
+    {
+        try
+        {
+            var open = StateDbModule.OpenReader(ahHome);
+            open.Reader?.Dispose();
+            return open.Message;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return e.Message;
+        }
+    }
+
+    /// <summary>The values of every key that starts with <paramref name="prefix"/>, in key order; false when the store cannot be opened or queried.</summary>
+    public static bool TryReadPrefix(string ahHome, string prefix, out IReadOnlyList<string> values)
+    {
+        values = [];
+        try
+        {
+            using var reader = StateDbModule.OpenReader(ahHome).Reader;
+            if (reader is null)
+            {
+                return false;
+            }
+
+            values = [.. reader.Query("SELECT value FROM meta WHERE substr(key, 1, ?2) = ?1 ORDER BY key", prefix, (long)prefix.Length).Select(static r => (string)r[0]!)];
             return true;
         }
         catch (Exception e) when (e is not OutOfMemoryException)

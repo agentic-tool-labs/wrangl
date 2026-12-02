@@ -4,6 +4,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.84] - 2026-12-01
+
+The test token level now survives a reboot, and an install is quiet again.
+
+### Fixed
+
+- **An install printed a `CA1014` warning for every project**, 19 lines in one install of 2.0.83. The installer's build no longer runs the code-analysis (`CA`) rules. Compiler, trim and AOT warnings still fail it, and the developer build and CI are as strict as before
+
+### Changed
+
+- **The test token level and run cap are recorded in the state database.** A level set with `ah test level` used to be lost at a reboot; it now stays until it is changed or reset. The files in the test pool's directory are a copy that only `ah` writes: it is made equal to the record when the daemon starts, at `ah test run` and at `ah test level`, so a file edited by hand is overwritten. A level left in those files by 2.0.83 is taken into the record once
+  - The history of level and priority changes is in the database too, no longer in the pool's `journal.jsonl`. `ah test status` shows the last five
+  - When the record cannot be read, `ah test level` with a change exits 1, changes nothing and says to run `ahd restart`; `ah test status` and `ah test level` with no flag still print what the pool holds and say so in one line. See [CLI tools](docs/cli-tools.md)
+
 ## [2.0.83] - 2026-12-01
 
 A plan run can open one draft pull request per item, a member can carry a display name, and Linux and Intel macOS take another step toward being supported. Linux is still not a verified platform.

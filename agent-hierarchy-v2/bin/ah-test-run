@@ -19,6 +19,8 @@
 #   The run cap        the most tokens one run of the default pool may take: the file `run-cap` in the pool directory (a positive
 #                      integer, or `none` for no cap); without the file, floor(3B / 4) but at least 2. A request it cuts still runs,
 #                      with one line saying so. Named pools have neither a live level nor a run cap.
+#                      Both files are a copy: the record is the level row of the state database, and only `ah` writes them
+#                      (`ah test level`, and again from the record at daemon start and at `ah test run`). This script only reads them.
 #   AH_TEST_SLOTS      0 disables the limiter: the command runs at once. Any other number is the legacy name of AH_TEST_TOKENS.
 #   AH_TEST_ADAPT      0 skips the registry step: no row tokens, no environment, no added arguments (the default size then applies).
 #   AH_TEST_SLOT_WAIT  longest wait for the tokens in seconds (default 3600); then exit 75 and the command does not run.
