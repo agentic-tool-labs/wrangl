@@ -9,6 +9,14 @@
   font-size: 0.85em;
 }
 
+/* ah2-856: a member's real name beside its display name, smaller and quieter, never hidden */
+.real-name {
+  color: var(--muted);
+  font-size: var(--text-12);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 p.dim {
   margin: 0.25rem 0;
 }

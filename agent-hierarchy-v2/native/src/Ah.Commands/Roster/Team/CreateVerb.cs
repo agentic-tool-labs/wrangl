@@ -288,7 +288,7 @@ internal static class CreateVerb
 
     /// <summary>The members a launch result hands to the commit, as the spawn/check-in cycle would: every member but a failed launch.</summary>
     private static readonly string[] CommitKeys =
-        ["role", "name", "kind", "args", "model", "effort", "route", "autoMode", "transport_id", "tab_id", "workspace_id", "launch_cwd", "spawn_nonce", Ah.Core.Mux.HerdrFlavour.Field];
+        ["role", "name", "display_name", "kind", "args", "model", "effort", "route", "autoMode", "transport_id", "tab_id", "workspace_id", "launch_cwd", "spawn_nonce", Ah.Core.Mux.HerdrFlavour.Field];
 
     /// <summary><c>create --yes</c>: plan, launch and record the team in one call; prints <c>{plan, spawn, commit}</c>.</summary>
     private static int SpawnAndCommit(RosterContext c, string dir, Func<JsonObject, JsonObject> withWarnings, List<string> warnings, ChildTeamSpec? child)
@@ -381,6 +381,7 @@ internal static class CreateVerb
                 var member = new JsonObject();
                 Copy(member, "role", found, "role");
                 Copy(member, "name", found, "name");
+                Copy(member, "display_name", found, "display_name");
                 if (models.TryGetValue(name, out var overridden))
                 {
                     member["model"] = overridden;
@@ -454,6 +455,9 @@ internal static class CreateVerb
             members = [];
         }
 
+        // ah2-856 §3.3: a created row is new and takes the roster row's display name. One that breaks the rule is dropped and noted; the create never fails on it.
+        var nameNotes = new List<string>();
+        members = members.Select(m => TeamRenameVerb.WithUsableName(m, nameNotes)).ToList();
         members = members.Select(m =>
         {
             var source = sourceMembers.FirstOrDefault(s =>
@@ -623,6 +627,11 @@ internal static class CreateVerb
         }
 
         OrchestratorSession.Warn(c, output);
+        if (nameNotes.Count > 0)
+        {
+            output["display_name_note"] = string.Join("; ", nameNotes);
+        }
+
         if (needsResync)
         {
             output["needs_resync"] = true;
@@ -860,6 +869,7 @@ internal static class CreateVerb
             var entry = new JsonObject();
             Copy(entry, "role", m, "role");
             Copy(entry, "name", m, "name");
+            Copy(entry, "display_name", m, "display_name");
             if (MemberPlanning.Text(m, "kind") is { } kind && kind != defaultKind)
             {
                 entry["kind"] = kind;

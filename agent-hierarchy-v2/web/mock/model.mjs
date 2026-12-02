@@ -274,10 +274,12 @@ export function createMock({ now = Date.now } = {}) {
   };
   const planAsOf = (summaryId) => slices.get(summaryId.replace(/^team-summary:/, "plan:"))?.body.as_of ?? 0;
   const openRows = (summaryId) => slices.get(summaryId.replace(/^team-summary:/, "list:open:team:"))?.body.open ?? [];
+  // ah2-856: member display names by member slice id. One member of the default fixture has one, so the UIs have a name to draw.
+  const displayNames = new Map([[memberOfParty("implementor-1"), "Winston"]]);
   const servedMember = (body) => {
     const context = slices.get(body.activity ?? "")?.body.context;
     const r = contextReading(body.model ?? context?.model ?? null, context?.used);
-    return { ...body, column: FLOW_COLUMN[body.role] ?? 2, context_pct: r.pct, context_text: r.text, context_title: r.title, context_over: r.over };
+    return { ...body, display_name: displayNames.get(body.id) ?? null, column: FLOW_COLUMN[body.role] ?? 2, context_pct: r.pct, context_text: r.text, context_title: r.title, context_over: r.over };
   };
   const servedTopology = (id, body) => ({
     ...body,
@@ -756,6 +758,25 @@ export function createMock({ now = Date.now } = {}) {
       }
       publish([{ id: TEAM_ID, as_of: now(), body: { ...t.body, display_name: displayName } }]);
       return true;
+    },
+
+    // POST /ui/v1/member-rename on the mock (ah2-856): a member of the fixture team by its real name, its display name set or cleared;
+    // "unknown-team" or "not-found" when there is no such team or member.
+    renameMember(team, member, displayName) {
+      if (slices.get(TEAM_ID)?.body.name !== team) {
+        return "unknown-team";
+      }
+      const m = slices.get(`member:${DIR}/${team}/${member}`);
+      if (!m) {
+        return "not-found";
+      }
+      if (displayName) {
+        displayNames.set(m.id, displayName);
+      } else {
+        displayNames.delete(m.id);
+      }
+      publish([{ id: m.id, as_of: now(), body: m.body }]);
+      return null;
     },
   };
 }

@@ -254,6 +254,8 @@ type Dispatch = {
 }
 type Member = {
   name: string; label: string; kind: string; route: string; live: unknown
+  /** ah2-856: the member's display name, '' when it has none (the status row omits the key then). Drawn only, never a key. */
+  displayName: string
   activity: string; activityMs: number; activityAt: string; blockedBy: string; note: string
   lastTool: string; lastToolMs: number; stream: string; sessionId: string; focusable: boolean; contextPct: number
   /** Optional, '' from a producer that predates them; read but not rendered yet. */
@@ -274,7 +276,7 @@ function readTeams(doc: Doc, nowMs: number): Team[] {
     isDefault: t.team === null,
     pipeline: record(t.pipeline),
     members: records(t.members).map((m) => ({
-      name: str(m.name), label: str(m.label), kind: str(m.kind), route: str(m.route), live: m.live,
+      name: str(m.name), label: str(m.label), kind: str(m.kind), route: str(m.route), live: m.live, displayName: str(m.display_name).trim(),
       activity: str(m.activity), activityMs: instantMs(m.activity_at), activityAt: str(m.activity_at),
       blockedBy: str(m.blocked_by), note: str(m.blocked_note),
       lastTool: str(m.last_tool), lastToolMs: instantMs(m.last_tool_at), stream: str(m.stream), sessionId: str(m.session_id), focusable: m.focusable === true,
@@ -423,7 +425,8 @@ export function viewModel(doc: Doc | null, nowMs: number, sessionId: string): Vi
     const state = m.live !== false && !Number.isNaN(m.contextPct) ? `${worked} · ${m.contextPct}%` : worked
     // A click focuses the member's terminal pane: only a member the status file marks focusable (exactly true), still live, and not this session.
     const focus = m.focusable && m.live !== false && (m.sessionId === '' || m.sessionId !== sessionId)
-    return { row: 'member', tone: memberTone(m), name: m.name, kind: m.kind, route: m.route, state, base, focus, ...iconOf(memberIconKey(m)) }
+    // ah2-856: with a display name the row leads `<display name> (<real name>)`; without one it is as before, with no `shown` key
+    return { row: 'member', tone: memberTone(m), name: m.name, ...(m.displayName ? { shown: `${m.displayName} (${m.name})` } : {}), kind: m.kind, route: m.route, state, base, focus, ...iconOf(memberIconKey(m)) }
   }
   // pane-subagents D4: one static text row per running subagent, the last one closing the branch
   const subRows = (list: readonly Subagent[]): PaneRow[] =>
@@ -585,7 +588,7 @@ function drawRow(r: PaneRow, columns: number): string {
   if (r.row === 'text') return cut(r.text, columns)
   if (r.row === 'member') {
     const state = r.state
-    return fitCut(r.name, columns, (name) => (columns < 40 ? `${name} ${state}` : `${name} · ${r.kind} · ${r.route} · ${state}`))
+    return fitCut(r.shown ?? r.name, columns, (name) => (columns < 40 ? `${name} ${state}` : `${name} · ${r.kind} · ${r.route} · ${state}`))
   }
   return fitCut(r.slug, columns, (slug) => (columns < 28 ? `${slug} ${r.state}` : dispatchLine(r, slug, columns)))
 }
@@ -611,7 +614,7 @@ function fitCut(name: string, columns: number, row: (name: string) => string): s
 export const BORDER_MIN = 40
 
 /** One line of a section: an optional icon cell (with the theme key coloring it, null for dim), its tone, its text already cut to fit, and its indent. */
-export type SectionRow = { icon: string | null; iconColor: string | null; tone: Tone; text: string; indent: number; focus: string | null }
+export type SectionRow = { icon: string | null; iconColor: string | null; tone: Tone; text: string; indent: number; focus: string | null; shown?: string }
 /** One Pane section: a box (or, below BORDER_MIN, a title line) holding rows. `color` is the box and title theme key, null for dim. */
 export type Section = { section: 'hierarchy' | 'team' | 'stream' | 'dispatches' | 'mail' | 'none' | 'sitrep'; key: string; title: string; color: string | null; bordered: boolean; rows: SectionRow[] }
 
@@ -620,7 +623,7 @@ function sectionText(r: PaneRow, columns: number, room: number): string {
   if (r.row === 'text') return cut(r.text, room)
   if (r.row === 'member') {
     const base = typeof r.base === 'string' ? r.base : r.state
-    return fitCut(r.name, room, (name) => (columns < BORDER_MIN ? `${name} ${base}` : `${name} · ${r.kind} · ${r.route} · ${r.state}`))
+    return fitCut(r.shown ?? r.name, room, (name) => (columns < BORDER_MIN ? `${name} ${base}` : `${name} · ${r.kind} · ${r.route} · ${r.state}`))
   }
   return fitCut(r.slug, room, (slug) => (columns < BORDER_MIN ? `${slug} ${r.state}` : dispatchLine(r, slug, columns)))
 }
@@ -647,9 +650,12 @@ export function paneSections(view: View | null, columns: number, why: string | n
       let text = sectionText(r, columns, Math.max(0, inner - indent - (iconed ? 2 : 0)))
       // A focusable member's name is drawn as the click target and the rest of the row after it. A name the cut shortened is
       // no target: what is shown must be what is focused, so that row is drawn whole and is not clickable.
+      // ah2-856: a display name is drawn as the target (`shown`); the focus stays the real name, the one herdr knows.
       let focus: string | null = null
-      if (r.row === 'member' && r.focus === true && text.startsWith(r.name)) { focus = r.name; text = text.slice(r.name.length) }
-      return { icon: iconed ? r.icon : null, iconColor: iconed ? r.iconColor : null, tone: r.tone, indent, focus, text }
+      let shown: string | undefined
+      const lead = r.row === 'member' ? r.shown ?? r.name : ''
+      if (r.row === 'member' && r.focus === true && text.startsWith(lead)) { focus = r.name; shown = r.shown; text = text.slice(lead.length) }
+      return { icon: iconed ? r.icon : null, iconColor: iconed ? r.iconColor : null, tone: r.tone, indent, focus, ...(shown ? { shown } : {}), text }
     }
     const out: Section[] = []
     const multi = teams.length > 1

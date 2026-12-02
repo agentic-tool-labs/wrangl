@@ -11,6 +11,7 @@ Contents
 - Plan came back empty — search before you say so
 - `dismiss`
 - `untrack`
+- What `teams` rows carry
 - Misplaced peer: relocation fallback
 
 ## `disband`
@@ -271,6 +272,16 @@ Untracking the last member keeps the Team with no members (`team_empty: true`);
 something already gone succeeds with `already_untracked: true`, so a retry is
 never an error. `--also-config` (single member only) additionally removes the
 roster template row, with the same ordinal-shift warning `dismiss` gives.
+
+## What `teams` rows carry
+
+Rows of `<ah> roster teams` carry `untracked_live` (live peers attributed to that team with no row;
+close one with `dismiss <pane_id | role@sid8>` or `disband`; entries marked
+`source: "herdr"` are herdr agents named by convention with no registry row)
+and a top-level `untracked_live` for peers attributed to no team.
+`misplaced_members` lists peers confirmed relocated away from where the Team
+expects them; `misplaced_unattributed` and the rule that a misplaced peer is
+never refused are in the next section.
 
 ## Misplaced peer: relocation fallback
 

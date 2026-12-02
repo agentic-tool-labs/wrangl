@@ -2,7 +2,7 @@ import { html } from "./h.js";
 import { Live } from "./live-component.js";
 import { memberLink } from "./member-summary.js";
 import { hashOf } from "./deeplink.js";
-import { askerLabel, isQuiet, nameIn, summaryIdOf, teamLabel } from "./select.js";
+import { askerLabel, heldName, isQuiet, nameIn, summaryIdOf, teamLabel } from "./select.js";
 import { historyView } from "./board-icicle.js";
 import { attentionOf, questionsId } from "./questions-model.js";
 import { AnswerForm } from "./questions-view.js";
@@ -355,7 +355,7 @@ export class BoardKanban extends Live {
     const backlog = waves.map((g) => {
       const open = showAll.includes(`wave:${g.wave}`);
       const rows = open ? g.rows : g.rows.slice(0, WAVE_CAP);
-      return { wave: g.wave, label: g.label, total: g.rows.length, open, rows: rows.map((r) => ({ id: `bl:${r.key}`, key: r.key, kind: r.kind ?? null, title: r.title, size: r.size ?? null, state: r.state, holder: r.holder ?? null, holderId: r.holder && mk ? `member:${mk}/${r.holder}` : null, workId: r.work_id ?? null, blockedOpen: r.blocked_by_open ?? 0 })) };
+      return { wave: g.wave, label: g.label, total: g.rows.length, open, rows: rows.map((r) => ({ id: `bl:${r.key}`, key: r.key, kind: r.kind ?? null, title: r.title, size: r.size ?? null, state: r.state, holder: r.holder ?? null, holderId: r.holder && mk ? `member:${mk}/${r.holder}` : null, ...(r.holder && mk ? { holderShown: heldName(slices, `member:${mk}/${r.holder}`, r.holder) } : {}), workId: r.work_id ?? null, blockedOpen: r.blocked_by_open ?? 0 })) };
     });
     // The breadcrumb, and the next level's choices for the menu on its last pill.
     const epicName = (k) => (k === NONE ? "No epic" : bl.get(k)?.title ?? k);
@@ -397,7 +397,7 @@ export class BoardKanban extends Live {
     const laneHead = ln ? {
       stream: ln.stream,
       so: { id: `member:${mk}/${ln.so}`, name: ln.so },
-      members: (Array.isArray(child?.members) ? child.members : []).filter((id) => typeof id === "string").map((id) => ({ id, name: slices.get(id)?.body?.name ?? id.split("/").pop() })),
+      members: (Array.isArray(child?.members) ? child.members : []).filter((id) => typeof id === "string").map((id) => (({ label, tip }) => ({ id, name: label, tip }))(heldName(slices, id, slices.get(id)?.body?.name ?? id.split("/").pop()))),
       branch: ln.branch,
       base: ln.base,
       state: ln.state,
@@ -450,7 +450,7 @@ export class BoardKanban extends Live {
         outcome: r.outcome ?? null,
         note: r.note ?? null,
         rows: [["Key", r.key, "mono"], ["Work id", r.work_id, "mono"], ["Blocked by", r.blocked_by_open > 0 ? `${r.blocked_by_open} open` : null], ["State", STATE_LABEL[r.state] ?? r.state], ["Size", r.size], ["Wave", r.wave], ["Theme", r.theme]].filter(([, v]) => v),
-        holder: r.holder && mk ? { id: `member:${mk}/${r.holder}`, name: r.holder } : null,
+        holder: r.holder && mk ? (({ label, tip }) => ({ id: `member:${mk}/${r.holder}`, name: label, tip }))(heldName(slices, `member:${mk}/${r.holder}`, r.holder)) : null,
         parent: r.parent && bl.has(r.parent) ? { id: `bl:${r.parent}`, text: bl.get(r.parent).title } : null,
         kids: kids.map((k) => ({ id: `bl:${k.key}`, text: `${k.key} · ${k.title}` })),
         items: items(chained.filter((c) => c.parent === r.key || c.deliv === r.key || c.epic === r.key)),
@@ -468,7 +468,7 @@ export class BoardKanban extends Live {
         title: l ? l.stream : body?.name ?? sel.split("/").pop(),
         rows: l ? [["Branch", l.branch ? `${l.branch} → ${l.base ?? "main"}` : null, "mono"], ["State", l.state], ["Sub-orchestrator", null]].filter(([k, v]) => v || k === "Sub-orchestrator") : [],
         holder: l ? { id: `member:${mk}/${l.so}`, name: l.so } : null,
-        members: (Array.isArray(body?.members) ? body.members : []).filter((id) => typeof id === "string").map((id) => ({ id, name: slices.get(id)?.body?.name ?? id.split("/").pop() })),
+        members: (Array.isArray(body?.members) ? body.members : []).filter((id) => typeof id === "string").map((id) => (({ label, tip }) => ({ id, name: label, tip }))(heldName(slices, id, slices.get(id)?.body?.name ?? id.split("/").pop()))),
         items: items(cs),
       };
     }
@@ -761,7 +761,7 @@ export class BoardKanban extends Live {
       aria-label=${`Backlog ${r.key}, ${r.title}${UNDER_WAY.has(r.state) ? `, ${STATE_LABEL[r.state]}` : ""}${workLabel(r.workId, r.blockedOpen)}`} onClick=${(e) => !e.target.closest?.("a") && this.pick(r.id)}>
       <div class="kb-top"><span class="kb-ref mono" title=${r.key}>${r.key}${r.kind && r.kind !== "gate" ? ` / ${r.kind}` : ""}</span>${r.kind === "gate" ? html`<span class="chip" title="A milestone gate">gate</span>` : null}${r.workId ? html`<span class="chip mono" title=${`Work id ${r.workId}`}>${r.workId}</span>` : null}${r.size ? html`<span class="chip" title=${`Size ${r.size}`}>${r.size}</span>` : null}</div>
       <h3 class="kb-title" title=${r.title} data-text=${r.title}>${r.title}</h3>
-      ${UNDER_WAY.has(r.state) ? html`<div class="kb-meta"><span class="kb-flag wait">${STATE_LABEL[r.state]}</span>${r.holder ? html`<span class="kb-who">${memberLink(r.holderId, r.holder)}</span>` : null}</div>` : null}
+      ${UNDER_WAY.has(r.state) ? html`<div class="kb-meta"><span class="kb-flag wait">${STATE_LABEL[r.state]}</span>${r.holder ? html`<span class="kb-who" title=${r.holderShown?.tip}>${memberLink(r.holderId, r.holderShown?.label ?? r.holder)}</span>` : null}</div>` : null}
       ${blockedBy(r.blockedOpen)}
     </article>`;
   }
@@ -850,7 +850,7 @@ export class BoardKanban extends Live {
       ${m.laneHead ? html`<p class="kb-lanehead">
         <b class="mono">${m.laneHead.stream}</b>
         <span>sub-orchestrator ${memberLink(m.laneHead.so.id, m.laneHead.so.name)}</span>
-        ${m.laneHead.members.length ? html`<span>members ${m.laneHead.members.map((x, i) => html`${i ? ", " : ""}${memberLink(x.id, x.name)}`)}</span>` : null}
+        ${m.laneHead.members.length ? html`<span>members ${m.laneHead.members.map((x, i) => html`${i ? ", " : ""}${memberLink(x.id, x.name, x.tip)}`)}</span>` : null}
         ${m.laneHead.branch ? html`<span class="mono">${m.laneHead.branch} → ${m.laneHead.base ?? "main"}</span>` : null}
         <span>${m.laneHead.state}</span>
         ${m.laneHead.report ? html`<span class="chip">${m.laneHead.report}</span>` : null}

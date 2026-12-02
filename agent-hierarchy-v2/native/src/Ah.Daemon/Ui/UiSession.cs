@@ -25,7 +25,7 @@ internal sealed class UiBindException(string message, Exception? inner = null) :
 internal sealed class UiSession : IDisposable
 {
     /// <summary>The routes the listener serves, exactly. Everything else is 404.</summary>
-    internal static readonly IReadOnlyList<string> RouteTable = ["GET /ui/", "GET /ui/{file}", "POST /ui/v1/answer", "GET /ui/v1/answer-status", "GET /ui/v1/history", "POST /ui/v1/team-close", "POST /ui/v1/team-rename", "GET /ui/v1/rules", "POST /ui/v1/rules", "GET /ui/v1/looks", "POST /ui/v1/looks", "POST /ui/v1/looks/merge", "GET /ui/v1/view", "GET /ui/v1/view/{name}", "GET /ui/v1/read-model", "GET /ui/v1/list/{*id}", "GET /ui/v1/actions", "GET /ui/v1/actions/{*id}", "GET /ui/v1/evidence/{id}/{ek}"];
+    internal static readonly IReadOnlyList<string> RouteTable = ["GET /ui/", "GET /ui/{file}", "POST /ui/v1/answer", "GET /ui/v1/answer-status", "GET /ui/v1/history", "POST /ui/v1/team-close", "POST /ui/v1/team-rename", "POST /ui/v1/member-rename", "GET /ui/v1/rules", "POST /ui/v1/rules", "GET /ui/v1/looks", "POST /ui/v1/looks", "POST /ui/v1/looks/merge", "GET /ui/v1/view", "GET /ui/v1/view/{name}", "GET /ui/v1/read-model", "GET /ui/v1/list/{*id}", "GET /ui/v1/actions", "GET /ui/v1/actions/{*id}", "GET /ui/v1/evidence/{id}/{ek}"];
 
     internal const int MaxBodyBytes = 4096;
 
@@ -45,6 +45,7 @@ internal sealed class UiSession : IDisposable
     private const string HistoryPath = "/ui/v1/history";
     private const string TeamClosePath = "/ui/v1/team-close";
     private const string TeamRenamePath = "/ui/v1/team-rename";
+    private const string MemberRenamePath = "/ui/v1/member-rename";
     private const string RulesPath = "/ui/v1/rules";
     private const string LooksPath = "/ui/v1/looks";
     private const string LooksMergePath = "/ui/v1/looks/merge";
@@ -191,6 +192,7 @@ internal sealed class UiSession : IDisposable
         History,
         TeamClose,
         TeamRename,
+        MemberRename,
         Rules,
         Looks,
         LooksMerge,
@@ -204,6 +206,7 @@ internal sealed class UiSession : IDisposable
         HistoryPath => Kind.History,
         TeamClosePath => Kind.TeamClose,
         TeamRenamePath => Kind.TeamRename,
+        MemberRenamePath => Kind.MemberRename,
         RulesPath => Kind.Rules,
         LooksPath => Kind.Looks,
         LooksMergePath => Kind.LooksMerge,
@@ -293,7 +296,7 @@ internal sealed class UiSession : IDisposable
             return;
         }
 
-        var allowed = kind is Kind.Answer or Kind.TeamClose or Kind.TeamRename or Kind.LooksMerge ? "POST" : "GET";
+        var allowed = kind is Kind.Answer or Kind.TeamClose or Kind.TeamRename or Kind.MemberRename or Kind.LooksMerge ? "POST" : "GET";
         if (req.Method != allowed && !(kind is Kind.Looks or Kind.Rules && req.Method == "POST"))
         {
             res.Headers["Allow"] = kind is Kind.Looks or Kind.Rules ? "GET, POST" : allowed;
@@ -340,6 +343,13 @@ internal sealed class UiSession : IDisposable
         {
             Touch();
             await ServeTeamCloseAsync(ctx, TeamRenamePath, "team-rename", _o.TeamClose is { Rename: not null } s ? s : null, TeamRenameRoute.Run).ConfigureAwait(false);
+            return;
+        }
+
+        if (kind == Kind.MemberRename)
+        {
+            Touch();
+            await ServeTeamCloseAsync(ctx, MemberRenamePath, "member-rename", _o.TeamClose is { Rename: not null } m ? m : null, TeamRenameRoute.RunMember).ConfigureAwait(false);
             return;
         }
 

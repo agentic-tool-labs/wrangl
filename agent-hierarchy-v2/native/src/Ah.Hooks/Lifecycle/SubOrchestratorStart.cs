@@ -142,7 +142,7 @@ internal static class SubOrchestratorStart
             .Append("- Finishing the lane: run `stream-report --state done`, then file your charter response (`ah msg fill --id <charter id> --from sub-orchestrator --body-file -`; it is refused until the lane is done), ")
             .Append("send it with `ah msg send orchestrator@").Append(manager).Append(" --kind report --ref <charter id>`, and attach it with `stream-report --state done --result <its response file>`. Never a pointer-only SendMessage.\n")
             .Append("- Dismissing a member: run `ah roster dismiss <name>` for the safety report. Close a held member with `--ignore-release <name>` only after reading the report. Never `--kill`.\n")
-            .Append("- Closing your sub-team: collect release answers first, then wait for the orchestrator's close green light, then run `disband --close`. ")
+            .Append("- Closing your sub-team: run `ah roster disband` for the safety report, then `disband --close`. ")
             .Append("Never pass `--kill`.\n")
             .Append("- Your own release answer: `Release: not-ready reason=sub-team live (<n> members, <m> open exchanges)` while any sub-team member's process is not gone or any exchange is open; ")
             .Append("`ready` only after your sub-team is closed and your worktree is clean.\n")

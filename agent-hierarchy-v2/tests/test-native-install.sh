@@ -36,8 +36,6 @@ snapshot() {
 export HOME="$T/home"
 export AH_HOME="$HOME/.claude/ah2"
 export AH_TEST=1
-# The suite's own installs build with a fake dotnet on whatever host runs it; the ah2-932 rows unset this.
-export AH_ALLOW_UNVERIFIED_PLATFORM=1
 unset AH_SPAWN_DEPTH CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
 export FAKE_LOG="$T/fake.log"
 FAKEBIN="$T/fakebin"
@@ -156,7 +154,9 @@ Bash(/p/bin/ah roster three:*)}" ;;
         printf '%s\nmods/ah2/main.js sha256 0\n' "\$hv" > "\$HERDR_APP_HOME/mods/ah2/.ah2-owned"
         echo "ah herdr: \$HERDR_APP_HOME/mods/ah2/edited.js was modified after install and was kept (edited, or not written by ah)" >&2 ;;
     esac ;;
-  serve) mkdir -p "\$AH_HOME/run"; : > "\$AH_HOME/run/ahd.json"; trap 'exit 0' TERM; while :; do sleep 0.1; done ;;
+  serve) # FAKE_SERVE_REFUSAL is fixed when the stub is built: the smoke starts it with an empty environment.
+    [ -n "${FAKE_SERVE_REFUSAL:-}" ] && { echo "2026-01-01T00:00:00.000Z ahd: ${FAKE_SERVE_REFUSAL:-}"; exit 1; }
+    mkdir -p "\$AH_HOME/run" "\$AH_HOME/state"; : > "\$AH_HOME/state/ah.db"; : > "\$AH_HOME/run/ahd.json"; trap 'exit 0' TERM; while :; do sleep 0.1; done ;;
   where) echo '{"binary":{"path":"x","version":"$ver","contract":$con,"plugin_name":"$name"},"plugin":null,"node":null,"compatible":false,"stamp":null,"login":"off","newest":'"\${FAKE_NEWEST:-null}"'}' ;;
   start|restart)
     if [ "\${FAKE_START_FAIL:-}" = refused ]; then
@@ -1320,29 +1320,38 @@ check "D-4 with no binary the doctor still runs: could not check, ahd behind, ex
 unset HERDR_APP_HOME
 
 # --- ah2-932: a platform that is not verified is told so before the build ---------------------------------------
-# A fake uname (and, for musl, a fake ldd) ahead of the real ones; the refusals come before dotnet is looked for.
+# A fake uname (and, for musl, a fake ldd) ahead of the real ones; the warning comes before dotnet is looked for.
 PLAT="$T/platbin"; mkdir -p "$PLAT" "$T/muslbin"
 printf '#!/bin/sh\ncase "$1" in -m) echo "$FAKE_ARCH" ;; *) echo "$FAKE_OS" ;; esac\n' > "$PLAT/uname"; chmod +x "$PLAT/uname"
 printf '#!/bin/sh\necho "musl libc (x86_64)" >&2\nexit 1\n' > "$T/muslbin/ldd"; chmod +x "$T/muslbin/ldd"
-plat() { # plat OS ARCH [install.sh arguments]: one run that believes it is on OS/ARCH, the override unset
+plat() { # plat OS ARCH [install.sh arguments]: one run that believes it is on OS/ARCH
   local os="$1" arch="$2"; shift 2
   env -u AH_ALLOW_UNVERIFIED_PLATFORM FAKE_OS="$os" FAKE_ARCH="$arch" PATH="$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" "$@" 2>&1
 }
-p0="$(publishes)"
 out="$(plat Linux x86_64)"
 # The exit code is not asserted: the rest of the plan runs this host's tools under a uname that says Linux.
-check "ah2-932 linux-x64, no --apply: a warning that a real run stops here, and the plan goes on to the build" sh -c 'printf %s "$1" | grep -q "warning: Wrangl is not verified on linux-x64 (verified: osx-arm64); a real run will stop here unless AH_ALLOW_UNVERIFIED_PLATFORM=1" && printf %s "$1" | grep -q "Ah.Tui .*ahd-tui"' _ "$out"
-out="$(plat Linux x86_64 --apply)"; rc=$?
-check "ah2-932 linux-x64 --apply: refused, naming the verified platforms and the override" both 1 "$rc" 'not verified on linux-x64 yet, so nothing was built. Verified: osx-arm64. To build anyway, set AH_ALLOW_UNVERIFIED_PLATFORM=1' "$out"
-check "ah2-932 ... and before any build" test "$(publishes)" -eq "$p0"
-out="$(plat Darwin x86_64 --apply)"; rc=$?
-check "ah2-932 Intel macOS --apply is refused the same way" both 1 "$rc" 'not verified on osx-x64 yet' "$out"
-out="$(AH_ALLOW_UNVERIFIED_PLATFORM=1 FAKE_OS=Linux FAKE_ARCH=aarch64 PATH="$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" --apply 2>&1)"
-check "ah2-932 with the override set the run warns once and goes on" sh -c 'printf %s "$1" | grep -q "not verified on linux-arm64 (verified: osx-arm64); going on because" && ! printf %s "$1" | grep -q -e "nothing was built" -e "not verified on linux-arm64 yet"' _ "$out"
+check "ah2-970 linux-x64, no --apply: one warning naming the platform and the verified ones, and the plan goes on to the build" sh -c '[ "$(printf %s "$1" | grep -c "warning: Wrangl is not verified on linux-x64 (verified: osx-arm64); building anyway")" -eq 1 ] && printf %s "$1" | grep -q "Ah.Tui .*ahd-tui"' _ "$out"
+# The --apply rows on Linux carry a SQLite library, so the SQLite check (unchanged, and still a stop) lets them through.
+# The toolchain check after it (unchanged too) looks for clang and /usr/include/zlib.h on the real host: where they are
+# missing the run stops there with "building needs", which is past the platform step all the same.
+mkdir -p "$T/platsq"; : > "$T/platsq/libsqlite3.so.0"
+past_platform() { # past_platform OUT PUBLISHES-NOW PUBLISHES-BEFORE: the run built, or stopped at the toolchain check
+  [ "$2" -gt "$3" ] || printf %s "$1" | grep -q "building needs"
+}
+p0="$(publishes)"
+out="$(AH_TEST_SQLITE_DIRS="$T/platsq" plat Linux x86_64 --apply)"
+check "ah2-970 linux-x64 --apply: the same warning, no stop there, and the run goes on past it" sh -c 'printf %s "$1" | grep -q "warning: Wrangl is not verified on linux-x64 (verified: osx-arm64); building anyway" && ! printf %s "$1" | grep -q "nothing was built"' _ "$out"
+check "ah2-970 ... on to the build, or to the toolchain check where this host has no Linux toolchain" past_platform "$out" "$(publishes)" "$p0"
+check "ah2-970 the variable set to 1 gives the same output as unset" test "$(AH_ALLOW_UNVERIFIED_PLATFORM=1 FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" 2>&1)" = "$(plat Linux x86_64)"
+p0="$(publishes)"
+out="$(plat Darwin x86_64 --apply)"
+check "ah2-970 Intel macOS --apply warns and builds the same way" sh -c 'printf %s "$1" | grep -q "warning: Wrangl is not verified on osx-x64 (verified: osx-arm64); building anyway" && [ "$2" -gt "$3" ]' _ "$out" "$(publishes)" "$p0"
 out="$(plat Darwin arm64)"
 check "ah2-932 osx-arm64, the verified platform, hears nothing of it (nearest non-match)" sh -c '! printf %s "$1" | grep -q "not verified"' _ "$out"
-out="$(AH_ALLOW_UNVERIFIED_PLATFORM=1 FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$T/muslbin:$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" --apply 2>&1)"; rc=$?
-check "ah2-932 musl is refused even with the override set" both 1 "$rc" 'musl C library (Alpine), which Wrangl does not support; nothing was built' "$out"
+p0="$(publishes)"
+out="$(AH_TEST_SQLITE_DIRS="$T/platsq" FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$T/muslbin:$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" --apply 2>&1)"
+check "ah2-970 musl --apply: a warning that the build is likely to fail, and no stop there" sh -c 'printf %s "$1" | grep -q "warning: this Linux uses the musl C library (Alpine), which Wrangl does not support; the build is likely to fail" && ! printf %s "$1" | grep -q "nothing was built"' _ "$out"
+check "ah2-970 ... and the run goes on past it" past_platform "$out" "$(publishes)" "$p0"
 # A glibc host that also has the musl package: ldd says GLIBC, and a musl loader file is present.
 mkdir -p "$T/glibcbin" "$T/loaders"; : > "$T/loaders/ld-musl-x86_64.so.1"
 printf '#!/bin/sh\necho "ldd (Ubuntu GLIBC 2.39-0ubuntu8) 2.39"\n' > "$T/glibcbin/ldd"; chmod +x "$T/glibcbin/ldd"
@@ -1351,7 +1360,76 @@ check "ah2-932 ldd saying GLIBC decides: a musl loader file beside it is not mus
 printf '#!/bin/sh\necho "ldd: unknown"\n' > "$T/glibcbin/ldd"
 out="$(AH_TEST_MUSL_LOADERS="$T/loaders/ld-musl-*" FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$T/glibcbin:$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" 2>&1)"
 check "ah2-932 ... and when ldd names neither library, the loader file decides" grep -q 'warning: this Linux uses the musl C library' <<<"$out"
-out="$(env -u AH_ALLOW_UNVERIFIED_PLATFORM FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$PLAT:$PATH" bash "$INSTALL" --doctor 2>&1)"
-check "ah2-932 the doctor's checks are not refused on an unverified platform" sh -c '! printf %s "$1" | grep -q "not verified"' _ "$out"
+out="$(FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$PLAT:$PATH" bash "$INSTALL" --doctor 2>&1)"
+check "ah2-932 the doctor's checks say nothing of an unverified platform" sh -c '! printf %s "$1" | grep -q "not verified"' _ "$out"
+
+# --- ah2-962: the install proves SQLite works for the built binary before anything is placed ----------------------
+# The built ahd's serve start is the proof. A stub whose serve refuses for SQLite stops the install with that one line.
+SQ_LINE="SQLite >= 3.24 not found: install your distribution's SQLite library package (libsqlite3.so.0)"
+sq_before="$(cksum < "$AH_HOME/bin/ahd")"
+out="$(FAKE_SERVE_REFUSAL="$SQ_LINE" run_install --apply --prefix "$T/sqprefix" 2>&1)"; rc=$?
+check "ah2-962 a built ahd that cannot load SQLite stops the install, exit 1, with that line once and no build-failure line" sh -c '[ "$1" -eq 1 ] && [ "$(printf %s "$2" | grep -c "SQLite")" -eq 1 ] && printf %s "$2" | grep -qF "$3" && ! printf %s "$2" | grep -q "dotnet publish failed"' _ "$rc" "$out" "$SQ_LINE"
+check "ah2-962 ... nothing is linked, and the installed ahd is as it was" sh -c '[ ! -e "$1/ah" ] && [ "$2" = "$3" ]' _ "$T/sqprefix" "$sq_before" "$(cksum < "$AH_HOME/bin/ahd")"
+out="$(FAKE_SERVE_REFUSAL="test mode refused" run_install --apply --prefix "$T/sqprefix" </dev/null 2>&1)"; rc=$?
+check "ah2-962 a daemon that does not start for another reason is the ordinary build failure (nearest non-match)" sh -c '[ "$1" -eq 1 ] && printf %s "$2" | grep -q "dotnet publish failed" && ! printf %s "$2" | grep -q "SQLite"' _ "$rc" "$out"
+# The smoke under umask 002: a stub daemon that, like the real one, refuses a run directory group or others can write.
+cat > "$T/umask-ahd" <<'EOF'
+#!/bin/sh
+[ -z "$(find "$AH_HOME/run" -maxdepth 0 \( -perm -020 -o -perm -002 \))" ] || { echo "2026-01-01T00:00:00.000Z ahd listen failed: refusing to bind: $AH_HOME/run is group- or world-writable"; exit 1; }
+mkdir -p "$AH_HOME/state"; : > "$AH_HOME/state/ah.db"; : > "$AH_HOME/run/ahd.json"; trap 'exit 0' TERM; while :; do sleep 0.1; done
+EOF
+chmod +x "$T/umask-ahd"
+out="$( (umask 002; bash "$PLUGIN_COPY/scripts/publish-native.sh" --smoke-only "$T/umask-ahd") 2>&1)"; rc=$?
+check "ah2-962 under umask 002 the smoke's run directory is not group-writable, so the daemon comes up" both 0 "$rc" "" "$out"
+out="$( (umask 002; mkdir -p "$T/umask-home/run"; AH_HOME="$T/umask-home" "$T/umask-ahd" serve) 2>&1)"; rc=$?
+check "ah2-962 ... and that stub does refuse a run directory made under umask 002 (nearest non-match)" both 1 "$rc" "refusing to bind" "$out"
+
+# --- ah2-958: on Linux the preflight looks for libsqlite3.so.0 before the build -----------------------------------
+# A fake ldconfig that prints the file $FAKE_LDCONFIG, and AH_TEST_SQLITE_DIRS in place of the real library directories.
+mkdir -p "$T/sqbin" "$T/aptbin" "$T/sqlibs"
+printf '#!/bin/sh\ncat "$FAKE_LDCONFIG"\n' > "$T/sqbin/ldconfig"; chmod +x "$T/sqbin/ldconfig"
+printf '#!/bin/sh\nexit 0\n' > "$T/aptbin/apt-get"; chmod +x "$T/aptbin/apt-get"
+# The nearest names that are not one of the two the binary loads: SQLite 2's soname and another version's in the
+# cache, another version's as a file.
+printf '\tlibsqlite.so.0 (libc6,x86-64) => /usr/lib/libsqlite.so.0\n\tlibsqlite3.so.1 (libc6,x86-64) => /usr/lib/libsqlite3.so.1\n' > "$T/ldc-without"; : > "$T/sqlibs/libsqlite3.so.1"
+printf '\tlibsqlite3.so (libc6,x86-64) => /usr/lib/libsqlite3.so\n' > "$T/ldc-unversioned"
+printf '\tlibsqlite3.so.0 (libc6,x86-64) => /usr/lib/libsqlite3.so.0\n' > "$T/ldc-with"
+sq() { # sq OS <ldconfig listing> [install.sh arguments]: one run on OS with that loader cache and $T/sqlibs to look in
+  local os="$1" listing="$2"; shift 2
+  FAKE_OS="$os" FAKE_ARCH=x86_64 FAKE_LDCONFIG="$listing" AH_TEST_SQLITE_DIRS="$T/sqlibs" PATH="$T/sqbin:$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" "$@" 2>&1
+}
+p0="$(publishes)"
+out="$(PATH="$T/aptbin:$PATH" sq Linux "$T/ldc-without" --apply)"; rc=$?
+check "ah2-958 Linux --apply with no libsqlite3.so.0: stopped, naming the Debian package" both 1 "$rc" 'libsqlite3.so.0) was not found — run: sudo apt-get install libsqlite3-0' "$out"
+check "ah2-958 ... and before any build" test "$(publishes)" -eq "$p0"
+if ! command -v apt-get >/dev/null 2>&1; then
+  out="$(sq Linux "$T/ldc-without" --apply)"; rc=$?
+  check "ah2-958 ... and with no apt-get, the distribution's package" both 1 "$rc" "was not found — install your distribution's SQLite library package" "$out"
+fi
+out="$(sq Linux "$T/ldc-without")"
+check "ah2-958 ... and with no --apply, a warning" grep -q 'warning: the SQLite library the daemon loads (libsqlite3.so.0) was not found' <<<"$out"
+out="$(sq Linux "$T/ldc-with")"
+check "ah2-958 found in the loader cache: nothing said" sh -c '! printf %s "$1" | grep -q "SQLite library"' _ "$out"
+: > "$T/sqlibs/libsqlite3.so.0"
+out="$(sq Linux "$T/ldc-without")"
+check "ah2-958 found as a file when the loader cache lacks it: nothing said" sh -c '! printf %s "$1" | grep -q "SQLite library"' _ "$out"
+rm -f "$T/sqlibs/libsqlite3.so.0"
+mkdir -p "$T/sqld"; : > "$T/sqld/libsqlite3.so.0"
+out="$(LD_LIBRARY_PATH="$T/nowhere:$T/sqld" sq Linux "$T/ldc-without")"
+check "ah2-958 found only in a directory of LD_LIBRARY_PATH: nothing said" sh -c '! printf %s "$1" | grep -q "SQLite library"' _ "$out"
+out="$(LD_LIBRARY_PATH="" sq Linux "$T/ldc-without")"; out2="$(unset LD_LIBRARY_PATH; sq Linux "$T/ldc-without")"
+check "ah2-958 an empty or unset LD_LIBRARY_PATH changes nothing: still the warning" sh -c 'printf %s "$1" | grep -q "libsqlite3.so.0) was not found" && printf %s "$2" | grep -q "libsqlite3.so.0) was not found"' _ "$out" "$out2"
+out="$(LD_LIBRARY_PATH="$T/sqlibs" sq Linux "$T/ldc-without")"
+check "ah2-965 an LD_LIBRARY_PATH directory with only another version's name is not a find (nearest non-match)" grep -q 'libsqlite3.so.0) was not found' <<<"$out"
+# The binary loads libsqlite3.so when libsqlite3.so.0 is absent, so the preflight passes on the unversioned name too.
+mkdir -p "$T/squn"; : > "$T/squn/libsqlite3.so"
+out="$(LD_LIBRARY_PATH="$T/squn" sq Linux "$T/ldc-without")"
+check "ah2-965 only the unversioned name, in a directory of LD_LIBRARY_PATH: nothing said" sh -c '! printf %s "$1" | grep -q "SQLite library"' _ "$out"
+out="$(sq Linux "$T/ldc-unversioned")"
+check "ah2-965 only the unversioned name, in the loader cache: nothing said" sh -c '! printf %s "$1" | grep -q "SQLite library"' _ "$out"
+out="$(AH_TEST_SQLITE_DIRS="$T/squn" FAKE_OS=Linux FAKE_ARCH=x86_64 FAKE_LDCONFIG="$T/ldc-without" PATH="$T/sqbin:$PLAT:$PATH" bash "$INSTALL" --prefix "$T/bin" 2>&1)"
+check "ah2-965 only the unversioned name, as a file in a library directory: nothing said" sh -c '! printf %s "$1" | grep -q "SQLite library"' _ "$out"
+out="$(sq Darwin "$T/ldc-without")"
+check "ah2-958 macOS is not checked (nearest non-match)" sh -c '! printf %s "$1" | grep -q "SQLite library"' _ "$out"
 
 [ "$FAIL" -eq 0 ]

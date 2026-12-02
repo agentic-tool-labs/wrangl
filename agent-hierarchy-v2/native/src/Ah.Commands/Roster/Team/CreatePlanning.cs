@@ -73,6 +73,7 @@ internal static partial class CreatePlanning
             CopyIfPresent(o, "effort", m, "effort");
             CopyIfPresent(o, "route", m, "route");
             CopyIfPresent(o, "autoMode", m, "auto_mode");
+            CopyIfPresent(o, "display_name", m, "display_name");
             result.Add(o);
         }
 
@@ -146,6 +147,7 @@ internal static partial class CreatePlanning
         var entry = new JsonObject();
         CopyIfPresent(entry, "role", m, "role");
         CopyIfPresent(entry, "name", m, "name");
+        CopyIfPresent(entry, "display_name", m, "display_name");
         entry["kind"] = c.Services.Config.ResolveKind(m);
         CopyIfPresent(entry, "model", m, "model");
         CopyIfPresent(entry, "effort", m, "effort");

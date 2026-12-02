@@ -75,6 +75,19 @@ export function createMockServer({ model = createMock(), host = "127.0.0.1" } = 
         const name = typeof body.display_name === "string" ? body.display_name.trim() : null;
         return model.rename(body.team, name || null) ? json(200, { ok: true, team: body.team, display_name: name || null, previous: null }) : json(409, { refused: true, reason: "unknown-team", detail: `no team ${body.team}` });
       }
+      if (url.pathname === "/ui/v1/member-rename") {
+        let body;
+        try {
+          body = JSON.parse(await readBody(req));
+        } catch {
+          return json(400, { error: "bad-request", detail: "the body must be one JSON object" });
+        }
+        const name = typeof body.display_name === "string" ? body.display_name.trim() : null;
+        const refused = model.renameMember(body.team, body.member, name || null);
+        return refused
+          ? json(409, { refused: true, reason: refused, detail: refused === "not-found" ? `no member ${body.member} in team ${body.team}` : `no team ${body.team}` })
+          : json(200, { ok: true, team: body.team, member: body.member, display_name: name || null, previous: null, by: "ui", also_named: [] });
+      }
       if (url.pathname === "/ui/v1/rules") {
         if (req.method !== "GET" && req.method !== "POST") {
           return json(405, { error: "method" });

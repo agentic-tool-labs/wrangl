@@ -137,6 +137,15 @@ public static class StateDbModule
         return db.Status.Availability == StateDbAvailability.Ready ? null : $"cannot create the state database at {path}: {db.Status.Detail}";
     }
 
+    /// <summary>The one message for a SQLite library that cannot be loaded: what to install, and the file name looked for first.</summary>
+    public static string MissingLibraryMessage => StateDbFile.MissingLibraryMessage();
+
+    /// <summary>
+    /// <see cref="MissingLibraryMessage"/> when the SQLite library cannot be loaded, the version found and the minimum when it is too
+    /// old, else null. It opens no database and creates nothing.
+    /// </summary>
+    public static string? LibraryLoadProblem() => StateDbFile.LibraryLoadProblem(Sqlite.LibVersionNumber);
+
     /// <summary>The schema of a database older than this binary's; null for a current, newer, absent or unreadable one. It reads, and never migrates.</summary>
     public static int? SchemaBehind(string ahHome)
     {

@@ -49,9 +49,13 @@ Read this before parsing any invocation: every form, every flag, its default and
   "no session cap" or "unlimited sessions" (max). Anything else that names a
   budget: ask once, listing the five levels. No flag and no phrase: med. An
   unknown flag value: refuse at bootstrap and list the five.
+- `--stacked-prs` on a plan run, or plain language with the same meaning ("one draft PR per item", "a PR per
+  ticket", "stacked PRs", "stack the PRs") → each item gets its own branch and draft PR: read
+  `reference/plan-prs.md`. With issue input the flag is ignored (issue runs already open PRs). With `--adopt` the
+  run goes on without stacked PRs; when `--branch` names `<pr-base>` or the default branch, the run goes on, on
+  `ah/pipeline-<stem>`. Either way, say so in one line at bootstrap.
 - Refuse with one line: a path mixed with issue refs; `--branch` with issue
-  input; `--adopt` with a path or issue refs; `--auto-merge` on a plan run: "auto-merge needs an issue run — plan
-  runs open no PR".
+  input; `--adopt` with a path or issue refs; `--auto-merge` on a plan run: "auto-merge needs an issue run".
 
 ## A run on the default branch
 

@@ -50,6 +50,7 @@
    "body": {
     "team": "team:a1b2c3d4/ah2-tm4",
     "name": "ah2-tm4",
+    "herdr_flavour": "core",
     "work_root": "/Users/example/git/repos/agent-tools",
     "branch": "main",
     "running": true,
@@ -131,7 +132,8 @@
       "liveness": "live",
       "process": "running",
       "tool": "claude",
-      "state_at": "2026-11-08T16:59:00.000Z"
+      "state_at": "2026-11-08T16:59:00.000Z",
+      "herdr_flavour": "tui"
      },
      "member:a1b2c3d4/ah2-tm4/ah2-tm4-so-herdr": {
       "state": "working",
@@ -269,6 +271,7 @@
    "body": {
     "team": "team:9f8e7d6c/engram-rc",
     "name": "engram-rc",
+    "herdr_flavour": "tui",
     "work_root": "/Users/example/git/repos/agent-tools",
     "branch": "main",
     "running": true,
@@ -317,28 +320,32 @@
       "process": "running",
       "tool": "claude",
       "state_at": "2026-11-08T17:18:00.000Z",
-      "item": "eg-412 recall ranking"
+      "item": "eg-412 recall ranking",
+      "herdr_flavour": "tui"
      },
      "member:9f8e7d6c/engram-rc/implementor": {
       "state": "gone",
       "liveness": "proven_dead",
       "process": "not running",
       "tool": "claude",
-      "state_at": "2026-11-08T15:20:00.000Z"
+      "state_at": "2026-11-08T15:20:00.000Z",
+      "herdr_flavour": "tui"
      },
      "member:9f8e7d6c/engram-rc/engram-rc-reviewer": {
       "state": "idle",
       "liveness": "live",
       "process": "running",
       "tool": "claude",
-      "state_at": "2026-11-08T17:10:00.000Z"
+      "state_at": "2026-11-08T17:10:00.000Z",
+      "herdr_flavour": "tui"
      },
      "member:9f8e7d6c/engram-rc/engram-rc-ux-engineer-2": {
       "state": "idle",
       "liveness": "live",
       "process": "running",
       "tool": "claude",
-      "state_at": "2026-11-08T17:12:00.000Z"
+      "state_at": "2026-11-08T17:12:00.000Z",
+      "herdr_flavour": "tui"
      }
     }
    }

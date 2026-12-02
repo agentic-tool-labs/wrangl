@@ -87,13 +87,13 @@ class MemberRail extends Live {
   select(snap) {
     const team = firstTeam(snap.slices, snap.ui);
     const ids = memberIds(team);
-    return { people: JSON.stringify(ids.map((id) => { const m = memberOf(snap.slices, team, id); const c = m.ctx; return [id, m.label, m.state, m.slug ?? "", m.role, c.text, c.title, c.over, m.title]; })), selected: ids.includes(snap.ui.selected) ? snap.ui.selected : ids[0] ?? null };
+    return { people: JSON.stringify(ids.map((id) => { const m = memberOf(snap.slices, team, id); const c = m.ctx; return [id, m.label, m.state, m.slug ?? "", m.role, c.text, c.title, c.over, m.title, m.real ?? null]; })), selected: ids.includes(snap.ui.selected) ? snap.ui.selected : ids[0] ?? null };
   }
 
   draw({ store }, { people, selected }) {
     return html`<nav class="member-rail" aria-label="Members"><ul>
-      ${JSON.parse(people).map(([id, name, state, slug, role, ctx, ctxTitle, over, title]) => {
-        return html`<li key=${id} data-role=${role || undefined} data-state=${state} class=${`rail-row st-${state}${selected === id ? " selected" : ""}`}><button class="rail-hit" aria-pressed=${selected === id} aria-label=${`Show ${title}'s conversation, ${state}`} onClick=${() => store.setUi({ selected: id })}></button><span class="rail-body"><span class="dot"></span><span class="n"><a href=${memberHref(id)} title=${title !== name ? title : undefined}>${name}</a></span><span class="s">${state !== "working" && (slug || state !== "idle") ? `${state} · ` : ""}${slug || "idle"}</span><span class=${over ? "ctx over" : "ctx"} title=${`context used · ${ctxTitle}`}><span class="sr">context used </span>${ctx}</span></span></li>`;
+      ${JSON.parse(people).map(([id, name, state, slug, role, ctx, ctxTitle, over, title, real]) => {
+        return html`<li key=${id} data-role=${role || undefined} data-state=${state} class=${`rail-row st-${state}${selected === id ? " selected" : ""}`}><button class="rail-hit" aria-pressed=${selected === id} aria-label=${`Show ${title}'s conversation, ${state}`} onClick=${() => store.setUi({ selected: id })}></button><span class="rail-body"><span class="dot"></span><span class="n"><a href=${memberHref(id)} title=${title !== name ? title : undefined}>${name}</a>${real ? html`<span class="real-name">${" " + real}</span>` : null}</span><span class="s">${state !== "working" && (slug || state !== "idle") ? `${state} · ` : ""}${slug || "idle"}</span><span class=${over ? "ctx over" : "ctx"} title=${`context used · ${ctxTitle}`}><span class="sr">context used </span>${ctx}</span></span></li>`;
       })}
     </ul></nav>`;
   }
@@ -165,6 +165,7 @@ export class TranscriptPane extends Live {
       hid,
       lid,
       who: mem && who ? mem.label : who?.name ?? "",
+      ...(mem && who && mem.real ? { whoReal: mem.real } : {}),
       state: mem?.state ?? "gone",
       running: mem?.running ?? false,
       tool: mem?.tool ?? null,
@@ -547,7 +548,7 @@ export class TranscriptPane extends Live {
       return html`<section class="transcript" aria-label="Transcript"><p class="dim">${plain}</p></section>`;
     }
     return html`<section class="transcript" aria-label="Transcript">
-      <div class="cv-head"><b>${s.who}</b><span class=${`cv-state st-${s.state}`}>${s.state === "working" ? "◐" : "○"} ${stateWord(s.state, s.running)}${s.tool ? ` · ${s.tool}` : ""}</span>${s.workRoot || s.branch ? html`<span class="mono dim">${[s.workRoot, s.branch].filter(Boolean).join(" · ")}</span>` : null}<span class="grow"></span>${s.ended ? html`<span class="chip ended">conversation ended</span>` : null}<span class="dim">${s.turns} turns${s.lastAt > 0 ? html` · <${Age} text=${(now) => ageText(ageOf({ as_of: s.lastAt }, {}, now))} />` : null}</span></div>
+      <div class="cv-head"><b>${s.who}${s.whoReal ? html`<span class="real-name">${" " + s.whoReal}</span>` : null}</b><span class=${`cv-state st-${s.state}`}>${s.state === "working" ? "◐" : "○"} ${stateWord(s.state, s.running)}${s.tool ? ` · ${s.tool}` : ""}</span>${s.workRoot || s.branch ? html`<span class="mono dim">${[s.workRoot, s.branch].filter(Boolean).join(" · ")}</span>` : null}<span class="grow"></span>${s.ended ? html`<span class="chip ended">conversation ended</span>` : null}<span class="dim">${s.turns} turns${s.lastAt > 0 ? html` · <${Age} text=${(now) => ageText(ageOf({ as_of: s.lastAt }, {}, now))} />` : null}</span></div>
       <div class="cv-bar">
         <span class="filters seg" role="group" aria-label="Show">${FILTERS.map(([k, label]) => html`<button key=${k} class=${s.filter === k ? "tab on" : "tab"} aria-pressed=${s.filter === k} onClick=${() => store.setUi({ convFilter: k })}>${label}${k === "errors" && s.errors > 0 ? html` <span class="err-count">${s.errors}</span>` : null}</button>`)}</span>
         ${internalToggle(store, s.internal, s.internalCount)}

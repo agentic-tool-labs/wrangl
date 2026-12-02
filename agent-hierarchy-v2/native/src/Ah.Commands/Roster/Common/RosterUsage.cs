@@ -18,12 +18,15 @@ validation and reads/writes only, so validation lives in one place.
                       [--pack <plugin>@<marketplace>]… [--cwd <path>]
   ah roster add     [level] [--level L] [--roster <r>] --role <R> [--model M] [--effort E]
                       [--route peer|subagent|pane] [--kind K] [--args '<json>'] [--auto-mode A]
-                      [--on-missing auto|prompt|never] [--cwd <path>]
+                      [--on-missing auto|prompt|never] [--display-name "<text>"] [--cwd <path>]
                       (writes the roster template and spawns NOTHING. To launch the member,
                        use spawn-one, or spawn-ad-hoc.)
   ah roster edit    [level] [--level L] [--roster <r>] --member <NAME> [--role R] [--model M]
-                      [--effort E] [--route ...] [--auto-mode A] [--on-missing auto|prompt|never] [--cwd <path>]
-                      (--model "" and --effort "" clear the field)
+                      [--effort E] [--route ...] [--auto-mode A] [--on-missing auto|prompt|never]
+                      [--display-name "<text>"] [--cwd <path>]
+                      (--model "", --effort "" and --display-name "" clear the field)
+                      (--display-name on add and edit: the display name every member spawned from this row
+                       starts with, 1 to 60 characters; a label only, never an address)
   ah roster remove  [level] [--level L] [--roster <r>] --member <NAME> [--cwd <path>]
   ah roster roster list [--json] [--cwd <path>]
   ah roster roster copy <src> <dst> [--level L] [--dry-run] [--cwd <path>]
@@ -136,6 +139,10 @@ validation and reads/writes only, so validation lives in one place.
                        parameters diverge from it. Writes ONLY the team file — never the roster.)
                       (--stream on either spawn verb: the member joins stream <s>, launches in the
                        stream's work tree and, under herdr, lands in the stream's tab.)
+                      (--display-name "<text>" on either spawn verb: the member's display name, shown beside
+                       its real name and never an address; it wins over the roster row's default, and "" means
+                       none. Text that breaks the rule (1 to 60 characters, no control characters) is not set:
+                       the member still spawns and the output says why in display_name_note.)
                       (--allow-main on either spawn verb: let an implementor work in the main
                        checkout of a repository whose worktree gate is on; it is refused otherwise.)
                       (--replace-live on either spawn verb: spawn into a work root whose recorded
@@ -199,6 +206,9 @@ validation and reads/writes only, so validation lives in one place.
   ah roster rename  "<display name>" | --clear [--team <T>] [--cwd <path>]
                       The user or the team's Orchestrator. Sets the team's display name (1 to 60 characters, no
                       control characters), a label only; the team's name, addresses and lookups do not change.
+  ah roster rename  --member <name> "<display name>" | --member <name> --clear [--team <T>] [--cwd <path>]
+                      The same for one member, named by its real name. The display name is shown beside the real
+                      name and is never an address: messages, dismiss and every --member still take the real name.
   ah roster reap    [--commit] [--cwd <path>]
   ah roster scratch-sweep [--commit [--orphans]] [--cwd <path>]
                       (bare: lists orphaned team records — dead/null orchestrator pid,

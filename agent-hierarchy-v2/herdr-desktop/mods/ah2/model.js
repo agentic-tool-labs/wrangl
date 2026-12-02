@@ -82,7 +82,21 @@ function memberRow(key, m, now) {
   const s = STATES[state];
   const what = m.item || (state === "blocked" ? "blocked" : s.word.toLowerCase());
   return { key, name, state, ...s, what, work: m.item || null, age: since(m.state_at, now), at: Date.parse(m.state_at ?? "") || 0,
-    pane: memberPane(key, m), served: typeof m.role === "string" ? m.role : "", column: Number.isInteger(m.column) ? m.column : null };
+    pane: memberPane(key, m), served: typeof m.role === "string" ? m.role : "", column: Number.isInteger(m.column) ? m.column : null, flavour: flavourOf(m) };
+}
+
+// ah2-848: the herdr app a team or a member is in, as its summary serves it (`herdr_flavour`): "tui", "core", or null (not on herdr,
+// not known, or a daemon that serves none).
+const flavourOf = (x) => (x?.herdr_flavour === "tui" || x?.herdr_flavour === "core" ? x.herdr_flavour : null);
+
+// ah2-848: what a click on a member row of the pane does. A `tui` member opens its web page ({ web: true }; the row's `key` is the
+// member id graph-model.js memberPageLink takes) and is never offered to `find` (terminalFinder's): its pane id is herdr TUI's, and
+// must not claim a desktop terminal that shares it. Any other member focuses the desktop terminal `find` resolves ({ focus }), or
+// does nothing (null).
+export function memberClick(mb, find) {
+  if (mb.flavour === "tui") return { web: true };
+  const focus = find(mb);
+  return focus ? { focus } : null;
 }
 
 // ah2-207 Amendment 1: a member's role, for its icon and hue. The served role; else the orchestrator (a lane's is its sub-orchestrator);
@@ -101,7 +115,7 @@ export function teamTree(tm, depth = 0, lane = Boolean(tm.parent)) {
   const orch = tm.members.find((mb) => mb.name === "orchestrator");
   const extras = (key, d) => (tm.under?.get(key) ?? []).map((x) => ({ kind: x.kind, key: x.key, depth: d, role: x.role ?? "", item: x, alerts: [], children: [] }));
   // `as` (soOnce): a lane's lead row reads as the parent's member name; its tooltip still says Sub-Orchestrator
-  const node = (mb, d) => ({ kind: "member", ...mb, depth: d, ...memberLabel(mb.key, mb.name, roleIn(mb, lane, tm.name), lane ? tm.name : null), ...(mb.as ? { label: mb.as } : {}), alerts: tm.alerts.filter((a) => a.member === mb.key), children: extras(mb.key, d + 1) });
+  const node = (mb, d) => ({ kind: "member", ...mb, depth: d, ...memberLabel(mb.key, mb.name, roleIn(mb, lane, tm.name), lane ? tm.name : null, mb.real ? mb.label : null), ...(mb.as ? { label: mb.as } : {}), alerts: tm.alerts.filter((a) => a.member === mb.key), children: extras(mb.key, d + 1) });
   // ah2-820: while a deputy is on duty its row follows the chief's, holding the members the Graph draws in its band (flow-model.js dutyBand)
   const dep = tm.members.find((mb) => mb.key === tm.duty && mb !== orch);
   const led = (mb) => Boolean(dep) && dutyBand({ id: mb.key }, orch && { id: orch.key }, { id: dep.key }) === 1;
@@ -236,14 +250,17 @@ export function sidebarModel(slices, now) {
     const lane = b.lane?.parent_team ? b.name ?? t.name : null;
     const members = Object.entries(b.member_states ?? {})
       .map(([k, m]) => memberRow(k, m, now))
-      .map((mb) => (({ label, title }) => ({ ...mb, label, title }))(memberLabel(mb.key, mb.name, mb.served, lane)))
+      // ah2-856: with its held member slice's display name, the row's label is that and `real` the real name; with none, as before
+      .map((mb) => (({ label, title, real }) => ({ ...mb, label, title, ...(real ? { real } : {}) }))(memberLabel(mb.key, mb.name, mb.served, lane, body(slices, mb.key)?.display_name)))
       .sort((x, y) => (x.name === "orchestrator" ? -1 : y.name === "orchestrator" ? 1 : 0));
     // Orchestrator-audience stuck alerts are the orchestrator's, not the user's (select.js summaryRow).
     // `member`: the member slice id a member's own alert names; null for a team-level one (Waiting on you), drawn with the team header (ah2-133 D4).
     const alerts = (b.alerts ?? []).filter((a) => a.audience !== "orchestrator").map((a) => ({ key: `${a.kind}|${a.since ?? a.text ?? a.title}`, kind: a.kind, text: a.text || a.title, age: since(a.since, now), at: Date.parse(a.since ?? "") || 0, member: a.member ?? null }));
     // ah2-53: only the team's own goal; a lane's inherited one is already on its parent's row above
     const own = ownGoal(goalOf(b), b.name ?? t.name);
-    teams.push({ id, dir: t.dir_id, name: b.name ?? t.name, label: teamLabel({ ...b, name: b.name ?? t.name }), real: realNameNote({ ...b, name: b.name ?? t.name }), parent: b.lane?.parent_team ?? null, needsYou: b.waiting_on_you ?? 0, blockers: b.waiting_blockers ?? 0, working: b.working ?? 0, blocked: b.blocked ?? 0, members, alerts, lanes: [], duty: body(slices, `team:${id}`)?.duty?.member ?? null, goal: own?.text ?? null, goalFull: own?.full ?? null });
+    teams.push({ id, dir: t.dir_id, name: b.name ?? t.name, label: teamLabel({ ...b, name: b.name ?? t.name }), real: realNameNote({ ...b, name: b.name ?? t.name }), parent: b.lane?.parent_team ?? null, needsYou: b.waiting_on_you ?? 0, blockers: b.waiting_blockers ?? 0, working: b.working ?? 0, blocked: b.blocked ?? 0, members, alerts, lanes: [], duty: body(slices, `team:${id}`)?.duty?.member ?? null, goal: own?.text ?? null, goalFull: own?.full ?? null,
+      // ah2-848: a TUI team is one whose served flavour is "tui"; the pane groups the top-level ones apart (a lane stays under its parent)
+      flavour: flavourOf(b), tui: flavourOf(b) === "tui" });
   }
   // ah2-225: every team's jobs and subagents under their owners' keys (one global map: a member's key names its team), a stray one
   // under its team's header key; a run in a lane's slice and its parent's is drawn once, in the lane (flow-model.js subagentsUnder)

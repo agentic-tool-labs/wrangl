@@ -134,7 +134,8 @@ test("the toggle shows on the Graph tab only (the nearest tab that must not show
 test("a member's busy ring spans the share of the last hour, and a member without one has the minimum sliver only", async () => {
   fake();
   const m = await mountGraph();
-  const leaf = (name) => find(m.root, "g.gm-leaf").find((n) => n.getAttribute("aria-label").includes(` ${name},`));
+  // ah2-856: a display name's leaf says "<display name> (<real name>)"
+  const leaf = (name) => find(m.root, "g.gm-leaf").find((n) => new RegExp(`[ (]${name}\\)?,`).test(n.getAttribute("aria-label")));
   const busy = (name) => find(leaf(name), "path.busy")[0].getAttribute("d");
   const largeArc = (d) => /A[\d.]+,[\d.]+,0,(\d),/.exec(d)?.[1];
   assert.equal(largeArc(busy("implementor-1")), "1", "the 0.82 share is more than half a turn");

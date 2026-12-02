@@ -5,6 +5,7 @@ import { partyIdOf, partyName, teamSummary } from "./select.js";
 import { hashOf } from "./deeplink.js";
 import { MemberActions } from "./member-actions.js";
 import { MemberHead, MemberNow, memberLeaseIds, memberModel, teamFor } from "./member-summary.js";
+import { MemberRenameButton } from "./team-rename.js";
 import { idsOf } from "./transcript-rows.js";
 import { tokensPerTurn } from "./conversation.js";
 import { itemsId, planStreams } from "./graph-world.js";
@@ -192,6 +193,7 @@ export class MemberPage extends Live {
       <p class="mp-back"><a href=${m.teamHref}>← ${m.team} · Overview</a></p>
       <header class="mp-head panel">
         <${MemberHead} m=${m} Tag="h1" />
+        <div class="mp-actions"><${MemberRenameButton} store=${store} memberId=${m.id} /></div>
       </header>
       <div class="mp-grid">
         <section class="mp-card" aria-labelledby="mp-now"><h2 id="mp-now">Now</h2><${MemberNow} m=${m} /></section>

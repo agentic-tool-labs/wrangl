@@ -30,6 +30,7 @@ public sealed partial class RosterDoctorVerbTests : IDisposable
     private readonly Sandbox _sandbox = new();
     private IRosterDoctor? _doctorOverride;
     private NearestKind? _ancestry;
+    private string? _anchorProblem;
     private IHomeDocs? _homeDocsOverride;
     private string? _cwdUnderTest;
     private IProcessRunner? _runner;
@@ -81,6 +82,8 @@ public sealed partial class RosterDoctorVerbTests : IDisposable
     private sealed class Services(ServiceGraph graph, IFileReader files, IClock clock, IAhEnvironment environment, string cwd, IRosterDoctor? doctorOverride) : IRosterCliServices
     {
         private IRosterDoctor? _doctor;
+
+        public string? BootAnchorProblem { get; init; }
 
         public IConfigCore Config => graph.Config;
 
@@ -134,7 +137,7 @@ public sealed partial class RosterDoctorVerbTests : IDisposable
     private (int Code, string Stdout, string Stderr) Roster(Dictionary<string, string?>? extra, params string[] args)
     {
         var (graph, io, env) = Compose(extra);
-        var services = new Services(graph, io.Files, io.Clock, env, Project, _doctorOverride) { HomeDocsOverride = _homeDocsOverride, OwnerProof =_ancestry is { } kind ? new FixedAncestry(kind) : null, CurrentUserId = _userId ?? PlatformModule.CurrentUid(), WithMailbox = _withMailbox };
+        var services = new Services(graph, io.Files, io.Clock, env, Project, _doctorOverride) { HomeDocsOverride = _homeDocsOverride, OwnerProof =_ancestry is { } kind ? new FixedAncestry(kind) : null, CurrentUserId = _userId ?? PlatformModule.CurrentUid(), WithMailbox = _withMailbox, BootAnchorProblem = _anchorProblem };
         CommandsModule.ComposeRoster(() => services);
         var verb = CommandsModule.Registry.Verbs.Single(v => v.Name == "roster");
         var stdout = new StringWriter(CultureInfo.InvariantCulture);
@@ -257,6 +260,24 @@ public sealed partial class RosterDoctorVerbTests : IDisposable
         Assert.Equal("warn", row["status"].AsString());
         Assert.Equal("process table unavailable", row["detail"].AsString());
         Assert.DoesNotContain("owner-proof", report["red"].AsArray().Select(r => r.AsString()));
+    }
+
+    [Fact]
+    public void DoctorSaysWhyNoProcessStartCanBeToldEvenWithALivePid()
+    {
+        var live = new Dictionary<string, string?> { ["CLAUDE_PID"] = Environment.ProcessId.ToString(CultureInfo.InvariantCulture) };
+        _anchorProblem = "/home/u/.claude/ah2/run/boot-anchor is not a regular file of this user that only this user can write; it was not used and not replaced";
+
+        var report = Parse(Roster(live, "doctor").Stdout);
+        var row = Row(report, "identity");
+        Assert.Equal("red", row["status"].AsString());
+        Assert.Contains("no process start can be told", row["detail"].AsString(), StringComparison.Ordinal);
+        Assert.Contains(_anchorProblem, row["detail"].AsString(), StringComparison.Ordinal);
+        Assert.Contains("identity", report["red"].AsArray().Select(r => r.AsString()));
+
+        // With starts told, the same pid is fine: the row is red for the anchor only.
+        _anchorProblem = null;
+        Assert.Equal("ok", Row(Parse(Roster(live, "doctor").Stdout), "identity")["status"].AsString());
     }
 
     [Fact]

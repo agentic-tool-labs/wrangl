@@ -68,6 +68,45 @@ public sealed class StatusScreenClearTests
         }
     }
 
+    /// <summary>The status rows of team t, by member name, as one line of JSON each; <paramref name="reviewerKey"/> is added to t-reviewer's team row first.</summary>
+    private static Dictionary<string, string> RowsWith(string reviewerKey)
+    {
+        var fixture = StatusEntriesFixture.Create();
+        var dir = fixture.StatusDirs[0];
+        var team = Path.Combine(dir, "teams", "t.json");
+        File.WriteAllText(team, File.ReadAllText(team).Replace("\"name\":\"t-reviewer\"", "\"name\":\"t-reviewer\"" + reviewerKey, StringComparison.Ordinal));
+        var services = fixture.Services();
+        services.Core.Liveness = new Live();
+        var objects = new List<JsonObject>();
+        Walk(((HierLib)services.Status).ReadStatus(dir, T0 + 60_000, dir), objects);
+        return objects
+            .Where(o => o.Get("route") is { IsText: true } && o.Get("name") is { IsText: true } n && n.AsString().StartsWith("t-", StringComparison.Ordinal))
+            .ToDictionary(o => o["name"].AsString(), o => JsonText.Stringify(JsonValue.FromObject(o), 0).Replace(fixture.Root, "$ROOT", StringComparison.Ordinal));
+    }
+
+    /// <summary>ah2-856 Amendment 1: the status row carries <c>display_name</c> only for a member that has one; every other row is byte for byte what it was.</summary>
+    [Fact]
+    public void AMemberWithADisplayNameCarriesItOnItsStatusRowAndARowWithoutOneIsUnchanged()
+    {
+        var plain = RowsWith(string.Empty);
+        var named = RowsWith(",\"display_name\":\" Winston \"");
+
+        Assert.Contains("\"display_name\":\"Winston\"", named["t-reviewer"], StringComparison.Ordinal);
+        Assert.Equal(plain["t-reviewer"], named["t-reviewer"].Replace(",\"display_name\":\"Winston\"", string.Empty, StringComparison.Ordinal));
+        Assert.Equal(plain["t-implementor"], named["t-implementor"]);
+        Assert.DoesNotContain("display_name", plain["t-reviewer"], StringComparison.Ordinal);
+    }
+
+    /// <summary>Negative: a value that is not non-blank text (hand-edited) is no display name, and the row is the unchanged one.</summary>
+    [Theory]
+    [InlineData(",\"display_name\":7")]
+    [InlineData(",\"display_name\":\"  \"")]
+    [InlineData(",\"display_name\":null")]
+    public void NegativeADisplayNameThatIsNotNonBlankTextLeavesTheStatusRowUnchanged(string key)
+    {
+        Assert.Equal(RowsWith(string.Empty)["t-reviewer"], RowsWith(key)["t-reviewer"]);
+    }
+
     [Fact]
     public void APermissionBlockWithAScreenClearMarkReadsWorkingAndSoDoesItsDispatchAndTheRecordIsUnchanged()
     {

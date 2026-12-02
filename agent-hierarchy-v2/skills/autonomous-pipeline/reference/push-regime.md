@@ -26,6 +26,28 @@ remote's CI does not deploy from arbitrary branches. If this is unknown, or
 the answer is yes: **degraded mode** — commit locally, do not push, and take
 one end-of-run push approval from the user instead. Unknown counts as yes.
 
+**The stacked-CI line.** At bootstrap step 5 in a plan run with `prs: stacked`, and at step 5d in an issue run when
+any item has a `Depends-On`. Read files only: `.github/workflows/*.yml` and `*.yaml` in the checkout. No network, no code.
+
+A workflow **covers** a PR with base B and head H when either holds:
+
+- its `on:` has `pull_request` or `pull_request_target` with no `branches`/`branches-ignore`, or a `branches` pattern
+  that matches B (GitHub glob: `*` does not cross `/`, `**` does), and no `branches-ignore` pattern matches B;
+- its `on:` has `push` with no `branches`/`branches-ignore`, or a `branches` pattern that matches H.
+
+`on:` as a string or a list has no filters. `paths` filters are ignored. A file that cannot be read as this shape
+counts as covering: say nothing rather than guess.
+
+Test B = `ah/pr/<stem>/x`, H = `ah/pr/<stem>/y` (issue runs: `ah/issue-1`, `ah/issue-2`). Print the line when at least
+one workflow covers a PR into `<pr-base>` (the default branch in an issue run) and does not cover the stacked PR.
+Exactly this, one line, files comma-separated:
+
+`Stacked PRs: no CI from <file>[, <file>] until the base merges (pull_request branches: <patterns>).`
+
+It goes in the session at that step and as one extra line of the run-start notification, after the `CI-deploy check:`
+line; in a plan run the anchor's `stacked-ci:` line records it. It changes nothing else: not degraded mode, no stop;
+the run's local gate is the gate. No workflow with a PR or push trigger at all: no line (that is not about stacking).
+
 ## Outward commands
 
 An outward command is one that leaves the machine: a push, a ship, a backup push. Four rules hold for all of them, in every run.

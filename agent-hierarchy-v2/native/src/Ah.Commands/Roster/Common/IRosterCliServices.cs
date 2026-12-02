@@ -118,6 +118,9 @@ public interface IRosterCliServices
     /// <summary>The proof that an owner-only verb runs through a team's Orchestrator, or null while it is not composed.</summary>
     IRosterOwnerProof? OwnerProof => null;
 
+    /// <summary>Why no process start can be told on this machine (Linux with no usable boot anchor), or null when starts can be told.</summary>
+    string? BootAnchorProblem => null;
+
     /// <summary>What the waiter and the overdue timer read; null where the composition has no mailbox.</summary>
     IRosterWake? Wake => null;
 

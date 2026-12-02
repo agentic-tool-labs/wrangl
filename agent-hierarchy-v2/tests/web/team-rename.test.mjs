@@ -46,11 +46,12 @@ test("the rule as the dialog shows it: empty after trimming, too long, a line br
 });
 
 // The route's replies in order; each request body is kept.
-function stubRoute(...replies) {
+const stubRoute = (...replies) => stubRouteAt("/ui/v1/team-rename", ...replies);
+function stubRouteAt(path, ...replies) {
   const sent = [];
   const real = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
-    if (url !== "/ui/v1/team-rename") {
+    if (url !== path) {
       return real(url, init);
     }
     sent.push(JSON.parse(init.body));
@@ -120,6 +121,32 @@ test("Clear sends null when a display name is set, and the header and Home show 
     button(m.root, "Clear").fire("click");
     await until(() => find(m.root, ".team-rename-dialog").length === 0, "the dialog closes");
     assert.deepEqual(route.sent, [{ dir: DIR, team: "ship", display_name: null }]);
+  } finally {
+    route.restore();
+  }
+});
+
+// ah2-856 S4: the member page's Rename opens the same dialog on /ui/v1/member-rename, naming the member by its real name; an older
+// daemon's 404 keeps the dialog open with the reason and renames nothing else.
+test("Rename on a member's page: Save posts the member by its real name; a 404 keeps the dialog open", async () => {
+  const route = stubRouteAt("/ui/v1/member-rename", [404, { error: "not_found" }], [200, { ok: true }]);
+  try {
+    const id = `member:${DIR}/ship/reviewer`;
+    const m = await mountApp({ view: null, ui: { view: "member", selected: id, team: `team:${DIR}/ship` } });
+    await until(() => find(m.root, ".member-rename-btn").length === 1, "the member's Rename button");
+    find(m.root, ".member-rename-btn")[0].fire("click");
+    await until(() => /wherever the member is named\. Commands and addresses keep reviewer\./.test(text(find(m.root, ".tr-hint")[0] ?? { all: () => [] }) ?? ""), "the member dialog");
+    assert.equal(button(m.root, "Clear"), undefined, "no Clear while none is set");
+    type(m.root, "x".repeat(61));
+    await until(() => /61 characters/.test(text(find(m.root, ".tr-problem")[0])), "the team's rule, reused");
+    type(m.root, " Ada ");
+    await until(() => text(find(m.root, ".tr-problem")[0]) === "", "the rule clears");
+    submit(m.root);
+    await until(() => find(m.root, ".team-close-err").length === 1, "the 404's reason");
+    assert.equal(find(m.root, ".member-rename-dialog").length, 1, "the dialog stays open");
+    submit(m.root);
+    await until(() => find(m.root, ".member-rename-dialog").length === 0, "a saved rename closes the dialog");
+    assert.deepEqual(route.sent.at(-1), { dir: DIR, team: "ship", member: "reviewer", display_name: "Ada" });
   } finally {
     route.restore();
   }

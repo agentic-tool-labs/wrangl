@@ -1,6 +1,6 @@
 import { html } from "./h.js";
 import { Live } from "./live-component.js";
-import { DUTY, DUTY_TITLE, NO_CONTEXT, briefsInFlight, membersOf, needsCount, needsState, needsText, stateWord, teamSummary, partyIdOf, partyName } from "./select.js";
+import { DUTY, DUTY_TITLE, NO_CONTEXT, briefsInFlight, membersOf, needsCount, needsState, needsText, stateWord, teamSummary, partyIdOf, partyName, partyTitle } from "./select.js";
 import { hoverProps } from "./hover.js";
 import { memberLink } from "./member-summary.js";
 import { memberHref } from "./deeplink.js";
@@ -61,7 +61,7 @@ export const resourceLines = (holds, max = 2) => ({
 
 // The hierarchy rows as text lines: indentation glyphs by depth, then the label and its detail.
 export function hierarchyLines(rows) {
-  return rows.map((r) => ({ key: r.key, branch: r.depth === 0 ? "" : `${"│  ".repeat(r.depth - 1)}├─ `, kind: r.kind, state: r.state, label: r.label, detail: r.kind === "brief" ? r.detail : r.detail ?? "" }));
+  return rows.map((r) => ({ key: r.key, branch: r.depth === 0 ? "" : `${"│  ".repeat(r.depth - 1)}├─ `, kind: r.kind, state: r.state, label: r.label, ...(r.real ? { real: r.real } : {}), ...(r.tip ? { tip: r.tip } : {}), detail: r.kind === "brief" ? r.detail : r.detail ?? "" }));
 }
 
 // A team's goal on its own page (ah2-53): "Goal" and the text, then "Done when" and its text when it has one. A lane's inherited goal
@@ -96,7 +96,7 @@ export class OverviewView extends Live {
       .map((x) => {
         const to = byId.get(x.body.to_member ?? "");
         const branch = to ? snap.slices.get(`worktree:${t.dir_id}/${t.name}/${to.name}`)?.body.stream ?? null : null;
-        return { id: x.id, slug: x.body.title || x.body.slug, from: partyName(x.body, "from", snap.slices), to: partyName(x.body, "to", snap.slices), fromId: partyIdOf(x.body, "from", snap.slices), toId: partyIdOf(x.body, "to", snap.slices), state: to?.state ?? "idle", branch, at: Date.parse(x.body.created ?? "") || 0 };
+        return { id: x.id, slug: x.body.title || x.body.slug, from: partyName(x.body, "from", snap.slices), to: partyName(x.body, "to", snap.slices), fromTitle: partyTitle(x.body, "from", snap.slices), toTitle: partyTitle(x.body, "to", snap.slices), fromId: partyIdOf(x.body, "from", snap.slices), toId: partyIdOf(x.body, "to", snap.slices), state: to?.state ?? "idle", branch, at: Date.parse(x.body.created ?? "") || 0 };
       })
       .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
     const decisions = (sum?.items ?? []).filter((i) => i.kind === "Decision");
@@ -132,7 +132,7 @@ export class OverviewView extends Live {
 
   member(m, selected) {
     // The row selects the member (its summary opens in the rail); the name inside it is the link to the member's page.
-    return html`<li key=${m.id} class=${`ov-member st-${m.running ? "working" : m.state}${selected === m.id ? " selected" : ""}`} data-role=${m.role || undefined} data-state=${m.state} ...${hoverProps(this.props.store, m.id, "strip")}><button class="ov-hit" aria-pressed=${selected === m.id} aria-label=${`Select ${m.title}`} onClick=${() => this.pick(m.id)}></button><span class="ov-row"><span class="g" aria-hidden="true">${m.running ? GLYPH.working : GLYPH[m.state] ?? "○"}</span><span class="who"><a class="mlink" href=${memberHref(m.id)} title=${m.title !== m.label ? m.title : undefined}>${m.label}</a>${DUTY_TITLE[m.duty] ? html`<span class="duty-badge">${m.duty === "on" ? DUTY.on : DUTY_TITLE.away}</span>` : null}${m.slug ? html`<small>${m.slug}</small>` : null}${m.facts ? html`<small class="ov-facts">${m.facts}</small>` : null}</span><span class=${m.ctx.over ? "ctx over" : "ctx"} title=${m.ctx.text === NO_CONTEXT.text ? undefined : m.ctx.title}>${m.ctx.text === NO_CONTEXT.text ? "" : m.ctx.text}</span><span class="since" title=${m.since > 0 ? `${stateWord(m.state)} for this long` : undefined}>${m.since > 0 ? timeText(m.since) : ""}</span></span></li>${this.unders(this.model.under.get(m.id), m.label)}`;
+    return html`<li key=${m.id} class=${`ov-member st-${m.running ? "working" : m.state}${selected === m.id ? " selected" : ""}`} data-role=${m.role || undefined} data-state=${m.state} ...${hoverProps(this.props.store, m.id, "strip")}><button class="ov-hit" aria-pressed=${selected === m.id} aria-label=${`Select ${m.title}`} onClick=${() => this.pick(m.id)}></button><span class="ov-row"><span class="g" aria-hidden="true">${m.running ? GLYPH.working : GLYPH[m.state] ?? "○"}</span><span class="who"><a class="mlink" href=${memberHref(m.id)} title=${m.title !== m.label ? m.title : undefined}>${m.label}</a>${m.real ? html`<span class="real-name">${" " + m.real}</span>` : null}${DUTY_TITLE[m.duty] ? html`<span class="duty-badge">${m.duty === "on" ? DUTY.on : DUTY_TITLE.away}</span>` : null}${m.slug ? html`<small>${m.slug}</small>` : null}${m.facts ? html`<small class="ov-facts">${m.facts}</small>` : null}</span><span class=${m.ctx.over ? "ctx over" : "ctx"} title=${m.ctx.text === NO_CONTEXT.text ? undefined : m.ctx.title}>${m.ctx.text === NO_CONTEXT.text ? "" : m.ctx.text}</span><span class="since" title=${m.since > 0 ? `${stateWord(m.state)} for this long` : undefined}>${m.since > 0 ? timeText(m.since) : ""}</span></span></li>${this.unders(this.model.under.get(m.id), m.label)}`;
   }
 
   draw(_, { selected }) {
@@ -167,10 +167,10 @@ export class OverviewView extends Live {
         <header class="ov-h"><b>In flight</b><span class="dim">${m.briefs.length}</span></header>
         <div class=${`ov-table${hide.status ? " no-status" : ""}${hide.branch ? " no-branch" : ""}`} role="table" aria-label="In flight">
           <div class="row head" role="row">${hide.status ? null : html`<span>Status</span>`}<span>Item</span><span>From → to</span>${hide.branch ? null : html`<span>Branch</span>`}<span>Age</span></div>
-          ${m.briefs.length === 0 ? html`<p class="dim empty">No briefs are open. A brief appears here when a member sends one.</p>` : m.briefs.map((b) => html`<div key=${b.id} class=${`row st-${b.state}`} role="row">${hide.status ? null : html`<span class="status">${GLYPH[b.state] ?? "○"} ${briefStatus(b)}</span>`}<span title=${b.slug}><b>${b.slug}</b></span><span title=${`${b.from} → ${b.to}`}>${memberLink(b.fromId, b.from)} → ${memberLink(b.toId, b.to)}</span>${hide.branch ? null : html`<span class="mono">${b.branch ?? "—"}</span>`}<span class="dim">${timeText(b.at)}</span></div>`)}
+          ${m.briefs.length === 0 ? html`<p class="dim empty">No briefs are open. A brief appears here when a member sends one.</p>` : m.briefs.map((b) => html`<div key=${b.id} class=${`row st-${b.state}`} role="row">${hide.status ? null : html`<span class="status">${GLYPH[b.state] ?? "○"} ${briefStatus(b)}</span>`}<span title=${b.slug}><b>${b.slug}</b></span><span title=${`${b.fromTitle} → ${b.toTitle}`}>${memberLink(b.fromId, b.from)} → ${memberLink(b.toId, b.to)}</span>${hide.branch ? null : html`<span class="mono">${b.branch ?? "—"}</span>`}<span class="dim">${timeText(b.at)}</span></div>`)}
         </div>
         <header class="ov-h"><b>Hierarchy</b><span class="dim">who is briefing whom</span></header>
-        <div class="ov-tree mono" role="tree" aria-label="Hierarchy">${m.lines.map((l) => html`<div key=${l.key} class=${`ln k-${l.kind}${l.state ? ` st-${l.state}` : ""}`}>${l.branch}${l.label}${l.detail ? html` <span class="dim">· ${l.detail}</span>` : null}</div>`)}</div>
+        <div class="ov-tree mono" role="tree" aria-label="Hierarchy">${m.lines.map((l) => html`<div key=${l.key} class=${`ln k-${l.kind}${l.state ? ` st-${l.state}` : ""}`} title=${l.tip}>${l.branch}${l.label}${l.real ? html`<span class="real-name">${" " + l.real}</span>` : null}${l.detail ? html` <span class="dim">· ${l.detail}</span>` : null}</div>`)}</div>
       </div>
     </section>`;
   }

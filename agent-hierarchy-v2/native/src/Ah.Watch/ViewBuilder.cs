@@ -1326,7 +1326,7 @@ internal static partial class ViewBuilder
         }
 
         var adapter = Truthy(Get(row, "adapter")) ? Get(row, "adapter") : row.TryGetValue("appserver_pid", out _) ? JsonValue.FromString("appserver") : JsonValue.Null;
-        view["body"] = new JsonObject
+        var memberBody = new JsonObject
         {
             ["role"] = Orn(Get(member, "role")),
             ["label"] = Truthy(Get(member, "label")) ? Get(member, "label") : name,
@@ -1366,6 +1366,13 @@ internal static partial class ViewBuilder
                 ["adapter_state"] = TextOrNull(src, Get(row, "adapter_note"), TextCap),
             },
         };
+        // ah2-856 Amendment 1: an optional key, there only when the status row carries a display name
+        if (Truthy(Get(member, "display_name")))
+        {
+            memberBody["display_name"] = Get(member, "display_name");
+        }
+
+        view["body"] = memberBody;
         return Finish(view);
     }
 

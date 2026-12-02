@@ -272,7 +272,7 @@ public sealed partial class TreeLanesTests
             + "\"plan\":\"plan:" + D + "/_default\",\"pipeline\":{\"run\":\"run1\",\"decisions_count\":2,\"last_decision_at\":\"2026-06-01T10:20:00Z\",\"scope\":\"dir\"},\"worktrees\":[\"worktree:" + D + "/default/dev\"]}",
             Body(model, $"team:{D}/default"));
         Assert.Equal(
-            "{\"id\":\"member:" + D + "/default/dev\",\"name\":\"dev\",\"role\":\"developer\",\"session\":\"s-dev\",\"activity\":\"activity:" + D + "/s-dev\","
+            "{\"id\":\"member:" + D + "/default/dev\",\"name\":\"dev\",\"display_name\":null,\"role\":\"developer\",\"session\":\"s-dev\",\"activity\":\"activity:" + D + "/s-dev\","
             + "\"liveness\":{\"at\":\"2026-06-01T10:05:00Z\",\"pid\":42,\"pid_start\":\"ps-42\",\"session_start\":null},\"placement\":{\"transport_id\":\"p-dev\",\"stream\":null},\"last_exchanges\":[],\"last_report_at\":null,\"node_path\":\"/t/" + D + "/default/m/dev\",\"column\":2,\"context_at\":null,\"context_pct\":null,\"context_text\":\"—\",\"context_title\":\"context not reported\",\"context_over\":false}",
             Body(model, $"member:{D}/default/dev"));
         Assert.Contains("\"session\":null,\"activity\":null", Body(model, $"member:{D}/default/qa"), StringComparison.Ordinal);
@@ -439,6 +439,40 @@ public sealed partial class TreeLanesTests
 
         Assert.True(JsonText.Parse(Body(model, $"team-summary:{D}/default")).Member("display_name")!.Value.IsNull);
         Assert.Contains("\"display_name\":null", Body(model, "list:teams"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AMembersDisplayNameIsServedOnItsMemberSliceAndTheNameStays()
+    {
+        var reader = Truth();
+        var (model, clock) = Seeded(reader);
+        using var owner = model;
+        reader.Teams[TeamPath] = Doc("so", "dev", "qa").Replace("{\"name\":\"dev\"", "{\"name\":\"dev\",\"display_name\":\" Winston \"", StringComparison.Ordinal);
+        model.Emit("teams", TeamKey());
+        Drain(model, clock);
+
+        var dev = JsonText.Parse(Body(model, $"member:{D}/default/dev"));
+        Assert.Equal(("dev", "Winston"), (dev.Member("name")!.Value.AsString(), dev.Member("display_name")!.Value.AsString()));
+        // the member beside it, and the team's own display name, have none
+        Assert.True(JsonText.Parse(Body(model, $"member:{D}/default/qa")).Member("display_name")!.Value.IsNull);
+        Assert.True(JsonText.Parse(Body(model, $"team:{D}/default")).Member("display_name")!.Value.IsNull);
+        AssertEqualsRebuild(model, reader);
+    }
+
+    [Theory]
+    [InlineData("7")]
+    [InlineData("\"  \"")]
+    [InlineData("null")]
+    public void NegativeAMembersDisplayNameThatIsNotNonBlankTextIsServedAsNone(string value)
+    {
+        var reader = Truth();
+        var (model, clock) = Seeded(reader);
+        using var owner = model;
+        reader.Teams[TeamPath] = Doc("so", "dev", "qa").Replace("{\"name\":\"dev\"", "{\"name\":\"dev\",\"display_name\":" + value, StringComparison.Ordinal);
+        model.Emit("teams", TeamKey());
+        Drain(model, clock);
+
+        Assert.True(JsonText.Parse(Body(model, $"member:{D}/default/dev")).Member("display_name")!.Value.IsNull);
     }
 
     [Fact]

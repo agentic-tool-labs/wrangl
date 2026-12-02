@@ -618,6 +618,12 @@ internal static class ResumeVerb
         var adHoc = new JsonObject();
         Put(adHoc, "role", m.Get("role"));
         Put(adHoc, "name", m.Get("name"));
+        // ah2-856 §3.3: the snapshot's display name is what a row no longer in the team file is restored with; a row still there keeps its own
+        if (m.Get("display_name") is { IsText: true } displayName)
+        {
+            adHoc["display_name"] = displayName;
+        }
+
         adHoc["route"] = m.Get("route") is { IsTruthy: true } route ? route : JsonValue.FromString("peer");
         foreach (var key in new[] { "model", "effort", "autoMode" })
         {

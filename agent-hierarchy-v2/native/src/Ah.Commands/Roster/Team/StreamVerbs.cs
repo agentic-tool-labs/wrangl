@@ -958,6 +958,13 @@ internal static class StreamVerbs
             {
                 StreamDoneGate.Stamp(record, gate);
             }
+
+            // ah2-912: the record names the branch that was judged, so a re-run with the tree gone archives that one
+            if (gate.Followed is { } followed)
+            {
+                record["branch"] = followed.Current;
+                record["switched_from"] = followed.Recorded;
+            }
         }
 
         JsonValue written;
@@ -1060,6 +1067,11 @@ internal static class StreamVerbs
         if (gate.Verdict is not null)
         {
             result["verdict"] = gate.Verdict;
+            if (gate.Followed is { } follow)
+            {
+                result["branch_followed"] = new JsonObject { ["recorded"] = follow.Recorded, ["current"] = follow.Current };
+            }
+
             if (gate.Unshipped is { } count)
             {
                 result["unshipped"] = count;

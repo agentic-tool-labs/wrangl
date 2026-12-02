@@ -379,6 +379,23 @@ public sealed class DeputyDutyTests
         Assert.Equal("Deputy on duty (tm): 0 handled, 0 escalated, 1 act, 0 waiting on you.", _fx.Mailbox.DeputyTally(ChiefSession));
     }
 
+    /// <summary>
+    /// ah2-911: ahd's event mail in the chief's box is an alarm with its own clause, not an escalation; it still waits while unacked.
+    /// Negatives: an event from anyone else, and a note from ahd, are escalated as before.
+    /// </summary>
+    [Theory]
+    [InlineData("ahd", "event", "Deputy on duty (tm): 0 handled, 1 escalated, 1 alarm, 2 waiting on you.")]
+    [InlineData("tm-deputy", "event", "Deputy on duty (tm): 0 handled, 2 escalated, 2 waiting on you.")]
+    [InlineData("ahd", "note", "Deputy on duty (tm): 0 handled, 2 escalated, 2 waiting on you.")]
+    public void AnAhdEventIsAnAlarmAndNotAnEscalation(string from, string kind, string expected)
+    {
+        _ = TallyOfChiefNotes("2026-03-01T12:00:00+00:00", "QUESTION: x");
+        var chief = _fx.Mailbox.BoxDirFor(_teamFile, "chief");
+        Assert.True(_fx.Mailbox.AppendEntry(chief, new JsonObject { ["v"] = 1, ["id"] = "a-1", ["kind"] = kind, ["event"] = "member-down", ["from"] = from, ["to"] = "chief@tm", ["created"] = "2026-03-01T12:00:00+00:00", ["text"] = "ahd alarm: member-down", ["route"] = "pull" }).Ok);
+
+        Assert.Equal(expected, _fx.Mailbox.DeputyTally(ChiefSession));
+    }
+
     [Fact]
     public void ABriefNoteIsCountedAsABriefAndNotAsEscalatedOrWaiting() =>
         Assert.Equal("Deputy on duty (tm): 0 handled, 1 escalated, 1 brief, 1 waiting on you.", TallyOfChiefNotes("2026-03-01T12:00:00+00:00", "BRIEF 1: 2 done, 0 waits, ship no", "QUESTION: x"));

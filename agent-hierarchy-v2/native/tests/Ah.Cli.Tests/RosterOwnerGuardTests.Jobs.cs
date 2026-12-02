@@ -200,6 +200,28 @@ public sealed partial class RosterOwnerGuardTests
         Assert.Null(JsonText.Parse(Run("teams").Stdout).Member("teams")!.Value.AsArray()[0].Member("member_status"));
     }
 
+    /// <summary>
+    /// ah2-856 Amendment 3: with no display name set, a member_status row is the 2.0.82 row plus one null key, and plain teams is untouched.
+    /// With one set it is served trimmed and cut at 60 characters (Amendment 2); a blank one is none (negative).
+    /// </summary>
+    [Theory]
+    [InlineData("", null)]
+    [InlineData(",\"display_name\":\" Winston \"", "Winston")]
+    [InlineData(",\"display_name\":\"  \"", null)]
+    [InlineData(",\"display_name\":\"0123456789012345678901234567890123456789012345678901234567890123456789\"", "012345678901234567890123456789012345678901234567890123456789")]
+    public void TeamsMembersServesTheDisplayNameAndWithNoneSetOnlyAddsANullKey(string key, string? served)
+    {
+        TeamOwnedBy(Self);
+        var path = Path.Combine(Hierarchy, "teams", "tm.json");
+        _sandbox.PlantTeam(path, StoredTeam(path).Replace("\"members\":[]", "\"members\":[{\"name\":\"m1\",\"role\":\"implementor\",\"kind\":\"claude\",\"transport_id\":\"w1-1\"" + key + "}]", StringComparison.Ordinal));
+
+        var member = JsonText.Parse(Run("teams", "--members").Stdout).Member("teams")!.Value.AsArray()[0].Member("member_status")!.Value.AsArray()[0].AsObject();
+
+        Assert.Equal(["name", "display_name", "session_id", "pane_id", "verdict", "why"], member.Keys);
+        Assert.Equal(served, member["display_name"].IsNull ? null : member["display_name"].AsString());
+        Assert.DoesNotContain("display_name", Run("teams").Stdout, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ASessionThatIsNeitherARegisteredMemberNorAnOrchestratorCannotRunTheWaiterAndWritesNoWakeFile()
     {

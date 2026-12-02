@@ -81,10 +81,10 @@ export async function postTeamClose(body, ms = 90_000) {
   });
 }
 
-// Sets or clears a team's display name (POST /ui/v1/team-rename, ah2-218): {dir, team, display_name: string|null}. Replies as postAnswer does.
-export async function postTeamRename(body, ms = 15_000) {
-  return within("team-rename", ms, undefined, async (signal) => {
-    const reply = await fetch("/ui/v1/team-rename", {
+// Sets or clears a display name. Replies as postAnswer does.
+const postRename = (route) => (body, ms = 15_000) =>
+  within(route, ms, undefined, async (signal) => {
+    const reply = await fetch(`/ui/v1/${route}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -92,7 +92,11 @@ export async function postTeamRename(body, ms = 15_000) {
     });
     return { status: reply.status, body: await reply.json().catch(() => null) };
   });
-}
+// A team's (POST /ui/v1/team-rename, ah2-218): {dir, team, display_name: string|null}.
+export const postTeamRename = postRename("team-rename");
+// A member's (POST /ui/v1/member-rename, ah2-856): {dir, team, member, display_name: string|null}; `member` is the real name. An older daemon
+// answers 404 and nothing is renamed.
+export const postMemberRename = postRename("member-rename");
 
 // The rules of engagement (GET and POST /ui/v1/rules, rules-of-engagement §6). A refusal is an answer: the reply carries its status and the server's words.
 export async function getRules(team, ms = 15_000) {

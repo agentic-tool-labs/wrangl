@@ -98,7 +98,8 @@ else as written there.
      `<tag>-verdicts` exists.**
 6. **Step 5c — planning** (§ Planning), per eligible item, in input order.
 7. **Step 5d — ordering and branches** (§ Ordering and stacking), then one
-   item record per ordered item.
+   item record per ordered item, and print the stacked-CI line when any item is
+   stacked (`reference/push-regime.md` § The CI-deploy check).
 8. **Step 6:** already done at 5a.
 9. **Step 7 — the run-start notification:** § Notification's five facts,
    plus the source (`issues`), the eligible and ineligible counts,

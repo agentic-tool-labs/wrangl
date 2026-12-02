@@ -5,6 +5,26 @@ namespace Ah.Cli.Tests;
 public sealed class WhereTests
 {
     [Fact]
+    public void AMissingSqliteLibraryIsOneLineNamingWhatToInstallAndAnyOtherLibraryIsNotExplained()
+    {
+        var line = CliApp.MissingSqliteLine(new DllNotFoundException("Unable to load shared library 'sqlite3' or one of its dependencies."));
+        Assert.NotNull(line);
+        Assert.StartsWith("ah: SQLite >= 3.24 not found: ", line, StringComparison.Ordinal);
+        Assert.Contains(OperatingSystem.IsMacOS() ? "libsqlite3.dylib" : "libsqlite3.so.0", line, StringComparison.Ordinal);
+        Assert.DoesNotContain('\n', line);
+
+        Assert.Null(CliApp.MissingSqliteLine(new DllNotFoundException("Unable to load shared library 'libc' or one of its dependencies.")));
+    }
+
+    [Fact]
+    public void ServeIsRefusedWithTheOneLineWhenSqliteCannotBeLoadedAndNotWhenItCan()
+    {
+        var message = Ah.StateDb.StateDbModule.MissingLibraryMessage;
+        Assert.Equal($"ahd: {message}", Composition.DaemonComposition.SqliteStartRefusal(message));
+        Assert.Null(Composition.DaemonComposition.SqliteStartRefusal(null));
+    }
+
+    [Fact]
     public void WithNothingInstalledItExitsZeroReportsNullsAndWritesNothing()
     {
         using var harness = new Harness();

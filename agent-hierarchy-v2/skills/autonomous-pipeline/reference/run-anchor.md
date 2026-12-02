@@ -40,7 +40,11 @@ Write the anchor in two steps:
    authority-asked-at: <iso>
    ultra-advisor: yes | no
    session-budget: <level> (<N>)
+   prs: stacked
    ```
+
+   `prs: stacked` is an optional line, written only for a plan run with `--stacked-prs`; such a run also writes
+   `pr-base:`, `stacked-ci:` and one `stack:` line per item. `reference/plan-prs.md` says what each holds.
 
    `authority:` is step 3c's answer (`user` when unanswered), written here at step 5a and
    never changed; `reference/authority.md` says what each value means for members.

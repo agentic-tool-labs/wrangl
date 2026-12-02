@@ -52,11 +52,12 @@ internal static class SubOrchestratorClose
 
     /// <summary>
     /// Refuses the close unless the managing team holds a matching, unexpired grant from its current orchestrator. A dismiss needs no
-    /// grant (adr-57): the release check has reported, and a member working now closes only by the call that names it.
+    /// grant (adr-57), and neither does a disband of the lane's own child team (ah2-923): the release check has reported, and a member
+    /// working now closes only by the call that names it.
     /// </summary>
     internal static void RequireGreenLight(RosterContext c, string verb, Func<bool>? released = null)
     {
-        if (!Applies(c) || verb == "dismiss")
+        if (!Applies(c) || verb is "dismiss" or "disband")
         {
             return;
         }

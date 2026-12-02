@@ -8,6 +8,10 @@ Configures and runs a team of Claude Code agents (Orchestrator, Architect, Imple
 The configured set of team members for a repo — which roles exist, how many of each, and each member's model/effort/route/auto-mode. It has no name and no pane layout: those belong to a Team (spec 0057). A repo may keep named blocks (`rosters.<r>`) beside the default one; `create --roster <r>` picks one.
 _Avoid_: config, team definition
 
+**Display name**:
+An optional label ("Winston") on a member or a team, shown beside its real name by the web page, the Herdr sidebar and the Claude Code pane. Not an alias, an address or a persona: messages, `--member` and every gate take the real name, and no prompt changes. With none set, everything works as it does without the feature.
+_Avoid_: alias, nickname, persona, label (a status row's `label` is the role)
+
 **Roster level**:
 One of three places a roster can be defined: **global** (user-wide, applies across all projects), **repo** (stored inside the repo), or **repo-user** (user-scoped, stored outside the repo but mapped to it). Precedence when resolving which roster applies to a repo: repo-user > repo > global.
 _Avoid_: scope, tier

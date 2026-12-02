@@ -324,7 +324,7 @@ internal sealed class MemberRules(IMemberRegistry registry) : IMemberRules
             var m = Fields(member);
             if (member.IsMap && m is not null)
             {
-                foreach (var key in new[] { "role", "model", "effort", "route", "adapter" })
+                foreach (var key in new[] { "role", "model", "effort", "route", "adapter", "display_name" })
                 {
                     if (Set(m, key) is { } v)
                     {

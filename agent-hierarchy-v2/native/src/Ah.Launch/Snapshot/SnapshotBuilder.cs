@@ -122,6 +122,12 @@ public sealed record SnapshotBuilder(
                 row["role"] = role;
             }
 
+            // ah2-856: kept so a resume restores it; absent when the member has none
+            if (m.Member("display_name") is { IsText: true } displayName)
+            {
+                row["display_name"] = displayName;
+            }
+
             row["kind"] = Config.ResolveKind(m);
             row["route"] = OrNull(m.Member("route"));
             row["model"] = OrNull(m.Member("model"));

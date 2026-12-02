@@ -91,6 +91,7 @@ Optional flags:
 | `--branch <name>` | plan runs only: work on this branch. Without it, a plan run makes a new branch, `ah/pipeline-<plan name>`, from where you are. |
 | `--budget low\|med\|high\|xhigh\|max` | how many member sessions the run may have open at once, every lane's included: 8, 12 (the default), 16, 20, or no limit. |
 | `--auto-merge` | issue runs only: merges into `main` are approved for this run, and the run does not ask. |
+| `--stacked-prs` | plan runs only: each item gets its own branch and its own draft pull request, each into the one before it where items depend on each other. A plan run without it opens no pull request. A stacked pull request is not tested by a workflow that only runs for pull requests into the main branch, so the run tells you at the start when stacked PRs get no CI until their base merges. |
 | `--adopt` | turn the work the Orchestrator already has in flight into a run. Members are not interrupted. |
 
 For a run that does not stop at permission prompts, use Claude Code's auto mode (`--permission-mode auto`).

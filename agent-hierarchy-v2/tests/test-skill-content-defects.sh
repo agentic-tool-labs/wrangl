@@ -267,6 +267,10 @@ check "pipeline: the moved invocation text keeps every form (path, refs, --label
   'INV=$(tr -s "\n " "  " < "$APD/reference/invocation.md"); for p in "/pipeline <path> [--branch <name>]" "an issue run over those issues" "/pipeline --labelled" "--auto-merge" "--budget low|med|high|xhigh|max" "Refuse with one line"; do grep -qF -- "$p" <<<"$INV" || exit 1; done'
 check "pipeline: the invocation text is no longer in SKILL.md (nearest non-match)" \
   '! grep -qF "an issue run over those issues" "$APD/SKILL.md" && ! grep -qF "Refuse with one line" "$APD/SKILL.md"'
+check "stacked PRs: plan-prs.md exists, is at most 100 lines and keeps its rules; invocation.md names --stacked-prs" \
+  'PP="$APD/reference/plan-prs.md"; [ -f "$PP" ] && [ "$(wc -l < "$PP")" -le 100 ] && PT=$(tr -s "\n " "  " < "$PP") && for p in "prs: stacked" "ah/pr/<stem>/<slug>" "not rebased and not force-pushed"; do grep -qF -- "$p" <<<"$PT" || exit 1; done && grep -qF -- "--stacked-prs" "$APD/reference/invocation.md"'
+check "stacked PRs: push-regime.md carries the exact stacked-CI line" \
+  'grep -qF "Stacked PRs: no CI from" "$APD/reference/push-regime.md"'
 
 # authority: the bootstrap question, its reference, and the anchor line
 AUTH_MD="$APD/reference/authority.md"

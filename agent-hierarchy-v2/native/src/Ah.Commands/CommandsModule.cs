@@ -40,7 +40,7 @@ public static class CommandsModule
     /// <summary>The close core both daemon routes run: <c>{dir, team, by, reopen?, preview?, confirm_live?}</c>, answering the preview, the result or <c>{refused}</c>.</summary>
     public static Ah.Core.Json.JsonObject TeamClose(IRosterCliServices services, Ah.Core.Json.JsonObject input) => TeamCloseVerb.Apply(services, input);
 
-    /// <summary>The rename core <c>ah roster rename</c> and <c>POST /ui/v1/team-rename</c> run: <c>{dir, team, display_name, by}</c>, answering <c>{ok, team, display_name, previous}</c> or <c>{refused}</c>.</summary>
+    /// <summary>The rename core <c>ah roster rename</c> and <c>POST /ui/v1/team-rename</c> run: <c>{dir, team, display_name, by}</c>, answering <c>{ok, team, display_name, previous}</c> or <c>{refused}</c>. With <c>member</c> (a real name) in the input, as <c>ah roster rename --member</c> and <c>POST /ui/v1/member-rename</c> send, it sets that member's display name instead.</summary>
     public static Ah.Core.Json.JsonObject TeamRename(IRosterCliServices services, Ah.Core.Json.JsonObject input) => TeamRenameVerb.Apply(services, input);
 
     /// <summary>The housekeeping re-plan mark of the scratch component (spec housekeeping Amendment 5).</summary>

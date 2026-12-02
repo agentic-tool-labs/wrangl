@@ -136,6 +136,8 @@ internal sealed class RosterComposition(ServiceGraph graph, IClock clock, IAhEnv
     /// <summary>The mailbox send behind roster verbs that announce an event.</summary>
     public IRosterEventMail? EventMail => new EventMailComposition(graph.Mailbox, graph.Io.HookErrors);
 
+    public string? BootAnchorProblem => PlatformModule.BootAnchorProblem();
+
     /// <summary>The mesh client's caller registration: resolves who the session is and records its registration.</summary>
     public IRosterCallerRegistry? Callers => new CallerRegistry(graph.Callers, graph.Mailbox, PlatformModule.CreateProcessTable(graph.Runner));
 

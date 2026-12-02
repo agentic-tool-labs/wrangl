@@ -270,6 +270,23 @@ test("no live bridge (WSL): the service lease, then ah where again; it failing i
   assert.deepEqual(none.calls, ["ah view events --sub view:summary --since 3 --wait 25 --epoch e1"], "no fetch: exec, no discovery");
 });
 
+// ah2-848: a user's click makes the page live on this computer too (Link pageLive); the background poll above still takes no lease
+test("a click's page start takes the lease on this computer and keeps the port; a disabled page says off and changes no mode", async () => {
+  const w = world({ bridge: () => reply(200, REPLY), where: { live: false, port: 4100 } });
+  assert.deepEqual(await w.link.pageLive(), { port: 4100, off: false });
+  assert.deepEqual(w.calls, ["ah where", "ahd ui start --no-open --json", "ah where"]);
+  assert.equal(w.link.port, 4100);
+  // negative: a page already live is found with no lease
+  const up = world({ bridge: () => reply(200, REPLY) });
+  assert.deepEqual(await up.link.pageLive(), { port: 4100, off: false });
+  assert.deepEqual(up.calls, ["ah where"]);
+  const off = world({ bridge: () => reply(200, REPLY), where: { live: false, port: null }, lease: { code: 4, stderr: "ahd ui: browser UI disabled" } });
+  assert.deepEqual(await off.link.pageLive(), { port: null, off: true });
+  assert.equal(off.link.execReason, null);
+  const down = world({ bridge: () => reply(200, REPLY), where: { live: false, port: null }, lease: { code: 4, stderr: "ahd ui: the daemon is not reachable" } });
+  assert.deepEqual(await down.link.pageLive(), { port: null, off: false });
+});
+
 test("the answer posts the web's body once; nothing reached ahd falls back to ah; no reply is never resent", async () => {
   const card = sendCard();
   const w = world({ bridge: (url, init) => (url.endsWith("/ui/v1/answer") ? reply(200, { ok: true, decision: "a" }) : reply(200, REPLY)) });

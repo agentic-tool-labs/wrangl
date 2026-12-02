@@ -21,7 +21,11 @@ internal static partial class Libc
 
     internal static int OAppend => OperatingSystem.IsMacOS() ? 0x8 : 0x400;
 
-    internal static int ONoFollow => OperatingSystem.IsMacOS() ? 0x100 : 0x20000;
+    /// <summary><c>ENOSYS</c> on Linux: the kernel has no such system call.</summary>
+    internal const int EnosysLinux = 38;
+
+    /// <summary><c>O_NOFOLLOW</c>. On Linux the value depends on the architecture: arm64 and x64 differ.</summary>
+    internal static int ONoFollow => OperatingSystem.IsMacOS() ? 0x100 : RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x8000 : 0x20000;
 
     internal static int ONonBlock => OperatingSystem.IsMacOS() ? 0x4 : 0x800;
 
@@ -122,6 +126,21 @@ internal static partial class Libc
     [LibraryImport("libc", EntryPoint = "getsockopt", SetLastError = true)]
     internal static unsafe partial int GetSockOptInt(int fd, int level, int name, int* value, ref uint length);
 
+    /// <summary><c>getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &amp;cred, &amp;length)</c> of Linux: the credentials of the process that connected.</summary>
+    [LibraryImport("libc", EntryPoint = "getsockopt", SetLastError = true)]
+    internal static unsafe partial int GetSockOptPeerCred(int fd, int level, int name, LinuxUcred* value, ref uint length);
+
+    /// <summary><c>_SC_CLK_TCK</c> on Linux: the name of the clock-tick rate for <see cref="SysConf"/>.</summary>
+    internal const int ScClkTckLinux = 2;
+
+    /// <summary><c>sysconf(name)</c>: the value, or -1.</summary>
+    [LibraryImport("libc", EntryPoint = "sysconf")]
+    internal static partial long SysConf(int name);
+
+    /// <summary><c>geteuid()</c>: the effective user id of this process.</summary>
+    [LibraryImport("libc", EntryPoint = "geteuid")]
+    internal static partial uint GetEuid();
+
     [LibraryImport("libc", EntryPoint = "pipe", SetLastError = true)]
     internal static unsafe partial int Pipe(int* descriptors);
 
@@ -145,6 +164,49 @@ internal static partial class Libc
 
     [LibraryImport("libc", EntryPoint = "lstat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     internal static partial int LStat(string path, out DarwinStat buffer);
+
+    /// <summary>
+    /// The 64-bit-inode entry points of x86-64 macOS, where the plain names are the old 32-bit-inode calls with another
+    /// layout. They do not exist on arm64 and are never called there.
+    /// </summary>
+    [LibraryImport("libc", EntryPoint = "stat$INODE64", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    internal static partial int StatInode64(string path, out DarwinStat buffer);
+
+    [LibraryImport("libc", EntryPoint = "fstat$INODE64", SetLastError = true)]
+    internal static partial int FStatInode64(int fd, out DarwinStat buffer);
+
+    [LibraryImport("libc", EntryPoint = "lstat$INODE64", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    internal static partial int LStatInode64(string path, out DarwinStat buffer);
+
+    /// <summary><c>AT_FDCWD</c> on Linux: a relative path is resolved against the current directory.</summary>
+    internal const int AtFdCwd = -100;
+
+    internal const int AtSymlinkNoFollow = 0x100;
+
+    internal const int AtNoAutomount = 0x800;
+
+    /// <summary><c>AT_EMPTY_PATH</c>: with an empty path, the call describes the descriptor itself.</summary>
+    internal const int AtEmptyPath = 0x1000;
+
+    internal const uint StatxType = 0x1;
+
+    internal const uint StatxMode = 0x2;
+
+    internal const uint StatxUid = 0x8;
+
+    internal const uint StatxMtime = 0x40;
+
+    internal const uint StatxCtime = 0x80;
+
+    internal const uint StatxIno = 0x100;
+
+    internal const uint StatxSize = 0x200;
+
+    internal const uint StatxBasicStats = 0x7ff;
+
+    /// <summary><c>statx(2)</c>, Linux only: 0, or -1 with errno set.</summary>
+    [LibraryImport("libc", EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    internal static partial int Statx(int directoryFd, string path, int flags, uint mask, out LinuxStatx buffer);
 
     /// <summary><c>getloadavg(loadavg, nelem)</c>: the number of samples stored, or -1.</summary>
     [LibraryImport("libc", EntryPoint = "getloadavg")]
@@ -215,4 +277,60 @@ internal struct DarwinStat
 
     [FieldOffset(96)]
     internal long Size;
+}
+
+/// <summary><c>struct ucred</c> of Linux (<c>sys/socket.h</c>): 12 bytes, pid at 0, uid at 4, gid at 8.</summary>
+[StructLayout(LayoutKind.Explicit, Size = 12)]
+internal struct LinuxUcred
+{
+    [FieldOffset(0)]
+    internal int Pid;
+
+    [FieldOffset(4)]
+    internal uint Uid;
+
+    [FieldOffset(8)]
+    internal uint Gid;
+}
+
+/// <summary>
+/// <c>struct statx</c> of Linux (<c>linux/stat.h</c>): one layout for every architecture. Only the fields the product
+/// reads are declared; <see cref="Mask"/> says which of them the kernel filled. Offsets are checked against the
+/// <c>stat</c> tool in the platform tests.
+/// </summary>
+[StructLayout(LayoutKind.Explicit, Size = 256)]
+internal struct LinuxStatx
+{
+    [FieldOffset(0)]
+    internal uint Mask;
+
+    [FieldOffset(20)]
+    internal uint Uid;
+
+    [FieldOffset(28)]
+    internal ushort Mode;
+
+    [FieldOffset(32)]
+    internal ulong Ino;
+
+    [FieldOffset(40)]
+    internal ulong Size;
+
+    [FieldOffset(96)]
+    internal long CtimeSec;
+
+    [FieldOffset(104)]
+    internal uint CtimeNsec;
+
+    [FieldOffset(112)]
+    internal long MtimeSec;
+
+    [FieldOffset(120)]
+    internal uint MtimeNsec;
+
+    [FieldOffset(136)]
+    internal uint DeviceMajor;
+
+    [FieldOffset(140)]
+    internal uint DeviceMinor;
 }

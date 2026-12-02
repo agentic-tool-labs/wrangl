@@ -20,8 +20,8 @@ export function ItemDialog({ p, store, onClose, onPick = null, returnTo, childre
       ${p.answer ? html`<a class="kb-answer" href=${p.answer.href}>${p.answer.text}</a>` : null}
       ${p.outcome && !p.outcomeLabel ? html`<p class="kb-outcome">${p.outcome}</p>` : null}
       <dl>
-        ${p.rows.map(([k, v, cls]) => html`<dt key=${`t${k}`}>${k}</dt><dd key=${`d${k}`} class=${cls ?? undefined}>${k === "Sub-orchestrator" ? memberLink(p.holder.id, p.holder.name) : v}</dd>`)}
-        ${p.holder && !p.rows.some(([k]) => k === "Sub-orchestrator") ? html`<dt>Owner</dt><dd>${memberLink(p.holder.id, p.holder.name)}</dd>` : null}
+        ${p.rows.map(([k, v, cls]) => html`<dt key=${`t${k}`}>${k}</dt><dd key=${`d${k}`} class=${cls ?? undefined}>${k === "Sub-orchestrator" ? memberLink(p.holder.id, p.holder.name, p.holder.tip) : v}</dd>`)}
+        ${p.holder && !p.rows.some(([k]) => k === "Sub-orchestrator") ? html`<dt>Owner</dt><dd>${memberLink(p.holder.id, p.holder.name, p.holder.tip)}</dd>` : null}
         ${p.group ? html`<dt>${p.group.label}</dt><dd>${link(p.group)}</dd>` : null}
         ${p.parent ? html`<dt>${p.parent.label ?? "Parent"}</dt><dd>${link(p.parent)}</dd>` : null}
         ${p.epic ? html`<dt>Epic</dt><dd>${link(p.epic)}</dd>` : null}
@@ -30,7 +30,7 @@ export function ItemDialog({ p, store, onClose, onPick = null, returnTo, childre
       ${p.log ? html`<${ItemDescription} key=${p.log} store=${store} id=${p.log} />` : null}
       ${p.note ? html`<h3>Notes</h3><p class="kb-outcome id-note">${p.note}</p>` : null}
       ${p.also?.length ? html`<h3>Also waiting</h3><ul class="kb-list">${p.also.map((q) => html`<li key=${q.id}>${q.text}${q.asker ? html` <span class="kb-sub">asked by ${q.asker}</span>` : null}${q.options.length ? html`<p class="kb-opts">${optionsText(q)}</p>` : null}</li>`)}</ul>` : null}
-      ${p.members?.length ? html`<h3>Members</h3><p>${p.members.map((x, i) => html`${i ? ", " : ""}${memberLink(x.id, x.name)}`)}</p>` : null}
+      ${p.members?.length ? html`<h3>Members</h3><p>${p.members.map((x, i) => html`${i ? ", " : ""}${memberLink(x.id, x.name, x.tip)}`)}</p>` : null}
       ${p.outcome && p.outcomeLabel ? html`<h3>${p.outcomeLabel}</h3><p class="kb-outcome">${p.outcome}</p>` : null}
       ${p.kids?.length ? html`<h3>Children</h3><ul class="kb-list">${p.kids.map((k) => html`<li key=${k.id}>${link(k)}</li>`)}</ul>` : null}
       ${children}

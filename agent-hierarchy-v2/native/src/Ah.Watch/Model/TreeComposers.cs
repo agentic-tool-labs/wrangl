@@ -603,6 +603,7 @@ internal sealed class MemberComposer(ILaneFacts? lanes = null) : ISliceComposer
         {
             ["id"] = sliceId,
             ["name"] = member == TreeIds.Orchestrator ? TreeIds.ReservedName : member,
+            ["display_name"] = row is { } shownRow ? LaneParts.TextOrNull(shownRow, "display_name") : JsonValue.Null,
             ["role"] = TreeIds.MemberRole(team, member) is { } role ? role : JsonValue.Null,
             ["session"] = session is null ? JsonValue.Null : session,
             ["activity"] = session is null ? JsonValue.Null : "activity:" + dirId + "/" + session,
@@ -1578,6 +1579,12 @@ internal sealed class TeamSummaryComposer(Func<long>? nowMs = null, Func<long>? 
             body["closed_mark"] = closedAt;
         }
 
+        // ah2-848: which herdr app the team is in, for a team on herdr or one that records a flavour; absent otherwise.
+        if (LaneParts.Text(team.Value, "transport") == "herdr" || Ah.Core.Mux.HerdrFlavour.RecordedOfTeam(team.Value) is not null)
+        {
+            body[Ah.Core.Mux.HerdrFlavour.Field] = Ah.Core.Mux.HerdrFlavour.RecordedOfTeam(team.Value) ?? Ah.Core.Mux.HerdrFlavour.OfTeam(team.Value);
+        }
+
         // A team known only from a question in its plan: there is no readable record for a close to act on.
         if (team.Path.Length == 0)
         {
@@ -1714,6 +1721,13 @@ internal sealed class TeamSummaryComposer(Func<long>? nowMs = null, Func<long>? 
             if (m.StateAtMs > 0)
             {
                 entry["state_at"] = SummaryData.Iso(m.StateAtMs);
+            }
+
+            // ah2-848: a member on herdr says which herdr app it is in: its row's stamp, else its team's. The Orchestrator has no row, so its team's.
+            var transport = (row is { } own ? LaneParts.Text(own, "transport") : null) is { Length: > 0 } rowTransport ? rowTransport : LaneParts.Text(team.Value, "transport");
+            if (Ah.Core.Mux.HerdrFlavour.OnHerdr(row, transport))
+            {
+                entry[Ah.Core.Mux.HerdrFlavour.Field] = Ah.Core.Mux.HerdrFlavour.OfMember(row) ?? Ah.Core.Mux.HerdrFlavour.RecordedOfTeam(team.Value) ?? Ah.Core.Mux.HerdrFlavour.OfTeam(team.Value);
             }
 
             // A live member's registered pane (every session start registers it afresh); a member not live serves none, since its pane may

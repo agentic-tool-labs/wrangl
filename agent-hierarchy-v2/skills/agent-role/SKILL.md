@@ -131,8 +131,8 @@ Warnings: list them, then one question — "Fix warnings too?" (all or none) or
 
 ## Role packs
 
-`install`, `update`, `uninstall`, or an `UNAVAILABLE` `pack-*` reason: read
-`reference/role-packs.md`. A pack's roles come from a roster's packs:
-`R roster roster pack <roster> --add <plugin>@<marketplace>` (or `init --pack`).
+`install`, `update`, `uninstall`, an `UNAVAILABLE` `pack-*` reason, or adding a
+pack to a roster: read
+`reference/role-packs.md`.
 
 Ask tag: `ah:bootstrap:agent-role:fix`.

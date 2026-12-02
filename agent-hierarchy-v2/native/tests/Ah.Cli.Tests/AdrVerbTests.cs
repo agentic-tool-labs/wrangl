@@ -141,6 +141,20 @@ public sealed class AdrVerbTests : IDisposable
         Assert.Contains("unlink external", history, StringComparison.Ordinal);
     }
 
+    /// <summary>ah2-911: a settle with no <c>--decided-by</c> names the caller when no decider is stored. Negative: a stored decider stays.</summary>
+    [Fact]
+    public void ASettleWithNoDeciderNamesTheCallerAndKeepsAStoredOne()
+    {
+        Assert.Equal("adr-1", Run(AdrVerb.Run, "add", "Unset decider").Out.Trim());
+        Assert.Equal("adr-2", Run(AdrVerb.Run, "add", "The user's", "--decided-by", "user").Out.Trim());
+
+        Assert.Equal(0, Run(AdrVerb.Run, "settle", "adr-1", "accepted", "--by", "tm-architect").Code);
+        Assert.Equal(0, Run(AdrVerb.Run, "settle", "adr-2", "accepted", "--by", "tm-architect").Code);
+
+        Assert.Equal("tm-architect", JsonText.Parse(Run(AdrVerb.Run, "show", "adr-1", "--json").Out).Member("decided_by")!.Value.AsString());
+        Assert.Equal("user", JsonText.Parse(Run(AdrVerb.Run, "show", "adr-2", "--json").Out).Member("decided_by")!.Value.AsString());
+    }
+
     [Fact]
     public void TheOrchestratorWaitingListNamesTheAdrsWaitingOnTheUserAndNoOther()
     {

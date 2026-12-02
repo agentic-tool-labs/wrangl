@@ -45,7 +45,19 @@ internal static class CliApp
             stderr.WriteLine($"ah: the state store cannot be read ({error.Message}){(error.Advice is { } advice ? "; " + advice : string.Empty)}");
             return 1;
         }
+        catch (DllNotFoundException error) when (MissingSqliteLine(error) is { } line)
+        {
+            stderr.WriteLine(line);
+            return 1;
+        }
     }
+
+    /// <summary>
+    /// The one line for a command that stopped because the SQLite library could not be loaded: the message the daemon uses, and no
+    /// stack trace. Null for any other library, which is not this command's to explain.
+    /// </summary>
+    internal static string? MissingSqliteLine(DllNotFoundException error) =>
+        error.Message.Contains("sqlite3", StringComparison.Ordinal) ? $"ah: {Ah.StateDb.StateDbModule.MissingLibraryMessage}" : null;
 
     /// <summary>The Wrangl mascot in 24-bit colour, read by <see cref="Ah.Core.Text.Mascot"/>.</summary>
     internal static string Mascot() => Ah.Core.Text.Mascot.Ansi();

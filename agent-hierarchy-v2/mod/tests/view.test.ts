@@ -608,6 +608,18 @@ test('a focusable member row splits into the name (the click target) and the res
   expect(secs([team({ members: [peer('builder')], dispatches: [] })])[0].rows[0].focus).toBe(null)
 })
 
+test('ah2-856 a display name leads the row as `<display name> (<real name>)`; the focus stays the real name; none leaves the row as before', async () => {
+  const one = (over: Record<string, unknown>, columns = 60) => secs([team({ members: [peer('builder', { focusable: true, ...over })], dispatches: [] })], columns)[0].rows[0]
+  const named = one({ display_name: 'Winston' })
+  expect([named.focus, named.shown, named.text]).toEqual(['builder', 'Winston (builder)', ' · claude · peer · working'])
+  expect(one({ display_name: 'Winston', focusable: false }).text).toBe('Winston (builder) · claude · peer · working')
+  // Must NOT change: absent, null, blank or non-string reads as none, and the row is the same object as with no key at all
+  const plain = JSON.stringify(one({}))
+  for (const display_name of [null, '', '  ', 7]) expect(JSON.stringify(one({ display_name }))).toBe(plain)
+  expect('shown' in one({})).toBe(false)
+  expect(paneRows(viewOf([team({ members: [peer('builder', { display_name: 'Winston' })], dispatches: [] })]), 60).some((r) => r.text.startsWith('Winston (builder) · claude'))).toBe(true)
+})
+
 test('S13 a session listed in member_sessions draws no band, toast, Pane view or status entry, while its member is marked gone', async () => {
   const gone = team({ members: [member({ name: 'demo-architect', session_id: 'sess-orch', live: false, activity: 'idle' })], dispatches: [dispatch({ states: [{ at: at(-60000), state: 'stalled', reason: 'member-gone' }] })] })
   const text = docText({ member_sessions: ['sess-orch'], teams: [gone] }, { out: 1, blocked: 0, stalled: 1, tone: 'bad' })

@@ -706,6 +706,51 @@ public sealed partial class HooksHostTests
     }
 
     /// <summary>
+    /// ah2-910: the member is recorded in tree A (proj) and <c>approve --cwd B</c> wrote one row under each tree, each naming the other in
+    /// <c>twin</c>. The switch in B is lifted and spends A's copy too, so the next switch in A bounces. Negative: rows with no
+    /// <c>twin</c> (written before this) are used in their own dir only, so A's copy still lifts.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UsingAnApprovalWrittenUnderTwoTreesSpendsItsTwin(bool withTwin)
+    {
+        var rig = SoftRig(new() { ["WRANGL_TEAM_FILE"] = "/x/team.json" });
+        var treeA = rig.Sandbox.Root + "/proj";
+        var treeB = rig.Sandbox.Root + "/main";
+        Directory.CreateDirectory(treeB + "/.git");
+        Directory.CreateDirectory(treeB + "/.claude/ah2");
+        File.WriteAllText(treeB + "/.claude/ah2/agent-hierarchy.json", """{"version":1}""");
+        var dirA = HierDir(rig);
+        var dirB = rig.Services.Config.HierarchyDir(treeB);
+        Assert.NotEqual(dirA, dirB);
+        Directory.CreateDirectory(Path.GetDirectoryName(rig.Services.Roster.TeamPath(dirB, "tm"))!);
+        File.WriteAllBytes(rig.Services.Roster.TeamPath(dirB, "tm"), JsonText.ToUtf8(new JsonObject
+        {
+            ["members"] = new JsonArray { new JsonObject { ["name"] = "impl-1", ["role"] = "implementor", ["session_id"] = "sess-1" } },
+        }, 0));
+        Directory.CreateDirectory(dirA);
+        var up = "{\"type\":\"peer\",\"status\":\"up\",\"session_id\":\"sess-1\",\"team\":\"tm\",\"team_home\":\"" + dirB + "\",\"role\":\"implementor\",\"ts\":\"" + DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") + "\"}\n";
+        rig.PutPeers(dirA, up);
+        rig.PutPeers(dirB, up);
+        foreach (var (into, twin) in new[] { (dirA, dirB), (dirB, dirA) })
+        {
+            var row = new JsonObject { ["type"] = "soft-gate", ["rule"] = "worktree", ["outcome"] = "approve", ["member"] = "impl-1" };
+            if (withTwin)
+            {
+                row["twin"] = twin;
+            }
+
+            rig.Services.Hierarchy.Roster.AppendGateRouted(into, row);
+        }
+
+        var sw = BashAs(string.Empty, "git switch -c b abc123");
+        Assert.Equal(string.Empty, Chain(rig, InCwd(sw, treeB)));
+
+        Assert.Equal(withTwin, IsDenied(rig.Run("pretooluse-chain", InCwd(sw, treeA))));
+    }
+
+    /// <summary>
     /// ah2-561 A1: a member whose team row carries no session id (the up row names no member) but whose pane is
     /// <paramref name="rowPane"/> (and, for ah2-608 P1, session id <paramref name="rowSession"/>; for P4, pid 4242 started at
     /// <paramref name="rowStart"/>); this session's up row is on pane p1, pid 4242 started at start-a.

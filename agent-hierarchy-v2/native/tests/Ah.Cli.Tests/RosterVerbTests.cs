@@ -236,6 +236,30 @@ public sealed class RosterVerbTests : IDisposable
         Assert.True(o["reason"].IsNull);
     }
 
+    /// <summary>
+    /// ah2-856 Amendment 3: with no display name set, whoami's member is what it was in 2.0.82 plus one null key. With one set it is served
+    /// trimmed and cut at 60 characters (Amendment 2); a value that is not text is none (negative).
+    /// </summary>
+    [Theory]
+    [InlineData("", "null")]
+    [InlineData(",\"display_name\":\" Winston \"", "\"Winston\"")]
+    [InlineData(",\"display_name\":7", "null")]
+    [InlineData(",\"display_name\":\"0123456789012345678901234567890123456789012345678901234567890123456789\"", "\"012345678901234567890123456789012345678901234567890123456789\"")]
+    public void WhoamiServesTheMembersDisplayNameAndWithNoneSetOnlyAddsANullKey(string key, string served)
+    {
+        WriteTeam(
+            "tm",
+            "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + Self + ",\"session_id\":\"orch\"},\"members\":[" +
+            "{\"name\":\"tm-dev\",\"role\":\"dev\",\"route\":\"pane\",\"transport_id\":\"%7\"" + key + "}]}");
+
+        var (code, stdout, _) = Roster(["whoami", "--team", "tm"], new() { ["HERDR_PANE_ID"] = "%7" });
+
+        Assert.Equal(0, code);
+        Assert.Equal("{\"name\":\"tm-dev\",\"display_name\":" + served + ",\"role\":\"dev\",\"route\":\"pane\"}", JsonText.Stringify(Parse(stdout).Member("member")!.Value, 0));
+        // the one added key: nothing else in the answer names it
+        Assert.Equal(stdout.IndexOf("display_name", StringComparison.Ordinal), stdout.LastIndexOf("display_name", StringComparison.Ordinal));
+    }
+
     /// <summary>ah2-97 D2: the Orchestrator of a team its last dismiss left empty still gets that team from whoami.</summary>
     [Fact]
     public void WhoamiNamesTheTeamOfAnOrchestratorWhoseTeamHasNoMembersLeft()

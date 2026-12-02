@@ -3,6 +3,8 @@
 // the team by its real name, and the sidebar shows the new name when the served summary carries it.
 //
 // The call is POST /ui/v1/team-rename on ahd's bridge (link-model.js Link teamRename), else `ah roster rename`, the user's own verb.
+// ah2-856: with `member` (a real name) it renames that member: POST /ui/v1/member-rename, else `ah roster rename --member <name>`. An
+// older ahd answers the unknown route 404 and an older ah refuses the unknown flag; either way nothing is renamed and the dialog says why.
 
 import { within, late } from "./model.js";
 import { closeBody, execReply, detailOf } from "./dismiss-model.js";
@@ -12,8 +14,8 @@ export const CALL_MS = 15000;
 
 // One call, bounded: `displayName` a text to set, or null to clear. `post` (the bridge) first; null from it means nothing reached ahd,
 // so the same change goes through ah, in the team's work root. Resolves to {status, reply}.
-export async function teamRename(exec, post, id, displayName, { workRoot = null, sleep = null, ms = CALL_MS } = {}) {
-  const body = closeBody(id, { display_name: displayName });
+export async function teamRename(exec, post, id, displayName, { workRoot = null, sleep = null, ms = CALL_MS, member = null } = {}) {
+  const body = closeBody(id, member === null ? { display_name: displayName } : { member, display_name: displayName });
   if (post) {
     let got;
     try {
@@ -23,7 +25,7 @@ export async function teamRename(exec, post, id, displayName, { workRoot = null,
     }
     if (got) return got;
   }
-  const args = ["roster", "rename", ...(displayName === null ? ["--clear"] : [displayName]), "--team", body.team, ...(workRoot ? ["--cwd", workRoot] : [])];
+  const args = ["roster", "rename", ...(displayName === null ? ["--clear"] : [displayName]), "--team", body.team, ...(member === null ? [] : ["--member", member]), ...(workRoot ? ["--cwd", workRoot] : [])];
   try {
     return execReply(await within(exec("ah", args, { timeout: ms }), sleep, ms));
   } catch (e) {

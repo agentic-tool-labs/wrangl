@@ -1,4 +1,4 @@
-import { memberIds, memberOf, openBriefsOf, partyName, teamLabel } from "./select.js";
+import { memberIds, memberOf, openBriefsOf, partyName, routeTip, teamLabel } from "./select.js";
 
 // The Tree view: team -> worktrees (grouped by work_root) -> members -> the open briefs addressed to each member,
 // flattened to one list of rows with stable keys, so a long team is a virtual window.
@@ -45,10 +45,10 @@ export function flattenTree(slices, team, collapsed = new Set()) {
     for (const { m } of inRoot) {
       const open = openBriefsOf(slices, team, m.id).sort((a, b) => (a.id < b.id ? -1 : 1));
       const mKey = `m:${m.id}`;
-      rows.push({ key: mKey, kind: "member", depth: 2, id: m.id, label: m.label, title: m.title, detail: m.role, role: m.role, ...ctxFields(m), state: m.state, open: !collapsed.has(mKey), expandable: open.length > 0, count: open.length });
+      rows.push({ key: mKey, kind: "member", depth: 2, id: m.id, label: m.label, title: m.title, ...(m.real ? { real: m.real } : {}), detail: m.role, role: m.role, ...ctxFields(m), state: m.state, open: !collapsed.has(mKey), expandable: open.length > 0, count: open.length });
       if (!collapsed.has(mKey)) {
         for (const b of open) {
-          rows.push({ key: `b:${m.id}:${b.id}`, kind: "brief", depth: 3, label: b.body.slug, detail: `${partyName(b.body, "from", slices)} → ${partyName(b.body, "to", slices)}`, state: "open" });
+          rows.push({ key: `b:${m.id}:${b.id}`, kind: "brief", depth: 3, label: b.body.slug, detail: `${partyName(b.body, "from", slices)} → ${partyName(b.body, "to", slices)}`, ...(routeTip(b.body, slices) ? { tip: routeTip(b.body, slices) } : {}), state: "open" });
         }
       }
     }

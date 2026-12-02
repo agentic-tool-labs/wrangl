@@ -817,6 +817,163 @@ public sealed class BranchHygieneTests : IDisposable
         Assert.Equal("shipped", record["verdict"].AsString());
     }
 
+    // ---------------------------------------------------------------- ah2-912: stream-done follows the tree's branch
+
+    /// <summary>Puts the stream's work tree on <paramref name="branch"/>, creating it at <paramref name="at"/> when it does not exist.</summary>
+    private void SwitchTree(string tree, string branch, string at = "HEAD")
+    {
+        if (!HasRef("refs/heads/" + branch))
+        {
+            Git(Project, "branch", branch, at == "HEAD" ? Git(tree, "rev-parse", "HEAD") : at);
+        }
+
+        Git(tree, "switch", "-q", "--ignore-other-worktrees", branch);
+    }
+
+    /// <summary>The tree moved to a new branch whose commit is shipped: that branch is judged and archived, and the recorded one is left.</summary>
+    [Fact]
+    public void ATreeSwitchedToANewBranchIsFollowedAndTheRecordedBranchIsLeft()
+    {
+        var (tree, sha) = FeatureStream(shipped: true);
+        SwitchTree(tree, "feat2");
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat");
+
+        Assert.True(code == 0, stderr);
+        var result = Parse(stdout);
+        var archive = $"refs/archive/{Today}/feat2";
+        Assert.Equal("shipped", result["verdict"].AsString());
+        Assert.Equal(archive, result["archived_ref"].AsString());
+        Assert.Equal(("feat", "feat2"), (result["branch_followed"].Member("recorded")!.Value.AsString(), result["branch_followed"].Member("current")!.Value.AsString()));
+        Assert.Contains(Texts(result.Get("warnings")), w => w.Contains("the tree is on feat2, not the recorded feat; judged feat2; feat is left as it is", StringComparison.Ordinal));
+        Assert.False(Directory.Exists(tree));
+        Assert.False(HasRef("refs/heads/feat2"));
+        Assert.Contains($"{archive} {sha}", Refs(), StringComparison.Ordinal);
+        Assert.True(HasRef("refs/heads/feat"));
+        Assert.False(HasRef($"refs/archive/{Today}/feat"));
+        var record = StreamRecord("feat");
+        Assert.Equal("feat2", record["branch"].AsString());
+        Assert.Equal("feat", record["switched_from"].AsString());
+    }
+
+    /// <summary>
+    /// Negative, one row per excluded kind: a tree on the default branch (by each of its three definitions), golden, the stream's base
+    /// or a branch another stream records is not followed. The recorded branch is handled as before and the tree's branch still exists.
+    /// </summary>
+    [Theory]
+    [InlineData("main", "main")]
+    [InlineData("main-literal", "main")]
+    [InlineData("origin-head", "develop")]
+    [InlineData("master", "master")]
+    [InlineData("main-checkout", "trunk")]
+    [InlineData("golden", "rel")]
+    [InlineData("base", "stage")]
+    [InlineData("other-stream", "other")]
+    public void ATreeOnAnExcludedBranchIsNotFollowed(string kind, string onto)
+    {
+        var (tree, _) = FeatureStream(shipped: true);
+        switch (kind)
+        {
+            case "origin-head":
+                // golden stays main, so only the origin/HEAD rule names develop
+                Git(Project, "config", "ah.releaseRef", "main");
+                Git(Project, "update-ref", "refs/remotes/origin/develop", "refs/heads/main");
+                Git(Project, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
+                break;
+            case "main-literal":
+                // golden is rel, the main checkout is on trunk and the base is rel, so only the name `main` itself excludes it
+                Git(Project, "branch", "rel", "main");
+                Git(Project, "config", "ah.releaseRef", "rel");
+                Git(Project, "switch", "-q", "-c", "trunk");
+                WriteTeam(Stream("feat", "feat", tree).Replace("\"base\":\"main\"", "\"base\":\"rel\"", StringComparison.Ordinal));
+                break;
+            case "main-checkout":
+                Git(Project, "switch", "-q", "-c", "trunk");
+                break;
+            case "golden":
+                Git(Project, "branch", "rel", "main");
+                Git(Project, "config", "ah.releaseRef", "rel");
+                break;
+            case "base":
+                WriteTeam(Stream("feat", "feat", tree).Replace("\"base\":\"main\"", "\"base\":\"stage\"", StringComparison.Ordinal));
+                break;
+            case "other-stream":
+                WriteTeam(Stream("feat", "feat", tree) + "," + Stream("old", "other", null, state: "done"));
+                break;
+        }
+
+        SwitchTree(tree, onto, "main");
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat");
+
+        Assert.True(code == 0, stderr);
+        var result = Parse(stdout);
+        Assert.Null(result.Get("branch_followed"));
+        Assert.Equal($"refs/archive/{Today}/feat", result["archived_ref"].AsString());
+        Assert.False(HasRef("refs/heads/feat"));
+        Assert.True(HasRef("refs/heads/" + onto));
+        Assert.False(HasRef($"refs/archive/{Today}/{onto}"));
+        var record = StreamRecord("feat");
+        Assert.Equal("feat", record["branch"].AsString());
+        Assert.Null(record.Get("switched_from"));
+    }
+
+    /// <summary>Negative: a re-run on a stream already done never follows. The tree moved after the verdict; the recorded branch is archived.</summary>
+    [Fact]
+    public void AReRunOnADoneStreamDoesNotFollowATreeSwitchedSince()
+    {
+        var (tree, _) = FeatureStream(shipped: true, members: "[" + Member("proj-impl", "feat") + "]");
+        Assert.Equal(0, Roster("stream-done", "feat").Code);
+        SwitchTree(tree, "feat2");
+        var dismissed = Parse(StoredTeam());
+        dismissed["members"] = new JsonArray();
+        _sandbox.PlantTeam(TeamFile, JsonText.Stringify(dismissed, 0));
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat");
+
+        Assert.True(code == 0, stderr);
+        var result = Parse(stdout);
+        Assert.Null(result.Get("branch_followed"));
+        Assert.Equal($"refs/archive/{Today}/feat", result["archived_ref"].AsString());
+        Assert.True(HasRef("refs/heads/feat2"));
+        Assert.Equal("feat", StreamRecord("feat")["branch"].AsString());
+    }
+
+    /// <summary>Negative: with golden unresolved nothing is followed; the stream is done as before, on its recorded branch.</summary>
+    [Fact]
+    public void WithGoldenUnresolvedASwitchedTreeIsNotFollowed()
+    {
+        var (tree, _) = FeatureStream(shipped: true);
+        Git(Project, "update-ref", "-d", "refs/remotes/origin/main");
+        NoGolden();
+        SwitchTree(tree, "feat2");
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat");
+
+        Assert.True(code == 0, stderr);
+        var result = Parse(stdout);
+        Assert.Equal("unchecked", result["verdict"].AsString());
+        Assert.Null(result.Get("branch_followed"));
+        Assert.True(HasRef("refs/heads/feat"));
+        Assert.True(HasRef("refs/heads/feat2"));
+        Assert.Equal("feat", StreamRecord("feat")["branch"].AsString());
+    }
+
+    /// <summary>A dry run reports the follow and writes nothing.</summary>
+    [Fact]
+    public void ADryRunReportsTheFollowAndChangesNothing()
+    {
+        var (tree, _) = FeatureStream(shipped: true);
+        SwitchTree(tree, "feat2");
+
+        AssertUnchanged(() =>
+        {
+            var (code, stdout, stderr) = Roster("stream-done", "feat", "--dry-run");
+            Assert.True(code == 0, stderr);
+            Assert.Equal("refs/heads/feat2", Parse(stdout)["would_archive"].Member("head_deleted")!.Value.AsString());
+        });
+    }
+
     // ---------------------------------------------------------------- stream-list (D14)
 
     [Fact]

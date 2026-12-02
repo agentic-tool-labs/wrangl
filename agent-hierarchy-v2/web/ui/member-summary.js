@@ -1,7 +1,7 @@
 import { html } from "./h.js";
 import { isInternal, showInternal } from "./msg-filter.js";
 import { Live } from "./live-component.js";
-import { firstTeam, memberLabel, memberOf, partyIdOf, partyName, teamOfMember, stateWord, teamLabel } from "./select.js";
+import { firstTeam, memberLabel, memberOf, partyIdOf, partyName, partyTitle, routeTip, teamOfMember, stateWord, teamLabel } from "./select.js";
 import { hashOf, memberHref, teamOfMember as teamIdOfMember } from "./deeplink.js";
 import { Age } from "./ticker.js";
 import { ageOf, ageText } from "./store.js";
@@ -23,10 +23,13 @@ export function exchangeRows(slices, ids, n = 12, ui = null) {
     }
     const from = partyName(b, "from", slices) ?? "";
     const to = partyName(b, "to", slices) ?? "";
+    // ah2-856: the parties with their real names, kept only when a display name shows in place of one
+    const tip = routeTip(b, slices);
+    const tips = tip ? { tip } : {};
     const item = b.title || b.item || b.slug || ""; // the title as people read it, never the raw _run/<slug>
     const pair = [partyIdOf(b, "from", slices), partyIdOf(b, "to", slices)];
-    b.created && rows.push({ at: Date.parse(b.created), kind: "brief", from, to, item, pair });
-    b.response_created && rows.push({ at: Date.parse(b.response_created), kind: "report", from: to, to: from, item, pair });
+    b.created && rows.push({ at: Date.parse(b.created), kind: "brief", from, to, item, pair, ...tips });
+    b.response_created && rows.push({ at: Date.parse(b.response_created), kind: "report", from: to, to: from, item, pair, ...(tips.tip ? { tip: `${partyTitle(b, "to", slices)} → ${partyTitle(b, "from", slices)}` } : {}) });
   }
   return rows.sort((a, b) => b.at - a.at).slice(0, n).map((r) => ({ ...r, time: Number.isFinite(r.at) ? hhmm(r.at) : "—" }));
 }
@@ -35,14 +38,14 @@ export function exchangeRows(slices, ids, n = 12, ui = null) {
 export const msgs = (rows, store) => (rows.length === 0
   ? html`<p class="dim">No messages yet.</p>`
   : html`<ul class="gm-msgs">${rows.map((r, i) => {
-    const body = html`<time class="mono">${r.time}</time><span class=${`kind ${r.kind}`}>${r.kind}</span><span class="route-line">${r.from} → ${r.to}${r.item ? html`<span class="route">${r.item}</span>` : null}</span>`;
+    const body = html`<time class="mono">${r.time}</time><span class=${`kind ${r.kind}`}>${r.kind}</span><span class="route-line" title=${r.tip}>${r.from} → ${r.to}${r.item ? html`<span class="route">${r.item}</span>` : null}</span>`;
     return html`<li key=${i}>${r.pair && store
       ? html`<button type="button" class="gm-row" title=${`Messages between ${r.from} and ${r.to}`} aria-label=${`${r.time} ${r.kind}, ${r.from} to ${r.to}${r.item ? `, ${r.item}` : ""}. Open the messages between ${r.from} and ${r.to}`} onClick=${() => store.setUi({ pair: r.pair })}>${body}</button>`
       : html`<div class="gm-row">${body}</div>`}</li>`;
   })}</ul>`);
 
-// A member name as a link to its page; a name with no member id stays text.
-export const memberLink = (id, name) => (id ? html`<a class="mlink" href=${memberHref(id)}>${name}</a>` : name);
+// A member name as a link to its page; a name with no member id stays text. `title` (ah2-856): the display and real name together.
+export const memberLink = (id, name, title) => (id ? html`<a class="mlink" href=${memberHref(id)} title=${title}>${name}</a>` : name);
 
 // An exchange party as a link to its member's page, when it resolves to a member; else its name.
 // `lane`: the exchange's team name when that team is a lane (ah2-220: its orchestrator reads Sub-Orchestrator), else null.
@@ -67,7 +70,7 @@ export function memberModel(slices, ui, id, n = SUMMARY_MESSAGES) {
   const lead = typeof body?.lead?.name === "string" && typeof body.lead.team === "string" ? body.lead : null;
   const ctx = m.ctx;
   return {
-    id, name: m.name, label: m.label, title: m.title, role: m.role, model: m.model ?? null, state: m.state, running: m.running, since: m.since ?? 0, gone: m.state === "gone",
+    id, name: m.name, label: m.label, title: m.title, ...(m.real ? { real: m.real } : {}), role: m.role, model: m.model ?? null, state: m.state, running: m.running, since: m.since ?? 0, gone: m.state === "gone",
     tool: m.tool, toolAt: m.toolAt, branch: m.branch, workRoot: m.workRoot, slug: m.slug,
     ctx: ctx.text, ctxTitle: ctx.title, ctxOver: ctx.over, contextUsed: m.contextUsed ?? null,
     team: t.name, teamShown: teamLabel(t), teamId, dir: t.dir_id, stream,
@@ -109,7 +112,7 @@ const elapsed = (at) => (now) => `${Math.max(0, Math.floor((now - Date.parse(at)
 
 // Name, role and model, state and since, team, lane and lead. `Tag` is the name's heading level; `link` makes the name the page link.
 export const MemberHead = ({ m, Tag = "h2", link = false }) => html`
-  <${Tag} class="mh-name">${link ? html`<a href=${memberHref(m.id)} title=${m.title !== m.label ? m.title : undefined}>${m.label}</a>` : html`<span title=${m.title !== m.label ? m.title : undefined}>${m.label}</span>`}<//>
+  <${Tag} class="mh-name">${link ? html`<a href=${memberHref(m.id)} title=${m.title !== m.label ? m.title : undefined}>${m.label}</a>` : html`<span title=${m.title !== m.label ? m.title : undefined}>${m.label}</span>`}${m.real ? html`<span class="real-name">${" " + m.real}</span>` : null}<//>
   <p class="sub">${m.role || "member"} · ${m.model ?? html`<span class="dim">model not reported</span>`}</p>
   <p class="mh-state"><span class=${`pill st-${m.state}`}><span aria-hidden="true">${glyphOf(m.running ? "working" : m.state)} </span>${stateWord(m.state, m.running)}</span>${m.since > 0 ? html`<span class="dim"> since <${Age} text=${sinceText(m.since)} /></span>` : null}</p>
   <p class="mh-where">team <a href=${m.teamHref}>${m.teamShown ?? m.team}</a>${m.lane ? html` · lane <a href=${m.lane.href}>${m.lane.name}</a>` : null}${m.lead ? html` · takes direction from <a href=${m.lead.href}>${m.lead.name}</a>` : null}</p>`;

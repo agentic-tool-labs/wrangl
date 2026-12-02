@@ -9,6 +9,7 @@ import { stateWord } from "./select.js";
 import { glyphOf } from "./graph-world.js";
 import { streamName } from "./plans-model.js";
 import { memberModel, SUMMARY_MESSAGES } from "./member-model.js";
+import { openRename } from "./rename.js";
 
 const MONO = "Geist Mono";
 const stop = (_e, cx) => cx.stop_propagation(); // a press on a control must not drag the window
@@ -83,10 +84,18 @@ export function memberSheet(v, t, { id, ui, close, focus = null, live = false, a
     .tooltip(page.url ? `Open ${mm.label ?? mm.name}'s page in the browser` : page.why).accessibility_label(page.url ? `Open ${mm.label ?? mm.name}'s page in the browser` : page.why)
     .on_mouse_down("left", stop).on_click((_e, cx) => page.url && cx.open_url(page.url))
     .child("Open page");
+  // ah2-856: give the member a display name (rename.js, POST /ui/v1/member-rename); a member that has gone, or an orchestrator (U5), has no row to rename
+  const renameBtn = mm.gone || /^@?orchestrator$/.test(mm.name) ? null : Button.new("graph-sheet-rename").h(28).px(10).mt(10).flex().flex_none().items_center().rounded(6).text_size(12)
+    .border(1).border_color(t.border).focus((el) => el.border_color(t.accent)).cursor_pointer().text_color(t.foreground).hover((s) => s.bg(t.hover))
+    .tooltip("Give this member a display name").accessibility_label(`Rename ${mm.label ?? mm.name}`)
+    .on_mouse_down("left", stop).on_click(() => openRename(`${mm.dir}/${mm.team}`, mm.label ?? mm.name, mm.real ? mm.label : "", mm.name, mm.workRoot ?? null, mm.name))
+    .child("Rename");
   return sheetColumn(t, full, "graph-sheet").accessibility_label(`Member ${mm.title ?? mm.name}`)
     .child(v_flex().px(16).pt(8).pb(10).gap(4).flex_none().border_b(1).border_color(t.border)
       .child(h_flex().h(28).gap(6).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(mm.label ?? mm.name))
+        // ah2-856: a display name's real name beside it, smaller; it gives way before the name
+        .when(Boolean(mm.real), (el) => el.child(div().flex_shrink(50).min_w(0).truncate().text_size(12).text_color(t.muted).child(mm.real)))
         .child(goBtn).child(shut))
       .child(h_flex().gap(4).text_size(12).text_color(t.foreground).child(`${mm.role || "member"} ·`)
         .child(mm.model ? div().child(mm.model) : dim("model not reported")))
@@ -109,5 +118,5 @@ export function memberSheet(v, t, { id, ui, close, focus = null, live = false, a
             .child(div().min_w(0).truncate().child(`${h.key}${h.title ? ` · ${h.title}` : ""}`))
             : div().min_w(0).truncate().text_color(t.foreground).child(`${h.key}${h.title ? ` · ${h.title}` : ""}`))
           .child(div().flex_none().text_size(11).text_color(t.muted).child(h.label))))] : [])
-      .child(h_flex().child(pageBtn)));
+      .child(h_flex().gap(8).child(pageBtn).when(Boolean(renameBtn), (el) => el.child(renameBtn))));
 }

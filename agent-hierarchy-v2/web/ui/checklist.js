@@ -1,6 +1,6 @@
 import { html } from "./h.js";
 import { Live } from "./live-component.js";
-import { teamRows } from "./select.js";
+import { heldName, teamRows } from "./select.js";
 import { Age, EtaChip } from "./ticker.js";
 import { ageText, ageOf } from "./store.js";
 import { teamModel, planIdOf, itemsId, checklistRows, hasOpenItems, CHECKLIST_STATES, streamName } from "./plans-model.js";
@@ -31,7 +31,7 @@ export class ChecklistView extends Live {
         rows: checklistRows(streams, itemsOf, (s, refs) => {
           const b = linked(s, refs).map((id) => snap.slices.get(id)?.body).find((x) => x?.state);
           return b ? { state: b.state, due_at: b.due_at, overdue_by: b.overdue_by } : null;
-        }),
+        }).map((r) => (r.owner ? { ...r, ownerShown: heldName(snap.slices, `member:${teamId.slice("team:".length)}/${r.owner}`, r.owner) } : r)),
         loading: bodies.some((b) => b === undefined),
         truncated: bodies.some((b) => b?.truncated === true),
         streams: streams.length,
@@ -66,7 +66,7 @@ export class ChecklistView extends Live {
               return html`<tr key=${r.key} class=${`cl-row st-${r.state}`}>
                 <td class=${st.attn ? "cl-state attn" : "cl-state"}><span class="cl-glyph" aria-hidden="true">${st.glyph}</span> ${st.label}</td>
                 <td class="cl-title">${r.title}</td>
-                <td class="cl-owner">${r.owner ?? html`<span class="dim">unassigned</span>`}</td>
+                <td class="cl-owner" title=${r.ownerShown?.tip}>${r.ownerShown?.label ?? r.owner ?? html`<span class="dim">unassigned</span>`}</td>
                 <td class="cl-stream mono">${streamName(r.stream)}</td>
                 ${has("role") ? html`<td class="cl-role">${r.role ?? missing}</td>` : null}
                 ${has("todo") ? html`<td class="cl-todo">${r.todo ?? missing}</td>` : null}

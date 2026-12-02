@@ -80,6 +80,12 @@ internal sealed partial class HierLib
                 row["blocked_confirmed"] = HasScreenMark(rec, "screen_prompt_at");
             }
 
+            // ah2-856 Amendment 1: an optional key, written only when the member has a display name; a row without one is unchanged
+            if (CleanTo(m.Member("display_name"), 60)?.Trim() is { Length: > 0 } displayName)
+            {
+                row["display_name"] = displayName;
+            }
+
             if (CleanContext(rec.Member("context")) is { IsNull: false } ctx)
             {
                 row["context_used"] = ctx.Member("used")!.Value;

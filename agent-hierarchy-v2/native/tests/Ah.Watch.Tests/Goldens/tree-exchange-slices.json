@@ -272,6 +272,7 @@
       "body": {
         "id": "member:f28aaefa/default/@orchestrator",
         "name": "orchestrator",
+        "display_name": null,
         "role": "orchestrator",
         "session": "so",
         "activity": "activity:f28aaefa/so",
@@ -307,6 +308,7 @@
       "body": {
         "id": "member:f28aaefa/default/dev",
         "name": "dev",
+        "display_name": null,
         "role": "developer",
         "session": "s-dev",
         "activity": "activity:f28aaefa/s-dev",
@@ -342,6 +344,7 @@
       "body": {
         "id": "member:f28aaefa/default/qa",
         "name": "qa",
+        "display_name": null,
         "role": "tester",
         "session": null,
         "activity": null,

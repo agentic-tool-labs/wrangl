@@ -12,6 +12,7 @@
 // (graph-model.js flowModel: cards by role, links, legend), `graph-flow-v` Flow vertical, `graph-lanes` the Map with ah2-tm4's lane open,
 // a lane-crossing brief and a lane report waiting, `graph-lanes-flow` that in Flow, `dock-flow` Flow in the docked column, `dock-flow-min` a large team there zoomed out to the stop.
 // `?view=renamed` ah2-tm4 with a display name (ah2-218): the sidebar and the sitrep header show it, the real name in the tooltip;
+// ah2-856: there the implementor and the reviewer are both "Winston", each with its real name in the tooltip; the architect has none.
 // `?view=rename` its Rename dialog (rename.js) with a name too long. `?view=settings` the settings dialog (settings.js) with an update ready and What's new open; the ah2 tab shows its dot.
 // `?view=menu` the strip's … popup (tabs.js) with an update ready; `?view=dock` the desk open on the Graph (dock.js, tabs.js
 // panelTabsView). Every view shows the desk's status segment (main.js statusSegment) and the Needs-you drawer peeking
@@ -56,9 +57,14 @@ for (const [id, sl] of slices) {
 const side = sidebarModel(slices, NOW);
 const team = "a1b2c3d4/ah2-tm4";
 const rep = sitrepModel(slices, team, NOW);
-// the same fixture with a display name on ah2-tm4, for ?view=renamed and ?view=rename
+// the same fixture with a display name on ah2-tm4, for ?view=renamed and ?view=rename; ah2-856: and member display names, the
+// implementor and the reviewer sharing "Winston", the architect with none
 const NAMED = new Map(slices);
 NAMED.set(`team-summary:${team}`, { ...slices.get(`team-summary:${team}`), body: { ...slices.get(`team-summary:${team}`).body, display_name: "Herdr desktop" } });
+for (const who of ["implementor", "reviewer"]) {
+  const id = `member:${team}/${who}`;
+  NAMED.set(id, { ...slices.get(id), body: { ...slices.get(id).body, display_name: "Winston" } });
+}
 const sideNamed = sidebarModel(NAMED, NOW);
 const repNamed = sitrepModel(NAMED, team, NOW);
 const qa = qaModel(slices, NOW);
@@ -144,12 +150,19 @@ const lead = (r) => {
   return `<span class="lead${tint ? " fly" : ""}"${tint ? ` style="${fly}"` : ""}>${cols.join("")}${end}${dot}</span>`;
 };
 const alertLead = (r) => `<span class="lead">${[...(r.node.depth > 0 ? [...r.rails, !r.last] : []), r.open].map((on) => `<i class="tc2">${on ? '<b class="rv"></b>' : ""}</i>`).join("")}</span>`;
-function treeMember(m) {
+// ah2-848: main.js tuiBadge, the "subagent" tag's form with a solid border
+const TUI_TIP = "Runs in herdr TUI. Click a member to open its page in the browser.";
+const tuiBadge = () => `<span class="stg tui" title="${TUI_TIP}">TUI</span>`;
+function treeMember(m, badge = false) {
   const mk = { l: rowMark({ role: m.role, state: m.state, running: m.state === "running" }, true), d: rowMark({ role: m.role, state: m.state, running: m.state === "running" }, false) };
   const v = ["l", "d"].map((th) => `--hu-${th}:${laneHue(m.role, m.column, th === "l") ?? "var(--foreground)"};--mk-${th}:${mk[th].mark ?? "var(--blocked)"}`).join(";");
-  const full = `${m.name}${m.role && m.role !== m.name ? ` (${m.role})` : ""} · ${m.word} · ${m.what}${m.age ? ` · ${m.age}` : ""}`;
+  const full = `${m.real ? m.title : `${m.name}${m.role && m.role !== m.name ? ` (${m.role})` : ""}`} · ${m.word} · ${m.what}${m.age ? ` · ${m.age}` : ""}`;
   const quiet = ["idle", "gone", "unknown"].includes(m.state);
-  return `<div class="row tr" style="${v}" title="${esc(full)}" aria-label="${esc(full)}"><span class="ri${m.state === "gone" || m.state === "unknown" ? " off" : ""}" aria-hidden="true">${icon(m.role)}</span><span class="rg" aria-hidden="true">${esc(mk.d.glyph)}</span><span class="nm${quiet ? " quiet" : ""}">${esc(m.label ?? m.name)}</span><span class="wt${m.what === m.word.toLowerCase() || m.what === "blocked" ? " wd" : ""}">${esc(m.what)}</span><span class="age">${esc(m.age)}</span></div>`;
+  // ah2-848: a `tui` member's row is a button that opens its page in the browser (main.js member)
+  const web = m.flavour === "tui";
+  const tip = web ? `${full} · peer session · herdr TUI · opens in the browser` : full;
+  const a11y = web ? `${full}, peer session in herdr TUI. Open its page in the browser` : full;
+  return `<${web ? 'button class="row tr web"' : 'div class="row tr"'} style="${v}" title="${esc(tip)}" aria-label="${esc(a11y)}"><span class="ri${m.state === "gone" || m.state === "unknown" ? " off" : ""}" aria-hidden="true">${icon(m.role)}</span><span class="rg" aria-hidden="true">${esc(mk.d.glyph)}</span><span class="nm${quiet ? " quiet" : ""}">${esc(m.label ?? m.name)}</span><span class="wt${m.what === m.word.toLowerCase() || m.what === "blocked" ? " wd" : ""}">${esc(m.what)}</span>${badge ? tuiBadge() : ""}<span class="age">${esc(m.age)}</span></${web ? "button" : "div"}>`;
 }
 // ah2-225: a job's or subagent's leaf row, as main.js under() draws it; a subagent's own elbow dashed (class dsh on its lead)
 function treeUnder(x, parent) {
@@ -162,7 +175,7 @@ const treeAlarm = (r) => (a) => `<div class="trow">${alertLead(r)}<div class="al
 
 function teamHead(t, lane) {
   return [
-    `<button class="team" style="padding-left:${lane ? 4 : 8}px${lane ? ";flex:1;min-width:0" : ""}" title="Open the ${esc(t.label)} sitrep${t.real ? ` · ${esc(t.real)}` : ""}"><span class="tn">${esc(t.label)}</span>`,
+    `<button class="team" style="padding-left:${lane ? 4 : 8}px${lane ? ";flex:1;min-width:0" : ""}" title="Open the ${esc(t.label)} sitrep${t.real ? ` · ${esc(t.real)}` : ""}"><span class="tn">${esc(t.label)}</span>${t.tui ? tuiBadge() : ""}`,
     t.needsYou ? `<span class="cnt" title="${t.needsYou} needs you">${t.needsYou}</span>` : "",
     t.working || t.blocked ? `<span class="tc">${esc(counts({ working: t.working, blocked: t.blocked }))}</span>` : "",
     // desk-per-team D9: the row's icon opens the team's own Desk on its Sitrep tab (main.js header)
@@ -175,6 +188,9 @@ function teamRows(t) {
   const keys = (tm) => new Set(tm.members.map((m) => m.key));
   const teamLevel = (tm) => tm.alerts.filter((a) => !a.member || !keys(tm).has(a.member));
   const out = [teamHead(t, false), ...teamLevel(t).map(alarm(8))];
+  const tuiOf = new Map();
+  const own = (tm) => { tm.members.forEach((m) => tuiOf.set(m.key, tm.tui)); tm.lanes.forEach(own); };
+  own(t);
   const tree = teamTree(t);
   const parentOf = new Map();
   const walk = (list, p) => list.forEach((x) => { if (x.item) parentOf.set(x.key, p); walk(x.children, x.kind === "member" ? x.name : null); });
@@ -183,10 +199,16 @@ function teamRows(t) {
     const n = r.node;
     if (n.item) out.push(`<div class="trow${n.kind === "subagent" ? " dsh" : ""}">${lead(r)}${treeUnder(n.item, parentOf.get(n.key) ?? null)}</div>`);
     else if (n.kind === "lane") out.push(`<div class="trow">${lead(r)}${teamHead(n.team, true)}</div>`, ...teamLevel(n.team).map(treeAlarm(r)));
-    else out.push(`<div class="trow">${lead(r)}${treeMember(n)}</div>`, ...n.alerts.map(treeAlarm(r)));
+    else out.push(`<div class="trow">${lead(r)}${treeMember(n, n.flavour === "tui" && !tuiOf.get(n.key))}</div>`, ...n.alerts.map(treeAlarm(r)));
   }
   return out;
 }
+
+// ah2-848: main.js sidebar's order: the desktop teams, then "In herdr TUI" and the TUI teams (when one is shown)
+const listRows = (teams) => {
+  const tui = teams.filter((t) => t.tui);
+  return [...teams.filter((t) => !t.tui).flatMap(teamRows), ...(tui.length ? ['<div class="grp">In herdr TUI</div>', ...tui.flatMap(teamRows)] : [])];
+};
 
 function region(r, top) {
   const rows = r.rows.map((x) => x.question
@@ -815,7 +837,7 @@ html[data-view=dock-sheet] .dock.dsh[data-v=dock-sheet],html[data-view=dock-shee
 .shp{margin-top:10px;height:28px;padding:0 10px;border:1px solid var(--border);border-radius:6px;background:none;color:var(--muted);font:12px Geist,ui-sans-serif,system-ui,sans-serif}
 .ov.gr{height:min(720px,calc(100% - 96px))}${Object.keys(FLOWS).map((v) => `html[data-view=${v}] .ov.gr[data-v=${v}]{display:flex}`).join("")}html[data-view=dock] .dock.dfl{display:none}html[data-view=dock-flow] .dock.dfl{display:flex}.dock.dfm,html[data-view=dock] .dock.dfm{display:none}html[data-view=dock-flow-min] .dock.dfm{display:flex}.srd{width:40px;flex:none;text-align:center;font:11px "Geist Mono",ui-monospace,monospace;color:var(--muted);font-variant-numeric:tabular-nums}.fhd{height:34px;flex:none;padding:8px 16px 0;display:flex;align-items:center;gap:8px}.fhd .vt{flex:1;min-width:0;height:auto;padding:0}.fhd .gmd{flex:none}.gmd button{height:24px;padding:0 8px;font-size:11.5px}.vt button.on{background:var(--raised);border-color:var(--raised);color:var(--foreground)}.ori{height:24px;min-width:24px;padding:0 6px;border:1px solid var(--input);border-radius:6px;background:none;color:var(--foreground);font:11.5px Geist,ui-sans-serif,system-ui,sans-serif}.gflow{position:relative;margin-top:12px;overflow:hidden;flex:none;background-image:radial-gradient(circle,var(--grid) 1px,transparent 1.5px);background-size:20px 20px}.fin{position:absolute}.fin>*{position:absolute}.fb{border-radius:6px;background:var(--hover)}.fb span{position:absolute;left:8px;top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}.flk{left:0;top:0;fill:none;overflow:visible}.flk path{stroke:var(--wb)}.flk path.review{stroke:var(--wr)}.flk path.edge{stroke:var(--muted)}.flk path.review{stroke-dasharray:5 4}.fl{white-space:nowrap;color:var(--lc-l,var(--muted))}:root[data-theme=dark] .fl{color:var(--lc-d,var(--muted))}.fln{display:block;border-radius:6px;background:var(--lb-l)}:root[data-theme=dark] .fln{background:var(--lb-d)}.flr{display:block;height:2px;background:var(--lc-l)}:root[data-theme=dark] .flr{background:var(--lc-d)}.fc{box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;overflow:hidden;border:1px solid var(--cl-l,var(--border));border-radius:6px;background:var(--cf-l,var(--raised))}.fc.on{justify-content:flex-start}:root[data-theme=dark] .fc{border-color:var(--cl-d,var(--border));background:var(--cf-d,var(--raised))}.fc.gone{opacity:.4}.fh{display:flex;align-items:center;min-width:0;flex:none}.fh.on{border-bottom:1px solid var(--border)}.fh.dep .fn{flex:none;max-width:100%}.fh.dep .fx{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fg{flex:none;color:var(--cm-l,var(--blocked))}:root[data-theme=dark] .fg{color:var(--cm-d,var(--blocked))}.fn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--cn-l,var(--foreground))}.fn.b{font-weight:600}:root[data-theme=dark] .fn{color:var(--cn-d,var(--foreground))}.fx{flex:none;color:var(--muted)}.fwk{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}.fh .fn:has(+.fwk){flex:0 1 auto}.fwl{flex:none;display:flex;align-items:center}.ft{color:var(--ct-l,var(--muted))}:root[data-theme=dark] .ft{color:var(--ct-d,var(--muted))}.gfl.fdt{width:6px;height:6px;background:var(--cd-l)}:root[data-theme=dark] .gfl.fdt{background:var(--cd-d)}.fr{display:block;height:1px;flex:none;background:var(--border)}.fs{display:flex;align-items:center;color:var(--muted)}.fs b{font-weight:600;color:var(--foreground)}.fmore{position:absolute;top:8px;right:8px;font-size:11px;color:var(--muted)}.flg{height:24px;display:flex;align-items:center;gap:12px;font-size:11px;color:var(--muted);white-space:nowrap}.flg span{display:flex;align-items:center;gap:6px;flex:none}.flg i{display:block;flex:none;padding:0;border-radius:0}.flg i.kb{width:14px;height:2px;background:var(--wb)}.flg i.ke{width:14px;height:1px;background:var(--muted)}.flg svg path{stroke:var(--wr);stroke-width:2;stroke-dasharray:5 4}.flg .fd2{flex:1;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis}.gmap-w{margin-top:12px;display:flex;justify-content:center}.gmap{position:relative;flex:none}.gmap>*{position:absolute}
 .gc{border-radius:50%;background:var(--raised);border:1px solid var(--muted)}.garcs{left:0;top:0;overflow:visible}.garcs path{fill:none;stroke:var(--accent);stroke-opacity:.6;stroke-linecap:round}:root:not([data-theme=dark]) .garcs path{stroke-opacity:.75}.garcs path.rep{stroke-dasharray:5 4;stroke-linecap:butt}
-.lead.fly{position:relative}.lead.fly .re,.lead.fly .rh,.lead.fly .rl{background:var(--dh-l);opacity:.75}:root[data-theme=dark] .lead.fly .re,:root[data-theme=dark] .lead.fly .rh,:root[data-theme=dark] .lead.fly .rl{background:var(--dh-d);opacity:.6}.dt{position:absolute;left:0;top:0;width:5px;height:5px;border-radius:50%;background:var(--dh-l);offset-rotate:0deg;animation:dt linear infinite}:root[data-theme=dark] .dt{background:var(--dh-d)}@keyframes dt{from{offset-distance:0%}to{offset-distance:100%}}.dt.bk{background:var(--bh-l);animation-direction:reverse}:root[data-theme=dark] .dt.bk{background:var(--bh-d)}.ri.off{opacity:.4}@media (prefers-reduced-motion:reduce){.dt{animation:none;offset-distance:50%}}.trow.dsh .tc2 .rl,.trow.dsh .tc2 .rh,.trow.dsh .tc2 .re{background:none;border:0 dashed var(--border)}.trow.dsh .tc2 .rl,.trow.dsh .tc2 .rh{border-top-width:1px}.trow.dsh .tc2 .re{border-left-width:1px}.row.tun{font-size:12px}.rg.ju{color:var(--muted)}.stg{height:16px;padding:0 5px;flex:none;display:flex;align-items:center;border:1px dashed var(--muted);border-radius:4px;font-size:10.5px;color:var(--muted)}.odu{flex:none;font-size:11px;font-weight:600;color:var(--blocked)}.wt.rt{font-family:"Geist Mono",ui-monospace,monospace;font-size:11px}.gu{box-sizing:border-box;border-radius:50%;background:var(--surface);border:1px solid var(--muted);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px}.gu.sub{border-style:dashed}.gu.over{border:2px solid var(--blocked)}.gus{font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gul path{stroke:var(--muted);stroke-width:1;stroke-dasharray:5 4;fill:none}.fc.fu{background:var(--raised);border-color:var(--border)}.fc.fu.sub{border-style:dashed;border-color:var(--muted);margin:0}.fn.fnq{color:var(--muted)}.fu .ri{color:var(--hu-l)}:root[data-theme=dark] .fu .ri{color:var(--hu-d)}.fu .ri svg{width:100%;height:100%}.flk path.subagent{stroke:var(--muted);stroke-dasharray:5 4}.flg svg path.ks{stroke:var(--muted);stroke-width:1}
+.lead.fly{position:relative}.lead.fly .re,.lead.fly .rh,.lead.fly .rl{background:var(--dh-l);opacity:.75}:root[data-theme=dark] .lead.fly .re,:root[data-theme=dark] .lead.fly .rh,:root[data-theme=dark] .lead.fly .rl{background:var(--dh-d);opacity:.6}.dt{position:absolute;left:0;top:0;width:5px;height:5px;border-radius:50%;background:var(--dh-l);offset-rotate:0deg;animation:dt linear infinite}:root[data-theme=dark] .dt{background:var(--dh-d)}@keyframes dt{from{offset-distance:0%}to{offset-distance:100%}}.dt.bk{background:var(--bh-l);animation-direction:reverse}:root[data-theme=dark] .dt.bk{background:var(--bh-d)}.ri.off{opacity:.4}@media (prefers-reduced-motion:reduce){.dt{animation:none;offset-distance:50%}}.trow.dsh .tc2 .rl,.trow.dsh .tc2 .rh,.trow.dsh .tc2 .re{background:none;border:0 dashed var(--border)}.trow.dsh .tc2 .rl,.trow.dsh .tc2 .rh{border-top-width:1px}.trow.dsh .tc2 .re{border-left-width:1px}.row.tun{font-size:12px}.rg.ju{color:var(--muted)}.stg{height:16px;padding:0 5px;flex:none;display:flex;align-items:center;border:1px dashed var(--muted);border-radius:4px;font-size:10.5px;color:var(--muted)}.row.web{background:none;font:inherit;font-size:12.5px;color:var(--foreground);text-align:left;cursor:pointer}.row.web:hover{background:var(--hover)}.row.web:focus-visible{outline:none;border-color:var(--accent)}.stg.tui{border-style:solid;flex:0 10 auto;min-width:0;overflow:hidden}.team .stg.tui{flex:none}.odu{flex:none;font-size:11px;font-weight:600;color:var(--blocked)}.wt.rt{font-family:"Geist Mono",ui-monospace,monospace;font-size:11px}.gu{box-sizing:border-box;border-radius:50%;background:var(--surface);border:1px solid var(--muted);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px}.gu.sub{border-style:dashed}.gu.over{border:2px solid var(--blocked)}.gus{font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gul path{stroke:var(--muted);stroke-width:1;stroke-dasharray:5 4;fill:none}.fc.fu{background:var(--raised);border-color:var(--border)}.fc.fu.sub{border-style:dashed;border-color:var(--muted);margin:0}.fn.fnq{color:var(--muted)}.fu .ri{color:var(--hu-l)}:root[data-theme=dark] .fu .ri{color:var(--hu-d)}.fu .ri svg{width:100%;height:100%}.flk path.subagent{stroke:var(--muted);stroke-dasharray:5 4}.flg svg path.ks{stroke:var(--muted);stroke-width:1}
 .gm{border-radius:50%;background:var(--surface);border:1px solid var(--border);box-sizing:border-box}.gm.gone{opacity:.4}.gm>svg{position:absolute;left:-1px;top:-1px}.gm>svg path{fill:none}.gm .trk{stroke:var(--border)}.gm .busy{stroke:currentColor}
 .gls{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}.gl{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gl b{font-size:9px;font-weight:400}.gl.sub{font-size:11px;color:var(--muted)}.gl.val{font:600 11px "Geist Mono",ui-monospace,monospace}
 .gfl{width:8px;height:8px;border-radius:50%;background:var(--accent);border:1px solid var(--surface);box-sizing:border-box}.gfl.rb{background:var(--surface);border:2px solid var(--accent)}.gcl{height:16px;display:flex;justify-content:center}.gcl span{height:16px;padding:0 4px;display:flex;align-items:center;border-radius:4px;background:var(--surface);font-size:11px;font-weight:600;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -884,8 +906,8 @@ const w = new URLSearchParams(location.search).get("w"); if (w) document.documen
   <div class="ah2">
    <div class="head"><span class="lbl">Wrangl</span>${needs(side.needsYou)}</div>
    <div class="list">
-    <div class="lst-plain">${soOnce(side.teams, slices).flatMap((t) => teamRows(t)).join("\n    ")}</div>
-    <div class="lst-named">${soOnce(sideNamed.teams, NAMED).flatMap((t) => teamRows(t)).join("\n    ")}</div>
+    <div class="lst-plain">${listRows(soOnce(side.teams, slices)).join("\n    ")}</div>
+    <div class="lst-named">${listRows(soOnce(sideNamed.teams, NAMED)).join("\n    ")}</div>
     <div class="grp">Other agents</div>
     ${others.map((a) => member({ ...STATES[a.state], state: a.state, name: a.name, what: a.space, age: "" }, 14)).join("")}
    </div>

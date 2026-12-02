@@ -86,6 +86,11 @@ public sealed record SnapshotRules(IFileReader Files, string KindDefault) : ISna
                 row["role"] = role;
             }
 
+            if (m.Member("display_name") is { IsText: true } displayName)
+            {
+                row["display_name"] = displayName;
+            }
+
             row["model"] = m.Member("model") is { IsNull: false } model ? model : JsonValue.Null;
             JsonValue kind = m.Member("kind") is { IsNull: false } k ? k : KindDefault;
             row["kind"] = kind;

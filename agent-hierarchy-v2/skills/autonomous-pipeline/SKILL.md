@@ -330,8 +330,9 @@ order:
 
 **A plan run then sends its final message**, once both steps pass and its
 last push is made: the run's outcome, with the report "Decisions made on your
-behalf" and "Waiting for you" (`reference/decisions.md`); it opens no PR, so the
-report lives only here. **It then closes its anchor:** write a response file
+behalf" and "Waiting for you" (`reference/decisions.md`); without `--stacked-prs` it opens no
+PR, so the report lives only here; with it, each PR body carries its item's decisions
+(`reference/plan-prs.md`). **It then closes its anchor:** write a response file
 for it with `<ah> msg new --type response`. A run that halts leaves its anchor
 open, so the next run's check shows any unpushed work.
 
@@ -346,6 +347,7 @@ edit a test, ship script, hook, settings or policy file during a run; no retry o
 delegation after a refusal; never ask a member to do an outward action) and the
 recovery order after a refusal (one backup push, a notice, `Outward: closed` in
 the anchor, local work carries on, pending commands listed at the end of the run).
+With `prs: stacked` in the anchor, each item also has its own branch and draft PR: `reference/plan-prs.md`.
 
 - **Never add or modify a remote.** Push only to the existing `origin`.
 - **Never push a red build.** A push of SHA X needs the ship gate green at X:
@@ -390,6 +392,9 @@ CI-deploy check: <clean | degraded, and why>
 Questions decided for you by: <Ultra-Advisor | <role> | a fresh subagent on the Orchestrator's model>; decision log: <path>
 ```
 
+With `prs: stacked`, one more line follows `Branch:`: `PRs: one stacked draft PR per item, first into <pr-base>`.
+When the stacked-CI line is printed (`reference/push-regime.md` § The CI-deploy check), it follows `CI-deploy check:`.
+
 **The channel, for every notification in this skill:** the `PushNotification`
 tool (load it through ToolSearch when deferred); with no such tool, the same
 text goes in the session as a message.
@@ -411,7 +416,7 @@ start, and every status answer you give the user mid-run, ends with
 ## Invocation
 
 A plan, spec or AC list (`/pipeline <path>`); issue refs or `--labelled` (an issue run); optional flags
-`--branch`, `--auto-merge`, `--budget`; `--adopt` (a plan run on the work already in flight).
+`--branch`, `--auto-merge`, `--budget`, `--stacked-prs`; `--adopt` (a plan run on the work already in flight).
 Read `reference/invocation.md` before parsing any invocation: it holds every flag, its default and the refusals.
 
 ## Rules that hold everywhere

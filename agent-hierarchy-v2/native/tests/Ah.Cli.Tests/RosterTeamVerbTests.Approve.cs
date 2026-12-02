@@ -57,6 +57,9 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal(1, Approvals(Ah.TestKit.TestGates.Text(_sandbox.AhHome, into)));
         // A3a: the row the member's gate reads in the --cwd tree (proj), when that is not the recorded one
         Assert.Equal(alsoUnderCwd ? 1 : 0, Approvals(Ah.TestKit.TestGates.Text(_sandbox.AhHome, other)));
+        // ah2-910: two rows name each other in `twin`; a single row carries none
+        Assert.Equal(alsoUnderCwd, Ah.TestKit.TestGates.Text(_sandbox.AhHome, into).Contains($"\"twin\":\"{other}\"", StringComparison.Ordinal));
+        Assert.Equal(alsoUnderCwd, Ah.TestKit.TestGates.Text(_sandbox.AhHome, other).Contains($"\"twin\":\"{into}\"", StringComparison.Ordinal));
     }
 
     [Fact]

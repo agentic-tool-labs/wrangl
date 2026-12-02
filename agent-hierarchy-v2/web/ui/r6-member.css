@@ -7,6 +7,11 @@
 .r6 .mp-head .mh-name { display: block; margin: 0 0 var(--sp-4); color: var(--ink-strong); font-size: var(--text-22); font-weight: 600; line-height: 28px; }
 .r6 .member-page[data-role] .mp-head .mh-name { color: var(--role); }
 .r6 .mp-head .sub { margin: 0; color: var(--muted); font-size: var(--text-13); }
+/* ah2-856: the Rename button sits top right of the header; the real name beside a display name reads a step down from the heading */
+.r6 .mp-head.panel { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-16); }
+.r6 .mp-head > * { grid-column: 1; }
+.r6 .mp-head > .mp-actions { grid-column: 2; grid-row: 1; align-self: start; }
+.r6 .mp-head .mh-name .real-name { font-size: var(--text-15); }
 .r6 .mp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-16); align-items: start; }
 .r6 .mp-card { min-width: 0; padding: var(--sp-16); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface-1); }
 .r6 .mp-wide { grid-column: 1 / -1; }

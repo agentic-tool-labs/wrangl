@@ -395,11 +395,15 @@ export function busyLabel(windowMs) {
 // "Sub-Orchestrator" (role "sub-orchestrator") when the team is a lane, `lane` being the lane team's name (the team has a parent team);
 // every other member, the top team's Orchestrator and a team the slice does not say is a lane included, keeps the name and role it has.
 // `title` is the tooltip: the full label and the lane's name. Display only: keys, addresses, filters' values and lookups keep `orchestrator`.
-export function memberLabel(id, name, role, lane) {
+// ah2-856: `display` is the member's served display_name. With one, `label` is it, `title` names it and then the real name, and `real` is
+// the real name for a secondary line; with none (absent, null, blank, not a string, or the real name itself) the result is exactly as before, with no `real` key.
+// The lane rule wins: a lane's orchestrator has no member row and so no display name.
+export function memberLabel(id, name, role, lane, display = null) {
   if (typeof lane === "string" && lane !== "" && typeof id === "string" && /(^|\/)@?orchestrator$/.test(id)) {
     return { label: "Sub-Orchestrator", role: "sub-orchestrator", title: `Sub-Orchestrator of ${lane}` };
   }
-  return { label: name, role, title: name };
+  const shown = typeof display === "string" ? inert(display).trim() : "";
+  return shown && shown !== name ? { label: shown, role, title: `${shown} (${name})`, real: name } : { label: name, role, title: name };
 }
 
 // ah2-220 Amendment 1: a served asker address ("name@team", or a bare name in `team`) as the rule reads it: { label, title } when the
@@ -416,8 +420,17 @@ export function askerLabel(slices, dir, team, who) {
 const laneName = (slices, dir, team, lane) => (lane?.parent_team || slices?.get(`team-summary:${dir}/${team}`)?.body?.lane?.parent_team ? team : null);
 export const laneNameOf = (slices, t) => laneName(slices, t?.dir_id, t?.name, t?.lane);
 
-// A bare name in a team (a card's owner, an exchange party) as memberLabel reads it: { label, title }.
-export const nameIn = (slices, dir, team, name) => memberLabel(name, name, "", typeof name === "string" ? laneName(slices, dir, team) : null);
+// A bare name in a team (a card's owner, an exchange party) as memberLabel reads it: { label, title }, with the display name of its held
+// `member:` slice (ah2-856); a name whose slice is not held reads as its real name.
+export const nameIn = (slices, dir, team, name) =>
+  memberLabel(name, name, "", typeof name === "string" ? laneName(slices, dir, team) : null, typeof name === "string" ? slices?.get(`member:${dir}/${team}/${name}`)?.body?.display_name : null);
+
+// ah2-856: a member drawn by its id and real name (a holder, an owner, a lane member): { label, tip }, the label its held member slice's
+// display name and `tip` the display and real name together; with no display name, the label is the name and `tip` undefined.
+export const heldName = (slices, id, name) => {
+  const s = memberLabel(id, name, "", null, typeof id === "string" ? slices?.get(id)?.body?.display_name : null);
+  return { label: s.label, tip: s.real ? s.title : undefined };
+};
 
 export function memberOf(slices, team, id) {
   const t = team.body;
@@ -435,7 +448,7 @@ export function memberOf(slices, team, id) {
   return {
     id,
     name: m.name,
-    ...memberLabel(id, m.name, m.role ?? "", laneNameOf(slices, t)),
+    ...memberLabel(id, m.name, m.role ?? "", laneNameOf(slices, t), m.display_name),
     state: orchestratorWorks(id, served) ? "working" : served?.state ?? "unknown",
     running,
     // The served facts in one line: only what is known.
@@ -530,6 +543,17 @@ export function openBriefsOf(slices, team, memberId) {
 export const partyName = (body, side, slices = null) => {
   const name = body[`${side}_name`] ?? body[side];
   return slices ? nameIn(slices, body.dir_id, body.team ?? "default", name).label : name;
+};
+// ah2-856: an exchange party's tooltip text: "<display name> (<real name>)" when a display name shows in its place, else exactly partyName.
+export const partyTitle = (body, side, slices = null) => {
+  const shown = slices ? nameIn(slices, body.dir_id, body.team ?? "default", body[`${side}_name`] ?? body[side]) : null;
+  return shown?.real ? shown.title : partyName(body, side, slices);
+};
+// ah2-856: a "from → to" route's tooltip with the real names, only when a display name shows in place of either party; else undefined.
+const ROUTE = ["from", "to"];
+export const routeTip = (body, slices) => {
+  const [tip, plain] = [partyTitle, partyName].map((fn) => ROUTE.map((side) => fn(body, side, slices)).join(" → "));
+  return tip === plain ? undefined : tip;
 };
 
 // The member id an exchange party resolves to, as the server's pair filter resolves it: the party's name in the exchange's

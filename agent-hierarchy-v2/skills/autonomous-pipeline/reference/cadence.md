@@ -173,12 +173,12 @@ Runs after tidy, so freed members count toward the budget. First run `<ah> roste
    design only (an Architect writes its spec); a second implement step never runs on
    unknown files.
 3. **Growth limit:** one new stream per tick, and only while `live` is below `budget`.
-4. **Start it as a stream:** `stream-open <item slug> --base <base>` (the anchor's `branch:`
-   in a plan run, the item base in an issue run), then `spawn-one`/`spawn-ad-hoc <role>
+4. **Start it as a stream:** `stream-open <item slug> --base <base>` (the anchor's `branch:` in a plan run, the
+   item's base in an issue run or a stacked plan run (`reference/plan-prs.md`)), then `spawn-one`/`spawn-ad-hoc <role>
    --stream <item slug>` per peer, then brief it as `skills/agent-team/reference/streams.md`
    says. Never start parallel work with a plain `spawn-one` into an existing tab.
-5. **Where it lands.** Issue runs: the stream's branch is the item's branch. Plan runs: after
-   the item passes review, the Orchestrator merges the stream's branch into the anchor branch
+5. **Where it lands.** Issue runs: the stream's branch is the item's branch. Plan runs: after the item passes review (a
+   stacked plan run pushes the item's branch and opens its PR first), the Orchestrator merges the stream's branch into the anchor branch
    with `git merge --no-ff`; that commit falls under the whole push regime
    (`reference/push-regime.md`). A merge conflict stops that item and notifies; never
    resolve it silently.

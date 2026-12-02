@@ -218,10 +218,21 @@ public sealed class StateDbTests : IDisposable
     }
 
     [Fact]
+    public void ALibraryThatCannotBeLoadedOrIsTooOldIsALoadProblemWithNoDatabaseFileAndTheMinimumItselfIsNot()
+    {
+        Assert.Equal(StateDbModule.MissingLibraryMessage, StateDbFile.LibraryLoadProblem(() => throw new DllNotFoundException("libsqlite3")));
+        Assert.StartsWith("SQLite 3.23.999 is too old: 3.24.0 or later is needed; install ", StateDbFile.LibraryLoadProblem(() => StateDbModule.MinimumLibraryVersion - 1), StringComparison.Ordinal);
+        Assert.Null(StateDbFile.LibraryLoadProblem(() => StateDbModule.MinimumLibraryVersion));
+        Assert.Null(StateDbModule.LibraryLoadProblem());
+        Assert.False(Directory.Exists(Path.Join(_home, "state")));
+    }
+
+    [Fact]
     public void ALibraryOneVersionBelowTheMinimumIsTooOldAndTheMinimumItselfIsAccepted()
     {
         var old = StateDbFile.Open(_home, mayCreate: true, () => StateDbModule.MinimumLibraryVersion - 1);
         Assert.Equal(StateDbAvailability.LibraryTooOld, old.Status.Availability);
+        Assert.Equal("SQLite 3.23.999 is too old: 3.24.0 or later is needed; " + StateDbModule.MissingLibraryMessage["SQLite >= 3.24 not found: ".Length..], old.Status.Detail);
         Assert.False(Directory.Exists(Path.Join(_home, "state")));
 
         var exact = StateDbFile.Open(_home, mayCreate: true, () => StateDbModule.MinimumLibraryVersion);
@@ -235,6 +246,33 @@ public sealed class StateDbTests : IDisposable
         Assert.Equal(["libsqlite3.so.0", "libsqlite3.so"], Sqlite.Candidates("linux"));
         Assert.Equal(["libsqlite3.dylib"], Sqlite.Candidates("macos"));
         Assert.Empty(Sqlite.Candidates("other"));
+    }
+
+    [Fact]
+    public void TheResolverLoadsTheFirstCandidateThatLoadsAndAsksInOrder()
+    {
+        var asked = new List<string>();
+        nint? Only(string wanted, string name)
+        {
+            asked.Add(name);
+            return name == wanted ? 7 : null;
+        }
+
+        Assert.Equal(7, Sqlite.LoadFirst("linux", name => Only("libsqlite3.so.0", name)));
+        Assert.Equal(["libsqlite3.so.0"], asked);
+
+        asked.Clear();
+        Assert.Equal(7, Sqlite.LoadFirst("linux", name => Only("libsqlite3.so", name)));
+        Assert.Equal(["libsqlite3.so.0", "libsqlite3.so"], asked);
+
+        asked.Clear();
+        Assert.Equal(0, Sqlite.LoadFirst("linux", name => Only("libsqlite3.so.1", name)));
+        Assert.Equal(["libsqlite3.so.0", "libsqlite3.so"], asked);
+
+        asked.Clear();
+        Assert.Equal(7, Sqlite.LoadFirst("macos", name => Only("libsqlite3.dylib", name)));
+        Assert.Equal(["libsqlite3.dylib"], asked);
+        Assert.Equal(0, Sqlite.LoadFirst("other", name => Only("libsqlite3.so.0", name)));
     }
 
     [Fact]

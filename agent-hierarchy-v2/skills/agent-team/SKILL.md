@@ -209,15 +209,9 @@ line and, past 100 lines, a Contents list.
 Verbs that need no file:
 
 - `teams [--cwd <path>]` — read-only; every team file with member count,
-  orchestrator pid and liveness, and whether it is this session's own. Rows
-  carry `untracked_live` (live peers attributed to that team with no row;
-  close one with `dismiss <pane_id | role@sid8>` or `disband`; entries marked
-  `source: "herdr"` are herdr agents named by convention with no registry row)
-  and a top-level `untracked_live` for peers attributed to no team.
-  `misplaced_members` lists peers confirmed relocated away from where the Team
-  expects them; `misplaced_unattributed` counts misplaced peers this session
-  could not safely attribute: do not guess one. A misplaced peer is never
-  refused.
+  orchestrator pid and liveness, and whether it is this session's own. Its
+  `untracked_live` and `misplaced_*` fields: `reference/teardown.md` § What
+  `teams` rows carry.
 - `history [--json]` — recent team-history entries, the input to `create --from`.
 - `checkin [--team <T>] [--cwd <path>]` — re-registers the current session's cwd.
 - `whoami [--team <T>] [--cwd <path>]` — read-only, for a peer: which team
