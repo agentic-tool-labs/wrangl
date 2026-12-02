@@ -821,6 +821,14 @@ internal sealed class DaemonServices
 
             return Task.CompletedTask;
         });
+
+        // adr-66: the test pool's level files are a copy of the level row, and a reboot clears them. This job makes them equal to
+        // the row once, at start, on the thread pool so it holds up nothing; a test daemon does nothing here.
+        var levelCopied = 0;
+        jobs.Add("test-level-reconcile", TimeSpan.FromDays(1), cancellation =>
+            Interlocked.Exchange(ref levelCopied, 1) == 0
+                ? Task.Run(() => Verbs.TestVerb.Reconcile(_environment, _graph.Value, WatchModule.SlotsRoot(_environment), _log), cancellation)
+                : Task.CompletedTask);
     }
 
     /// <summary>One release-watch tick over the repositories of <paramref name="hierarchyDirs"/>, each once through its progress pool. A repository that fails is logged and tried again next tick.</summary>

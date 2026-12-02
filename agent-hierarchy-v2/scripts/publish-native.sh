@@ -194,8 +194,10 @@ in_native() { (cd "$native" && "$@"); }
 
 # Without --warnaserror (the installer's build, on the user's SDK) a code-analysis (CAxxxx) warning stays a warning, so a
 # rule a later SDK adds does not fail the build. Compiler, nullable and trim/AOT warnings are still errors there.
+# That build also does not run the CAxxxx analyzers at all (ah2-979): with the first property alone it printed a CA1014
+# warning for every project. The trim/AOT and code-style analyzers stay on the compiler's command line.
 analysis_args=()
-$warnaserror || analysis_args=(-p:CodeAnalysisTreatWarningsAsErrors=false)
+$warnaserror || analysis_args=(-p:CodeAnalysisTreatWarningsAsErrors=false -p:EnableNETAnalyzers=false)
 
 restore_args=(restore "$native/Ah.sln" --disable-parallel -r "$rid" "-p:AhVersion=$version" "-p:AhContract=$contract" "-p:AhPluginName=$name" ${analysis_args[@]+"${analysis_args[@]}"})
 [ -n "$artifacts" ] && restore_args+=("-p:ArtifactsPath=$artifacts")

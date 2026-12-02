@@ -249,6 +249,10 @@ check "ah2-933 the SDK question, the restore and both publishes ran in native/, 
   test "$(grep -c " $PLUGIN_COPY/native\$" "$T/other/cwd.log")" -ge 4 -a "$(grep -vc " $PLUGIN_COPY/native\$" "$T/other/cwd.log")" -eq 0
 check "ah2-933 the installer's build does not fail on a code-analysis warning" \
   test "$(grep -c '^dotnet publish .*-p:CodeAnalysisTreatWarningsAsErrors=false' "$FAKE_LOG")" -eq "$(publishes)"
+check "ah2-979 the installer's build does not run the code-analysis (CA) analyzers" \
+  test "$(grep -c '^dotnet publish .*-p:EnableNETAnalyzers=false' "$FAKE_LOG")" -eq "$(publishes)"
+check "ah2-979 ... and switches no other analyzer or warning off" \
+  test "$(grep -cE '^dotnet (publish|restore) .*(RunAnalyzers|NoWarn|EnableTrimAnalyzer|EnableAotAnalyzer|EnforceCodeStyleInBuild)' "$FAKE_LOG")" -eq 0
 check "P-11 the binary is placed" test -x "$AH_HOME/bin/ahd"
 check "P-11 the sidecar is the JSON document the dispatcher reads" same "$(cat "$AH_HOME/bin/ahd.contract" 2>/dev/null)" '{"version":"1.2.3","contract":4}'
 check "P-11 the prefix link points at the binary" same "$(readlink "$T/bin/ahd")" "$AH_HOME/bin/ahd"
@@ -276,6 +280,8 @@ n_log=$(wc -l < "$FAKE_LOG")
 check "ah2-933 a relative --out still lands in the caller's directory" test -x "$T/other/rel-out/ahd"
 check "ah2-933 with --warnaserror every warning still fails the build (nearest non-match)" \
   test "$(tail -n +$((n_log + 1)) "$FAKE_LOG" | grep -c '^dotnet publish .* -warnaserror ')" -eq 2 -a "$(tail -n +$((n_log + 1)) "$FAKE_LOG" | grep -c 'CodeAnalysisTreatWarningsAsErrors')" -eq 0
+check "ah2-979 with --warnaserror the code-analysis analyzers still run (nearest non-match)" \
+  test "$(tail -n +$((n_log + 1)) "$FAKE_LOG" | grep -c 'EnableNETAnalyzers')" -eq 0
 check "P-11 the PATH symlink tier linked from HOME/bin" same "$(readlink "$HOME/bin/ahd")" "$AH_HOME/bin/ahd"
 out_tui="$("$T/bin/ahd" tui --once 2>&1)"; rc_tui=$?
 check "P-11 'ahd tui' through the prefix link finds and runs ahd-tui" both 0 "$rc_tui" 'TUI-OK --once' "$out_tui"

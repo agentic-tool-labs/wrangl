@@ -201,18 +201,38 @@ internal static class TestVerb
         };
         var change = string.Create(CultureInfo.InvariantCulture, $"test priority: {waiter.Label} (pid {pid}) {waiter.Priority} → {rest[1]}");
         var said = Tell(context, who, Note(change, who, At(row), why), row);
-        File.AppendAllText(Path.Combine(root, "journal.jsonl"), JsonText.Stringify(row, 0) + "\n");
+        RecordChange(context, root, row, io.Clock.UtcNow, "ah test prio", stderr);
         stdout.WriteLine(change);
         said.ForEach(stdout.WriteLine);
         return 0;
     }
 
     /// <summary>
-    /// <c>ah test level [--tokens N] [--run-cap N|none] [--reset] [--why text]</c>: sets or clears the default pool's live level and run cap,
-    /// the two files the bucket's script reads at every grant attempt, and appends one row to the pool's journal. With no flag it prints
-    /// the level lines of <c>status</c>. Only the user, a top-level team's Orchestrator or its deputy on duty changes them.
+    /// Writes one change row of <paramref name="root"/>'s level or of a run's priority to the state database (adr-66). A row that
+    /// cannot be written is one warning; the change it records stands.
     /// </summary>
-    private static int Level(CliContext context, string[] rest, TextWriter stdout, TextWriter stderr)
+    private static void RecordChange(CliContext context, string root, JsonObject row, DateTimeOffset at, string verb, TextWriter stderr)
+    {
+        row["pool"] = root;
+        try
+        {
+            Composition.StallStore.Put(context.Services!.Value, Composition.StallStore.TestChange(at), JsonText.Stringify(row, 0));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            stderr.WriteLine($"{verb}: warning: the change stands, but its row could not be recorded: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// <c>ah test level [--tokens N] [--run-cap N|none] [--reset] [--why text]</c>: sets or clears the default pool's live level and run cap.
+    /// The record is the level row of the state database (adr-66); the pool files <c>level</c> and <c>run-cap</c>, which the bucket's
+    /// script reads at every grant attempt, are a copy of it. A file whose change lowers what a run can get is written before the row and
+    /// any other after it, so a stop between the two leaves the pool at the lower value. With no flag it prints the level lines of
+    /// <c>status</c>. Only the user, a top-level team's Orchestrator or its deputy on duty changes them.
+    /// <paramref name="stopped"/> is called between the writes (<c>before the row</c>, <c>after the row</c>, <c>after &lt;file&gt;</c> for each file written after the row) so a test can stop there as a killed process would.
+    /// </summary>
+    internal static int Level(CliContext context, string[] rest, TextWriter stdout, TextWriter stderr, Action<string>? stopped = null)
     {
         int? tokens = null;
         string? runCap = null;
@@ -253,14 +273,34 @@ internal static class TestVerb
 
         var io = context.Services?.Value.Io ?? Ah.Platform.PlatformModule.CreateIo(null);
         var root = WatchModule.SlotsRoot(context.Env);
+        if (context.Services?.Value is { } graph)
+        {
+            Reconcile(context.Env, graph, root);
+        }
+
         if (!reset && tokens is null && runCap is null)
         {
-            foreach (var line in LevelLines(context, Pool(context, io.Files, io.Clock.UtcNow)))
+            var facts = Pool(context, io.Files, io.Clock.UtcNow);
+            foreach (var line in LevelLines(context, facts))
             {
                 stdout.WriteLine(line);
             }
 
+            if (facts.RecordNote is { } note)
+            {
+                stderr.WriteLine("ah test level: " + note);
+            }
+
             return 0;
+        }
+
+        // The record is read before the caller is: who the caller is comes from the same database, and without it the answer
+        // would be "not a lead" for everyone.
+        var key = Composition.StallStore.TestLevel(root);
+        if (!Composition.StallStore.TryRead(context.Env.AhHome, key, out var stored))
+        {
+            stderr.WriteLine($"ah test level: the level record cannot be read ({Composition.StallStore.Unreadable(context.Env.AhHome)}); nothing changed; run `ahd restart`");
+            return 1;
         }
 
         if (LeadOf(context) is not { } who)
@@ -269,36 +309,124 @@ internal static class TestVerb
             return 2;
         }
 
+        var g = context.Services!.Value;
+
         var levelFile = Path.Combine(root, LevelFile);
         var capFile = Path.Combine(root, RunCapFile);
-        var oldLevel = PoolNumber(io.Files, levelFile);
-        var oldCap = PoolNumber(io.Files, capFile) is { } set ? set.ToString(CultureInfo.InvariantCulture) : PoolLine(io.Files, capFile) == "none" ? "none" : null;
+        var old = LevelOf(stored);
+        var (oldLevel, oldCap) = (old?.Tokens, old?.RunCap);
         var newLevel = reset ? null : tokens ?? oldLevel;
         var newCap = reset ? null : runCap ?? oldCap;
-        if (reset)
-        {
-            File.Delete(levelFile);
-            File.Delete(capFile);
-        }
-
+        // a test never writes the machine's pool: there the row is written in the test's own home and the files are left alone
+        var guarded = LivePoolFromATest(context.Env, root);
         if (newLevel == oldLevel && newCap == oldCap)
         {
+            if (reset && !guarded)
+            {
+                File.Delete(levelFile);
+                File.Delete(capFile);
+            }
+
             stdout.WriteLine(reset ? "ah test level: nothing was set" : $"ah test level: unchanged (tokens {Shown(oldLevel, "base")}, run cap {oldCap ?? "default"})");
             return 0;
         }
 
-        if (!reset)
+        // What a run can get from each file, before and after. "Not set" is what this caller would get. The cap is judged in the lower
+        // of the old and new capacity: a lowered level is in the pool before the row and a raised one only after it, so that is the
+        // capacity the pool holds whenever the cap file and the row disagree.
+        var baseTokens = BaseCapacity(context.Env).Tokens;
+        var low = Math.Min(oldLevel ?? baseTokens, newLevel ?? baseTokens);
+        int CapIn(string? cap) => cap is null ? DefaultRunCap(low) : cap == "none" ? low : Math.Min(low, int.Parse(cap, CultureInfo.InvariantCulture));
+        var writes = new List<(string File, string? Text, bool Lowers)>();
+        if (newLevel != oldLevel)
         {
-            Directory.CreateDirectory(root);
-            if (newLevel != oldLevel)
+            writes.Add((levelFile, newLevel?.ToString(CultureInfo.InvariantCulture), (newLevel ?? baseTokens) < (oldLevel ?? baseTokens)));
+        }
+
+        if (newCap != oldCap)
+        {
+            writes.Add((capFile, newCap, CapIn(newCap) < CapIn(oldCap)));
+        }
+
+        if (guarded)
+        {
+            writes.Clear();
+        }
+
+        // 1. the files that lower what a run can get; 2. the row; 3. the other files
+        var before = new List<(string File, string? Was)>();
+        string? failed = null;
+        try
+        {
+            foreach (var (file, text, _) in writes.Where(static w => w.Lowers))
             {
-                PutAside(levelFile, newLevel!.Value.ToString(CultureInfo.InvariantCulture));
+                before.Add((file, File.Exists(file) ? File.ReadAllText(file) : null));
+                PutPoolFile(root, file, text);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            failed = $"the pool could not be written ({e.Message}); nothing changed";
+        }
+
+        JsonValue Cap(string? cap) => cap is null ? JsonValue.Null : cap == "none" ? cap : int.Parse(cap, CultureInfo.InvariantCulture);
+        var at = io.Clock.UtcNow;
+        if (failed is null)
+        {
+            stopped?.Invoke("before the row");
+            try
+            {
+                Composition.StallStore.Put(g, key, JsonText.Stringify(new JsonObject
+                {
+                    ["tokens"] = newLevel is { } t ? t : JsonValue.Null, ["run_cap"] = Cap(newCap), ["by"] = who.Who, ["at"] = at.ToUnixTimeSeconds(), ["why"] = why,
+                }, 0));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                failed = $"the level could not be recorded ({e.Message}); nothing changed; run `ahd restart`";
+            }
+        }
+
+        if (failed is not null)
+        {
+            // nothing is recorded: a file written first goes back to what it held
+            foreach (var (file, was) in before)
+            {
+                try
+                {
+                    if (was is null)
+                    {
+                        File.Delete(file);
+                    }
+                    else
+                    {
+                        Replace(file, was);
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // the file stays at the lower value; the next reconcile makes it equal to the row
+                }
             }
 
-            if (newCap != oldCap)
+            stderr.WriteLine($"ah test level: {failed}");
+            return 1;
+        }
+
+        stopped?.Invoke("after the row");
+        string? notCopied = null;
+        try
+        {
+            // the cap before the level: the cap was judged in the lower capacity, so it is written while the pool still holds it
+            foreach (var (file, text, _) in writes.Where(static w => !w.Lowers).Reverse())
             {
-                PutAside(capFile, newCap!);
+                PutPoolFile(root, file, text);
+                stopped?.Invoke("after " + Path.GetFileName(file));
             }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            notCopied = e.Message;
         }
 
         if (newLevel > Environment.ProcessorCount)
@@ -306,11 +434,10 @@ internal static class TestVerb
             stderr.WriteLine(string.Create(CultureInfo.InvariantCulture, $"ah test level: warning: {newLevel} tokens is more than this machine's {Environment.ProcessorCount} CPUs"));
         }
 
-        JsonValue Cap(string? cap) => cap is null ? JsonValue.Null : cap == "none" ? cap : int.Parse(cap, CultureInfo.InvariantCulture);
         var row = new JsonObject
         {
             ["kind"] = "level",
-            ["at"] = io.Clock.UtcNow.ToUnixTimeSeconds(),
+            ["at"] = at.ToUnixTimeSeconds(),
             ["who"] = who.Who,
             ["old"] = new JsonObject { ["tokens"] = oldLevel is { } o ? o : JsonValue.Null, ["run_cap"] = Cap(oldCap) },
             ["new"] = new JsonObject { ["tokens"] = newLevel is { } l ? l : JsonValue.Null, ["run_cap"] = Cap(newCap) },
@@ -318,10 +445,142 @@ internal static class TestVerb
         };
         var change = $"test tokens: level {Shown(oldLevel, "base")} → {Shown(newLevel, "base")}; run cap {oldCap ?? "default"} → {newCap ?? "default"}";
         var said = Tell(context, who, Note(change, who, At(row), why), row);
-        File.AppendAllText(Path.Combine(root, "journal.jsonl"), JsonText.Stringify(row, 0) + "\n");
+        RecordChange(context, root, row, at, "ah test level", stderr);
         stdout.WriteLine(change);
         said.ForEach(stdout.WriteLine);
+        if (notCopied is not null)
+        {
+            stderr.WriteLine($"ah test level: recorded, but the pool was not updated: {notCopied}");
+            return 1;
+        }
+
+        if (guarded)
+        {
+            stderr.WriteLine($"ah test level: recorded in this test home only: the machine's pool {root} belongs to the real home and was not changed");
+        }
+
         return 0;
+    }
+
+    /// <summary>Whether this is a test-mode home looking at the machine's default pool directory, which a test neither writes nor reconciles.</summary>
+    internal static bool LivePoolFromATest(Ah.Abstractions.IAhEnvironment env, string root) =>
+        env.TestMode && Path.GetFullPath(root).TrimEnd('/') is "/private/tmp/ahprobe.slots" or "/tmp/ahprobe.slots";
+
+    /// <summary>
+    /// Makes the pool files of <paramref name="root"/> equal to its level row (adr-66, spec token-db §3.4): files that differ or are gone
+    /// are written again, files the row does not set are removed, and files with no row at all are imported as the row. It never runs
+    /// in a test-mode home. A failure is given to <paramref name="log"/> and never to the caller.
+    /// </summary>
+    internal static void Reconcile(Ah.Abstractions.IAhEnvironment env, Composition.ServiceGraph g, string root, Action<string>? log = null)
+    {
+        if (env.TestMode)
+        {
+            return;
+        }
+
+        try
+        {
+            var key = Composition.StallStore.TestLevel(root);
+            // one more pass when the row changed while the files were written, so a level set beside this is not left overwritten
+            for (var pass = 0; pass < 2; pass++)
+            {
+                if (!Composition.StallStore.TryRead(env.AhHome, key, out var stored))
+                {
+                    log?.Invoke("test level reconcile: the level record cannot be read");
+                    return;
+                }
+
+                var (level, cap) = PoolFiles(g.Io.Files, root);
+                if (LevelOf(stored) is not { } row)
+                {
+                    if (level is null && cap is null)
+                    {
+                        return;
+                    }
+
+                    // files from before the record existed: they become the row and stay as its copy
+                    const string why = "imported from the pool files";
+                    var at = g.Io.Clock.UtcNow;
+                    JsonValue tokens = level is { } n ? n : JsonValue.Null;
+                    JsonValue runCap = cap is null ? JsonValue.Null : cap == "none" ? cap : int.Parse(cap, CultureInfo.InvariantCulture);
+                    Composition.StallStore.Put(g, key, JsonText.Stringify(new JsonObject { ["tokens"] = tokens, ["run_cap"] = runCap, ["by"] = "import", ["at"] = at.ToUnixTimeSeconds(), ["why"] = why }, 0));
+                    Composition.StallStore.Put(g, Composition.StallStore.TestChange(at), JsonText.Stringify(new JsonObject
+                    {
+                        ["kind"] = "level", ["at"] = at.ToUnixTimeSeconds(), ["who"] = "import",
+                        ["old"] = new JsonObject { ["tokens"] = JsonValue.Null, ["run_cap"] = JsonValue.Null },
+                        ["new"] = new JsonObject { ["tokens"] = tokens, ["run_cap"] = runCap },
+                        ["why"] = why, ["told"] = new JsonArray(), ["pool"] = root,
+                    }, 0));
+                    return;
+                }
+
+                if (row.Tokens == level && row.RunCap == cap)
+                {
+                    return;
+                }
+
+                if (row.Tokens != level)
+                {
+                    PutPoolFile(root, Path.Combine(root, LevelFile), row.Tokens?.ToString(CultureInfo.InvariantCulture));
+                }
+
+                if (row.RunCap != cap)
+                {
+                    PutPoolFile(root, Path.Combine(root, RunCapFile), row.RunCap);
+                }
+
+                if (!Composition.StallStore.TryRead(env.AhHome, key, out var again) || again == stored)
+                {
+                    return;
+                }
+            }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            log?.Invoke($"test level reconcile failed: {e.Message}");
+        }
+    }
+
+    /// <summary>The level row of a pool: what is set (null is not set; the cap is a number or <c>none</c>) and the stored document.</summary>
+    private sealed record LevelRow(int? Tokens, string? RunCap, JsonObject Doc);
+
+    /// <summary>The level row from its stored text; null when there is no row. Text that is no object reads as a row with nothing set.</summary>
+    private static LevelRow? LevelOf(string? stored)
+    {
+        if (stored is null)
+        {
+            return null;
+        }
+
+        var doc = JsonText.TryParse(System.Text.Encoding.UTF8.GetBytes(stored), out var parsed) && parsed.IsMap ? parsed.AsObject() : new JsonObject();
+        var cap = doc.Get("run_cap") switch
+        {
+            { IsNumber: true } n when n.AsNumber() >= 1 => ((int)n.AsNumber()).ToString(CultureInfo.InvariantCulture),
+            { IsText: true } t when t.AsString() == "none" => "none",
+            _ => null,
+        };
+        return new LevelRow(doc.Get("tokens") is { IsNumber: true } k && k.AsNumber() >= 1 ? (int)k.AsNumber() : null, cap, doc);
+    }
+
+    /// <summary>What the pool files hold: the level, and the cap as a number or <c>none</c>; null where a file is absent or not valid.</summary>
+    private static (int? Level, string? Cap) PoolFiles(Ah.Abstractions.IFileReader files, string root)
+    {
+        var capFile = Path.Combine(root, RunCapFile);
+        return (PoolNumber(files, Path.Combine(root, LevelFile)),
+            PoolNumber(files, capFile) is { } set ? set.ToString(CultureInfo.InvariantCulture) : PoolLine(files, capFile) == "none" ? "none" : null);
+    }
+
+    /// <summary>Makes one pool file hold <paramref name="text"/>; null removes it.</summary>
+    private static void PutPoolFile(string root, string file, string? text)
+    {
+        if (text is null)
+        {
+            File.Delete(file);
+            return;
+        }
+
+        Directory.CreateDirectory(root);
+        PutAside(file, text);
     }
 
     /// <summary>The note another chief team's Orchestrator gets about a change to the machine's test tokens.</summary>
@@ -354,10 +613,13 @@ internal static class TestVerb
     private static string Shown(int? value, string absent) => value is { } n ? n.ToString(CultureInfo.InvariantCulture) : absent;
 
     /// <summary>Writes <paramref name="text"/> as the one line of <paramref name="file"/> by writing a file beside it and renaming that over it.</summary>
-    private static void PutAside(string file, string text)
+    private static void PutAside(string file, string text) => Replace(file, text + "\n");
+
+    /// <summary>Makes <paramref name="file"/> hold exactly <paramref name="content"/>, by writing a file beside it and renaming that over it.</summary>
+    private static void Replace(string file, string content)
     {
         var aside = string.Create(CultureInfo.InvariantCulture, $"{file}.{Environment.ProcessId}.tmp");
-        File.WriteAllText(aside, text + "\n");
+        File.WriteAllText(aside, content);
         File.Move(aside, file, true);
     }
 
@@ -476,7 +738,11 @@ internal static class TestVerb
         graph.Mailbox.VisibleTeams(graph.Callers.RequestContext(Directory.GetCurrentDirectory())).Where(static t => t.Data.Member("parent") is not { IsMap: true });
 
     /// <summary>The default pool's level facts: what <c>status</c> and <c>level</c> both print first.</summary>
-    private sealed record PoolFacts(int Capacity, int? Live, int Base, string BaseFrom, int? RunCap, string RunCapFrom, int Free, IReadOnlyList<JsonObject> Changes);
+    /// <remarks>
+    /// The numbers are what the pool files hold, which is what a run gets. <c>Setter</c> is the level row when it and the pool both
+    /// have a level; <c>Changes</c> are this pool's change rows; <c>RecordNote</c> says when the record differs from the pool or cannot be read.
+    /// </remarks>
+    private sealed record PoolFacts(int Capacity, int? Live, int Base, string BaseFrom, int? RunCap, string RunCapFrom, int Free, IReadOnlyList<JsonObject> Changes, JsonObject? Setter, string? RecordNote);
 
     private static PoolFacts Pool(CliContext context, Ah.Abstractions.IFileReader files, DateTimeOffset now)
     {
@@ -487,19 +753,27 @@ internal static class TestVerb
         var capacity = live ?? (bucket.Capacity > 0 ? bucket.Capacity : baseTokens);
         var (runCap, runCapFrom) = RunCap(files, root, capacity);
         var changes = new List<JsonObject>();
-        var journal = Path.Combine(root, "journal.jsonl");
-        if (files.Exists(journal))
+        JsonObject? setter = null;
+        string? note;
+        var home = context.Env.AhHome;
+        if (Composition.StallStore.TryRead(home, Composition.StallStore.TestLevel(root), out var stored) && Composition.StallStore.TryReadPrefix(home, Composition.StallStore.TestChangePrefix, out var rows))
         {
-            foreach (var line in files.ReadText(journal).Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (JsonText.TryParse(System.Text.Encoding.UTF8.GetBytes(line), out var row) && row.IsMap && row.Member("kind") is { IsText: true } kind && kind.AsString() is "level" or "prio")
-                {
-                    changes.Add(row.AsObject());
-                }
-            }
+            changes.AddRange(rows
+                .Select(static r => JsonText.TryParse(System.Text.Encoding.UTF8.GetBytes(r), out var row) && row.IsMap ? row.AsObject() : null)
+                .OfType<JsonObject>().Where(r => Text(r, "pool") == root));
+            var record = LevelOf(stored);
+            setter = live is not null && record?.Tokens is not null ? record.Doc : null;
+            // a test-mode home is never reconciled, so there the pool is whatever the test wrote
+            note = record is null || context.Env.TestMode || (record.Tokens, record.RunCap) == PoolFiles(files, root)
+                ? null
+                : $"the record differs from the pool (recorded: tokens {Shown(record.Tokens, "base")}, run cap {record.RunCap ?? "default"}); the next `ah test run` corrects the pool";
+        }
+        else
+        {
+            note = $"the level record cannot be read ({Composition.StallStore.Unreadable(home)}); these are the pool's own facts";
         }
 
-        return new PoolFacts(capacity, live, baseTokens, baseFrom, runCap, runCapFrom, Math.Max(0, capacity - bucket.HeldTokens), changes);
+        return new PoolFacts(capacity, live, baseTokens, baseFrom, runCap, runCapFrom, Math.Max(0, capacity - bucket.HeldTokens), changes, setter, note);
     }
 
     /// <summary>The capacity line, the limiter-off line for a caller that has it off, and who set a live level.</summary>
@@ -513,10 +787,10 @@ internal static class TestVerb
             yield return "the limiter is off for this caller (AH_TEST_SLOTS=0 or AH_TEST_TOKENS=0)";
         }
 
-        if (p.Live is not null && p.Changes.LastOrDefault(static r => r.Get("kind") is { IsText: true } k && k.AsString() == "level") is { } setter)
+        if (p.Setter is { } setter)
         {
             var why = Text(setter, "why") is { Length: > 0 } w ? ": " + w : string.Empty;
-            yield return $"  level set by {Text(setter, "who")} at {At(setter)}{why}";
+            yield return $"  level set by {Text(setter, "by")} at {At(setter)}{why}";
         }
     }
 
@@ -561,6 +835,11 @@ internal static class TestVerb
         var records = WatchModule.SlotRecords(io.Files, context.Env, table, static _ => []);
         var p = Pool(context, io.Files, io.Clock.UtcNow);
         var recent = p.Changes.TakeLast(5).ToList();
+        if (p.RecordNote is { } note)
+        {
+            stderr.WriteLine("ah test status: " + note);
+        }
+
         var others = OtherChiefTeams(context, null);
         var holders = records.Where(static r => r.State.Pool == "test" && !r.State.Waiting).OrderBy(static r => r.State.SinceMs).ToList();
         var waiters = records.Where(static r => r.State.Pool == "test" && r.State.Waiting).OrderBy(static r => r.State.Ahead).ToList();
@@ -586,12 +865,12 @@ internal static class TestVerb
             }));
             var changes = new JsonArray();
             changes.AddRange(recent.Select(static r => (JsonValue)r));
-            var setter = p.Live is null ? null : p.Changes.LastOrDefault(static r => Text(r, "kind") == "level");
+            var setter = p.Setter;
             var chiefs = new JsonArray();
             chiefs.AddRange((others ?? []).Select(static t => (JsonValue)t));
             stdout.Write(JsonText.Stringify(new JsonObject
             {
-                ["capacity"] = p.Capacity, ["source"] = p.Live is null ? "base" : "live", ["set_by"] = setter is null ? JsonValue.Null : Text(setter, "who"),
+                ["capacity"] = p.Capacity, ["source"] = p.Live is null ? "base" : "live", ["set_by"] = setter is null ? JsonValue.Null : Text(setter, "by"),
                 ["set_at"] = setter is null ? JsonValue.Null : At(setter), ["why"] = setter is null ? JsonValue.Null : Text(setter, "why"),
                 ["base"] = p.Base, ["base_from"] = p.BaseFrom, ["run_cap"] = p.RunCap is { } n ? n : JsonValue.Null, ["run_cap_from"] = p.RunCapFrom,
                 ["free"] = p.Free, ["limiter_off"] = context.Env.TestLimiterOff, ["holders"] = held, ["waiters"] = queued, ["pools"] = named, ["others"] = others is null ? JsonValue.Null : chiefs, ["changes"] = changes,
@@ -668,11 +947,34 @@ internal static class TestVerb
             return (Math.Min(set, capacity), "set");
         }
 
-        return PoolLine(files, file) == "none" ? (null, "set") : (Math.Min(capacity, Math.Max(2, 3 * capacity / 4)), "default");
+        return PoolLine(files, file) == "none" ? (null, "set") : (DefaultRunCap(capacity), "default");
     }
+
+    /// <summary>The run cap of a bucket of <paramref name="capacity"/> when none is set: three quarters, at least 2, never above the capacity.</summary>
+    private static int DefaultRunCap(int capacity) => Math.Min(capacity, Math.Max(2, 3 * capacity / 4));
+
+    /// <summary>What <c>bin/ah-test-run</c> sets in the command it runs under a grant of the default pool, in every home: a run that sees it is nested. Not a test-only name.</summary>
+    private const string HeldMarker = "AH_TEST_SLOT_HELD";
 
     private static int Exec(CliContext context, string[] rest, TextWriter stderr)
     {
+        // The default pool's level files are a copy of the level row; a reboot or a cleaned temporary directory loses them. A run
+        // of the default pool makes them equal to the row first; a named pool has no level and a nested run takes no tokens.
+        if (!context.Env.TestMode && context.Env.GetVariable("AH_SLOT_POOL") is not { Length: > 0 } && context.Env.GetVariable(HeldMarker) != "1")
+        {
+            try
+            {
+                if (context.Services?.Value is { } g)
+                {
+                    Reconcile(context.Env, g, WatchModule.SlotsRoot(context.Env));
+                }
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // the run goes ahead on what the pool holds
+            }
+        }
+
         var plugin = PluginResolver.Resolve(context.Env, BuildInfo.PluginName, PluginResolver.StampRoot(context.Env, BuildInfo.PluginName), PluginRootOption.Requested);
         if (plugin is null)
         {
