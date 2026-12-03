@@ -4,6 +4,7 @@
 #   no binary:        every hook is silent and leaves one hook-errors row, gates included: sh cannot identify a session and a deny needs
 #                     an identified one. sessionstart adds the not-built notice for every session (a member's own text: WRANGL_TEAM_FILE or AH_MEMBER_NAME); exit 0
 #   refused home:     the same, silent with one row; sessionstart adds the refusal's reason and fix as its notice
+#                     AH_TEST set without test mode holding: silent with no row; sessionstart's notice says to unset or fix AH_TEST
 # Outside test mode the binary is <home>/bin/ahd only, owned by the invoking uid and not writable by group or other, where <home> is
 # the default home <passwd home>/.claude/ah2 or an AH_HOME listed in <default home>/trusted-homes (bin/ah-trust.sh). An
 # AH_HOME that is neither is not used to find a binary: the default home's is run, and it refuses that AH_HOME itself. In test mode
@@ -55,8 +56,14 @@ case "$route" in
   "bin "*) bin=${route#bin } ;;
   "refuse "*)
     # No binary can refuse this home in its own words: do what the binary does (silent, with one row); sessionstart says so to every session.
-    why="ah: ${route#refuse }, so ah did not run. Ask the user to trust this home from a terminal, or to unset AH_HOME."
-    ah_hook_refusal "$loghome" "$name" "$why"
+    refused=${route#refuse }
+    if [ "${refused#AH_TEST is set}" != "$refused" ]; then
+      # AH_TEST set without test mode holding: no row, the log is in the home this caller asked not to touch.
+      why="ah: $refused, so ah did not run. $(ah_test_flag_advice)"
+    else
+      why="ah: $refused, so ah did not run. Ask the user to trust this home from a terminal, or to unset AH_HOME."
+      ah_hook_refusal "$loghome" "$name" "$why"
+    fi
     if [ "$name" = sessionstart ]; then say "$(printf '%s' "$why" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')"; fi
     exit 0
     ;;

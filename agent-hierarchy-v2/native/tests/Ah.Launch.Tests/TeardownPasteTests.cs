@@ -1099,6 +1099,70 @@ public sealed class TeardownPasteTests
         Assert.Equal(25, rig.Sleeper.Sleeps.Count);
     }
 
+    private sealed class SocketFiles(params string[] sockets) : IFileReader
+    {
+        public string ReadText(string path) => string.Empty;
+
+        public byte[] ReadBytes(string path) => [];
+
+        public FileTail ReadTail(string path, int maxBytes) => new([], 0, false);
+
+        public FileRange ReadRange(string path, long offset, int maxBytes) => new([], 0);
+
+        public NoFollowRead ReadNoFollow(string path, int maxBytes) => new(FileKind.File, 0, []);
+
+        public FileStat? Stat(string path, bool followSymlinks = true) => sockets.Contains(path) ? new FileStat(FileKind.Other, 0, 0, 0, 0, 1000) : null;
+
+        public bool Exists(string path) => Stat(path) is not null;
+
+        public string RealPath(string path) => path;
+
+        public IReadOnlyList<string> List(string directory) => [];
+
+        public bool IsExecutable(string path) => false;
+    }
+
+    // ah2-844: the paste goes to the herdr session that lists the member's pane; the default session, or none, gets today's call.
+    [Theory]
+    [InlineData("/h/named.sock", null, "/h/named.sock")]
+    [InlineData("/h/herdr.sock", null, null)]
+    [InlineData("/h/none.sock", null, null)]
+    // the default session gave no pane list: the pane may be its own, so the named session that lists the id is not taken
+    [InlineData("/h/named.sock", "/h/herdr.sock", null)]
+    public void AHerdrPasteIsTypedIntoTheSessionThatListsTheMembersPane(string listedBy, string? unanswering, string? pinned)
+    {
+        const string Named = "/h/named.sock";
+        const string Default = "/h/herdr.sock";
+        var rig = ScenarioRig.Create();
+        rig.Mux.Agents["alpha-implementor"] = "idle";
+        rig.Mux.Screens["alpha-implementor"] = IdleClaude;
+        rig.Mux.Override = r => r.Argv is ["herdr", "session", "list"] ? FakeMux.Out($"NAME SOCKET\nwork {Named}\n")
+            : r.Argv is ["herdr", "pane", "list"] && r.Environment?.GetValueOrDefault("HERDR_SOCKET_PATH") is var socket
+                ? socket == unanswering ? FakeMux.Exit(1) : FakeMux.Out(socket == listedBy ? "{\"result\":{\"panes\":[{\"pane_id\":\"w1:p1\"}]}}" : "{\"result\":{\"panes\":[]}}")
+            : null;
+        var panes = new PaneMux(
+            rig.MuxRunner, new SocketFiles(Named, Default), null, 1000, Default,
+            static socket => socket is null ? new Dictionary<string, string?>() : new Dictionary<string, string?> { ["HERDR_SOCKET_PATH"] = socket },
+            rig.Herdr);
+        // a core herdr is never looked up: its calls stay as they are
+        Assert.Null((panes with { HerdrCalls = rig.Herdr.ForFlavour(Ah.Core.Mux.HerdrFlavour.Core) }).HerdrEnvironmentOf("w1:p1"));
+        Assert.Empty(rig.Mux.Calls);
+        var paste = PasteOver(rig) with { HerdrInstance = (_, pane) => panes.HerdrEnvironmentOf(pane) };
+
+        _ = paste.Paste(Options(Member(pane: "w1:p1"), "hello", transport: "herdr"));
+
+        var typed = Assert.Single(rig.Mux.Requests, static r => r.Argv is ["herdr", "agent", "prompt", ..]);
+        Assert.Equal(["herdr", "agent", "prompt", "alpha-implementor", "hello"], typed.Argv);
+        if (pinned is null)
+        {
+            Assert.Null(typed.Environment);
+        }
+        else
+        {
+            Assert.Equal(pinned, typed.Environment?.GetValueOrDefault("HERDR_SOCKET_PATH"));
+        }
+    }
+
     [Fact]
     public void HerdrStagedPayloadGetsExactlyOneEnter()
     {

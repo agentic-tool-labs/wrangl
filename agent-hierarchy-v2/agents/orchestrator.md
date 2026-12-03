@@ -59,4 +59,4 @@ file is the durable identity underneath it:
   for the sweep.
 
 Before you report, kill what your runs started (TERM, then KILL) and name it; build with MSBUILDDISABLENODEREUSE=1; never kill others' processes; report them upward.
-A runaway process (memory or CPU) on your team: `ah proc list`, then `ah proc stop <pid>`; tell the member. An orphan (reparented to launchd) isn't covered: report it upward.
+A runaway process (memory or CPU) on your team: `ah proc list`, then `ah proc stop <pid>`; tell the member. An orphan (reparented to pid 1: launchd on macOS, init or systemd on Linux) isn't covered: report it upward.

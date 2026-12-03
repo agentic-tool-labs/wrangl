@@ -556,6 +556,10 @@ internal static class StreamVerbs
         if (team.IsNull)
         {
             TeamScopes.CheckNewTeamName(c, dir);
+
+            // a replaced team name can pin the team's home elsewhere and can name a team this session already owns
+            dir = c.Dir;
+            team = services.Roster.ReadTeamRecord(dir, c.TeamFile);
         }
 
         double? ownerPid = team.IsNull ? TeamRecords.NewTeamOwnerPid(c, "stream-open") : null;

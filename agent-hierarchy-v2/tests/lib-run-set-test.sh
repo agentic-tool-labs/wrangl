@@ -78,6 +78,9 @@ trx "$(cat "$ST/dotnet.passed" 2>/dev/null || echo 3)" ${fails[@]+"${fails[@]}"}
 if [ -f "$ST/dotnet.aborted-project" ]; then
   echo '<TestRun><ResultSummary outcome="Aborted"><Counters total="0" passed="0" failed="0" /></ResultSummary></TestRun>' > "$dir/b-$$.trx"
 fi
+if [ -f "$ST/dotnet.empty-project" ]; then
+  echo '<TestRun><ResultSummary outcome="Failed"><Counters total="0" passed="0" failed="0" /></ResultSummary></TestRun>' > "$dir/e-$$.trx"
+fi
 [ -f "$ST/dotnet.crash-log" ] && echo 'Test host process crashed'
 [ -f "$ST/dotnet.says" ] && cat "$ST/dotnet.says"
 [ "${#fails[@]}" = 0 ]

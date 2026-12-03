@@ -34,9 +34,10 @@ public interface ILayoutRules
     /// <summary>
     /// The plan-level herdr layout instructions for the orchestrator to drive, or null for a non-herdr transport or a roster with no
     /// pane member. <paramref name="members"/> are the plan's members; a member holds a pane when its route is <c>peer</c> or
-    /// <c>pane</c>.
+    /// <c>pane</c>. <paramref name="flavour"/> is the herdr flavour the caller launches through: under
+    /// <see cref="Ah.Core.Mux.HerdrFlavour.Core"/> the plan carries no <c>inspect_command</c> or <c>split_command</c>.
     /// </summary>
-    JsonObject? LayoutPlan(string mode, string transport, IReadOnlyList<JsonValue> members, string cwd);
+    JsonObject? LayoutPlan(string mode, string transport, IReadOnlyList<JsonValue> members, string cwd, string? flavour = null);
 }
 
 /// <summary>The layout rules.</summary>
@@ -157,7 +158,7 @@ public sealed record LayoutRules : ILayoutRules
         return new SplitDecision(target, direction);
     }
 
-    public JsonObject? LayoutPlan(string mode, string transport, IReadOnlyList<JsonValue> members, string cwd)
+    public JsonObject? LayoutPlan(string mode, string transport, IReadOnlyList<JsonValue> members, string cwd, string? flavour = null)
     {
         ArgumentNullException.ThrowIfNull(members);
         if (transport != "herdr")
@@ -171,16 +172,27 @@ public sealed record LayoutRules : ILayoutRules
             return null;
         }
 
-        return new JsonObject
+        // the two command keys are terminal-herdr commands: a core plan leaves them out
+        var tui = flavour != Ah.Core.Mux.HerdrFlavour.Core;
+        var plan = new JsonObject
         {
             ["mode"] = mode,
             ["computed_by"] = "ah roster layout-splits",
             ["pane_count"] = paneCount,
-            ["inspect_command"] = "herdr pane layout --current",
-            ["inspect_source"] = new JsonObject { ["kind"] = "json", ["path"] = ".result.layout.panes" },
-            ["split_command"] = $"herdr pane split --pane <SPLIT_TARGET> --direction <DIRECTION> --cwd \"{cwd}\" --no-focus",
-            ["target_source"] = new JsonObject { ["kind"] = "json", ["path"] = ".result.pane.pane_id" },
         };
+        if (tui)
+        {
+            plan["inspect_command"] = "herdr pane layout --current";
+        }
+
+        plan["inspect_source"] = new JsonObject { ["kind"] = "json", ["path"] = ".result.layout.panes" };
+        if (tui)
+        {
+            plan["split_command"] = $"herdr pane split --pane <SPLIT_TARGET> --direction <DIRECTION> --cwd \"{cwd}\" --no-focus";
+        }
+
+        plan["target_source"] = new JsonObject { ["kind"] = "json", ["path"] = ".result.pane.pane_id" };
+        return plan;
     }
 
     /// <summary>

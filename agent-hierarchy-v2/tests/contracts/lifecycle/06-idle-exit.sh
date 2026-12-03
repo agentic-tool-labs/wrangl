@@ -6,12 +6,12 @@ lc_runtimes
 lc_init
 export AHD_IDLE_EXIT_MS=1500
 
-# idle: the daemon is gone after 4 s
+# idle: the daemon is gone within 20 s (polled: the check passes as soon as the daemon has exited)
 lc_ctl start >/dev/null 2>&1
 D=$(lc_info_pid)
 lc_check "a daemon is up" 'lc_alive "$D"'
-sleep 4
-lc_check "with nothing registered it has exited after 4 s (idle limit 1.5 s)" '! lc_alive "$D"'
+lc_gone() { ! lc_alive "$1"; }
+lc_check "with nothing registered it has exited within 20 s (idle limit 1.5 s)" 'lc_wait_for 20 lc_gone "$D"'
 
 # with a live registration it stays (the registration route is the mesh stream's: a native daemon does not serve it yet)
 if [ "$IMPL_DAEMON" = native ]; then

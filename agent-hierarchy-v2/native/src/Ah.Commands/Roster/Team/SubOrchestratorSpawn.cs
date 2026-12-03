@@ -16,9 +16,6 @@ internal static partial class SubOrchestratorSpawn
 
     private const string Infix = "-so-";
 
-    [GeneratedRegex("^[a-z][a-z0-9_-]{0,31}\\z", RegexOptions.CultureInvariant)]
-    private static partial Regex NameRegex();
-
     [GeneratedRegex("-[0-9]+\\z", RegexOptions.CultureInvariant)]
     private static partial Regex OrdinalRegex();
 
@@ -101,9 +98,13 @@ internal static partial class SubOrchestratorSpawn
             return $"the name {name} is {name.Length} characters, over the limit of {NameLimit}; the longest stream name that fits team {teamName} is {fits} characters";
         }
 
-        if (!NameRegex().IsMatch(name))
+        var flavour = TeamScopes.SessionHerdrFlavour(c);
+        var check = c.Services.Config.ValidateHerdrName(JsonValue.FromString(name), flavour);
+        if (check.Get("ok") is not { IsTruthy: true })
         {
-            return $"the name {name} does not match ^[a-z][a-z0-9_-]{{0,31}}$";
+            return flavour == Ah.Core.Mux.HerdrFlavour.Core
+                ? MemberPlanning.JsConvertText(check.Get("why"))
+                : $"the name {name} does not match ^[a-z][a-z0-9_-]{{0,31}}$";
         }
 
         var roles = c.Services.Config.RegistryRoles(c.Registry);

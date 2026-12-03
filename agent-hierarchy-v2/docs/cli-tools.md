@@ -1016,9 +1016,11 @@ One call: `<ah> roster create --yes [--team <t>] [--roster <r>] [--mode …] --t
 
 `--mode` defaults to the global `teamLayout` (`~/.claude/ah2/agent-hierarchy.json`), else `auto`; a plan reports `layout: {mode, source}` with source `explicit` | `stored` | `default`, and an explicit `--mode` on `--spawn`/`--commit` is stored as `teamLayout` for future teams (`--plan` stores nothing). The committed team file records `roster` (the block key, `null` for the default) and `layout`.
 
+A plan under `transport: "herdr"` carries `herdr_flavour` beside it: `"tui"` (the terminal herdr, `HERDR_ENV=1`) or `"core"` (herdr desktop, `HC_TERMINAL_ID` set); the key is absent on any other transport. `transport_note` is one line on what the plan means: absent under `tui`; under `core` it says ah launches the members through `hc` itself and the `launch` lines are ah's internal form, not commands to type; under `tmux` or `terminal` it says the session is in no herdr pane, and names what marks each herdr kind. A `core` plan's `layout_plan` has no `inspect_command` or `split_command`. With `--yes` both keys are under `plan`.
+
 A roster-driven plan lists `named_rosters` (the valid `rosters.*` keys at every level, sorted) when there are any. Config keys that no longer do anything.
 
-`teamAlias`, a roster block's `layout`, a `teamLayout` outside the global file — are reported in every phase's `warnings` (and by `doctor` and `/wrangl:hierarchy status`), never in session context. A name that cannot be used gets the `team-name-unusable` refusal below.
+`teamAlias`, a roster block's `layout`, a `teamLayout` outside the global file — are reported in every phase's `warnings` (and by `doctor` and `/wrangl:hierarchy status`), never in session context. A name that cannot be used is replaced (`team_name_replaced`) or gets the `team-name-unusable` refusal, both below.
 
 Every phase also takes `--member-model <name>=<model>` (repeatable: the model that member runs on this time, never written to the roster); an unknown or repeated name, a non-claude member, or a model its class does not allow exits 2.
 
@@ -1164,7 +1166,7 @@ The close summary also adds `cleanup`, a map from member name to that member's [
 - `--effort` launches the member at effort `E` this time only, in place of its roster row's: `low`, `medium`, `high`, `xhigh` or `max`. Any other value, or a member of a kind other than claude, is exit 2 with nothing launched. The member's record, and so the spawn output's `member.effort`, carries it. `spawn-ad-hoc --effort` is checked the same way.
 - `--names-in-use` renames as `create` does, across the role's roster members: each first takes its team record (one renamed away from its derived name, then one under it), a record found not live whose name is in use is renamed in place, and `--member` matches the final names.
 - Not skill-gated.
-- `--allow-global` is an accepted no-op — under Herdr the member name must be `[a-z][a-z0-9_-]`, at most 32 characters.
+- `--allow-global` is an accepted no-op — under the terminal herdr the member name must be `[a-z][a-z0-9_-]`, at most 32 characters; under herdr desktop `[A-Za-z0-9][A-Za-z0-9_-]`, at most 32.
 - A longer one is refused before any pane opens.
 - `--replace-live` spawns into a work root whose recorded member is live or of unknown liveness.
 - It is refused (exit 2, `refused: live-member`) otherwise. The refusal names why the liveness could not be checked.
@@ -1177,7 +1179,7 @@ The close summary also adds `cleanup`, a map from member name to that member's [
 - No roster needed.
 - Not skill-gated.
 - Global roster ignored (`--allow-global` accepted, no-op).
-- `--kind custom --harness <name>` admits an agent runtime ah has no adapter for as a `route: mail` member (see `docs/participation.md`), and `--command` also starts it in a new tmux window with `AH_HOME` and `AH_ADDRESS` set — on herdr or a plain terminal `--command` is refused and the user starts the harness themselves — under Herdr the member name must be `[a-z][a-z0-9_-]`, at most 32 characters.
+- `--kind custom --harness <name>` admits an agent runtime ah has no adapter for as a `route: mail` member (see `docs/participation.md`), and `--command` also starts it in a new tmux window with `AH_HOME` and `AH_ADDRESS` set — on herdr or a plain terminal `--command` is refused and the user starts the harness themselves — under the terminal herdr the member name must be `[a-z][a-z0-9_-]`, at most 32 characters; under herdr desktop `[A-Za-z0-9][A-Za-z0-9_-]`, at most 32.
 - A longer one is refused before any pane opens.
 - `--replace-live` spawns into a work root whose recorded member is live or of unknown liveness.
 - It is refused (exit 2, `refused: live-member`) otherwise, with the same exception as `spawn-one`.
@@ -1272,7 +1274,7 @@ Run by the sub-orchestrator of stream `<ws>` of manager team `<X>`. The team is 
 <ah> roster spawn-one sub-orchestrator --stream <ws> [--team <X>]
 ```
 
-The member is named `<X>-so-<ws>` (never truncated; the name must match `^[a-z][a-z0-9_-]{0,31}$`), at most one live sub-orchestrator per stream and at most `max_lanes` live per team (default 6, set with `ah roster lane-caps --max-lanes N`; see [team-file.md](team-file.md)), and none from inside a child team.
+The member is named `<X>-so-<ws>` (never truncated; the name must match `^[a-z][a-z0-9_-]{0,31}$`, or `^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$` under herdr desktop), at most one live sub-orchestrator per stream and at most `max_lanes` live per team (default 6, set with `ah roster lane-caps --max-lanes N`; see [team-file.md](team-file.md)), and none from inside a child team.
 
 Refused before any pane opens, with the code `stream-required`, `sub-orchestrator-depth`, `sub-orchestrator-name`, `sub-orchestrator-exists` or `sub-orchestrator-breadth`.
 
@@ -3086,14 +3088,27 @@ members, and records the selected key in the team file's `roster` (null for `def
 
 **`team-name-unusable`.** When the name a team would be created under cannot be used — it fails the
 team-name rule on any transport, or, under herdr, some pane-routed member name it derives breaks
-Herdr's `[a-z][a-z0-9_-]{0,31}` — `create` (every phase), and `spawn-one` / `spawn-ad-hoc` when they
+the member-name rule (the terminal herdr's `[a-z][a-z0-9_-]{0,31}`; herdr desktop's
+`[A-Za-z0-9][A-Za-z0-9_-]{0,31}`, so a name with capitals or a leading digit is fine there) — and
+no replacement name exists, `create` (every phase), and `spawn-one` / `spawn-ad-hoc` when they
 would create a team, exit 2 with this JSON on stdout and its `message` on stderr, having launched
 and written nothing: `ok: false`, `refused: "team-name-unusable"`, `needs_user_choice`, `verb`,
 `name`, `name_source` (`basename` \| `legacy-team` \| `explicit`), `transport`, `why`,
 `failing_member: {name, length}\|null`, `suggestion` (a name to OFFER, never applied), `suggestion_why`
 (when there is no suggestion), `rerun` (the same command with a literal `--team <TEAM>`, `null` when
-`needs_user_choice` is false) and `message`. The name is the user's choice: ask, then re-run with
-`<TEAM>` replaced by their answer.
+`needs_user_choice` is false) and `message`. These verbs refuse when no replacement exists, and `create` still refuses for a folder name that cannot name a team file;
+with one, they carry on under it (`team_name_replaced`, next). Where a refusal has
+`needs_user_choice: true`, the name is the user's choice: ask, then re-run with `<TEAM>` replaced by
+their answer.
+
+**`team_name_replaced`.** When the name cannot be used but one safe replacement exists, `create`,
+`spawn-one`, `spawn-ad-hoc` and `stream-open` do not refuse: the call goes on as if it had been run
+with `--team <replacement>`, for a derived name and a typed `--team` alike. It says so on stderr
+(`ah roster: team name "<name>" (<source>) can't be used: <why>. Using "<suggestion>" instead; pass --team <name> to choose another.`)
+and in the result's top-level `team_name_replaced: {from, to, source: "basename"|"explicit", why}`,
+absent when nothing was replaced. The replacement is then checked as a typed `--team` would be: a
+live team of that name owned by another session is refused, and a spawn verb joins one this session
+owns.
 
 **`member-model-undefined`.** The built-in docs-writer, qa and ux-engineer roles launch on their default
 model when none is set, so they never get this refusal. When any other claude-kind member that `create --spawn`, `spawn-one` or

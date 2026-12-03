@@ -4,7 +4,7 @@
 //
 //   node tests/run-set-tools.mjs trx DIR
 //       prints "COUNTS <total> <passed> <failed>", "FILES <n>" (the trx files read), one "BADOUTCOME <file>=<outcome>" per trx whose
-//       ResultSummary outcome is neither Completed nor Failed, and one "FAIL <name>\t<project>\t<first error line>" per failed test method
+//       ResultSummary outcome is neither Completed nor Failed, one "NOTESTS <file>" per trx whose outcome is Failed with total 0, and one "FAIL <name>\t<project>\t<first error line>" per failed test method
 //       of the *.trx files in DIR (a name is class.method, so a theory's rows are one test)
 //   node tests/run-set-tools.mjs firsterror LOG [DIFFS]
 //       prints a failed suite's first error: the first real lines of the first .diff under DIFFS, else the log's first FAIL line, never a PASS line
@@ -44,6 +44,7 @@ const oneLine = (s) => s.replace(/[\t\r\n]+/g, ' ').trim();
 function trx(dir) {
   let total = 0, passed = 0, failed = 0;
   const badOutcomes = [];
+  const noTests = [];
   const failures = new Map();
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.trx')).sort() : [];
   for (const f of files) {
@@ -52,6 +53,7 @@ function trx(dir) {
     const outcome = summary ? attrs(summary[1]).outcome : undefined;
     if (outcome !== undefined && outcome !== 'Completed' && outcome !== 'Failed') badOutcomes.push(`${f}=${outcome}`);
     const counters = text.match(/<Counters\b([^>]*)\/>/);
+    if (outcome === 'Failed' && Number((counters ? attrs(counters[1]).total : 0) || 0) === 0) noTests.push(f);
     if (counters) {
       const a = attrs(counters[1]);
       total += Number(a.total || 0);
@@ -79,6 +81,7 @@ function trx(dir) {
   console.log(`COUNTS ${total} ${passed} ${failed}`);
   console.log(`FILES ${files.length}`);
   for (const b of badOutcomes) console.log(`BADOUTCOME ${b}`);
+  for (const f of noTests) console.log(`NOTESTS ${f}`);
   for (const [name, f] of failures) console.log(`FAIL ${name}\t${f.project}\t${f.error}`);
 }
 

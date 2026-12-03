@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, sep } from "node:path";
+import { basename, delimiter, join, sep } from "node:path";
 
 const APP = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const CACHES = [join(homedir(), ".cache", "puppeteer"), join(homedir(), "Library", "Caches", "ms-playwright")];
@@ -35,13 +35,26 @@ function newest(leaf) {
   }
 }
 
+const isFile = (f) => statSync(f, { throwIfNoEntry: false })?.isFile();
+
+// On Linux only: the newest ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome, then google-chrome, chromium or
+// chromium-browser on PATH; or undefined.
+function linuxChrome() {
+  if (process.platform !== "linux") return undefined;
+  const builds = dirs(join(homedir(), ".cache", "ms-playwright")).filter((d) => basename(d).startsWith("chromium-"))
+    .sort((a, b) => version(basename(b)).localeCompare(version(basename(a)), undefined, { numeric: true }));
+  const onPath = ["google-chrome", "chromium", "chromium-browser"]
+    .flatMap((name) => (process.env.PATH ?? "").split(delimiter).filter(Boolean).map((d) => join(d, name)));
+  return [...builds.flatMap((b) => dirs(b).filter((d) => basename(d).startsWith("chrome-linux")).map((d) => join(d, "chrome"))), ...onPath].find(isFile);
+}
+
 // While a headless run uses the installed Chrome.app, macOS treats the app as running and the user cannot open their own
-// Chrome. So: $AH_CHROME, then $CHROME_BIN, then chrome-headless-shell, then Chrome for Testing, and Chrome.app last.
-// Resolved on first use, so a run that launches nothing never warns.
+// Chrome. So: $AH_CHROME, then $CHROME_BIN, then chrome-headless-shell, then Chrome for Testing, then the Linux lookup,
+// and Chrome.app last. Resolved on first use, so a run that launches nothing never warns.
 let chrome;
 export function chromeBinary() {
   chrome ??= process.env.AH_CHROME || process.env.CHROME_BIN || newest("chrome-headless-shell")
-    || newest(join("Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"));
+    || newest(join("Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing")) || linuxChrome();
   if (!chrome) {
     console.error("warning: no chrome-headless-shell or Chrome for Testing found (set AH_CHROME); using Google Chrome.app, which blocks opening your own Chrome while it runs");
     chrome = APP;

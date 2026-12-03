@@ -175,7 +175,10 @@ A probe that runs a hook by hand (`ah-hook <unit>`, `ah hook <unit>`) from a Cla
 `/private/tmp/ahprobe.<alnum>`) on every invocation. In that mode the hook rebinds only team files that are themselves under
 such a sandbox directory; a team file in a real repository is left alone and a `hook-errors.jsonl` row says so. A test-mode hook
 writes no state of any kind outside such a directory (project directories, `session-pids`, peers and the rest are skipped, each with a
-`test mode write outside the sandbox skipped: <dir>` row); CLI writes are unaffected. The repo's
+`test mode write outside the sandbox skipped: <dir>` row); CLI writes are unaffected. A probe script checks, before its
+first verb, that `ah where` reports the probe's own `AH_HOME` as `home`, and stops if it does not; a run whose `AH_TEST` is
+set while test mode does not hold is refused with exit 2 and a line starting `ah: AH_TEST is set`, and its hooks do nothing.
+The repo's
 shell suites run hooks from their own scripts, outside the Bash tool, so the gate never sees them.
 
 A crashed rebuild leaves `~/.claude/ah2/bin/.rebuild.lock`; `ah roster doctor` names it in a `rebuild-lock` row. Once it is

@@ -27,6 +27,9 @@ internal static partial class ConfigRegistry
     [GeneratedRegex("^[a-z][a-z0-9_-]{0,31}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex HerdrNameRegex();
 
+    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9_-]{0,31}\\z", RegexOptions.CultureInvariant)]
+    private static partial Regex HerdrDesktopNameRegex();
+
     /// <summary><c>KIND_RE.test(x)</c>: the value is coerced to text the way <c>RegExp.prototype.test</c> does.</summary>
     internal static bool IsKindName(JsonValue? value) => KindRegex().IsMatch(JsConvert.ToJsString(value));
 
@@ -134,8 +137,11 @@ internal static partial class ConfigRegistry
         && !(ResolveKind(m) is { IsText: true } k && k.AsString() == KindDefault)
         && m.Member("route") is { IsText: true } route && route.AsString() == "pane";
 
-    /// <summary><c>validateHerdrName</c>: <c>{ok: true}</c> or <c>{ok: false, why}</c>.</summary>
-    internal static JsonObject ValidateHerdrName(JsonValue? name)
+    /// <summary>
+    /// <c>validateHerdrName</c>: <c>{ok: true}</c> or <c>{ok: false, why}</c>. <paramref name="flavour"/> is the herdr flavour the name
+    /// would launch through: <c>core</c> (herdr desktop) takes capitals and a leading digit; <c>tui</c> or none is the terminal herdr's rule.
+    /// </summary>
+    internal static JsonObject ValidateHerdrName(JsonValue? name, string? flavour = null)
     {
         if (name is not { IsText: true } n || n.AsString().Length == 0)
         {
@@ -143,6 +149,17 @@ internal static partial class ConfigRegistry
         }
 
         var s = n.AsString();
+        if (flavour == Ah.Core.Mux.HerdrFlavour.Core)
+        {
+            return HerdrDesktopNameRegex().IsMatch(s)
+                ? new JsonObject { ["ok"] = true }
+                : new JsonObject
+                {
+                    ["ok"] = false,
+                    ["why"] = $"derived name {JsonText.Stringify(s, 0)} ({s.Length} chars) does not match herdr desktop's member-name rule [A-Za-z0-9][A-Za-z0-9_-]{{0,31}} (max 32 characters) — use a shorter --team, role or --member name",
+                };
+        }
+
         if (!HerdrNameRegex().IsMatch(s))
         {
             return new JsonObject

@@ -842,7 +842,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
 
     private const string QueryRulesLine ="Query `ah rules` instead of recalling a rule.";
 
-    private const string RunawayLine = "A runaway process (memory or CPU) on your team: `ah proc list`, then `ah proc stop <pid>`; tell the member. An orphan (reparented to launchd) isn't covered: report it upward.";
+    private const string RunawayLine = "A runaway process (memory or CPU) on your team: `ah proc list`, then `ah proc stop <pid>`; tell the member. An orphan (reparented to pid 1: launchd on macOS, init or systemd on Linux) isn't covered: report it upward.";
 
     private const string SubOrchestratorFirstLine = "Agent hierarchy ACTIVE. You are a Sub-Orchestrator: you run one lane for the top Orchestrator. Decompose, dispatch into your child team, synthesize, report upward — do not design or implement non-trivial changes yourself.";
 

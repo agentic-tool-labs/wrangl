@@ -56,6 +56,9 @@ internal sealed class SystemEnvironment : IAhEnvironment, IPinnedAhHome
 
     public bool TestModeHolds(string? ahTest, string? ahHome) => TestModePredicate.Holds(ahTest, ahHome, _files, _uid);
 
+    /// <summary>The raw <c>AH_TEST</c> value of <paramref name="environment"/>, in and out of test mode: for the home check, which refuses a home when it is set and test mode does not hold.</summary>
+    internal static string? ConfiguredTest(IAhEnvironment environment) => environment.GetVariable("AH_TEST");
+
     /// <summary>The environment variable a test process sets to the real home its <c>HOME</c> replaced.</summary>
     internal const string RealHomeMarker = "AH_TEST_REAL_HOME";
 

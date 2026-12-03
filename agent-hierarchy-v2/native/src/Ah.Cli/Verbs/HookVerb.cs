@@ -49,7 +49,7 @@ internal static class HookVerb
                 errors = bundle.ErrorLog;
                 if (bundle.HomeRefusal?.Invoke() is { } refused)
                 {
-                    return HooksModule.Refused(name, refused, errors);
+                    return HooksModule.Refused(name, refused.Text, refused.Logged ? errors : null);
                 }
 
                 ReadOnlyMemory<byte> stdin;

@@ -10,7 +10,7 @@ a Reviewer. A small background program on your machine carries the messages betw
 [![Watch the 58-second tour of Wrangl](site/assets/wrangl-reel.jpg)](https://agentic-tool-labs.github.io/wrangl/#reel-title)
 
 > [!WARNING]
-> **Early testing: use with caution.** Wrangl 2.0.88 is an early public release and is still being tested. It starts
+> **Early testing: use with caution.** Wrangl 2.0.89 is an early public release and is still being tested. It starts
 > and controls other agent sessions that edit files and run commands in your repository, so use it only on work you
 > have committed or backed up. Expect bugs, and expect commands, settings and screens to change between releases.
 > Wrangl is provided "as is", without warranties of any kind; see the [LICENSE](LICENSE). Report problems at
@@ -18,7 +18,7 @@ a Reviewer. A small background program on your machine carries the messages betw
 
 ## Install
 
-You need macOS on Apple silicon (the one verified platform; Linux with glibc and Intel macOS are being brought up
+You need macOS on Apple silicon (the one verified platform; Linux with glibc 2.29 or newer and Intel macOS are being brought up
 and the installer warns and builds there; Linux with musl is not supported and the build is likely to fail),
 Claude Code 2.1.289 or later, a .NET 10 SDK (the installer offers to install one if you
 have none) and a C toolchain. [What you need](agent-hierarchy-v2/README.md#what-you-need) has the details. If you

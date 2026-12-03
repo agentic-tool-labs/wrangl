@@ -120,8 +120,7 @@ public sealed partial record PaneMux(
 
     public string? ReadRecent(string transport, string paneId, int lines)
     {
-        var listing = Enumerate(transport, withPids: false);
-        if (listing.Failure is not null || !IsPaneId(transport, paneId) || listing.Panes.Where(p => p.PaneId == paneId).ToList() is not [var pane])
+        if (ListedIn(transport, paneId) is not { } pane)
         {
             return null;
         }
@@ -131,6 +130,28 @@ public sealed partial record PaneMux(
             ? Mux.Run("tmux", ["-S", pane.Instance, "capture-pane", "-p", "-J", "-S", "-" + count, "-t", paneId], CallTimeoutMs, ScreenCapBytes)
             : Herdr(pane.Instance, ["pane", "read", paneId, "--source", "recent-unwrapped", "--lines", count], ScreenCapBytes);
         return shot.Ok ? shot.Stdout : null;
+    }
+
+    /// <summary>
+    /// The environment of a herdr call against the one instance the daemon's own listing has <paramref name="paneId"/> in (ah2-844).
+    /// Null when that is the default instance, no one instance lists it, the id is not canonical, the listing failed or is not
+    /// complete (an instance gave no pane list, or the listing was cut: the pane may be in the part not read), or the herdr is
+    /// not the TUI flavour: the caller then runs herdr with no environment of its own.
+    /// </summary>
+    public IReadOnlyDictionary<string, string?>? HerdrEnvironmentOf(string paneId) =>
+        HerdrCalls.Flavour == Ah.Core.Mux.HerdrFlavour.Tui && ListedIn("herdr", paneId, complete: true) is { } pane && pane.Instance != HerdrDefaultSocket
+            ? HerdrEnvironment(pane.Instance)
+            : null;
+
+    /// <summary>
+    /// The pane as the one instance that lists it has it; null when none or several do, the id is not canonical or the listing failed.
+    /// With <paramref name="complete"/>, also null when any instance did not answer or the listing was cut.
+    /// </summary>
+    private MuxPane? ListedIn(string transport, string paneId, bool complete = false)
+    {
+        var listing = Enumerate(transport, withPids: false);
+        return listing.Failure is null && (!complete || (listing.Answered && !listing.Truncated))
+            && IsPaneId(transport, paneId) && listing.Panes.Where(p => p.PaneId == paneId).ToList() is [var pane] ? pane : null;
     }
 
     private PaneRead ReadTmux(string paneId, string instance)

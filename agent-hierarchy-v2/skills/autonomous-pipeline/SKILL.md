@@ -45,6 +45,12 @@ say so in the run-start notification:
   coverage applies in full. Legwork (Task-Runner, task-gopher) and QA run as
   subagents, and a stall there surfaces only as the dispatching `Agent` call's
   own completion or failure.
+- **Any transport.** A pipeline runs the same in the terminal herdr, herdr
+  desktop, tmux and a plain terminal. `transport: herdr` covers both herdr
+  apps, and ah picks the right one from the environment. Members are started
+  only with `<ah> roster` spawn verbs, never with `hc run` or
+  `herdr agent start`: a member ah did not launch is outside the roster,
+  `ah msg`, the run anchor and the round cap.
 
 ## Cadence
 

@@ -565,7 +565,7 @@ internal static class RoleVerbs
                 foreach (var (team, prefix) in Prefixes())
                 {
                     var peerName = $"{prefix}-{name}";
-                    if (!(_config.ValidateHerdrName(JsonValue.FromString(peerName)).Get("ok") is { IsTruthy: true }))
+                    if (!(_config.ValidateHerdrName(JsonValue.FromString(peerName), TeamScopes.SessionHerdrFlavour(c)).Get("ok") is { IsTruthy: true }))
                     {
                         warnings.Add(
                             $"under {(team is null ? "the team prefix" : $"team {team}'s prefix")} \"{prefix}\" its peer name, {peerName}, is {peerName.Length} characters — Herdr allows at most 32 ([a-z][a-z0-9_-]), so spawning it under Herdr is refused; use a shorter role name, or create the team with a shorter `--team <name>`");

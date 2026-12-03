@@ -4,6 +4,37 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.89] - 2026-12-03
+
+A team in a folder with capitals now spawns under herdr desktop, a plan says which herdr it is for, and a test run with a broken `AH_TEST` is refused before it can reach the real home.
+
+### Added
+
+- **`ah` refuses to run when `AH_TEST` is set but test mode is off** (adr-69). A typing slip such as `AH_TEST=1AH_HOME=...` used to send a test run to the real home with no word. Now every gated `ah` and `ahd` verb exits 2 and says what `AH_TEST` holds and how to fix it: unset it, or set `AH_TEST=1` with `AH_HOME` under a new `/tmp/ahprobe.*` directory. `AH_TEST=0` and an empty `AH_TEST` count as unset. `ah where`, `check`, `home`, help and `--version` still answer. Hooks stay silent and write no error row
+- **`ah roster checkin --orchestrator-pid <pid>` warns when the pid is not an ancestor of the caller.** It still checks in, with the same exit code. The warning is on stderr and in a new `warnings` key
+
+### Fixed
+
+- **A team whose name has capitals could not spawn under herdr desktop.** The team is named after its folder, and ah applied the terminal herdr's member-name rule (lower case only) to both herdr apps. Herdr desktop now takes capitals and a leading digit, still at most 32 characters. The terminal herdr's rule is unchanged
+- **A team name that cannot be used was refused even when one safe replacement existed.** `create`, `spawn-one`, `spawn-ad-hoc` and `stream-open` now carry on under the replacement, for a derived name and a typed `--team` alike, and say so on stderr and in a new `team_name_replaced` key. A name with no safe replacement is still refused
+- **A daemon relaunch of a herdr desktop member applied the terminal herdr's name rule,** because the daemon has neither herdr variable. It now uses the herdr kind stored on the team
+- **A failed herdr spawn left the new role tab open.** The spawn now closes a role tab it created itself. A tab that existed before, a stream tab and a tab whose pane hosts a live agent are left alone
+- **Pastes to a member in a named terminal-herdr session went to the default server.** A paste now goes to the session that lists the member's pane. When the default session and a named one both list the same pane id, it still goes to the default one
+- **The QA runner passed a .NET test project that crashed before running a test.** A run whose output says the test process returned no valid JSON, or whose result file is Failed with no tests, is now an error
+- **The idle-exit contract case failed under load.** It now waits for the daemon to exit, up to 20 seconds, where it checked once after 4
+
+### Changed
+
+- **A `create` plan names the herdr it is for.** Under herdr it carries `herdr_flavour` (`tui` or `core`). Under herdr desktop a new `transport_note` says ah launches members through `hc` itself and the `launch` lines are not commands to type, and the layout plan no longer lists two terminal-herdr commands. Under tmux or a plain terminal the note says the session is in no herdr pane. A terminal-herdr plan gains only `herdr_flavour`
+- **The team, roster and pipeline skills name both herdr apps,** say ah picks between them from the environment, and say members are started only through `ah roster`. See [CLI tools](docs/cli-tools.md)
+- **The installer warns on Linux when glibc is older than 2.29** and goes on. The perf harness looks for a Linux Chrome before its macOS last resort. The Orchestrator's text about orphan processes names pid 1 on both systems
+
+### Not verified
+
+- That the real `hc` accepts a member name with capitals or a leading digit. Nothing here was run on a herdr desktop terminal
+- The paste fix was not run against a real named herdr session, and the Linux changes were not run on Linux
+- The QA runner change was checked with stand-in output only, and the idle-exit failure under load was not reproduced
+
 ## [2.0.88] - 2026-12-03
 
 Linux follow-ups, and an end to check-in alarms on a request that was already replaced.

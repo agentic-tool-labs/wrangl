@@ -51,6 +51,9 @@ reason=$(ah_home_verdict "$passwd")
 verdict=$?
 if [ "$verdict" != 0 ] && ! ah_verb_free ah "$@"; then
   printf 'ah: %s, so ah did not run.\n' "$reason" >&2
+  case "$reason" in
+    "AH_TEST is set"*) printf '%s\n' "$(ah_test_flag_advice)" >&2; exit 2 ;;
+  esac
   shown=$(printf '%s' "${AH_HOME-}" | LC_ALL=C tr -cd '[:print:]' | cut -c1-200)
   case "$shown" in
     /*)
@@ -72,6 +75,9 @@ case "$route" in
   "bin "*) bin=${route#bin } ;;
   "refuse "*)
     printf 'ah: %s, and no native ah binary could be run to answer, so ah did not run.\n' "${route#refuse }" >&2
+    case "${route#refuse }" in
+      "AH_TEST is set"*) printf "Run the plugin's scripts/install.sh --apply, or ask the user to. %s\n" "$(ah_test_flag_advice)" >&2; exit 2 ;;
+    esac
     echo "Run the plugin's scripts/install.sh --apply, or ask the user to; or unset AH_HOME to use the default home." >&2
     exit 2
     ;;

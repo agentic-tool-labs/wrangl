@@ -7,8 +7,12 @@ using Ah.Platform;
 
 namespace Ah.Cli.Composition;
 
-/// <summary>What a hook run needs: the hook-error log, the services built on first use, and the reason the state home is refused (null when it is not).</summary>
-internal sealed record HookBundle(IHookErrorLog ErrorLog, Func<GateServices> Services, Func<string?>? HomeRefusal = null);
+/// <summary>
+/// What a hook run needs: the hook-error log, the services built on first use, and the reason the state home is refused (null when
+/// it is not) with whether that refusal gets its hook-errors row. A home refused for <c>AH_TEST</c> gets none: the log is in the
+/// home the caller asked not to touch.
+/// </summary>
+internal sealed record HookBundle(IHookErrorLog ErrorLog, Func<GateServices> Services, Func<(string Text, bool Logged)?>? HomeRefusal = null);
 
 /// <summary>
 /// The composition root for native hooks: the service graph (Config, Roster, Hierarchy, the mailbox and links with the state
@@ -30,7 +34,9 @@ internal static class HookComposition
         return new HookBundle(
             io.HookErrors,
             () => Build(io, env, daemonEnv),
-            () => AhHomeGate.Check(env, io.Files, uid) is { Accepted: false } refused ? AhHomeGate.InSession(refused) : null);
+            () => AhHomeGate.Check(env, io.Files, uid) is { Accepted: false } refused
+                ? (AhHomeGate.InSession(refused, refused.ConfiguredTest), !refused.RefusedForTestFlag)
+                : null);
     }
 
     private static GateServices Build(PlatformIo io, DaemonComposition.PluginAwareEnvironment env, IAhEnvironment daemonEnv)

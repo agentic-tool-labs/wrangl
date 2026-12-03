@@ -87,7 +87,7 @@ internal static class CliApp
             return false;
         }
 
-        stderr.WriteLine(AhHomeGate.ForStandardError(verdict, context.Env.GetVariable("AH_HOME"), !Console.IsErrorRedirected));
+        stderr.WriteLine(AhHomeGate.ForStandardError(verdict, context.Env.GetVariable("AH_HOME"), verdict.ConfiguredTest,!Console.IsErrorRedirected));
         return true;
     }
 

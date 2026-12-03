@@ -126,7 +126,8 @@ internal static class LaunchComposition
             PlatformModule.CreateLockProvider(clock, graph.Io.Random, PasteService.LockStaleAfter, graph.Io.HookErrors),
             sleeper,
             System.Environment.ProcessId,
-            herdr);
+            herdr,
+            HerdrInstance: (calls, pane) => PaneStateReader.PanesOver(mux, files, environment, calls).HerdrEnvironmentOf(pane));
         var links = new MeshLinks(graph, environment, clock);
         var teamRows = new TeamRows(graph, links);
         var snapshots = new SnapshotBuilder(

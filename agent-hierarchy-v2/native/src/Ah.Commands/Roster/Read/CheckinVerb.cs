@@ -218,6 +218,17 @@ internal static class CheckinVerb
             c.Stderr.WriteLine($"ah: this session is checked in, but its team row still names another process, so its mail is refused; {remedy}");
         }
 
+        // ah2-832: a stated pid that is live and provably not this process or one above it is only named, never refused.
+        if (c.Opts.Text("orchestrator-pid") is not null
+            && (int)pid != Environment.ProcessId
+            && c.PidAlive(pid)
+            && callers.ProcessTable?.HasAncestor(Environment.ProcessId, (int)pid) == false)
+        {
+            var notAncestor = $"checkin: pid {pidText} is not an ancestor of this process; checked in anyway";
+            result["warnings"] = new JsonArray { (JsonValue)notAncestor };
+            c.Stderr.WriteLine($"ah: {notAncestor}");
+        }
+
         c.Out(result);
         return misplaced || rowHeldElsewhere ? 1 : 0;
     }

@@ -101,12 +101,17 @@ roster bar-named-roster"), run the steps below once per Team, driven by this lis
 1. **Plan.** Run a bare `<ah> roster create --plan` (with `--team <name>` only
    when the user already named the team). It resolves the roster, refuses if
    a live Team already exists (tell the user to `disband` first), clears an
-   already-stale one automatically, detects the transport (`herdr` if
-   `HERDR_ENV=1`, else `tmux` if a tmux server is reachable, else
-   `terminal`), and returns each member's `name` (renamed or not), role, model,
+   already-stale one automatically, detects the transport (`herdr` in a herdr
+   pane: `HERDR_ENV=1` in the terminal herdr, or `HC_TERMINAL_ID` set in herdr
+   desktop; ah picks from the environment and the plan's `herdr_flavour` says
+   which; else `tmux` if a tmux server is reachable, else `terminal`), and
+   returns each member's `name` (renamed or not), role, model,
    effort, route, and — for peer-routed members — a `spawn` shape (`layout`
    and `launch` command lists for the detected transport, plus how to thread
-   the target id from one to the other). If it errors because no roster
+   the target id from one to the other). Under herdr desktop
+   (`herdr_flavour: "core"`) the `launch` lines are ah's internal form: never
+   type them and never start a member with `hc run` yourself; `--spawn` and
+   `spawn-one` launch through `hc` and track the member. If it errors because no roster
    resolves, hand off to § Init in the agent-roster skill (`skills/agent-roster/SKILL.md`).
 
    **Names already in use — before the team-name question.** Call
@@ -343,7 +348,9 @@ roster bar-named-roster"), run the steps below once per Team, driven by this lis
    before launching that it can leave that session stuck at a startup
    confirmation screen instead of ready, and suggest `auto` instead.
 
-   **3b — Launch.** Substitute each member's target id for its
+   **3b — Launch.** Terminal herdr, tmux and terminal only. Under herdr
+   desktop there is no hand-typed launch: run `--spawn`, or `spawn-one` per
+   member. Substitute each member's target id for its
    `target_placeholder` inside its `launch` commands, then issue every member's
    `launch` **in a single message**, one tool call per member. Members with
    `target_placeholder: null` need no substitution.
