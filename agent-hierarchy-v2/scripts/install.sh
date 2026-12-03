@@ -366,6 +366,24 @@ git_problem() {
     echo "git is not installed — $fix"
 }
 
+# What to say when node is not on PATH (ah2-992). Advice only, never a stop: Wrangl runs no node. Nothing when it is there.
+node_advice() {
+    command -v node >/dev/null 2>&1 && return 0
+    local fix="install Node.js with your package manager"
+    if command -v brew >/dev/null 2>&1; then
+        fix="run: brew install node"
+    elif command -v apt-get >/dev/null 2>&1; then
+        fix="run: sudo apt-get install nodejs"
+    elif command -v dnf >/dev/null 2>&1; then
+        fix="run: sudo dnf install nodejs"
+    elif command -v zypper >/dev/null 2>&1; then
+        fix="run: sudo zypper install nodejs"
+    elif command -v pacman >/dev/null 2>&1; then
+        fix="run: sudo pacman -S nodejs"
+    fi
+    echo "Node.js is not installed. Wrangl itself does not need it, but task-gopher, which Wrangl recommends for legwork, does: its hooks run node, and without it every Bash call's hook fails. Before installing task-gopher — $fix"
+}
+
 # On Linux, what to say when neither name ah and the daemon load SQLite by (libsqlite3.so.0, then libsqlite3.so:
 # Sqlite.Candidates in native/src/Ah.StateDb, the one list) can be found: not listed by `ldconfig -p`, and not a file in a
 # usual library directory or in a directory of LD_LIBRARY_PATH. Nothing when one is found, and nothing on macOS.
@@ -1217,6 +1235,9 @@ for problem in "$(git_problem)" "$(sqlite_problem)" "$(toolchain_problem)"; do
     fi
     say "warning: $problem (a real run will stop here until it is fixed)"
 done
+
+node_note=$(node_advice)
+[ -z "$node_note" ] || say "warning: $node_note"
 
 dotnet_cmd=""
 bootstrap_sdk=false

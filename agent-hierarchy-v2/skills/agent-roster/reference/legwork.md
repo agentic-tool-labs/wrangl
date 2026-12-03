@@ -40,7 +40,9 @@ The rest of the models come via Other. Say in one line that the optional
 `/plugin marketplace add agentic-tool-labs/agent-tools` then
 `/plugin install task-gopher@agent-tools` (run by the user, in that order; an
 agent cannot run `/plugin`) would let legwork go to task-gopher instead; until
-then the bundled `wrangl:task-runner` does it.
+then the bundled `wrangl:task-runner` does it. Say too that task-gopher's
+hooks need Node.js on PATH; without it every Bash call's hook fails, so install
+Node.js first.
 
 ## Writing the answer
 

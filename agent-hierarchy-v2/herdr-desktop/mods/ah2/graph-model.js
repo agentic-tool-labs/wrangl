@@ -463,6 +463,27 @@ export function graphChoice(stored) {
 
 export const LEGEND_H = 24; // the legend row under Flow's stage
 
+// Flow's dot grid (graph-view.js gridOf): the dots' centres [x, y] on a w × h stage, GRID px apart. gridOf builds one polygon per dot
+// inside a render, which has a time budget (DEVELOPING.md "What can wait"), so the count is bounded (ah2-1016): past GRID_CAP the
+// spacing grows by a whole multiple of GRID, picked so the whole stage is still covered. No dot fits (a side under half a GRID,
+// negative or NaN): none. Otherwise every row holds a dot, so the stop at GRID_CAP ends both loops whatever w and h are.
+export const GRID = 20;
+export const GRID_CAP = 1000;
+export function gridDots(w, h) {
+  if (!(w > GRID / 2 && h > GRID / 2)) return [];
+  const cols = Math.ceil((w - GRID / 2) / GRID);
+  const rows = Math.ceil((h - GRID / 2) / GRID);
+  let f = Math.max(1, Math.ceil(Math.sqrt((cols * rows) / GRID_CAP)), Math.ceil(cols / GRID_CAP), Math.ceil(rows / GRID_CAP));
+  for (let i = 0; i < 8 && Math.ceil(cols / f) * Math.ceil(rows / f) > GRID_CAP; i++) f++; // the per-axis rounding; the cap below is the backstop
+  const step = GRID * f;
+  const dots = [];
+  for (let y = GRID / 2; y < h; y += step) for (let x = GRID / 2; x < w; x += step) {
+    if (dots.length >= GRID_CAP) return dots;
+    dots.push([x, y]);
+  }
+  return dots;
+}
+
 // Flow's pan {x, y} on the stage (keepPan): at rest centred across and at the top.
 export function flowPan(pan, size, stage) {
   return { x: keepPan(pan?.x, size.w, stage.w, (stage.w - size.w) / 2), y: keepPan(pan?.y, size.h, stage.h, 0) };

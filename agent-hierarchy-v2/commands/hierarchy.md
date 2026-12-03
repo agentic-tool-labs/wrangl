@@ -128,7 +128,9 @@ roster assignment (which roles exist, their model/effort/route) lives in
      `{ "model": "haiku", "delegate": "task-gopher" }` and tell them to run
      these two lines themselves, in order (you cannot run `/plugin`):
      `/plugin marketplace add agentic-tool-labs/agent-tools`, then
-     `/plugin install task-gopher@agent-tools`. It is optional. Until it is
+     `/plugin install task-gopher@agent-tools`. Tell them too that
+     task-gopher's hooks need Node.js on PATH; without it every Bash call's
+     hook fails, so install Node.js first. It is optional. Until it is
      installed, the directive's fallback rule routes
      Task-Runner work to the bundled `wrangl:task-runner`, so
      nothing breaks in the meantime. Any other model typed via "Other" is
