@@ -978,7 +978,8 @@ internal sealed partial class HierLib : IHierarchyMessages
 
             // A response with no authored content is an empty skeleton: it is no report, so closing retires it with the request. A running
             // lane's charter stays open after its report lands; closing it marks that report closed, since a second response cannot be filed.
-            if (!ResponseAuthored(heldPath) || (ResponseLanded(heldPath) && _core.IsOpenLaneCharter(NodePath.Dirname(NodePath.Dirname(requestPath)), id)))
+            // ah2-998: a response that holds only parts is no final report either; closing marks it closed and keeps the parts.
+            if (!ResponseAuthored(heldPath) || (heldFm?.Member("partial") is { IsText: true } onlyParts && onlyParts.AsString() == "true") || (ResponseLanded(heldPath) && _core.IsOpenLaneCharter(NodePath.Dirname(NodePath.Dirname(requestPath)), id)))
             {
                 var by1 = string.Join(' ', by.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
                 var retire = new JsonObject

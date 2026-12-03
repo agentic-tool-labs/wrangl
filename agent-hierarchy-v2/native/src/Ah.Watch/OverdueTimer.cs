@@ -22,6 +22,9 @@ public sealed record OverdueDispatch(
 {
     /// <summary>Whether the request was filed for a plain send: unarmed, ahd owes it nothing (<see cref="Liveness.PlainSendArmedAt"/>).</summary>
     public bool PlainSend { get; init; }
+
+    /// <summary>Whether the request's sender replaced it with a follow-up to the same member (ah2-998): ahd owes it no check-in or silent step.</summary>
+    public bool Replaced { get; init; }
 }
 
 /// <summary>An ahd event in the Orchestrator's box as the files show it. <paramref name="AckedAtMs"/> is null while nothing has acknowledged it; <paramref name="Created"/> is when the daemon wrote it.</summary>
@@ -348,7 +351,8 @@ internal sealed class OverdueTimer(IOverdueHost host, OverdueSettings settings, 
     private static (string Step, double AtMs, double DueMs, double IntervalMs)? Armed(OverdueDispatch d, IReadOnlyList<AhdEventRow> events, double nowMs)
     {
         // An unarmed plain send has no clock, so ahd owes no step for it: the same reading the dispatch clock skips it by (fault 1 of lane-ops-batches § A5).
-        if (d.PlainSend && ArmedAt(d) is null)
+        // ah2-998: the dispatch clock raises nothing for a replaced request, so ahd owes no step for it either.
+        if (d.Replaced || (d.PlainSend && ArmedAt(d) is null))
         {
             return null;
         }

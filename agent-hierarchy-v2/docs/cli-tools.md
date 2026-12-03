@@ -827,7 +827,7 @@ QA engineers. Claims the first admissible entry and prints `entry <id>` then `re
 <ah> qa done <id> (--result <path> | --error <one line>) [--session <id>] [--json]
 ```
 
-The claimer only. The result must be a file directly inside the stored-result directory of that commit and set (`$HOME/.claude/ah2/qa-results/<sha>/<set>/`, or under the daemon's `AH_RESULTS_DIR` when that is under that root or `/private/tmp/ahprobe.*`; symbolic links resolved), and its `status` becomes the verdict.
+The claimer only. The result must be a file directly inside the stored-result directory of that commit and set (`$HOME/.claude/ah2/qa-results/<sha>/<set>/`, or under the daemon's `AH_RESULTS_DIR` when that is under that root or a test sandbox, `/tmp/ahprobe.*` or `/private/tmp/ahprobe.*`; symbolic links resolved), and its `status` becomes the verdict.
 
 An error line fails the entry (use `qa-unknown-set: <set>` for a set `tests/run-set.sh` does not know). Prints `entry <id> done|failed`.
 
@@ -2115,7 +2115,7 @@ Only a prompt you type grants. If the model runs the command itself, nothing cha
 - the session has no terminal;
 - the session's process line cannot be read.
 
-The Claude desktop app is granted only in its exact standard shape, installed in `/Applications`. An app installed elsewhere is refused.
+The Claude desktop app is granted only in its exact standard shape, installed in `/Applications`. An app installed elsewhere is refused. That shape is a macOS one: on Linux no desktop app is granted.
 
 **What an admin session can do.** Wrangl treats it as you. It can do anything you can do through `ah`: answer your Needs-you questions (this includes settling decisions), send as the user, edit roster templates, close teams, run `ahd heal --force`, and hand admin to another session with `ah admin grant`. Grant it only to a session you trust with all of that.
 
@@ -2282,7 +2282,7 @@ Read-only answers about the protocol: whether the mesh allows one address to mes
 - The **live level** replaces the base while it is set. A waiting run sees a change at its next attempt, and a run's request is cut to the level at each attempt. Lowering it stops and pauses nothing: no new grant happens until the held tokens fall under the new level. Raising it lets waiting runs in beside a long run that already holds tokens.
 - The **run cap** is the most tokens one run may take. Not set, it is three quarters of the capacity (at least 2, never more than the capacity). A run cut by it prints one line saying so and still runs. `none` removes the cap.
 
-Both are recorded in the state database of the home that ran the command, so they survive a reboot. The `level` and `run-cap` files in the test pool's directory under `/private/tmp` are a copy that only `ah` writes; a run reads the copy. `ah` makes the copy equal to the record when the daemon starts, at every `ah test run` that takes tokens from the default pool, and at `ah test level`: files a reboot removed are written again, and a file edited by hand is overwritten. Between a reboot and the first of those, the base applies. A level left in the pool files by 2.0.83 is taken into the record once, recorded as set by `import`. A test home never writes or corrects the machine's pool. Two real homes on one machine each keep their own record for the shared pool, and the pool follows whichever ran last. Named pools have neither setting.
+Both are recorded in the state database of the home that ran the command, so they survive a reboot. The `level` and `run-cap` files in the test pool's directory (`/private/tmp/ahprobe.slots` where `/private/tmp` exists, as on macOS; otherwise `/tmp/ahprobe.slots`, as on Linux) are a copy that only `ah` writes; a run reads the copy. `ah` makes the copy equal to the record when the daemon starts, at every `ah test run` that takes tokens from the default pool, and at `ah test level`: files a reboot removed are written again, and a file edited by hand is overwritten. Between a reboot and the first of those, the base applies. A level left in the pool files by 2.0.83 is taken into the record once, recorded as set by `import`. A test home never writes or corrects the machine's pool. Two real homes on one machine each keep their own record for the shared pool, and the pool follows whichever ran last. Named pools have neither setting.
 
 When the record cannot be read (the state database is missing or cannot be opened), `status` and `level` with no flag still print what the pool holds, add one line on stderr, `the level record cannot be read (<cause>); these are the pool's own facts`, and exit 0. `level` with a change exits 1 with ``the level record cannot be read (<cause>); nothing changed; run `ahd restart` ``, for any caller. When the record cannot be written, it also exits 1 with nothing changed. When the record is written and the pool files cannot be, it exits 1 with `recorded, but the pool was not updated: <cause>`, and the next `ah test run` corrects the pool. When the pool differs from the record, `status` and `level` say so in one line on stderr and exit 0.
 

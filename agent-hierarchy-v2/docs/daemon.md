@@ -71,7 +71,7 @@ ahd restart    # stop, then start
 Add `--plain` to any of these to get text instead of JSON. Example (`ahd status --plain` with a daemon up):
 
 ```
-up  version 2.0.87  pid 49124  uptime 0s  requests 0
+up  version 2.0.88  pid 49124  uptime 0s  requests 0
 root /path/to/the/plugin
 owns mailbox=true status=false timers=
 errors 0 (5xx)
@@ -119,7 +119,8 @@ Without the install you can always run the same program as `<plugin root>/bin/ah
 macOS, a systemd user unit on Linux) that runs `ahd login run`, which starts the daemon once and exits. It also
 writes `<AH_HOME>/login.json` `{"stay": true, ...}`: a daemon that reads it at startup never idle-exits, whoever
 started it. `ahd login off` removes the item and the file; a running daemon keeps the mode it started with until it
-next exits. `ahd login status` reports `on`, `off` or `broken` with the reason. The item serves the default
+next exits. `ahd login status` reports `on`, `off` or `broken` with the reason. On Linux, without
+`loginctl enable-linger` the user unit runs only while the user is logged in. The item serves the default
 `AH_HOME` only, and `login on|off` refuse when `$HOME` is not this user's passwd home.
 
 ## The terminal view: `ahd tui`

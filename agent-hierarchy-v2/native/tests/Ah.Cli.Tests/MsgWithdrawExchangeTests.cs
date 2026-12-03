@@ -621,6 +621,26 @@ public sealed class MsgWithdrawExchangeTests : IDisposable
             + "\"streams\":{\"lane\":{" + stream + ",\"sub_orchestrator\":\"tm-implementor\",\"opened\":\"2026-10-01T00:00:00+00:00\"}}}\n");
     }
 
+    /// <summary>ah2-998 F2: a follow-up to the lead of a running lane never replaces the lane's charter; negative: with no lane the same follow-up replaces the request.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AFollowUpNeverReplacesARunningLanesCharterAndNegativeItReplacesAnOrdinaryRequest(bool lane, bool replaced)
+    {
+        if (lane)
+        {
+            PlantLane("\"state\":\"open\"");
+        }
+
+        _ = Request(_main);
+        const string FollowUp = "20261016-120500-cd34";
+        File.WriteAllText(
+            Path.Combine(_main, "msgs", $"{FollowUp}--implementor--t1--request.md"),
+            $"---\nid: {FollowUp}\ntype: request\nto: implementor\nfrom: orchestrator\nslug: t1\nparent: {Id}\nreason: null\neta: small\nto_name: tm-implementor\nfrom_name: null\nteam: tm\ncreated: 2026-10-16T12:05:00+00:00\n---\n\n## [0] tldr\n- x\n");
+
+        Assert.Equal(replaced, _sandbox.Mirrored(() => _graph.Hierarchy.Core.RequestReplaced(_main, Id)));
+    }
+
     [Fact]
     public void ARunningLanesCharterWhoseReportLandedCanBeClosedAndTheReportIsMarkedClosed()
     {
@@ -653,6 +673,25 @@ public sealed class MsgWithdrawExchangeTests : IDisposable
         var text = File.ReadAllText(reply);
         Assert.Contains("closed: true", text, StringComparison.Ordinal);
         Assert.Contains("closed_reason: abandoned", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-998: a request whose response holds only a part is retired by close and the part is kept; negative: a final report after the part is still refused.</summary>
+    [Theory]
+    [InlineData("partial: true\n", "## part 1 · 2026-10-16T13:00:00+00:00\n- STATUS: BLOCKED\n", 0)]
+    [InlineData("", "## part 1 · 2026-10-16T13:00:00+00:00\n- STATUS: BLOCKED\n\n## final · 2026-10-16T13:05:00+00:00\n- done\n", 1)]
+    public void ARequestHoldingOnlyAPartIsRetiredByCloseAndNegativeAFinalAfterThePartIsRefused(string partial, string body, int expected)
+    {
+        _ = Request(_main);
+        var reply = Path.Combine(_main, "msgs", $"{Id}--orchestrator--t1--response.md");
+        File.WriteAllText(reply, $"---\nid: {Id}\ntype: response\nto: orchestrator\nfrom: implementor\nslug: t1\nparent: null\nreason: null\neta: null\nto_name: null\nfrom_name: tm-implementor\nteam: tm\ncreated: 2026-10-16T13:00:00+00:00\nparts: 1\n{partial}---\n\n{body}");
+
+        var (exit, _, stderr) = Close(Id, "--reason", "superseded");
+
+        Assert.True(exit == expected, stderr);
+        var text = File.ReadAllText(reply);
+        Assert.Contains("STATUS: BLOCKED", text, StringComparison.Ordinal);
+        Assert.Equal(expected == 0, text.Contains("closed: true", StringComparison.Ordinal));
+        Assert.Equal(expected != 0, stderr.Contains("already_reported", StringComparison.Ordinal));
     }
 
     private (string Request, string Reply) ClosedSkeleton(string to = "implementor")

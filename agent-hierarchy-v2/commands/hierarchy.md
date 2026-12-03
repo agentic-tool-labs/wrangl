@@ -515,7 +515,7 @@ still behind (its `fix:` line says what to run); exit 2 means the home guard ref
 
 Reverse `install`. Mirrors it: say what will be removed (the binary, its sidecar and the install stamp under
 `~/.claude/ah2`, the link if it still points at that binary, the marked startup-file block, the login
-item), run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/uninstall.sh"` without `--apply` and show the plan, ask for
+item, Wrangl's mod and layout in the herdr desktop app), run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/uninstall.sh"` without `--apply` and show the plan, ask for
 consent, then run it with `--apply`. Offer `--remove-sdk` and `--remove-build-cache` as separate questions;
 neither is the default. Nothing else under `~/.claude/ah2` is touched.
 

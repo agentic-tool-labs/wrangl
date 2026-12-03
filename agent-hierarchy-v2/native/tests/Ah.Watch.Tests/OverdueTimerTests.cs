@@ -371,6 +371,19 @@ public sealed class OverdueTimerTests
         Assert.Equal("ahd-missed", Str(journal, "kind"));
     }
 
+    /// <summary>ah2-998 F3: a replaced dispatch is listed but owed no step; negative: the same dispatch not replaced fires.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReplacedDispatchArmsNoFailsafe(bool replaced)
+    {
+        var host = new Host { Open = [Dispatch("a") with { Replaced = replaced }] };
+
+        _ = Timer(host).Run();
+
+        Assert.Equal(!replaced, host.Out.Any(static l => l.StartsWith("FAILSAFE HIT (ah bug): a ", StringComparison.Ordinal)));
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(true, true)]

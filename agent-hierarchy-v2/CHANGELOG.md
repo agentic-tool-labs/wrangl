@@ -4,6 +4,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.88] - 2026-12-03
+
+Linux follow-ups, and an end to check-in alarms on a request that was already replaced.
+
+### Fixed
+
+- **A Linux machine that updated from 2.0.85 kept the old login unit,** which killed the daemon at each login. An update now refreshes the unit when the login item is already on, including the `--rebuild-only` update. With `--no-daemon-restart` it leaves the unit alone and names the command to run, `ahd login on`. A `%` in the daemon's path is escaped in the unit
+- **The uninstaller left the Herdr mod and layout behind,** and removed the `ah` that could have removed them. It now removes them first. Files in the Herdr folder that Wrangl did not install are left in place
+- **The daemon kept raising check-in, silence and idle alarms for a request the Orchestrator had replaced with a follow-up to the same member.** Such a request is now quiet. A lane's charter is not affected. `ah msg close` can also retire a request whose only report is a part
+- **The QA result store's writer accepted only `/private/tmp/ahprobe.*`,** while its reader also accepted `/tmp/ahprobe.*`. Both follow one rule. A state backup now fails when it cannot list a folder, and no longer fails when GNU tar reports a file that changed while it was read
+
+### Changed
+
+- **Docs and agent text name the Linux paths and terms** beside the macOS ones: the test sandbox, the systemd login unit, the browser lookup for the UX-Engineer, and the minimum glibc (2.29)
+
+### Not verified
+
+- Nothing in this release was run on a Linux machine with a user systemd session. The update of a real 2.0.85 login unit was checked by reading and by a dry run only
+
 ## [2.0.87] - 2026-12-02
 
 Two more fixes from the Linux install test.

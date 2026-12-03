@@ -638,7 +638,8 @@ internal sealed partial class MailboxHooks(Mailbox mailbox, RelayObligations rel
             item => home is null || ItemWaiting(home, team, item, entry.Member("data")?.Member("request_id"), Acked),
             member => home is null || !WatcherClearedBlock(sessionId, home, team, member),
             MemberIdle(sessionId, entry, home, team),
-            QaQueued);
+            QaQueued,
+            request => home is not null && hierarchy.Core.RequestReplaced(home, request));
     }
 
     /// <summary>Whether the QA job <paramref name="id"/> is still queued: false once it is claimed, ended or not in the store; a failed read says queued, so the alarm stays.</summary>

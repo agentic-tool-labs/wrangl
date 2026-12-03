@@ -20,6 +20,7 @@ public sealed class QaResultsRootTests
     [InlineData("/tmp/ahprobe./results")]
     [InlineData("/tmp/ahprobeAb12Cd/results")]
     [InlineData("/var/tmp/ahprobe.Ab12Cd/results")]
+    [InlineData("/private/tmp/ahprobe.a-b/x")]
     [InlineData("/tmp/other.Ab12Cd/results")]
     [InlineData(null)]
     public void AnythingElseFallsBackToTheDefaultRoot(string? configured) => Assert.Equal(Root, Resolve(configured));

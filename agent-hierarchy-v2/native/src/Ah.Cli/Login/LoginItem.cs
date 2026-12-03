@@ -147,8 +147,35 @@ internal sealed class SystemdItem(CliContext context) : LoginItem(context)
     internal override byte[] Render(string binary) => Encoding.UTF8.GetBytes(
         Marker + "\n"
         + "[Unit]\nDescription=Start the ahd daemon at login\n\n"
-        + "[Service]\nType=oneshot\nRemainAfterExit=yes\nKillMode=process\nExecStart=\"" + binary + "\" login run\n\n"
+        + "[Service]\nType=oneshot\nRemainAfterExit=yes\nKillMode=process\nExecStart=\"" + Escape(binary) + "\" login run\n\n"
         + "[Install]\nWantedBy=default.target\n");
+
+    /// <summary>
+    /// The path as it goes between the quotes of <c>ExecStart=</c>. A <c>$</c> stays as it is: systemd 252 ran
+    /// <c>"/tmp/a$$b/x"</c> as the path with both dollars, and <c>"/tmp/c%%d/x"</c> as <c>/tmp/c%d/x</c> (probe, ah2-1010).
+    /// </summary>
+    private static string Escape(string path) => path
+        .Replace("\\", "\\\\", StringComparison.Ordinal)
+        .Replace("\"", "\\\"", StringComparison.Ordinal)
+        .Replace("%", "%%", StringComparison.Ordinal);
+
+    /// <summary>The reverse of <see cref="Escape"/>.</summary>
+    private static string Unescape(string quoted)
+    {
+        var sb = new StringBuilder(quoted.Length);
+        for (var i = 0; i < quoted.Length; i++)
+        {
+            var c = quoted[i];
+            if (i + 1 < quoted.Length && (c == '\\' || (c == '%' && quoted[i + 1] == '%')))
+            {
+                i++;
+            }
+
+            sb.Append(quoted[i]);
+        }
+
+        return sb.ToString();
+    }
 
     internal override bool OwnedBy(string existingText) =>
         existingText.Split('\n').Any(line => line.TrimEnd('\r') == Marker);
@@ -173,10 +200,16 @@ internal sealed class SystemdItem(CliContext context) : LoginItem(context)
         var line = unitText.Split('\n').FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
         var binary = line is null ? null : line[prefix.Length..].Replace(" login run", string.Empty, StringComparison.Ordinal).Trim();
 
-        // Render quotes the path; a unit written before it did has the bare path.
+        // Render quotes and escapes the path; a unit written before it did has the bare path, read as it stands,
+        // and one written when it quoted without escaping has the path as it stands between the quotes.
         if (binary is { Length: >= 2 } && binary[0] == '"' && binary[^1] == '"')
         {
-            binary = binary[1..^1];
+            var between = binary[1..^1];
+            binary = Unescape(between);
+            if (!File.Exists(binary) && File.Exists(between))
+            {
+                binary = between;
+            }
         }
 
         if (binary is null || !File.Exists(binary))

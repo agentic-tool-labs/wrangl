@@ -991,6 +991,21 @@ internal sealed class HierarchyCore(IFileReader files, IAhEnvironment environmen
         return NoReportYet(path, id, db);
     }
 
+    public bool RequestReplaced(string dir, string id)
+    {
+        using var db = DbMsgs();
+        if (db.MessagesWithIds(dir, [id]).LastOrDefault(static m => m.Type == "request") is not { ToName.Length: > 0 } own)
+        {
+            return false;
+        }
+
+        // ponytail: reads every descendant to find the children; a children-only query if a deep tree shows up in the tick's laps.
+        // a running lane's charter is never replaced: a follow-up to its lead is more work for the lane, and the charter stays owed
+        return db.MessagesWithIds(dir, db.RequestDescendants(dir, [id])).Any(m =>
+                m.Type == "request" && m.Parent == id && m.From == own.From && m.ToName == own.ToName && string.CompareOrdinal(m.Id, id) > 0)
+            && !OpenCharterIdsOf([dir], db).Contains(id);
+    }
+
     /// <summary>The front matter fields of the message at <paramref name="path"/> as the charter rule reads them, or null when it does not parse.</summary>
     public JsonValue? MessageFields(string path)
     {

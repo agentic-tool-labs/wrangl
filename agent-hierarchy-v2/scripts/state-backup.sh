@@ -233,7 +233,12 @@ while IFS="$TAB" read -r id role path; do
   if [ -d "$path" ]; then
     mkdir -p "$out_abs/payload/$id"
     # the list names every directory and file to copy, so tar must not descend into a listed directory on its own
-    copy_list "$role" "$path" | (set -o pipefail; cd "$path" && tar --null --no-recursion -T - -cf - | (cd "$out_abs/payload/$id" && tar -xpf -)) || failed=true
+    copy_list "$role" "$path" | (cd "$path" && tar --null --no-recursion -T - -cf -) | (cd "$out_abs/payload/$id" && tar -xpf -)
+    st=("${PIPESTATUS[@]}")
+    # GNU tar exits 1 when a file changed while it was being read: the copy is still made. Any other tar's 1, and every 2, is a failure.
+    if [ "${st[1]}" -eq 1 ] && tar --version 2>/dev/null | grep -q 'GNU tar'; then st[1]=0; fi
+    if [ "${st[0]}" -ne 0 ]; then echo "state-backup: listing $path failed (find exit ${st[0]})" >&2; fi
+    if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ] || [ "${st[2]}" -ne 0 ]; then failed=true; fi
     while IFS= read -r s; do
       [ -n "$s" ] && left_out="$left_out
 $path/${s#./}"

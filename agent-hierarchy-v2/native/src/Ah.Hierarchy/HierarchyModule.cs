@@ -203,6 +203,13 @@ public interface IHierarchyCore
     /// <summary>Whether the response at <paramref name="path"/> to request <paramref name="id"/> is a no-report body.</summary>
     bool ResponseIsNoReport(string path, string id) => false;
 
+    /// <summary>
+    /// ah2-998: whether request <paramref name="id"/> of pool <paramref name="dir"/> was replaced by a follow-up: a newer request, not archived,
+    /// names it as <c>parent</c>, has its <c>from</c> and goes to its <c>to_name</c>, in whatever state that follow-up is. A request with no
+    /// <c>to_name</c> and the charter of a running lane are never replaced.
+    /// </summary>
+    bool RequestReplaced(string dir, string id) => false;
+
     /// <summary>The front matter fields of the message at <paramref name="path"/> as the charter rule reads them, or null.</summary>
     JsonValue? MessageFields(string path) => null;
 

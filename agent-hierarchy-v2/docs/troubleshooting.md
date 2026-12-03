@@ -49,7 +49,7 @@ and exchange a message there. The installer builds on every platform; on one tha
 | Platform | State | What the installer does |
 |---|---|---|
 | macOS, Apple silicon (`osx-arm64`) | verified | builds |
-| Linux x64 or arm64 with glibc (`linux-x64`, `linux-arm64`) | being brought up, not verified | prints one warning, then builds |
+| Linux x64 or arm64 with glibc 2.29 or later (`linux-x64`, `linux-arm64`) | being brought up, not verified | prints one warning, then builds |
 | macOS, Intel (`osx-x64`) | being brought up, not verified | prints one warning, then builds |
 | Linux with musl (Alpine) | not supported | warns that the build is likely to fail, then builds |
 
@@ -60,6 +60,9 @@ on any platform.
 **What to expect on Linux today.** Linux is still not a verified platform. The installer warns and builds; the
 daemon starts and the read verbs answer. A team has not been run there yet, so do not rely on one.
 
+- **glibc 2.29 or later.** Check yours with `ldd --version`. The program starts other programs through a C library
+  call that glibc added in 2.29, so on an older one (RHEL 8 and its rebuilds ship 2.28) it cannot start
+  them. The installer does not check this. Use a newer distribution.
 - **SQLite.** The daemon loads the system SQLite library by its versioned name (`libsqlite3.so.0`, then
   `libsqlite3.so`). The installer checks for it before the build and stops with one line if it is missing. On
   Debian and Ubuntu: `sudo apt-get install libsqlite3-0`. If the daemon cannot load it at run time, it says so in one
