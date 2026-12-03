@@ -105,6 +105,16 @@ test("a newer plugin is told once, auto-installs unless it failed before, and an
   assert.deepEqual([landed.notice?.kind, landed.notice?.again, landed.next.installing], ["updated", false, 0]);
 });
 
+// ah2-1049: what the check read about ah being behind the plugin is stored for the status line, and cleared when it is not.
+test("behind passes through updateStep, and is null when the check did not report it", () => {
+  const p = { installed: "2.6.0", bundled: "2.6.0", notes: "" };
+  const behind = { have: "2.6.0", plugin: "2.7.0" };
+  const was = updateStep({}, { ...p, behind }, 1000, false);
+  assert.deepEqual(was.next.behind, behind);
+  assert.equal(updateStep(was.next, p, 2000, false).next.behind, null, "negative: not behind any more: cleared, not carried over");
+  assert.equal(updateStep(was.next, { ...p, behind: null }, 2000, false).next.behind, null);
+});
+
 // ah2-111 Amendment 2: the "available" notice installs on click, waits for a running ahd build, and a click installs once.
 test("the update offer carries the install click, once per version, held while ahd builds, none when current", () => {
   const p = { installed: "2.0.2", bundled: "2.0.3", notes: "" };

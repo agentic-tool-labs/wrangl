@@ -4,6 +4,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.90] - 2026-12-03
+
+Updating the Herdr mod now brings a new Wrangl layout with it, even when the installed layout file was edited.
+
+### Changed
+- `ah herdr install` (the Herdr Updates panel's **Update** button) replaces an edited `layouts/wrangl.json` when the plugin ships a new layout. The edited file is kept beside it as `wrangl.json.bak-<time>`, and Herdr shows a notice. An edited layout is still kept when no new layout ships. Herdr 0.1.19 stores pane sizes and the theme pick outside the layout file, so those survive.
+
+### Fixed
+- The Updates panel says when `ah` is older than the installed plugin and what to run, where it used to read "Up to date". Its foot note says a newer release arrives through `claude plugin update wrangl@wrangl`.
+
 ## [2.0.89] - 2026-12-03
 
 A team in a folder with capitals now spawns under herdr desktop, a plan says which herdr it is for, and a test run with a broken `AH_TEST` is refused before it can reach the real home.

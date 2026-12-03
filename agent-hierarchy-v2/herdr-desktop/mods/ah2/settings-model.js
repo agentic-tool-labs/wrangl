@@ -189,7 +189,8 @@ export function changelogEntry(md, version, cap = 4000) {
 
 export const BUSY_MS = 120e3;
 
-// One check's outcome. prev: the stored UPDATE_KEY value; p: {installed, bundled, notes} as just read. Returns the value to
+// One check's outcome. prev: the stored UPDATE_KEY value; p: {installed, bundled, notes, behind} as just read (behind: {have,
+// plugin} when ah is behind the installed plugin, stored as null otherwise). Returns the value to
 // store, whether the plugin is newer, whether to install now (auto-update; never twice for a version that failed), and at
 // most one notice: "updated" once an install landed (even when Herdr's reload ended the run that started it), else
 // "available" once per version. landed: this check follows an install that exited 0; if the mod still reads older (the two
@@ -197,7 +198,7 @@ export const BUSY_MS = 120e3;
 // building: an ahd build holds the offer (buildHolds); the "available" notice waits for it to end (ah2-111 G2).
 export function updateStep(prev, p, now, auto, landed = false, building = false) {
   const was = prev && typeof prev === "object" ? prev : {};
-  const next = { ...was, installed: p.installed, bundled: p.bundled, notes: p.notes, checked: now };
+  const next = { ...was, installed: p.installed, bundled: p.bundled, notes: p.notes, behind: p.behind ?? null, checked: now };
   const newer = versionNewer(p.bundled, p.installed);
   let notice = null;
   if (landed && newer) {

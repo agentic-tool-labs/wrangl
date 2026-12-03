@@ -22,7 +22,8 @@ ah herdr install
 
 It copies the Wrangl mod and the `wrangl` layout into Herdr's home folder (`$HERDR_APP_HOME`, else
 `~/.config/herdr-app`). It writes nothing else, and it never overwrites a mod it did not install or a file you
-edited. Herdr picks up the new files by itself, so there is no restart.
+edited. The one exception is the layout: when a new `wrangl` layout ships, an edited one is replaced, and the old one
+is kept beside it as `wrangl.json.bak-<time>`. Herdr picks up the new files by itself, so there is no restart.
 
 To remove it again:
 
@@ -243,7 +244,7 @@ Open **Wrangl settings…** from the **…** menu. Settings are kept by Herdr, n
 | Teams and lanes | **Lanes** nested or collapsed (header row only), and which teams the sidebar lists. A hidden team's questions still count in Needs you and Q&A |
 | Refresh and alerts | **Refresh**: Live, or at most every 5 s, 15 s or 1 min. **Alarms as herdr notices**. **Auto-update Q&A**: off keeps what you are reading and offers "Updates available"; on replaces the list as new questions arrive |
 | Where ah runs | **ah runs on**: Auto, This computer, or a named Herdr machine (and WSL on Windows). Auto is this computer, except on Windows. **Link** shows how the sidebar reaches the daemon |
-| Updates | the installed version against the Wrangl plugin's, **What's new**, **Update** or **Reinstall** (each runs `ah herdr install`, which keeps any mod file you edited), **Check now** and **Auto-update** |
+| Updates | the installed version against the Wrangl plugin's, **What's new**, **Update** or **Reinstall** (each runs `ah herdr install`, which keeps any mod file you edited; an edited layout is replaced when a new one ships, with the old one kept as `wrangl.json.bak-<time>`), **Check now** and **Auto-update** |
 | About | the mascot, what Wrangl is, the mod and `ah` versions, and the repository address |
 
 A check for updates runs when the Wrangl layout opens, then hourly.
