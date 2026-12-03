@@ -8,7 +8,8 @@ namespace Ah.Cli.Verbs;
 /// into the herdr desktop home (<c>$HERDR_APP_HOME</c>, else <c>~/.config/herdr-app</c>) and marks them owned with
 /// <c>mods/ah2/.ah2-owned</c>: line 1 the plugin version, then one <c>&lt;path&gt; sha256 &lt;hex&gt;</c> per file written. No
 /// recursive delete: a file is overwritten or removed only while it still has its recorded hash; anything else is kept. A target
-/// that exists without a marker that parses is never touched. The layout was <c>layouts/ah2.json</c> before the rename: an install
+/// that exists without a marker that parses is never touched. One exception (ah2-1049): an edited layout moves to a
+/// <c>.bak-&lt;time&gt;</c> file beside it when the shipped layout is not the one recorded. The layout was <c>layouts/ah2.json</c> before the rename: an install
 /// removes a recorded, unedited one (the rule for any file no longer shipped) and says so when an edited one stays.
 /// Exit codes: 0 done, 1 refused or failed, 2 usage.
 /// </summary>
@@ -110,11 +111,19 @@ internal static partial class HerdrVerb
             var write = shipped.Where(s => !File.Exists(Full(home, s.Key)) || Sha256(Full(home, s.Key)) is var t && ((recorded.TryGetValue(s.Key, out var h) && t == h) || t == Sha256(s.Value)))
                 .ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal);
 
-            // --replace-layout: the existing layout moves to a timestamped backup beside it (never overwritten), then is written fresh.
-            if (replaceLayout && File.Exists(layout))
+            // ah2-1049: an edited layout gives way when the shipped one is not the one recorded (a new one shipped, or none recorded).
+            var edited = File.Exists(layout) && !write.ContainsKey(LayoutRel);
+            var newShipped = !recorded.TryGetValue(LayoutRel, out var recordedLayout) || recordedLayout != Sha256(sourceLayout);
+
+            // --replace-layout, or that case: the existing layout moves to a timestamped backup beside it (never overwritten), then
+            // is written fresh.
+            string? replacedBackup = null;
+            if (File.Exists(layout) && (replaceLayout || (edited && newShipped)))
             {
-                File.Move(layout, $"{layout}.bak-{DateTime.UtcNow:yyyyMMdd'T'HHmmss'Z'}", overwrite: false);
+                var backup = $"{layout}.bak-{DateTime.UtcNow:yyyyMMdd'T'HHmmss'Z'}";
+                File.Move(layout, backup, overwrite: false);
                 write[LayoutRel] = sourceLayout;
+                replacedBackup = replaceLayout ? null : Path.GetFileName(backup);
             }
 
             // --replace-layout also sets a recorded old-name layout aside, edited or not; below it is then gone and forgotten.
@@ -155,6 +164,11 @@ internal static partial class HerdrVerb
                 var to = Full(home, rel);
                 Directory.CreateDirectory(Path.GetDirectoryName(to)!);
                 File.Copy(from, to, overwrite: true);
+            }
+
+            if (replacedBackup is not null)
+            {
+                stderr.WriteLine($"ah herdr: layout wrangl.json replaced with the new one; your edited copy is {replacedBackup}");
             }
 
             ReportKept(mod, [layout, oldLayout], marker, keep: path => !write.ContainsKey(Rel(home, path)), stderr);

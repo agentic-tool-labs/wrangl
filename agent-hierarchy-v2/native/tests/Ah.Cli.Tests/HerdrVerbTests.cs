@@ -267,6 +267,40 @@ public sealed class HerdrVerbTests : IDisposable
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(Layout)!, "wrangl.json.bak-*"));
     }
 
+    /// <summary>ah2-1049: an edited layout is kept while the shipped one is unchanged, and gives way, with a backup, to a new one.</summary>
+    [Fact]
+    public void AnEditedLayoutIsKeptUntilANewOneShipsThenReplacedWithABackup()
+    {
+        _shippedLayout = DeskLayout;
+        Assert.Equal(0, Run("install").Code);
+        const string Edited = """{"id":"root","theme":"dark","children":[{"id":"ah2-panel","children":[{"id":"ah2-panel-body"}]}]}""";
+        File.WriteAllText(Layout, Edited);
+        string[] Backups() => Directory.GetFiles(Path.GetDirectoryName(Layout)!, "wrangl.json.bak-*");
+
+        // negative: the same shipped layout again (a Reinstall) keeps the edit and makes no backup
+        var same = Run("install");
+        Assert.Equal(0, same.Code);
+        Assert.Contains("was kept", same.Err, StringComparison.Ordinal);
+        Assert.DoesNotContain("replaced", same.Err, StringComparison.Ordinal);
+        Assert.Equal(Edited, File.ReadAllText(Layout));
+        Assert.Empty(Backups());
+
+        _shippedLayout = """{"id":"root","children":[{"id":"main"},{"id":"new"},{"id":"ah2-panel","children":[{"id":"ah2-panel-body"}]}]}""";
+        var replaced = Run("install");
+        Assert.Equal(0, replaced.Code);
+        var backup = Assert.Single(Backups());
+        Assert.Equal(Edited, File.ReadAllText(backup));
+        Assert.Equal(_shippedLayout, File.ReadAllText(Layout));
+        Assert.Contains($"ah herdr: layout wrangl.json replaced with the new one; your edited copy is {Path.GetFileName(backup)}\n", replaced.Err, StringComparison.Ordinal);
+        Assert.DoesNotContain("wrangl.json was modified", replaced.Err, StringComparison.Ordinal);
+
+        // negative: a second install right after makes no further backup and says nothing more
+        var again = Run("install");
+        Assert.Equal(0, again.Code);
+        Assert.DoesNotContain("replaced", again.Err, StringComparison.Ordinal);
+        Assert.Single(Backups());
+    }
+
     [Fact]
     public void ReplaceLayoutKeepsABackupWritesTheShippedLayoutAndRecordsItsHash()
     {

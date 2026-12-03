@@ -36,6 +36,7 @@ async function probe() {
   let root = null;
   let bundled = null;
   let notesFor = null;
+  let behind = null;
   try {
     const r = await ah().exec("ah", ["where"], { timeout: 10000 }); // reads files only: no daemon, no home
     const j = r.code === 0 ? JSON.parse(r.stdout) : null;
@@ -43,11 +44,14 @@ async function probe() {
     // The binary's version: `ah herdr install` writes that one into the marker (HerdrVerb.cs), so a matching install reads equal.
     bundled = j?.binary?.version ?? null;
     notesFor = j?.plugin?.version ?? bundled;
+    // ah is behind the installed plugin (WhereVerb.cs `behind`, `newest`): the status line says so (ah2-1049). `have` is the
+    // older of the binary and the plugin root it runs, as HerdrVerb.cs names it in its own behind line.
+    if (j?.behind === true && typeof j.newest?.version === "string") behind = { have: versionNewer(bundled, j.plugin?.version) ? j.plugin.version : bundled, plugin: j.newest.version };
   } catch {
     // ah not on Herdr's PATH: the bundled version stays unknown
   }
   const md = root ? await ah().read(`${root}/CHANGELOG.md`).catch(() => null) : null;
-  return { installed: markerVersion(marker), bundled, notes: changelogEntry(md, notesFor) };
+  return { installed: markerVersion(marker), bundled, notes: changelogEntry(md, notesFor), behind };
 }
 
 // The stamp where ah runs (rebuild-model.js rebuildRead), the one reader the sidebar (main.js) and the update check share.
@@ -100,6 +104,7 @@ async function step(o) {
   if (r.code === 0) {
     const kept = (r.stderr.match(/was kept/g) ?? []).length;
     if (kept) notify({ title: "Wrangl: edited files kept", body: `${kept} ${kept === 1 ? "file" : "files"} in mods/ah2 you edited stayed as they are.`, level: "warning" });
+    if (r.stderr.includes("layout wrangl.json replaced")) notify({ title: "Wrangl layout updated", body: "Your edited layout was kept as a backup beside it.", level: "info" });
     return step0(await probe(), await rebuildNow(), true, output);
   }
   const failed = { version: p.bundled, text: (r.stderr || r.stdout || "the install failed").trim().split("\n").pop(), at: Date.now() };
@@ -217,6 +222,7 @@ export function settingsView(self, t, close) {
     : !u.checked ? "Not checked yet"
     : !u.installed ? "Not installed by ah herdr install, so it can't update itself"
     : !u.bundled ? "The plugin's version is unknown (is ah on Herdr's PATH?)"
+    : u.behind ? `ah is v${u.behind.have} but the plugin is v${u.behind.plugin}: run ah doctor --fix`
     : u.newer ? `v${u.bundled} is ready to install`
     : "Up to date";
   const act = (o, what) => (_e, cx) => {
@@ -256,7 +262,7 @@ export function settingsView(self, t, close) {
     ...(self.notesOpen && notes ? [v_flex().id("set-notes-text").mt(8).max_h(220).px(12).py(8).rounded(8).bg(t.raised).overflow_y_scrollbar()
       .child(TextView.markdown("set-notes-md", notes).selectable(true))] : []),
     div().mt(8).text_size(11).text_color(t.muted)
-      .child("Updates come from the Wrangl plugin on this machine. Update and Reinstall run ah herdr install, which keeps any mod file you edited."));
+      .child("Updates come from the Wrangl plugin on this machine. A newer release arrives through Claude Code (claude plugin update wrangl@wrangl). Update and Reinstall run ah herdr install, which keeps any mod file you edited."));
 
   // ---- About: the mascot, what this is and the versions the update check already read (aboutLines); no call of its own ----
   const about = section("About",
