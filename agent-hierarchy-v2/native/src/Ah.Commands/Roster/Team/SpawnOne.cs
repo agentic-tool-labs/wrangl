@@ -344,6 +344,7 @@ internal static class SpawnOne
         if (c.Services.Roster.ReadTeamRecord(dir, c.TeamFile).IsNull)
         {
             TeamScopes.CheckNewTeamName(c, dir);
+            dir = c.Dir; // a replaced team name can pin the team's home elsewhere
         }
 
         var existingTeam = c.Services.Roster.ReadTeamRecord(dir, c.TeamFile);
@@ -527,7 +528,14 @@ internal static class SpawnOne
 
         if (roster.ReadTeamRecord(dir, c.TeamFile).IsNull)
         {
+            var nameBefore = c.TeamFile;
             TeamScopes.CheckNewTeamName(c, dir);
+            if (c.TeamFile != nameBefore)
+            {
+                // the name was replaced: the home and the hold are judged again on the team the call now uses
+                dir = c.Dir;
+                HoldRefusal.RefuseIfHeld(c);
+            }
         }
 
         var chain = config.ChainRoles(c.Registry);
@@ -1244,6 +1252,7 @@ internal static class SpawnOne
 
         LayoutAndLaunchResult batch;
         JsonObject launched;
+        JsonObject? failedLaunch = null;
         try
         {
             if (joinedZoom is not null && PaneZoom.Off(c, joinedZoom) is { } unzoomFailure)
@@ -1286,12 +1295,30 @@ internal static class SpawnOne
             launched = batch.Members[0];
             if (MemberPlanning.Text(launched, "launch_status") == "failed")
             {
+                failedLaunch = launched;
                 throw LaunchFailure(c, label, member, launched);
             }
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             TakeRowBack();
+            if (anchor is not null && ClosesCreatedTab(anchor.Created, failedLaunch))
+            {
+                // ah2-840: the role tab this call created is closed with its failed spawn; the failure itself is reported unchanged
+                var unclosed = $"tab {anchor.TabId} was created for {memberName} and could not be closed after its failed launch";
+                try
+                {
+                    if (!launch.Herdr.InvokeAllowFailure(["tab", "close", anchor.TabId]).Ok)
+                    {
+                        c.Warn(unclosed);
+                    }
+                }
+                catch (Exception closeError) when (closeError is not OutOfMemoryException)
+                {
+                    c.Warn(unclosed);
+                }
+            }
+
             throw;
         }
 
@@ -1528,7 +1555,16 @@ internal static class SpawnOne
     }
 
     /// <summary>Where a stream spawn's pane goes: an empty pane to use as is (<c>Root</c>) or a pane whose tab the split loop works in.</summary>
-    private sealed record Anchor(string? Root, string? Seed, string TabId);
+    // Created: true when this call created the tab (a new role tab); false for a tab it was pointed at
+    private sealed record Anchor(string? Root, string? Seed, string TabId, bool Created = false);
+
+    /// <summary>
+    /// Whether a failed spawn closes its tab: only a tab this call created, and never while the launcher's result says the
+    /// pane hosts a live agent.
+    /// </summary>
+    internal static bool ClosesCreatedTab(bool created, JsonObject? failedLaunch) =>
+        created
+        && !(MemberPlanning.Text(failedLaunch?.Get("launch_result")?.Member("remedy")) ?? string.Empty).Contains("hosts a live agent", StringComparison.Ordinal);
 
     /// <summary>The stream <c>--stream</c> names, refused before any pane opens when unknown or done; null without the flag.</summary>
     private static StreamRef? SpawnStream(RosterContext c, string dir, JsonValue team, string label)
@@ -1837,7 +1873,7 @@ internal static class SpawnOne
             throw Unavailable(made.Error ?? "undefined");
         }
 
-        return made.RootPane is { } rootPane ? new Anchor(rootPane, null, made.TabId) : throw Unavailable($"tab {made.TabId} was created without a root pane");
+        return made.RootPane is { } rootPane ? new Anchor(rootPane, null, made.TabId, made.Created) : throw Unavailable($"tab {made.TabId} was created without a root pane");
     }
 
     /// <summary>Where <c>--here</c> or <c>--tab</c> puts the pane: a fresh split there, launched into as is.</summary>
@@ -2459,7 +2495,7 @@ internal static class MemberFlags
             return;
         }
 
-        var check = c.Services.Config.ValidateHerdrName(member.Get("name") ?? JsonValue.Null);
+        var check = c.Services.Config.ValidateHerdrName(member.Get("name") ?? JsonValue.Null, TeamScopes.SessionHerdrFlavour(c));
         if (check.Get("ok") is { IsTruthy: true })
         {
             return;
@@ -2472,6 +2508,6 @@ internal static class MemberFlags
         }
 
         c.Stderr.Write(
-            $"ah roster: warning — {why}. This member spawns fine on the tmux/terminal transport, but `herdr agent start` will reject the name.\n");
+            $"ah roster: warning — {why}. This member spawns fine on tmux, a plain terminal and herdr desktop, but the terminal herdr's `herdr agent start` will reject the name.\n");
     }
 }

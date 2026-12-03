@@ -21,6 +21,11 @@ it by its `name` as the CLI printed it (renamed or not):
 | is it there? | `herdr agent get <name>` |
 | tear down | `herdr pane close <id>` (there is no `herdr agent stop`) |
 
+These `herdr …` commands reach the terminal herdr only. In herdr desktop
+(`HC_TERMINAL_ID` set, `HERDR_ENV` unset) they fail or answer for another
+server. That failure never means the team needs the terminal herdr: every
+`<ah>` verb reaches whichever herdr the session is on.
+
 A raw `herdr agent prompt` or `send-keys` to a non-Claude member is denied, so
 every key that reaches one is a relay.
 

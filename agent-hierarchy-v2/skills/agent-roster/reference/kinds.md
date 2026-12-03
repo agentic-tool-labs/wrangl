@@ -26,7 +26,7 @@ Choosing a non-claude kind changes these, all enforced at `add`/`edit`:
 | `effort` | must be absent — it is the literal `--effort` Claude CLI flag and means nothing to another CLI |
 | `auto-mode` | allowed for a kind with a permission mapping (translated to that CLI's own approvals setting); refused otherwise |
 | `args` | optional; native CLI arguments, passed verbatim after Herdr's `--`. Refused on an advise-class member, and where they set the model or approvals a second time |
-| transport | spawning needs a Herdr session (`HERDR_ENV=1`); `add`/`edit` still work anywhere |
+| transport | spawning needs a herdr pane: the terminal herdr (`HERDR_ENV=1`) or herdr desktop (`HC_TERMINAL_ID` set); `add`/`edit` still work anywhere |
 
 `--args '<json-array>'` (`args` on `<ah> roster add`, a real array there) is how
 a non-claude member gets any flag beyond the mapped `model` and `auto-mode`.

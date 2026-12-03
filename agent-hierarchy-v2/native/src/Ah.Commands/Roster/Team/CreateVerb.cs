@@ -144,6 +144,7 @@ internal static class CreateVerb
 
         TeamScopes.ResolveWritableTeamScope(c, dir);
         TeamScopes.CheckNewTeamName(c, dir);
+        dir = c.Dir; // a replaced team name can pin the team's home elsewhere
         TeamScopes.GuardTeamPrefixCollision(c, dir, c.TeamFile);
         TeamScopes.GuardLiveTeamAtScope(c, dir, committing);
 

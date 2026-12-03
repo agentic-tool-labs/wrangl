@@ -318,6 +318,20 @@ is_musl() {
     compgen -G "$loaders" >/dev/null
 }
 
+# On Linux, the glibc version when it is older than $min_glibc. Nothing on macOS, on a new enough glibc, and when getconf
+# is missing or gives no version (musl).
+min_glibc="2.29"
+old_glibc() {
+    [ "$(uname -s)" = Linux ] || return 0
+    local found
+    found=$(getconf GNU_LIBC_VERSION 2>/dev/null) || return 0
+    found=${found#glibc }
+    [[ $found =~ ^([0-9]+)\.([0-9]+) ]] || return 0
+    if [ "${BASH_REMATCH[1]}" -lt "${min_glibc%.*}" ] || { [ "${BASH_REMATCH[1]}" -eq "${min_glibc%.*}" ] && [ "${BASH_REMATCH[2]}" -lt "${min_glibc#*.}" ]; }; then
+        echo "$found"
+    fi
+}
+
 # AOT publish drives a platform linker that no SDK carries. Checked before the SDK is resolved so a machine
 # that would fail a long download-and-build hears about the missing 30-second fix first.
 toolchain_problem() {
@@ -640,7 +654,9 @@ if [ -z "$home_problem" ]; then
 else
     shown=$(printf '%s' "$ah_home" | LC_ALL=C tr -cd '[:print:]' | cut -c1-200)
     say "warning: the shims will not use $shown/bin/ahd: $home_problem."
-    if [ -t 1 ]; then
+    if case "$home_problem" in "AH_TEST is set"*) true ;; *) false ;; esac; then
+        say "$(ah_test_flag_advice)"
+    elif [ -t 1 ]; then
         say "Trust it once, from this terminal:  ahd home trust $shown"
         say "or unset AH_HOME to use the default home."
     else
@@ -1227,6 +1243,8 @@ if is_musl; then
 elif ! is_verified_rid "$rid"; then
     say "warning: Wrangl is not verified on $rid (verified: $verified_rids); building anyway"
 fi
+glibc_found=$(old_glibc)
+[ -z "$glibc_found" ] || say "warning: this Linux has glibc $glibc_found and Wrangl needs glibc $min_glibc or newer; going on anyway"
 
 for problem in "$(git_problem)" "$(sqlite_problem)" "$(toolchain_problem)"; do
     [ -n "$problem" ] || continue

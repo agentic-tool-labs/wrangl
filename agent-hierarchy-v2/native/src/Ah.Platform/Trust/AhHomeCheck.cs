@@ -8,7 +8,17 @@ namespace Ah.Platform;
 /// checked, which is what everything after the check uses, so a link retargeted afterwards cannot move a checked home. A refused
 /// verdict carries the <see cref="Reason"/>, a short sentence without a command in it.
 /// </summary>
-public sealed record AhHomeVerdict(bool Accepted, string Home, string? Reason);
+public sealed record AhHomeVerdict(bool Accepted, string Home, string? Reason)
+{
+    /// <summary>How the reason of a home refused because <c>AH_TEST</c> is set while test mode does not hold begins.</summary>
+    public const string TestFlagReasonPrefix = "AH_TEST is set";
+
+    /// <summary>Refused because the caller asked for test mode and did not get it: no home was judged, and none may be written to.</summary>
+    public bool RefusedForTestFlag => !Accepted && Reason is { } reason && reason.StartsWith(TestFlagReasonPrefix, StringComparison.Ordinal);
+
+    /// <summary>The raw <c>AH_TEST</c> value a home was refused for; null on every other verdict.</summary>
+    public string? ConfiguredTest { get; init; }
+}
 
 /// <summary>
 /// An environment that resolves the state home once and keeps that answer: the verdict on the home and every later use of
@@ -22,7 +32,8 @@ public interface IPinnedAhHome
 
 /// <summary>
 /// The rule for which state home outside test mode may be used: the default home under the passwd entry's home, or a home the
-/// user trusted from a terminal. <c>HOME</c> is never an input. Test mode accepts what it was given.
+/// user trusted from a terminal. <c>HOME</c> is never an input. Test mode accepts what it was given; <c>AH_TEST</c> set (not
+/// empty, not <c>0</c>) without test mode holding refuses every home.
 /// </summary>
 internal static class AhHomeCheck
 {
@@ -33,6 +44,18 @@ internal static class AhHomeCheck
         if (env.TestMode)
         {
             return new AhHomeVerdict(true, env.AhHome, null);
+        }
+
+        // Before every other check: a caller that set AH_TEST (compared raw, as the test-mode predicate compares it) and did not
+        // get test mode is refused whatever AH_HOME is, so its run never reaches the default or a trusted home.
+        if (SystemEnvironment.ConfiguredTest(env) is { Length: > 0 } test && test != "0")
+        {
+            var why = test != "1"
+                ? "AH_TEST is not exactly 1"
+                : JsText.Trim(env.GetVariable("AH_HOME") ?? string.Empty).Length == 0
+                    ? "AH_HOME is not set"
+                    : "AH_HOME is not inside a /tmp/ahprobe.<letters and digits> directory that this user owns and that group and other cannot write";
+            return Refused($"{AhHomeVerdict.TestFlagReasonPrefix} but test mode does not hold: {why}") with { ConfiguredTest = test };
         }
 
         string passwd;

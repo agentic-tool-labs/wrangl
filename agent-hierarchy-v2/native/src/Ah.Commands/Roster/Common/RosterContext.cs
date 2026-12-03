@@ -94,6 +94,9 @@ internal sealed partial class RosterContext
     /// <summary>The <c>rosters.&lt;r&gt;</c> key the verb uses; null is the default block.</summary>
     internal string? RosterArg { get; set; }
 
+    /// <summary>Set when the team name was replaced by its safe suggestion: <c>{from, to, source, why}</c>; the verb's output carries it as <c>team_name_replaced</c>.</summary>
+    internal JsonObject? TeamNameReplaced { get; set; }
+
     /// <summary>Stale config keys this invocation's writes migrated; the verb's output carries them.</summary>
     internal List<JsonValue> MigratedKeys { get; } = [];
 
@@ -194,6 +197,13 @@ internal sealed partial class RosterContext
             var migrated = new JsonArray();
             migrated.AddRange(MigratedKeys);
             copy["migrated"] = migrated;
+            payload = copy;
+        }
+
+        if (TeamNameReplaced is { } replaced && payload.IsMap)
+        {
+            var copy = payload.AsObject().Clone();
+            copy["team_name_replaced"] = replaced;
             payload = copy;
         }
 

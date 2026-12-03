@@ -90,6 +90,8 @@ public sealed class RosterVerbTests : IDisposable
     {
         public string? ProcessStartText(int pid) => "Sat Oct 17 13:44:38 2026";
 
+        public IProcessTable? ProcessTable { get; init; }
+
         internal List<(string Cwd, string? Session, int Pid, string? Pane, string? Team, bool Default)> Calls { get; } = [];
 
         public IReadOnlyList<string> Register(string cwd, string? sessionId, int pid, string? paneId, string? teamArg, bool teamDefaultExplicit)
@@ -950,6 +952,45 @@ public sealed class RosterVerbTests : IDisposable
         var call = Assert.Single(callers.Calls);
         Assert.Equal("sess-1", call.Session);
         Assert.Equal(Environment.ProcessId, call.Pid);
+    }
+
+    [Fact]
+    public void CheckinOfALivePidThatIsNotAnAncestorWarnsAndAnAncestorPidDoesNot()
+    {
+        var table = OperatingSystem.IsWindows()
+            ? throw new PlatformNotSupportedException()
+            : PlatformModule.CreateProcessTable(PlatformModule.CreateProcessRunner());
+        var parent = table.Ancestors(Environment.ProcessId)![0];
+        using var child = Process.Start(new ProcessStartInfo("sleep", "120") { UseShellExecute = false })
+            ?? throw new InvalidOperationException("sleep did not start");
+        try
+        {
+            WritePeer(PeerJson(child.Id, "sess-c"));
+            WritePeer(PeerJson(parent, "sess-p"));
+            var childPid = child.Id.ToString(CultureInfo.InvariantCulture);
+            var warning = $"checkin: pid {childPid} is not an ancestor of this process; checked in anyway";
+
+            var (code, stdout, stderr) = Roster(["checkin", "--orchestrator-pid", childPid], callers: new RecordingCallers { ProcessTable = table });
+            var (ancestorCode, ancestorOut, ancestorErr) = Roster(
+                ["checkin", "--orchestrator-pid", parent.ToString(CultureInfo.InvariantCulture)], callers: new RecordingCallers { ProcessTable = table });
+
+            Assert.Equal(0, code);
+            Assert.Equal("ah: " + warning + "\n", stderr);
+            var o = Parse(stdout).AsObject();
+            Assert.True(o["checked_in"].AsBool());
+            Assert.Equal("pid", o["adopted_by"].AsString());
+            Assert.Equal(warning, Assert.Single(o["warnings"].AsArray()).AsString());
+            Assert.Equal(0, ancestorCode);
+            Assert.Equal(string.Empty, ancestorErr);
+            var a = Parse(ancestorOut).AsObject();
+            Assert.False(a.ContainsKey("warnings"));
+            Assert.Equal(a.Keys.Append("warnings"), o.Keys);
+        }
+        finally
+        {
+            child.Kill();
+            child.WaitForExit();
+        }
     }
 
     private static string PeerJson(int pid, string session, string role = "dev") =>

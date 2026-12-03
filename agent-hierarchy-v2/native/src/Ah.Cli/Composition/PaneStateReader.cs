@@ -39,6 +39,13 @@ internal sealed class PaneStateReader(Func<string, PaneListing> list, Func<IRead
     /// <summary>The reader over the real multiplexers and <c>ps</c>.</summary>
     internal static PaneStateReader Over(IMuxRunner mux, IFileReader files, IAhEnvironment environment, IProcessRunner runner, IHerdr herdr)
     {
+        var panes = PanesOver(mux, files, environment, herdr);
+        return new PaneStateReader(transport => panes.Enumerate(transport, withPids: true), () => ReadProcesses(runner), () => ReadExecutables(runner), () => herdr.Agents());
+    }
+
+    /// <summary>The pane reader over the real multiplexers, its herdr calls made through <paramref name="herdr"/>.</summary>
+    internal static PaneMux PanesOver(IMuxRunner mux, IFileReader files, IAhEnvironment environment, IHerdr herdr)
+    {
         string? defaultSocket;
         try
         {
@@ -49,11 +56,10 @@ internal sealed class PaneStateReader(Func<string, PaneListing> list, Func<IRead
             defaultSocket = null;
         }
 
-        var panes = new PaneMux(
+        return new PaneMux(
             mux, files, environment.GetVariable("TMUX_TMPDIR"), PlatformModule.CurrentUid(), defaultSocket,
             socket => DaemonServices.HerdrCallEnvironment(DaemonServices.ProcessEnvironment(), socket),
             herdr);
-        return new PaneStateReader(transport => panes.Enumerate(transport, withPids: true), () => ReadProcesses(runner), () => ReadExecutables(runner), () => herdr.Agents());
     }
 
     public PaneReading Pane(string transport, string transportId)

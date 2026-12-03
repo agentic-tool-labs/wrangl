@@ -61,6 +61,12 @@ check "xUnit's line for a project that crashed, in an otherwise green run, is an
 mkcommit xunit-ended; : > "$ST/fails"; echo '[xUnit.net 00:01:09.65] Test process ended with exit code 0.' > "$ST/dotnet.says"
 rs "$SHA" dotnet
 check "NEGATIVE: a test process that ended with an exit code but did not crash stays a PASS (nearest non-match)" '[ $RC = 0 ] && [ "$(rjson dotnet status)" = PASS ]'
+mkcommit xunit-nojson; : > "$ST/fails"; echo '[xUnit.net 00:00:01.10] Catastrophic failure: Test process did not return valid JSON (non-object)' > "$ST/dotnet.says"
+rs "$SHA" dotnet
+check "the line of a test process that returned no valid JSON, in an otherwise green run, is an ERROR naming the line and nothing is stored" '[ $RC = 3 ] && printf %s "$OUT" | grep -q "ERROR dotnet: .*Test process did not return valid JSON (non-object)" && [ ! -e "$AH_RESULTS_DIR/$SHA/dotnet/result.json" ] && [ "$(calls dotnet.reruns)" = 0 ]'
+mkcommit empty-project; : > "$ST/fails"; : > "$ST/dotnet.empty-project"
+rs "$SHA" dotnet
+check "a trx with outcome Failed and total 0 among normal ones is an ERROR naming the trx file and nothing is stored" '[ $RC = 3 ] && printf %s "$OUT" | grep -Eq "a test project ran no tests \(e-[0-9]+\.trx\)" && [ ! -e "$AH_RESULTS_DIR/$SHA/dotnet/result.json" ] && [ "$(calls dotnet.reruns)" = 0 ]'
 mkcommit fewer-trx; printf 'Ah.Fake.Tests.C.A\n' > "$ST/fails"; printf 'Ah.Fake.Tests.C.A\n' > "$ST/passes-alone"
 mkdir -p "$REPO/${PFX}native/tests/Ah.Other.Tests"; : > "$REPO/${PFX}native/tests/Ah.Other.Tests/Ah.Other.Tests.csproj"
 GIT add -A >/dev/null; GIT commit -q -m "second test project"; SHA="$(GIT rev-parse HEAD)"

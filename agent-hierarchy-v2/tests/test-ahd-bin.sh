@@ -52,7 +52,7 @@ check "a symlink to a missing target fails with a non-zero exit and a message" '
 run env -u AH_TEST "$BIN" status
 check "outside test mode an AH_HOME that is not the default home is refused with exit 2 and a reason" '[ $RC = 2 ] && printf %s "$ERR" | grep -q "is not the default home and is not trusted" && [ -z "$OUT" ]'
 check "the refusal names no trust command to a reader that is not a terminal" '! printf %s "$ERR" | grep -q "ahd home trust"'
-run env AH_HOME="relative/home" "$BIN" status
+run env -u AH_TEST AH_HOME="relative/home" "$BIN" status
 check "a relative AH_HOME is refused" '[ $RC = 2 ] && printf %s "$ERR" | grep -q "not an absolute path"'
 
 echo "---"; echo "pass=$PASS fail=$FAIL"

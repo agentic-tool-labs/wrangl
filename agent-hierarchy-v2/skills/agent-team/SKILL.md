@@ -55,7 +55,8 @@ When the request names (or clearly implies) ONE role, skip everything below:
 - Never read `.claude/ah2/agent-hierarchy.json` directly: only `show` applies
   its worktree and global fallbacks.
 - Under Herdr every session name must be `[a-z][a-z0-9_-]`, at most 32
-  characters. Never run `herdr pane split` / `herdr agent start` by hand to
+  characters under the terminal herdr; herdr desktop also takes capitals and a
+  leading digit. Never run `herdr pane split` / `herdr agent start` by hand to
   work around a refusal.
 - The roles are `architect`, `docs-writer`, `implementor`, `reviewer`,
   `task-runner`, `ultra-advisor`, `ux-engineer` and custom roles (`<ah> roster role list`; define them with

@@ -120,8 +120,11 @@ internal static class MemberTemplateVerbs
         var teamBlock = new TeamScopes.TeamBlock(MemberPlanning.Text(block, "route"), members);
         if (TeamScopes.TeamNameProblem(c, c.RepoBasename, transport, teamBlock) is { } problem)
         {
+            var ending = TeamScopes.SuggestTeamName(c, c.RepoBasename, transport, teamBlock).Suggestion is { } suggestion
+                ? $"create will use \"{suggestion}\" and say so"
+                : "create will ask for a name";
             result["team_name_note"] =
-                $"members are shown under the default team name \"{c.RepoBasename}\", which a team cannot use ({problem.Why}) — create will ask for a name";
+                $"members are shown under the default team name \"{c.RepoBasename}\", which a team cannot use ({problem.Why}) — {ending}";
         }
     }
 

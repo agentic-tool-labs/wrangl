@@ -71,6 +71,60 @@ public sealed partial class RosterTeamVerbTests
         }
     }
 
+    [Theory]
+    [InlineData("core")]
+    [InlineData("tui")]
+    [InlineData("terminal")]
+    public void ACreatePlanNamesTheHerdrItIsFor(string where)
+    {
+        WriteGlobalRosterMembers("""[{"role":"implementor","model":"opus"}]""");
+        _sandbox.Executable("bin/hc");
+        PutHerdrOnPath();
+        switch (where)
+        {
+            case "core":
+                _extraEnv["HC_TERMINAL_ID"] = "t1";
+                break;
+            case "tui":
+                _extraEnv["HERDR_ENV"] = "1";
+                break;
+            default:
+                _runner.Exit = argv => argv.Contains("list-sessions") ? 1 : 0;
+                break;
+        }
+
+        var (code, stdout, stderr) = Roster("create", "--plan", "--team", "proj");
+
+        Assert.True(code == 0, stdout + stderr);
+        var plan = JsonText.Parse(stdout).AsObject();
+        var layout = plan.Get("layout_plan");
+        var note = plan.Get("transport_note")?.AsString();
+        var launch = plan["members"].AsArray()[0].Member("spawn")?.Member("launch")?.AsArray()[0].AsString();
+        if (where == "terminal")
+        {
+            Assert.Equal("terminal", plan["transport"].AsString());
+            Assert.True(plan.Get("herdr_flavour") is null, stdout);
+            Assert.Contains("neither HERDR_ENV=1 (terminal herdr) nor HC_TERMINAL_ID (herdr desktop) is set, so members launch through terminal.", note, StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.Equal("herdr", plan["transport"].AsString());
+        Assert.Equal(where, plan["herdr_flavour"].AsString());
+        Assert.StartsWith("herdr agent start ", launch, StringComparison.Ordinal);
+        Assert.Equal("ah roster layout-splits", layout?.Member("computed_by")?.AsString());
+        if (where == "core")
+        {
+            Assert.StartsWith("herdr desktop (HC_TERMINAL_ID is set): ah launches members through `hc` itself.", note, StringComparison.Ordinal);
+            Assert.True(layout?.Member("inspect_command") is null && layout?.Member("split_command") is null, stdout);
+        }
+        else
+        {
+            Assert.Null(note);
+            Assert.Equal("herdr pane layout --current", layout?.Member("inspect_command")?.AsString());
+            Assert.StartsWith("herdr pane split --pane <SPLIT_TARGET>", layout?.Member("split_command")?.AsString(), StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void DisbandCloseClosesTheMembersOfAnImplicitTeamThatNamesNoTransport()
     {

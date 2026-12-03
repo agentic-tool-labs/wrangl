@@ -17,6 +17,9 @@ internal static class TeamScopes
 
     private static string Transport(RosterContext c) => c.Services.Launch!.Transports.Detect();
 
+    /// <summary>The herdr flavour this session's spawns launch through, for the member-name rule; null when its transport is not herdr.</summary>
+    internal static string? SessionHerdrFlavour(RosterContext c) => c.Services.Launch?.Transports.Flavour();
+
     /// <summary>Whether <paramref name="doc"/> is an implicit team (ah2-34) that no member has joined: <c>implicit</c> is boolean true and <c>members</c> an empty array.</summary>
     internal static bool IsEmptyImplicitTeam(JsonValue doc) => Ah.Roster.RosterModule.IsEmptyImplicitTeam(doc);
 
@@ -108,10 +111,11 @@ internal static class TeamScopes
     {
         var config = c.Services.Config;
         List<string> failing = [];
+        var flavour = transport == "herdr" ? SessionHerdrFlavour(c) : null;
         if (transport == "herdr")
         {
             failing = PaneNames(c, block, name)
-                .Where(n => config.ValidateHerdrName(JsonValue.FromString(n)).Get("ok") is not { IsTruthy: true })
+                .Where(n => config.ValidateHerdrName(JsonValue.FromString(n), flavour).Get("ok") is not { IsTruthy: true })
                 .OrderByDescending(n => n.Length)
                 .ToList();
         }
@@ -127,7 +131,7 @@ internal static class TeamScopes
 
         if (failingMember is not null)
         {
-            var why = config.ValidateHerdrName(JsonValue.FromString(failing[0]));
+            var why = config.ValidateHerdrName(JsonValue.FromString(failing[0]), flavour);
             return new NameProblem(MemberPlanning.JsConvertText(why.Get("why")), failingMember);
         }
 
@@ -140,7 +144,11 @@ internal static class TeamScopes
         return c.Opts.Text("team") is not null || (c.Command == "create" && c.Opts.Text("from") is not null && c.TeamArg is not null) ? "explicit" : "basename";
     }
 
-    /// <summary>The name check a verb about to create <c>TeamFile</c> runs before anything is launched or written.</summary>
+    /// <summary>
+    /// The name check a verb about to create <c>TeamFile</c> runs before anything is launched or written. A name that cannot be used
+    /// and has one safe replacement is replaced: the call goes on as if <c>--team &lt;replacement&gt;</c> had been typed, and says so on
+    /// stderr and in <see cref="RosterContext.TeamNameReplaced"/>. A name with no replacement is refused.
+    /// </summary>
     internal static void CheckNewTeamName(RosterContext c, string dir)
     {
         if (c.TeamFile is null)
@@ -150,18 +158,31 @@ internal static class TeamScopes
 
         var transport = Transport(c);
         var block = NewTeamBlock(c, dir);
-        if (TeamNameProblem(c, c.TeamFile, transport, block) is { } problem)
+        if (TeamNameProblem(c, c.TeamFile, transport, block) is not { } problem)
         {
-            throw RefuseTeamName(c, c.TeamFile, TeamNameSource(c), problem, transport, block);
+            return;
         }
+
+        var name = c.TeamFile;
+        var source = TeamNameSource(c);
+        if (c.Command is not ("create" or "spawn-ad-hoc" or "spawn-one" or "stream-open")
+            || SuggestTeamName(c, name, transport, block).Suggestion is not { } suggestion)
+        {
+            throw RefuseTeamName(c, name, source, problem, transport, block);
+        }
+
+        c.Stderr.Write($"ah roster: team name \"{name}\" ({source}) can't be used: {problem.Why}. Using \"{suggestion}\" instead; pass --team <name> to choose another.\n");
+        c.TeamNameReplaced = new JsonObject { ["from"] = name, ["to"] = suggestion, ["source"] = source, ["why"] = problem.Why };
+
+        // the explicit --team path, as `create --from` takes it: the name, its prefix, the file scope, then the owner check of that team
+        c.TeamArg = suggestion;
+        c.RepoBasename = c.Services.Config.TeamPrefix(c.Cwd, suggestion);
+        RosterCli.ResolveTeamFileScope(c);
+        OwnerGuard.Check(c);
     }
 
-    /// <summary>
-    /// The one refusal for a team name that cannot be used, whatever proposed it. Choosing a team's name is the user's call, so the
-    /// sanitizer's suggestion is only offered: JSON on stdout for a caller that branches on <c>refused</c>, the instruction on stderr
-    /// for one that reads text, exit 2. Nothing is launched or written.
-    /// </summary>
-    internal static RosterFailure RefuseTeamName(RosterContext c, string name, string nameSource, NameProblem problem, string transport, TeamBlock block)
+    /// <summary>The replacement the sanitizer offers for team name <paramref name="name"/> (null when no name can work), and the member-name suffixes it must fit.</summary>
+    internal static (string? Suggestion, List<string> Suffixes) SuggestTeamName(RosterContext c, string name, string transport, TeamBlock block)
     {
         var config = c.Services.Config;
         var suffixes = transport == "herdr"
@@ -182,7 +203,17 @@ internal static class TeamScopes
             suggestionValue = config.SuggestTeamAlias(JsonValue.FromString(name), JsonValue.Null);
         }
 
-        var suggestion = suggestionValue.IsText ? suggestionValue.AsString() : null;
+        return (suggestionValue.IsText ? suggestionValue.AsString() : null, suffixes);
+    }
+
+    /// <summary>
+    /// The one refusal for a team name that cannot be used, whatever proposed it. Choosing a team's name is the user's call, so the
+    /// sanitizer's suggestion is only offered: JSON on stdout for a caller that branches on <c>refused</c>, the instruction on stderr
+    /// for one that reads text, exit 2. Nothing is launched or written.
+    /// </summary>
+    internal static RosterFailure RefuseTeamName(RosterContext c, string name, string nameSource, NameProblem problem, string transport, TeamBlock block)
+    {
+        var (suggestion, suffixes) = SuggestTeamName(c, name, transport, block);
         string? suggestionWhy = null;
         if (suggestion is null)
         {

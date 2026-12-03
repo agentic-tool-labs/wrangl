@@ -59,6 +59,8 @@ public interface IPaste
 
 /// <summary>
 /// The paste path. <paramref name="PasteLocks"/> must judge a lock stale after 60 seconds. Every herdr call goes through <paramref name="Herdr"/>.
+/// <paramref name="HerdrInstance"/> gives, for a herdr adapter and a pane id, the environment of a call against the herdr instance
+/// that pane is in; null from it (or no function) runs the call with no environment of its own, on the default server.
 /// </summary>
 public sealed record PasteService(
     IAhEnvironment Environment,
@@ -73,7 +75,8 @@ public sealed record PasteService(
     ILockProvider PasteLocks,
     ISleeper Sleeper,
     int OwnPid,
-    IHerdr Herdr) : IPaste
+    IHerdr Herdr,
+    Func<IHerdr, string, IReadOnlyDictionary<string, string?>?>? HerdrInstance = null) : IPaste
 {
     /// <summary>How old a member's paste lock must be before another paste takes it over.</summary>
     public static readonly TimeSpan LockStaleAfter = TimeSpan.FromSeconds(60);
@@ -204,7 +207,18 @@ public sealed record PasteService(
 
         // herdr finds a member by its name; a session with no member name is found by its own pane.
         var target = member.Member("target") is { IsText: true } named && named.AsString().Length > 0 ? named.AsString() : memberName;
-        var surface = ReadSurface(transport, pane, target);
+        // ah2-844: every herdr call of this paste goes to the instance the member's pane is in.
+        IReadOnlyDictionary<string, string?>? instance = null;
+        try
+        {
+            instance = transport == "herdr" ? HerdrInstance?.Invoke(Herdr, pane) : null;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // an instance that cannot be looked up is an unresolved one: the paste runs as it did before the lookup existed
+        }
+
+        var surface = ReadSurface(transport, pane, target, instance);
 
         // A fresh pane is found before herdr gives it an agent_status (b353): re-read it briefly, and a real status then decides.
         // Still none: nothing is typed, and the entry stays in the mailbox it was sent to.
@@ -212,7 +226,7 @@ public sealed record PasteService(
         while (surface.Statusless && Clock.UtcNow < statusBy)
         {
             Sleeper.Sleep(TimeSpan.FromMilliseconds(Num("AH_PASTE_POLL_MS", 200)));
-            surface = ReadSurface(transport, pane, target);
+            surface = ReadSurface(transport, pane, target, instance);
         }
 
         if (surface.Statusless)
@@ -262,7 +276,7 @@ public sealed record PasteService(
                 typeArgs.Add("--wait");
             }
 
-            var typed = Run("herdr", typeArgs);
+            var typed = Run("herdr", typeArgs, instance);
             if (!typed.Ok)
             {
                 var why = JsText.Trim(typed.Stderr.Length > 0 ? typed.Stderr : typed.Stdout);
@@ -283,7 +297,7 @@ public sealed record PasteService(
                     return Confirmed("hook-ack");
                 }
 
-                var s = ReadSurface(transport, pane, target);
+                var s = ReadSurface(transport, pane, target, instance);
                 if (s.Ok && s.Status is "working" or "blocked")
                 {
                     return Confirmed("turn-started");
@@ -295,7 +309,7 @@ public sealed record PasteService(
                     var text = ComposerText(kind, s.Screen, seen);
                     if (text is not null && Squash(text) == Squash(payload))
                     {
-                        Run("herdr", ["agent", "send-keys", target, "Enter"]);
+                        Run("herdr", ["agent", "send-keys", target, "Enter"], instance);
                         retried = true;
                     }
                 }
@@ -388,11 +402,11 @@ public sealed record PasteService(
 
     private sealed record RunResult(bool Ok, string Stdout, string Stderr, int? Status);
 
-    private RunResult Run(string command, List<string> args)
+    private RunResult Run(string command, List<string> args, IReadOnlyDictionary<string, string?>? herdrEnvironment = null)
     {
         if (command == "herdr")
         {
-            var h = Herdr.Run(args, CallTimeoutMs);
+            var h = Herdr.Run(args, CallTimeoutMs, environment: herdrEnvironment);
             return new RunResult(h.Ok, h.Stdout, h.Stderr, h.Status);
         }
 
@@ -408,7 +422,7 @@ public sealed record PasteService(
     }
 
     /// <summary>The member's visible screen and, where the transport reports one, its agent status.</summary>
-    private Surface ReadSurface(string transport, string pane, string memberName)
+    private Surface ReadSurface(string transport, string pane, string memberName, IReadOnlyDictionary<string, string?>? herdrEnvironment = null)
     {
         if (transport == "tmux")
         {
@@ -416,7 +430,7 @@ public sealed record PasteService(
             return new Surface(captured.Ok, captured.Ok ? captured.Stdout : string.Empty, null, false);
         }
 
-        var got = Run("herdr", ["agent", "get", memberName]);
+        var got = Run("herdr", ["agent", "get", memberName], herdrEnvironment);
         string? status = null;
         var notFound = false;
         var found = false;
@@ -431,7 +445,7 @@ public sealed record PasteService(
             notFound = doc.Member("error") is { IsTruthy: true } error && error.Member("code") is { IsText: true } code && code.AsString() == "agent_not_found";
         }
 
-        var read = Run("herdr", ["agent", "read", memberName, "--source", "visible"]);
+        var read = Run("herdr", ["agent", "read", memberName, "--source", "visible"], herdrEnvironment);
         // Only idle/done, working or blocked is a status to judge by; none, or `unknown`, is re-read and then left to the mailbox.
         var statusless = found && status is not ("idle" or "done" or "working" or "blocked");
         return new Surface(read.Ok && status is not null, read.Ok ? read.Stdout : string.Empty, status, notFound, statusless);

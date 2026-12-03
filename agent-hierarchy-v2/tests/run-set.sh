@@ -453,6 +453,11 @@ run_dotnet() {
   if grep -qE 'Test host process crashed|Test process crashed with exit code|The active test run was aborted' "$KD/dotnet.out"; then
     ERRMSG="the log shows a crashed test host or an aborted run"; return 1
   fi
+  # a project that ran no tests (ah2-807): by its output line, or by a trx with outcome Failed and total 0
+  bad="$(grep -m1 'Test process did not return valid JSON' "$KD/dotnet.out")"
+  [ -z "$bad" ] || { ERRMSG="$bad"; return 1; }
+  bad="$(sed -n 's/^NOTESTS //p' "$KD/trx.out" | paste -sd, -)"
+  [ -z "$bad" ] || { ERRMSG="a test project ran no tests ($bad)"; return 1; }
   nproj="$(ls -d "$CLONE/${PREFIXREL}native/tests"/*/*.Tests.csproj 2>/dev/null | wc -l | tr -d ' ')"
   [ -z "${AH_DOTNET_TEST_PROJECTS:-}" ] || nproj="$(printf '%s\n' $AH_DOTNET_TEST_PROJECTS | wc -l | tr -d ' ')"
   nfiles="$(sed -n 's/^FILES //p' "$KD/trx.out")"

@@ -212,6 +212,9 @@ public interface IConfigCore
     /// <summary><c>{ok: true}</c> or <c>{ok: false, why}</c>.</summary>
     JsonObject ValidateHerdrName(JsonValue? name);
 
+    /// <summary><see cref="ValidateHerdrName(JsonValue?)"/> under the rule of the herdr <paramref name="flavour"/> the name would launch through; null is the terminal herdr's.</summary>
+    JsonObject ValidateHerdrName(JsonValue? name, string? flavour) => ConfigRegistry.ValidateHerdrName(name, flavour);
+
     /// <summary>The tier rank (haiku 1 .. fable 4) of a model name, or null when it names no family.</summary>
     int? TierOf(JsonValue? model);
 
@@ -755,7 +758,7 @@ public static partial class ConfigModule
     /// <summary>Whether a team member row is a pane member (<see cref="IConfigCore.IsPaneMember"/>): a pure function of the row.</summary>
     public static bool IsPaneMember(JsonValue? member) => ConfigRegistry.IsPaneMember(member);
 
-    /// <summary>Whether <paramref name="name"/> is a name herdr accepts (<see cref="IConfigCore.ValidateHerdrName"/>'s <c>ok</c>): a pure function of the name.</summary>
+    /// <summary>Whether <paramref name="name"/> is a name herdr accepts (<see cref="IConfigCore.ValidateHerdrName(JsonValue?)"/>'s <c>ok</c>): a pure function of the name.</summary>
     public static bool IsHerdrName(JsonValue? name) => ConfigRegistry.ValidateHerdrName(name).Get("ok") is { IsBool: true } ok && ok.AsBool();
 
     /// <summary>The class of the built-in role <paramref name="role"/>; null for any other name.</summary>

@@ -262,7 +262,10 @@ public sealed record SpawnShapes(
 
         if (transport == "herdr")
         {
-            var herdrName = Config.ValidateHerdrName(member.Member("name"));
+            // a process with neither herdr variable (ahd) takes the flavour its team stores; with none stored, the terminal herdr's rule
+            var flavour = Ah.Core.Mux.HerdrFlavour.SessionFlavour(Environment.GetVariable)
+                ?? Ah.Core.Mux.HerdrFlavour.RecordedOfTeam(Roster.ReadTeamRecord(context.HierarchyDir ?? Config.HierarchyDir(cwd), context.TeamFile));
+            var herdrName = Config.ValidateHerdrName(member.Member("name"), flavour);
             if (herdrName.Get("ok") is not { IsTruthy: true })
             {
                 return Refused(transport, kind, cwd, $"member {name}: {JsConvert.ToJsString(herdrName.Get("why"))}");

@@ -239,6 +239,7 @@ internal static partial class CreatePlanning
         }
 
         result["transport"] = transport;
+        AddTransportKeys(c, result, transport);
         result["layout"] = layout;
         result["layout_plan"] = LayoutPlan(c, layout, transport, plan);
         result["members"] = ToArray(plan);
@@ -269,10 +270,11 @@ internal static partial class CreatePlanning
             ["level"] = entry.Get("roster_level") is { IsTruthy: true } level ? level : JsonValue.Null,
             ["path"] = JsonValue.Null,
             ["transport"] = transport,
-            ["layout"] = layout,
-            ["layout_plan"] = LayoutPlan(c, layout, transport, plan),
-            ["members"] = ToArray(plan),
         };
+        AddTransportKeys(c, result, transport);
+        result["layout"] = layout;
+        result["layout_plan"] = LayoutPlan(c, layout, transport, plan);
+        result["members"] = ToArray(plan);
         MemberPlanning.SpreadRenamed(result, planned);
         return MemberPlanning.WithSkipped(c, result, skipped.Select(m => MemberPlanning.SkippedEntry(c, m)).ToList());
     }
@@ -322,9 +324,39 @@ internal static partial class CreatePlanning
     }
 
     private static JsonValue LayoutPlan(RosterContext c, JsonObject layout, string transport, List<JsonObject> plan) =>
-        c.Services.Launch!.Layout.LayoutPlan(MemberPlanning.Text(layout, "mode") ?? "auto", transport, plan.Select(m => (JsonValue)m).ToList(), c.Cwd) is { } p
+        c.Services.Launch!.Layout.LayoutPlan(
+            MemberPlanning.Text(layout, "mode") ?? "auto", transport, plan.Select(m => (JsonValue)m).ToList(), c.Cwd, PlanFlavour(c, transport)) is { } p
             ? p
             : JsonValue.Null;
+
+    /// <summary>The flavour of the herdr adapter a spawn of this plan launches through; null when the transport is not herdr.</summary>
+    private static string? PlanFlavour(RosterContext c, string transport) => transport == "herdr" ? c.Services.Launch!.Herdr.Flavour : null;
+
+    /// <summary>
+    /// Says which herdr a plan is for, beside its <c>transport</c>: <c>herdr_flavour</c> under herdr only, and <c>transport_note</c>
+    /// wherever <see cref="TransportNote"/> has a line.
+    /// </summary>
+    private static void AddTransportKeys(RosterContext c, JsonObject result, string transport)
+    {
+        var flavour = PlanFlavour(c, transport);
+        if (flavour is not null)
+        {
+            result[Ah.Core.Mux.HerdrFlavour.Field] = flavour;
+        }
+
+        if (TransportNote(transport, flavour) is { } note)
+        {
+            result["transport_note"] = note;
+        }
+    }
+
+    /// <summary>What a plan's transport means to its reader: nothing under the terminal herdr, whose <c>launch</c> lines are its own commands.</summary>
+    private static string? TransportNote(string transport, string? flavour) =>
+        transport != "herdr"
+            ? $"not in a herdr pane: neither HERDR_ENV=1 (terminal herdr) nor HC_TERMINAL_ID (herdr desktop) is set, so members launch through {transport}. To use herdr, start this session from a herdr terminal."
+            : flavour == Ah.Core.Mux.HerdrFlavour.Core
+                ? "herdr desktop (HC_TERMINAL_ID is set): ah launches members through `hc` itself. The `launch` lines are ah's internal form, not commands to type: run the spawn (`create --spawn`, `spawn-one`, `spawn-ad-hoc`) and ah does the rest. The terminal herdr is not needed."
+                : null;
 
     /// <summary>
     /// The members a create run is planned from, named and with their effective routes, without planning it: the history entry's

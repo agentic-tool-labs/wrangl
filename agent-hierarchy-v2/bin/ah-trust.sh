@@ -7,7 +7,12 @@
 #       Reads AH_TEST and AH_HOME. Prints the home to use and returns 0, or prints the reason and returns 1. Test mode accepts the
 #       AH_HOME it is given. Otherwise the home must be absolute and resolve to <PASSWD_HOME>/.claude/ah2, or to a
 #       directory listed in <that default home>/trusted-homes. An empty AH_HOME means the default home. A home at or under ah
-#       v1's (<PASSWD_HOME>/.claude/agent-hierarchy) is refused before the list is read, whatever the list says.
+#       v1's (<PASSWD_HOME>/.claude/agent-hierarchy) is refused before the list is read, whatever the list says. AH_TEST set (not
+#       empty, not 0) without test mode holding is refused before any of that, whatever AH_HOME is, with a reason that begins
+#       "AH_TEST is set".
+#   ah_test_flag_advice
+#       Reads AH_TEST. Prints, with no newline, what a caller refused for that reason does about it; the shims and install.sh
+#       print it in place of the trust and unset-AH_HOME advice.
 #   ah_find_binary PASSWD_HOME CALLER_PATH SKIP_DIR [VERDICT_HOME]
 #       Reads AH_TEST, AH_HOME and AH_BIN. Prints the native binary to exec and returns 0, or prints nothing and returns 1.
 #       Outside test mode only <home>/bin/ahd of an accepted home counts (a refused AH_HOME falls back to the default home's
@@ -69,6 +74,18 @@ ah_home_verdict() {
     printf '%s' "$_ath_h"
     return 0
   fi
+  # Before every other check: AH_TEST set (raw, as ah_test_mode compares it) without test mode is refused whatever AH_HOME is.
+  if [ -n "${AH_TEST-}" ] && [ "${AH_TEST-}" != 0 ]; then
+    if [ "$AH_TEST" != 1 ]; then
+      _ath_why="AH_TEST is not exactly 1"
+    elif [ -z "$_ath_h" ]; then
+      _ath_why="AH_HOME is not set"
+    else
+      _ath_why="AH_HOME is not inside a /tmp/ahprobe.<letters and digits> directory that this user owns and that group and other cannot write"
+    fi
+    printf '%s' "AH_TEST is set but test mode does not hold: $_ath_why"
+    return 1
+  fi
   case $1 in
     /*) ;;
     *) printf '%s' "the passwd database has no home directory for this user"; return 1 ;;
@@ -106,6 +123,11 @@ ah_home_verdict() {
   fi
   printf '%s' "AH_HOME is not the default home and is not trusted"
   return 1
+}
+
+ah_test_flag_advice() {
+  printf 'AH_TEST is %s. Unset AH_TEST, or set AH_TEST=1 and AH_HOME to a directory under a new /tmp/ahprobe.<letters and digits> directory.' \
+    "$(printf '%s' "${AH_TEST-}" | LC_ALL=C tr -cd '[:print:]' | cut -c1-200)"
 }
 
 # A regular executable file, owned by this user, that group and other cannot write (symlinks are followed).
