@@ -4,6 +4,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.87] - 2026-12-02
+
+Two more fixes from the Linux install test.
+
+### Fixed
+
+- **The Herdr pane's Flow view failed with "interrupted" when the pane was expanded.** Its dotted background was drawn one dot at a time and overran the render's time limit at large sizes. The background now draws at most 1,000 dots and spaces them further apart on a large pane. Run `ah herdr install` after updating to get the new pane code
+- **Wrangl recommended task-gopher without saying it needs Node.js.** Without Node.js, task-gopher's hooks fail on every Bash call. The roster setup and `/wrangl:hierarchy` now say so, and the installer warns when `node` is missing. Wrangl itself does not need Node.js, so the install carries on
+
 ## [2.0.86] - 2026-12-02
 
 Linux fixes from a first real install, and from an audit for code that assumed macOS.

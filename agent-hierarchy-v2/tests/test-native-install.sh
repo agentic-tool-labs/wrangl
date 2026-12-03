@@ -1492,4 +1492,19 @@ check "ah2-991 ... and with no --apply, a warning" grep -q 'warning: git is not 
 out="$(FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$T/gitbin:$T/aptbin:$PLAT:$FAKEBIN:$T/nogit" bash "$INSTALL" --prefix "$T/bin" 2>&1)"
 check "ah2-991 git on PATH: nothing said of it (nearest non-match)" sh -c '! printf %s "$1" | grep -q "git is not installed"' _ "$out"
 
+# --- ah2-992: a missing node is advice about task-gopher, never a stop --------------------------------------------
+# The PATH of these runs is the fakes, a fake git, and the links of $T/nogit less any node a system directory holds.
+mkdir -p "$T/nodebin"
+rm -f "$T/nogit/node"
+printf '#!/bin/sh\nexit 0\n' > "$T/nodebin/node"; chmod +x "$T/nodebin/node"
+nonode() { PATH="$1$T/gitbin:$FAKEBIN:$T/nogit:/usr/sbin:/sbin" bash "$INSTALL" --prefix "$T/bin" --apply 2>&1; } # this host's own platform
+# The exit code is not asserted: it carries the link, lifecycle and daemon steps of a run this late in the suite.
+out="$(nonode "")"
+check "ah2-992 --apply with no node: one warning, naming task-gopher" test "$(grep -c 'warning: Node.js is not installed\. Wrangl itself does not need it, but task-gopher, which Wrangl recommends for legwork, does' <<<"$out")" -eq 1
+check "ah2-992 ... and the install goes on to its last step" sh -c 'printf %s "$1" | sed -n "/Node.js is not installed/,\$p" | grep -q "^ahd .* is installed at "' _ "$out"
+out="$(nonode "$T/nodebin:")"
+check "ah2-992 node on PATH: the install finishes with nothing said of it (nearest non-match)" sh -c 'printf %s "$1" | grep -q "^ahd .* is installed at " && ! printf %s "$1" | grep -q "Node.js"' _ "$out"
+out="$(FAKE_OS=Linux FAKE_ARCH=x86_64 PATH="$T/gitbin:$T/aptbin:$PLAT:$FAKEBIN:$T/nogit" bash "$INSTALL" --prefix "$T/bin" 2>&1)"
+check "ah2-992 with apt-get: the Debian command" grep -q 'warning: Node.js is not installed\..* run: sudo apt-get install nodejs$' <<<"$out"
+
 [ "$FAIL" -eq 0 ]

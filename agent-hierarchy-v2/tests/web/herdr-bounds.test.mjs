@@ -64,6 +64,26 @@ test("pack on normal circles still lays out (the limit does not fire)", () => {
   assert.ok(Number.isFinite(root.r) && root.r > 1);
 });
 
+// ah2-1016: Flow's dot grid was one polygon per 20 px dot over the whole stage, inside a render: the expanded pane overran the budget.
+import { gridDots, GRID, GRID_CAP } from "../../herdr-desktop/mods/ah2/graph-model.js";
+
+test("Flow's dot grid is bounded on an expanded stage and on a non-finite one, and still covers the stage", () => {
+  for (const [W, H] of [[1920, 1080], [781, 511], [1571, 1011]]) { // 1920 × 1080: 96 × 54 = 5184 dots before
+    const wide = gridDots(W, H);
+    assert.ok(wide.length > 0 && wide.length <= GRID_CAP, `${W} × ${H}: ${wide.length} dots`);
+    const [x, y] = wide.at(-1);
+    const step = wide[1][0] - wide[0][0];
+    assert.ok(step % GRID === 0 && W - x <= step && H - y <= step, `${W} × ${H}: dots reach the far corner, on the 20 px grid`);
+  }
+  for (const [w, h] of [[Infinity, Infinity], [Infinity, 500], [1e9, 1e9], [NaN, 500], [-5, 500], [20, 1e9], [0, Infinity], [-5, Infinity], [NaN, Infinity], [1, 1e15]]) assert.ok(gridDots(w, h).length <= GRID_CAP, `${w} × ${h}`);
+});
+
+test("a narrow stage keeps every 20 px dot (the bound does not fire)", () => {
+  const dots = gridDots(388, 800);
+  assert.equal(dots.length, 19 * 40);
+  assert.deepEqual([dots[0], dots[1], dots.at(-1)], [[10, 10], [10 + GRID, 10], [370, 790]]);
+});
+
 // ---- a click's one call to ah, and the Board's columns (ah2-14) ----
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

@@ -18,7 +18,7 @@ import { v_flex, h_flex, Tabs, Tab, Button, Slider, SliderState, SliderTrack, Sl
 import { isDocked } from "./dock.js";
 import { reducedMotion } from "./settings.js";
 import { graphModel, MAP_PX, KNOB, cursorAt, stepCursor, SCALE_STEP, clampPan, drillTo, rescaleTo, frameOf, LANE_PAD,
-  flowModel, graphChoice, flowPan, flowRescale, LEGEND_H, flowClamp, wheelAct, easedScale, freshDrawing, zoomFrom, reducedJump, reducedFit, applyPending, dragAct, wasDrag, dragDrawn,
+  flowModel, gridDots, graphChoice, flowPan, flowRescale, LEGEND_H, flowClamp, wheelAct, easedScale, freshDrawing, zoomFrom, reducedJump, reducedFit, applyPending, dragAct, wasDrag, dragDrawn,
   cardStyle, edgeStyle, dotColor, ageText, flowCardText, travelsOf, travelClock, dotAt, settle, WEB, webGraphLink, sheetUi, sheetClick, laneStyle, paneOfMember, roleHue, roleIcon } from "./graph-model.js";
 import { GRAPH_KEY } from "./settings-model.js";
 import { FLOW, WORK_MIN_K } from "./flow-model.js";
@@ -638,13 +638,12 @@ function link(t, g, l, i, pad, docked) {
 // picked by the theme's lightness, as Herdr's theme has none of them (spec herdr-graph-polish D2, Amendment 1).
 
 // The web's 20 px dot grid behind the stage (r6-graph.css .gflow .dot-grid): one native fill path, built again only when the stage
-// changes size, so a redraw costs nothing for it.
-const GRID = 20;
+// changes size, so a redraw costs nothing for it. The dots are bounded (graph-model.js gridDots): a large stage draws them further apart.
 function gridOf(v, w, h) {
   const g = v.graphGrid;
   if (g?.w === w && g.h === h) return g.path;
   let b = PathBuilder.fill();
-  for (let y = GRID / 2; y < h; y += GRID) for (let x = GRID / 2; x < w; x += GRID) b = b.add_polygon([[x - 1, y - 1], [x + 1, y - 1], [x + 1, y + 1], [x - 1, y + 1]], true);
+  for (const [x, y] of gridDots(w, h)) b = b.add_polygon([[x - 1, y - 1], [x + 1, y - 1], [x + 1, y + 1], [x - 1, y + 1]], true);
   v.graphGrid = { w, h, path: b.build() };
   return v.graphGrid.path;
 }
