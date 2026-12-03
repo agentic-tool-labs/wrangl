@@ -54,7 +54,9 @@ bash ~/.claude/plugins/cache/<marketplace>/wrangl/<version>/scripts/install.sh -
 ```
 
 This builds `ahd` and `ahd-tui` into `~/.claude/ah2/bin`. It does not touch your
-`PATH`, your shell rc files or the login item. If a daemon of a lower version is
+`PATH` or your shell rc files, and it never turns the login item on. On Linux, if
+the login item is already on, it runs `ahd login on` so a unit an older version
+wrote is replaced. If a daemon of a lower version is
 running, or the installed binary changed, it restarts the daemon for you.
 
 If the plugin's automatic rebuild is on (the install's default), the next

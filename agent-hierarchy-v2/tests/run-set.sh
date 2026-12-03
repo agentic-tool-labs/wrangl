@@ -106,10 +106,16 @@ usage() { echo "run-set: $1" >&2; echo "usage: run-set.sh <repo> <sha> <set> [--
 case "$STORE" in */..|*/../*) usage "AH_RESULTS_DIR must not contain ..: $STORE";; esac
 if [ -d "$STORE" ]; then STORE="$(cd "$STORE" && pwd -P)"; fi
 STORE_ROOT_P="$STORE_ROOT"; if [ -d "$STORE_ROOT" ]; then STORE_ROOT_P="$(cd "$STORE_ROOT" && pwd -P)"; fi
+# the rule the daemon reads the store by (RealPathResolver.ProbeRootOf): ahprobe.<letters and digits> directly in /tmp or /private/tmp
+under_probe_sandbox() {
+  local LC_ALL=C n
+  case "$1" in /tmp/ahprobe.*) n=${1#/tmp/ahprobe.};; /private/tmp/ahprobe.*) n=${1#/private/tmp/ahprobe.};; *) return 1;; esac
+  n=${n%%/*}
+  case "$n" in ''|*[!A-Za-z0-9]*) return 1;; esac
+}
 case "$STORE" in
-  /private/tmp/ahprobe.?*) ;;
   "$STORE_ROOT"|"$STORE_ROOT"/?*|"$STORE_ROOT_P"|"$STORE_ROOT_P"/?*) ;;
-  *) usage "AH_RESULTS_DIR must be under $STORE_ROOT or /private/tmp/ahprobe.*: $STORE";;
+  *) under_probe_sandbox "$STORE" || usage "AH_RESULTS_DIR must be under $STORE_ROOT, /tmp/ahprobe.<letters and digits> or /private/tmp/ahprobe.<letters and digits>: $STORE";;
 esac
 case "$WAIT" in ''|*[!0-9]*) WAIT=3600;; esac
 FRESH=0; ARGS=(); BASE=""; FRESHBASE=0; TESTS=""; HAVE_TESTS=0; LIST=""; LKEY=""

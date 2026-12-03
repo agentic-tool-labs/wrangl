@@ -83,6 +83,9 @@ public sealed record DispatchCandidate(
     /// <summary>Whether the assignee is paused (b456, <c>roster pause-member</c>): the clock raises nothing for it and resumes nobody.</summary>
     public bool MemberPaused { get; init; }
 
+    /// <summary>Whether the request's sender replaced it with a follow-up to the same member (ah2-998): no check-in or silence alarm is raised for it.</summary>
+    public bool Replaced { get; init; }
+
     /// <summary>When the assignee was last resumed from a pause, in epoch milliseconds: the clock never starts earlier than this.</summary>
     public double? MemberResumedMs { get; init; }
 
@@ -691,6 +694,12 @@ internal static class DispatchClock
                     });
                 }
 
+                continue;
+            }
+
+            // ah2-998: a request replaced by a follow-up to the same member raises no check-in, silence or idle-without-report alarm; the follow-up has its own clock
+            if (c.Replaced)
+            {
                 continue;
             }
 

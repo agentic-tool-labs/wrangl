@@ -370,6 +370,31 @@ public sealed class LoginTests
     }
 
     [Fact]
+    public void SystemdRenderEscapesThePathAndBrokenReasonReadsItBack()
+    {
+        using var harness = new Harness();
+        var item = new SystemdItem(harness.Context);
+        var binary = Path.Combine(harness.Sandbox.Home, "50% $x \"q\" b\\s", "ahd");
+        var bare = Path.Combine(harness.Sandbox.Home, "a%%b", "ahd");
+        foreach (var path in new[] { binary, bare })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, string.Empty);
+        }
+
+        var unit = System.Text.Encoding.UTF8.GetString(item.Render(binary));
+
+        Assert.Contains("ExecStart=\"" + harness.Sandbox.Home + "/50%% $x \\\"q\\\" b\\\\s/ahd\" login run\n", unit);
+        Assert.Null(item.BrokenReason(unit, loaded: true));
+
+        // The bare path of an older unit is read as it stands: its doubled % is not folded.
+        Assert.Null(item.BrokenReason("ExecStart=" + bare + " login run\n", loaded: true));
+
+        // So is a path that was quoted before Render escaped it.
+        Assert.Null(item.BrokenReason("ExecStart=\"" + bare + "\" login run\n", loaded: true));
+    }
+
+    [Fact]
     public void OnRewritesAnEnabledSystemdUnitWrittenWithoutKillMode()
     {
         using var harness = new Harness();

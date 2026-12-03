@@ -148,6 +148,7 @@ case "\$1" in
       *"permissions rules"*) printf '%s\n' "\${FAKE_RULES-Bash(/p/bin/ah roster one:*)
 Bash(/p/bin/ah roster two:*)
 Bash(/p/bin/ah roster three:*)}" ;;
+      *"herdr install --uninstall") ;;
       *"herdr install"*)
         hv=\$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' "\$2/.claude-plugin/plugin.json")
         mkdir -p "\$HERDR_APP_HOME/mods/ah2"
@@ -544,7 +545,7 @@ run_install --apply --login --prefix "$T/bin" >/dev/null 2>&1
 check "install --login runs 'ahd login on'" grep -q '^ahd login on$' "$FAKE_LOG"
 : > "$FAKE_LOG"
 run_install --apply --rebuild-only --login --prefix "$T/bin" >/dev/null 2>&1
-check "--rebuild-only never runs 'ahd login on'" test -z "$(grep '^ahd login' "$FAKE_LOG")"
+check "--rebuild-only --login never runs 'ahd login on' where the login item is not already on" test -z "$(grep '^ahd login on' "$FAKE_LOG")"
 
 printf '{"contract":4,"units":{"daemon":"native"}}\n' > "$PLUGIN_COPY/native/cutover.json"
 : > "$FAKE_LOG"
@@ -928,6 +929,8 @@ run_install --apply --quiet --prefix "$T/bin" --allow-lifecycle </dev/null >/dev
 check "L-19 the same flag without a refusal exits 0 (nearest non-match)" test "$rc" -eq 0
 
 # --- P-14: uninstall ---------------------------------------------------------------------------------------
+# Every uninstall below runs with a Herdr home inside the sandbox (unset again after P-18), so the real one is never read.
+export HERDR_APP_HOME="$T/herdr-u"
 printf '# top\n\n# >>> ah >>>\n# Added by agent-hierarchy'"'"'s installer. Remove with scripts/uninstall.sh.\n# <<< ah <<<\n# bottom\n' > "$HOME/.zshrc"
 printf 'x\n' > "$AH_HOME/logs.keep"
 before="$(snapshot "$HOME")"
@@ -1035,6 +1038,36 @@ check "P-17 the flag inside an agent session: exit 1, nothing run or removed" te
 out="$(CLAUDECODE=1 bash "$UNINSTALL" --apply --prefix "$T/bin" </dev/null 2>&1)"; rc=$?
 check "P-17 no flag inside an agent session: the step is skipped and the rest runs (nearest non-match)" test "$rc" -eq 0 -a "$(removes)" -eq 0 -a ! -e "$AH_HOME/bin/ahd"
 rm -f "$U_SETTINGS"
+
+# --- P-18: uninstall takes Wrangl out of Herdr desktop through the verb, before the binary goes (ah2-1014) -------
+H_MOD="$HERDR_APP_HOME/mods/ah2"; H_LAYOUT="$HERDR_APP_HOME/layouts/wrangl.json"
+herdr_stub() { # herdr_stub <exit code>: the mod and layout put back, and a logging ahd whose `herdr install --uninstall` removes them, or fails
+  mkdir -p "$AH_HOME/bin" "$H_MOD" "$HERDR_APP_HOME/layouts"
+  : > "$H_MOD/main.js"; : > "$H_LAYOUT"
+  printf '#!/bin/sh\necho "ahd $*" >> "$FAKE_LOG"\ncase "$*" in *"herdr install --uninstall") [ %s -eq 0 ] || exit %s; rm -r "$HERDR_APP_HOME/mods/ah2" "$HERDR_APP_HOME/layouts/wrangl.json" ;; esac\nexit 0\n' "$1" "$1" > "$AH_HOME/bin/ahd"
+  chmod +x "$AH_HOME/bin/ahd"
+}
+h_calls() { grep -c "^ahd --plugin-root $PLUGIN_COPY ah herdr install --uninstall\$" "$FAKE_LOG"; }
+herdr_stub 0; : > "$FAKE_LOG"
+out="$(bash "$UNINSTALL" --prefix "$T/bin" </dev/null 2>&1)"
+check "P-18 a dry run names the verb, never calls it and removes nothing (nearest non-match)" \
+  test "$(h_calls)" -eq 0 -a -d "$H_MOD" -a -f "$H_LAYOUT" -a -n "$(grep 'would: run .* ah herdr install --uninstall' <<<"$out")"
+out="$(bash "$UNINSTALL" --apply --prefix "$T/bin" </dev/null 2>&1)"; rc=$?
+check "P-18 --apply runs the verb before the binary is removed: the mod and the layout are gone" \
+  test "$rc" -eq 0 -a "$(h_calls)" -eq 1 -a ! -e "$H_MOD" -a ! -e "$H_LAYOUT" -a ! -e "$AH_HOME/bin/ahd"
+check "P-18 ... and a verb that worked prints no by-hand paths (nearest non-match)" test -z "$(grep 'by hand' <<<"$out")"
+herdr_stub 1
+out="$(bash "$UNINSTALL" --apply --prefix "$T/bin" </dev/null 2>&1)"; rc=$?
+check "P-18 a failing verb: the uninstall still completes, points at the verb's message and names no path to delete" \
+  test "$rc" -eq 0 -a ! -e "$AH_HOME/bin/ahd" -a -n "$(grep 'left the Herdr files in place' <<<"$out")" -a -z "$(grep -e 'by hand' -e "$HERDR_APP_HOME" <<<"$out")"
+rm "$H_LAYOUT"
+out="$(bash "$UNINSTALL" --apply --prefix "$T/bin" </dev/null 2>&1)"; rc=$?
+check "P-18 no binary and a mod present: the uninstall completes, names all three paths 'if Wrangl installed these' and leaves the mod alone" \
+  test "$rc" -eq 0 -a -d "$H_MOD" -a -n "$(grep -F "If Wrangl installed these, remove them by hand: $H_MOD, $H_LAYOUT and $HERDR_APP_HOME/layouts/ah2.json" <<<"$out")"
+rm -r "$H_MOD"
+out="$(bash "$UNINSTALL" --apply --prefix "$T/bin" </dev/null 2>&1)"; rc=$?
+check "P-18 no binary and no Herdr files: nothing is said about Herdr (nearest non-match)" test "$rc" -eq 0 -a -z "$(grep -i herdr <<<"$out")"
+unset HERDR_APP_HOME
 
 # --- Codex trust -------------------------------------------------------------------------------------------
 printf '#!/bin/sh\nexit 0\n' > "$FAKEBIN/codex"
@@ -1367,6 +1400,9 @@ plat() { # plat OS ARCH [install.sh arguments]: one run that believes it is on O
 out="$(plat Linux x86_64)"
 # The exit code is not asserted: the rest of the plan runs this host's tools under a uname that says Linux.
 check "ah2-970 linux-x64, no --apply: one warning naming the platform and the verified ones, and the plan goes on to the build" sh -c '[ "$(printf %s "$1" | grep -c "warning: Wrangl is not verified on linux-x64 (verified: osx-arm64); building anyway")" -eq 1 ] && printf %s "$1" | grep -q "Ah.Tui .*ahd-tui"' _ "$out"
+check "ah2-1010 Linux, no --login: the plan refreshes a login item that is already on" sh -c 'printf %s "$1" | grep -q "login on, only if the login item is already on"' _ "$out"
+check "ah2-1010 Linux, --rebuild-only: the plan has the same step" sh -c 'printf %s "$1" | grep -q "login on, only if the login item is already on"' _ "$(plat Linux x86_64 --rebuild-only)"
+check "ah2-1010 macOS, no --login: the plan names no login step (nearest non-match)" sh -c '! printf %s "$1" | grep -q "login on"' _ "$(plat Darwin arm64)"
 # The --apply rows on Linux carry a SQLite library, so the SQLite check (unchanged, and still a stop) lets them through.
 # The toolchain check after it (unchanged too) looks for clang and /usr/include/zlib.h on the real host: where they are
 # missing the run stops there with "building needs", which is past the platform step all the same.

@@ -9,8 +9,9 @@ The client only reads; running it against your normal daemon changes nothing.
 AHD_TUI=<install dir>/ahd-tui        # the binary beside `ahd`
 ```
 
-Repeat the numbered checks in each terminal: **Terminal.app**, **iTerm2**, and a **herdr** pane. Mark each cell ✓ / ✗ and
-write what you saw for a ✗.
+Repeat the numbered checks in each terminal: **Terminal.app**, **iTerm2**, and a **herdr** pane. On Linux, use the two
+terminal emulators you work in for the T.app and iTerm2 columns, and write their names above the table. Mark each cell
+✓ / ✗ and write what you saw for a ✗.
 
 | # | Do | Look for | T.app | iTerm2 | herdr |
 |---|----|----------|:-----:|:------:|:-----:|

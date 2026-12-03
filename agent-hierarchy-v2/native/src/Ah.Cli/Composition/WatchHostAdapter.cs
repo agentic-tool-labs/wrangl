@@ -547,6 +547,7 @@ internal class WatchHostAdapter(
                 StreamActiveMs = streamActive,
                 PausedLane = pausedLane,
                 MemberPaused = pause is { Paused: true },
+                Replaced = open && Hs.Core.RequestReplaced(hdir, requestId),
                 MemberResumedMs = pause is { Paused: false, AtMs: var resumedAt } ? resumedAt : null,
                 ActiveLane = activeLane,
                 LaneCharter = charterOfLane,

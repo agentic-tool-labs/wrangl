@@ -9,9 +9,9 @@
 #   --remove-lifecycle-rules  remove the allow rules install.sh added to your Claude Code settings without asking
 #                             (otherwise asked at a terminal, default no); rules you wrote are kept
 #
-# Every removal is one of a fixed set of names under <AH_HOME> or the prefix. The ahd link is removed only when it
-# points at <AH_HOME>/bin/ahd, the ah link only when it points at a Wrangl plugin's bin/ah. Nothing else in <AH_HOME>
-# is touched. Exit codes: 0 done (or planned); 1 --remove-lifecycle-rules failed, or was given inside an agent session; 2 usage.
+# Every removal is one of a fixed set of names under <AH_HOME> or the prefix, plus Wrangl's mod and layout in the Herdr desktop
+# home, which `ah herdr install --uninstall` removes. The ahd link is removed only when it points at <AH_HOME>/bin/ahd, the ah link only
+# when it points at a Wrangl plugin's bin/ah. Nothing else in <AH_HOME> is touched. Exit codes: 0 done (or planned); 1 --remove-lifecycle-rules failed, or was given inside an agent session; 2 usage.
 
 # This script is bash. Started by another shell (`sh uninstall.sh` is dash on Ubuntu), it runs itself again under bash
 # before anything bash-only is read. POSIX sh only, and nothing may be sourced above it.
@@ -225,6 +225,25 @@ else
             fi
             ;;
     esac
+fi
+
+# --- 2b. Herdr desktop ---
+# `ah herdr install --uninstall` removes Wrangl's mod and layout by its own owned-files rule, so a file changed since the
+# install is kept. It runs before step 5 removes the binary. When the verb fails, the uninstall carries on and points at
+# the verb's own message. Without the binary, the paths are named for removal by hand, and only when one of them exists.
+herdr_home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+if [ -x "$target" ]; then
+    echo
+    echo "── Herdr desktop"
+    if ! $apply; then
+        would "run $target ah herdr install --uninstall (removes Wrangl's mod and layout from $herdr_home; a file you changed is kept)"
+    elif ! AH_HOME="$ah_home" "$target" --plugin-root "$plugin_root" ah herdr install --uninstall; then
+        say "warning: 'ah herdr install --uninstall' failed, so Wrangl left the Herdr files in place; see its message above."
+    fi
+elif [ -e "$herdr_home/mods/ah2" ] || [ -e "$herdr_home/layouts/wrangl.json" ] || [ -e "$herdr_home/layouts/ah2.json" ]; then
+    echo
+    echo "── Herdr desktop"
+    say "No binary at $target to take Wrangl out of Herdr desktop. If Wrangl installed these, remove them by hand: $herdr_home/mods/ah2, $herdr_home/layouts/wrangl.json and $herdr_home/layouts/ah2.json"
 fi
 
 # --- 3. Daemon ---

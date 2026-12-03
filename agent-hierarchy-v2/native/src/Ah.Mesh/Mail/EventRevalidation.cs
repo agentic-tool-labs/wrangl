@@ -16,7 +16,8 @@ internal static partial class EventRevalidation
     /// Whether <paramref name="entry"/> still applies; <paramref name="reached"/> answers, for a request id and a response path, whether the
     /// report reached the Orchestrator. <paramref name="memberGone"/>, <paramref name="itemWaiting"/> and <paramref name="memberBlocked"/> take
     /// the entry's <c>data.member</c> or <c>data.item</c>, and answer so that a failed read leaves the alarm applying. <paramref name="qaQueued"/>
-    /// takes a QA job id and answers whether that job is still queued; null leaves the alarm applying.
+    /// takes a QA job id and answers whether that job is still queued; null leaves the alarm applying. <paramref name="replaced"/> takes a
+    /// request id and answers whether a follow-up replaced it; null leaves the alarm applying.
     /// </summary>
     internal static bool Applies(
         JsonValue entry,
@@ -28,7 +29,8 @@ internal static partial class EventRevalidation
         Func<string, bool> itemWaiting,
         Func<string, bool> memberBlocked,
         Func<string, bool> memberIdle,
-        Func<string, bool>? qaQueued = null)
+        Func<string, bool>? qaQueued = null,
+        Func<string, bool>? replaced = null)
     {
         if (entry.Member("event") is not { IsText: true } name)
         {
@@ -44,8 +46,9 @@ internal static partial class EventRevalidation
             "report-landed" => data?.Member("request_id") is not { IsText: true } request
                 || data.Value.Member("response_path") is not { IsText: true } response
                 || !reached(request.AsString(), response.AsString()),
-            "check-in-due" or "peer-silent" => Here() && (asked is null || !(exchangeClosed(asked) || (reportAcked(asked) && !readRunningLane(asked)))),
-            "idle-without-report" => Here() && (asked is null || !(exchangeClosed(asked) || reportAcked(asked))),
+            // ah2-998: a request its sender replaced with a follow-up to the same member is no longer waited on
+            "check-in-due" or "peer-silent" => Here() && (asked is null || !(exchangeClosed(asked) || (reportAcked(asked) && !readRunningLane(asked)) || replaced?.Invoke(asked) == true)),
+            "idle-without-report" => Here() && (asked is null || !(exchangeClosed(asked) || reportAcked(asked) || replaced?.Invoke(asked) == true)),
             // ah2-757: a report the Orchestrator has read (its report-acked row) no longer waits on it
             "report-waiting" => asked is null || !reportAcked(asked),
             "member-waiting" => Here() && (data?.Member("item") is not { IsText: true } item || itemWaiting(item.AsString())),

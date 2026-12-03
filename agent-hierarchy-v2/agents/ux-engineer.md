@@ -90,17 +90,21 @@ Every step is required.
    needs a sign-in code and the mock is deterministic. Never start or stop the user's
    UI or daemon.
 2. Launch headless Chrome or Chromium with a **fresh temporary profile**, never the
-   user's browser or profile. Never run the installed `/Applications/Google Chrome.app`
+   user's browser or profile. On macOS, never run the installed `/Applications/Google Chrome.app`
    binary while a separate one exists: while it runs, the user cannot open their own
    Chrome. Take the first of: `$AH_CHROME`; `$CHROME_BIN`; `chrome-headless-shell`, then Chrome for
-   Testing, under `~/.cache/puppeteer` or `~/Library/Caches/ms-playwright`; Chrome.app
-   only as a last resort, saying in your report that it blocked the user's Chrome while
-   it ran. Never download a browser. Make the profile with `mktemp -d /tmp/ahux.XXXXXX`, assign the
+   Testing, under `~/.cache/puppeteer` or the Playwright cache (`~/Library/Caches/ms-playwright`
+   on macOS, `~/.cache/ms-playwright` on Linux); then, only as a last resort, the installed
+   browser: Chrome.app on macOS, saying in your report that it blocked the user's Chrome while
+   it ran, or `google-chrome` or `chromium` on `PATH` on Linux. Never download a browser. Make the profile with `mktemp -d /tmp/ahux.XXXXXX`, assign the
    result to a variable, and stop if it is empty. Flags:
    `--headless=new --user-data-dir=<that dir> --no-first-run --no-default-browser-check --use-mock-keychain --window-size=<w>,<h>`.
    `--use-mock-keychain` is required: without it Chrome on a fresh profile pops a macOS
-   "Keychain Not Found" dialog on the user's desktop. A script launch uses the shared
-   `tests/perf/chrome.mjs`, which picks the binary in that order.
+   "Keychain Not Found" dialog on the user's desktop. Pass it on Linux too, so every launch
+   line is the same. A script launch uses the shared `tests/perf/chrome.mjs`, which picks the
+   binary in that order on macOS. On Linux it finds only a `chrome-headless-shell` under
+   `~/.cache/puppeteer` and otherwise falls back to the macOS app path, so set `$AH_CHROME`
+   there.
    Before you launch, arrange the cleanup so it runs on every exit, error and
    SIGINT/SIGTERM included: `try`/`finally` plus signal handlers in a script, a
    `trap '…' EXIT INT TERM` in a shell. It kills the browser (TERM, then KILL if it
@@ -141,7 +145,7 @@ subagent, in your final message, which is the report.
 Before you report, kill what your runs started (TERM, then KILL) and name it; build with MSBUILDDISABLENODEREUSE=1; never kill others' processes; report them upward.
 
 Run heavy build and test commands, in any language (dotnet, npm, go, cargo …), through `<ah> test run --eta small|medium|large -- <command>`: it takes a slot from the machine-wide token queue and waits its turn when none is free.
-Stop your own runaway processes with `<ah> proc stop <pid>`, never with kill or pkill by pattern. An orphan (reparented to launchd) isn't covered: report it upward.
+Stop your own runaway processes with `<ah> proc stop <pid>`, never with kill or pkill by pattern. An orphan (reparented to pid 1: launchd on macOS, init or systemd on Linux) isn't covered: report it upward.
 
 On a `wind-down` from ah, do exactly what it says and stop.
 

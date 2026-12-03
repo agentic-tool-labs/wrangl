@@ -50,6 +50,20 @@ rs env AH_RESULTS_DIR="$H/.claude/ah2" bash "$RUNSET" "$REPO" "$SHA" dotnet
 check "the root's parent is refused" '[ $RC = 2 ]'
 rs env AH_RESULTS_DIR=/private/tmp/ahprobex/res bash "$RUNSET" "$REPO" "$SHA" dotnet
 check "/private/tmp/ahprobex (no dot) is refused" '[ $RC = 2 ]'
+# the same rule as the daemon's reader: both spellings of the temp directory, a name of letters and digits only
+rs env AH_RESULTS_DIR="/tmp/${SB#/private/tmp/}/t2/res" bash "$RUNSET" "$REPO" "$SHA" dotnet
+check "AH_RESULTS_DIR under /tmp/ahprobe.* is accepted" '[ $RC != 2 ]'
+# no arguments: the run stops at the argument count, after the path rule and before anything is created
+rs env AH_RESULTS_DIR=/tmp/ahprobe.x1/res bash "$RUNSET"
+check "/tmp/ahprobe.x1 passes the path rule" 'printf %s "$OUT" | grep -q "needs <repo>" && ! printf %s "$OUT" | grep -q "must be under"'
+rs env AH_RESULTS_DIR=/private/tmp/ahprobe.x1/res bash "$RUNSET"
+check "/private/tmp/ahprobe.x1 passes the path rule" 'printf %s "$OUT" | grep -q "needs <repo>" && ! printf %s "$OUT" | grep -q "must be under"'
+rs env AH_RESULTS_DIR=/tmp/other bash "$RUNSET" "$REPO" "$SHA" dotnet
+check "/tmp/other is refused" '[ $RC = 2 ]'
+rs env AH_RESULTS_DIR=/tmp/ahprobe.a-b/res bash "$RUNSET" "$REPO" "$SHA" dotnet
+check "a sandbox name with a hyphen is refused under /tmp" '[ $RC = 2 ]'
+rs env AH_RESULTS_DIR=/private/tmp/ahprobe.a-b/res bash "$RUNSET" "$REPO" "$SHA" dotnet
+check "a sandbox name with a hyphen is refused under /private/tmp" '[ $RC = 2 ]'
 mkdir -p "$H/.claude/ah2/elsewhere"; ln -s "$H/.claude/ah2/elsewhere" "$ROOT/link"
 rs env AH_RESULTS_DIR="$ROOT/link" bash "$RUNSET" "$REPO" "$SHA" dotnet
 check "a link under the root that leads outside it is refused" '[ $RC = 2 ]'

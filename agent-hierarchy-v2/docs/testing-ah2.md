@@ -1,7 +1,7 @@
-# Testing Wrangl on your own Mac
+# Testing Wrangl on your own machine
 
 Step-by-step for installing the native build (Wrangl 2.0.0), trying its terminal view, and rolling back to v1. Every command in
-sections 1, 2, 4 and 6 was run in a throwaway sandbox (`HOME` under `/private/tmp/ahprobe.*`) and the output shown is what
+sections 1, 2, 4 and 6 was run in a throwaway sandbox (`HOME` under `/tmp/ahprobe.*`, which on macOS is the same directory as `/private/tmp/ahprobe.*`) and the output shown is what
 came back; section 7 lists what only your real setup can show.
 
 Sections 1-4 and 6 were proven against branch tip `38f8ee26` (macOS, Apple silicon, Claude Code 2.1.296). The terminal
@@ -33,7 +33,8 @@ git worktree add ~/ah2-src <that private/ah/... branch>   # detached at its tip 
 cd ~/ah2-src && git log -1 --format='%h %s'              # note this sha for bug reports
 ```
 
-You need a .NET 10 SDK and Xcode command line tools (`xcode-select --install`) because the binaries are AOT-published.
+You need a .NET 10 SDK and a C toolchain because the binaries are AOT-published: the Xcode command line tools on macOS
+(`xcode-select --install`), or clang and the zlib development headers on Linux.
 `dotnet --list-sdks` should show a 10.x line.
 
 ### 1.2 Load the plugin (recommended: per session, nothing installed or changed)
@@ -123,8 +124,8 @@ then a new session. The daemon is the one thing a closed session leaves behind: 
 
 To drop Wrangl entirely: `claude plugin uninstall wrangl@wrangl` (add `--keep-data` to keep its plugin data) if you
 installed it, `ahd login off` if you turned the login item on, and `rm -r ~/.claude/ah2` (its state: logs,
-config, the binary). The machine-wide names Wrangl uses are `ahd` in `~/.local/bin`, the launchd label
-`io.github.agent-tools.ahd` and the `# >>> ah >>>` block in your rc file; v1 creates none of them.
+config, the binary). The machine-wide names Wrangl uses are `ahd` in `~/.local/bin`, the login item (launchd label
+`io.github.agent-tools.ahd` on macOS, systemd user unit `ahd-login.service` on Linux) and the `# >>> ah >>>` block in your rc file; v1 creates none of them.
 
 ## 4. Start the daemon and the terminal view
 
@@ -153,7 +154,7 @@ left with exit 0 and both the screen and the mouse mode restored.
 Run these in a real Claude Code session with Wrangl enabled so the daemon has something to show.
 
 The screens, keys and mouse are on the [terminal view page](tui.md). `docs/tui-test-checklist.md` is the list to tick, and
-`docs/tui-eyes-check.md` is a longer table for Terminal.app, iTerm2 and herdr.
+`docs/tui-eyes-check.md` is a longer table for Terminal.app, iTerm2 and herdr (on Linux, your own terminal emulators and herdr).
 
 Things to check by eye: `NO_COLOR=1 ahd tui`; a narrow window, then back; stop the daemon while the view is open
 (`ahd is not running`, then it repopulates after `ahd start`).
@@ -211,5 +212,6 @@ The sandbox proof cannot cover these; treat them as the actual test:
   here. The build step (the shared publish script, with the installer's flags) and the resulting layout (both binaries,
   both sidecars, `ahd` reached through a symlink) were run separately and work.
 - Hooks firing inside a live Claude Code session, the orchestrator's registration, and teams appearing in the view.
-- The login item (`ahd login on` / `status` / `off`, launchd label `io.github.agent-tools.ahd`).
+- The login item (`ahd login on` / `status` / `off`, launchd label `io.github.agent-tools.ahd` on macOS, systemd user unit
+  `ahd-login.service` on Linux).
 - How the view behaves under tmux and herdr, and how it looks in your terminal (colour, glyphs).

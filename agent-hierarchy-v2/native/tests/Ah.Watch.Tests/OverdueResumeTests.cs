@@ -276,6 +276,21 @@ public sealed class OverdueResumeTests
         Assert.DoesNotContain(checkIns, static m => m.Text.Contains(RequestId, StringComparison.Ordinal));
     }
 
+    /// <summary>ah2-998: a request replaced by a follow-up raises no check-in, silence or idle-without-report alarm; negative: another request does.</summary>
+    [Fact]
+    public async Task AReplacedRequestRaisesNoCheckInOrSilenceAndNegativeAnotherDoes()
+    {
+        const string Other = "20260301-114100-cd34";
+        var rig = WithBrief();
+        rig.Host.Candidates["s1"] = [Brief() with { Replaced = true }, Brief() with { RequestId = Other }];
+
+        await rig.PassAsync(rig.Tick(), polls: 12, stepMs: 60_000);
+
+        var alarms = rig.Host.Mails.Where(static m => m.Event is "check-in-due" or "peer-silent" or "idle-without-report").ToList();
+        Assert.Contains(alarms, static m => m.Event == "check-in-due" && m.Text.Contains(Other, StringComparison.Ordinal));
+        Assert.DoesNotContain(alarms, static m => m.Text.Contains(RequestId, StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(2.0, false)]
     [InlineData(null, true)]

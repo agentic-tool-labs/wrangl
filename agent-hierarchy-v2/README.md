@@ -14,7 +14,7 @@ Wrangl also does the unglamorous work around a team: it passes messages between 
 outside their own work area, tells you when someone is stuck, and brings the team back after a crash or reboot.
 
 > [!WARNING]
-> **Early testing: use with caution.** Wrangl 2.0.87 is an early public release and is still being tested. It starts
+> **Early testing: use with caution.** Wrangl 2.0.88 is an early public release and is still being tested. It starts
 > and controls other agent sessions that edit files and run commands in your repository, so use it only on work you
 > have committed or backed up. Expect bugs, and expect commands, settings and screens to change between releases.
 > Wrangl is provided "as is", without warranties of any kind; see the [LICENSE](../LICENSE). Report problems at
@@ -149,11 +149,11 @@ Claude Code it does not edit that file for you.
 SDK and your shell startup file. Without `--apply` it only prints its plan:
 
 ```
-bash ~/.claude/plugins/cache/wrangl/wrangl/2.0.87/scripts/install.sh
-bash ~/.claude/plugins/cache/wrangl/wrangl/2.0.87/scripts/install.sh --apply
+bash ~/.claude/plugins/cache/wrangl/wrangl/2.0.88/scripts/install.sh
+bash ~/.claude/plugins/cache/wrangl/wrangl/2.0.88/scripts/install.sh --apply
 ```
 
-`2.0.87` is the version you installed; `ls ~/.claude/plugins/cache/wrangl/wrangl/` shows it. `--prefix DIR` picks
+`2.0.88` is the version you installed; `ls ~/.claude/plugins/cache/wrangl/wrangl/` shows it. `--prefix DIR` picks
 the link folder, `--login` adds the login item, and `--help` lists every flag. In a terminal the installer may also
 offer allow rules so the Orchestrator can run team commands without a prompt each time; nothing is added unless you
 say yes ([Lifecycle permissions](docs/lifecycle-permissions.md)). It also installs Anthropic's `frontend-design`
@@ -166,7 +166,7 @@ ahd --version
 ahd where --plain
 ```
 
-`ahd --version` prints `ahd 2.0.87 (contract 1)`. `ahd where --plain` prints where the program and the plugin are,
+`ahd --version` prints `ahd 2.0.88 (contract 1)`. `ahd where --plain` prints where the program and the plugin are,
 and includes the line `compatible: yes` when the two match. If the terminal says `ah` or `ahd` is not found, add the
 link folder (by default `~/.local/bin`) to your `PATH`.
 
@@ -243,14 +243,20 @@ Running as a mod has three small limits:
 
    It shows a plan and asks first. It turns off the login item, stops the daemon, and removes the program and the
    install record from `~/.claude/ah2`, the `ahd` link, and the `PATH` block the installer added to your shell
-   startup file. It asks separately whether to remove the private .NET SDK and the build cache; neither is removed
-   by default.
+   startup file. It also runs `ah herdr install --uninstall`, which takes Wrangl's mod and layout out of the herdr
+   desktop app (a file you changed is kept). It asks separately whether to remove the private .NET SDK and the build
+   cache; neither is removed by default.
 3. Remove the plugin, and the marketplace if you want:
 
    ```
    /plugin uninstall wrangl@wrangl
    /plugin marketplace remove wrangl
    ```
+
+For a full reset, keep this order: dismiss the team, remove the allow rules, run `/wrangl:hierarchy uninstall`, then
+remove the plugin. The uninstall has to come before the plugin goes, because it uses `ah` to remove the allow rules and
+the herdr mod. If `ah` is already gone and Wrangl installed them, delete `mods/ah2`, `layouts/wrangl.json` and the
+older `layouts/ah2.json` in `~/.config/herdr-app` (or `$HERDR_APP_HOME`) yourself.
 
 What is left behind, on purpose: Wrangl's database, settings and records in `~/.claude/ah2`, and each repository's
 `<repo>/.claude/ah2`. Delete those folders yourself if you want them gone; this cannot be undone. Also left: the `ah`

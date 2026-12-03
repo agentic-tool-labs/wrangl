@@ -324,6 +324,7 @@ internal sealed class WakeComposition(ServiceGraph g, IAhEnvironment environment
             found.Add(new OverdueDispatch(id, Text(fm, "slug") ?? string.Empty, toName, eta, threshold, created, $"{toName}@{team}", floorMs, sessionId, peers, gates, held)
             {
                 PlainSend = Text(fm, "reason") == Ah.Hierarchy.HierarchyModule.PlainSendReason,
+                Replaced = g.Hierarchy.Core.RequestReplaced(hierarchyDir, id),
             });
             if (responsePath is not null)
             {

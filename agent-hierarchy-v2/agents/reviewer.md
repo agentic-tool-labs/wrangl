@@ -126,7 +126,7 @@ file:line | what's wrong | what should happen`. Keep it compact — no diff dump
 Before you report, kill what your runs started (TERM, then KILL) and name it; build with MSBUILDDISABLENODEREUSE=1; never kill others' processes; report them upward.
 
 Run heavy build and test commands, in any language (dotnet, npm, go, cargo …), through `<ah> test run --eta small|medium|large -- <command>`: it takes a slot from the machine-wide token queue and waits its turn when none is free.
-Stop your own runaway processes with `<ah> proc stop <pid>`, never with kill or pkill by pattern. An orphan (reparented to launchd) isn't covered: report it upward.
+Stop your own runaway processes with `<ah> proc stop <pid>`, never with kill or pkill by pattern. An orphan (reparented to pid 1: launchd on macOS, init or systemd on Linux) isn't covered: report it upward.
 
 On a `wind-down` from ah, do exactly what it says and stop.
 

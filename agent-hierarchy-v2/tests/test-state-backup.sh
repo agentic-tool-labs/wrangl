@@ -124,6 +124,26 @@ run "$BACKUP" --apply --out "$SB/bk-empty"
 check "CO-3: a stale lock and an existing empty --out are accepted" "[ $RC -eq 0 ] && [ -f '$SB/bk-empty/BACKUP.txt' ]"
 ah_signal_child TERM "$HOLD"; HOLD_PIDS=""
 
+# ---- a listing that fails fails the backup; GNU tar's exit 1 does not, its exit 2 and another tar's exit 1 do
+# stand-ins first on PATH: find does the real work and exits 1 for the copy listing (the one -print0 call); tar does the
+# real work and, when it creates an archive, exits with FAKE_TAR_RC
+mkdir -p "$SB/fake-find" "$SB/fake-tar"
+printf '#!/bin/bash\n"%s" "$@"; rc=$?\ncase " $* " in *" -print0 "*) exit 1;; esac\nexit $rc\n' "$(command -v find)" > "$SB/fake-find/find"
+printf '#!/bin/bash\ncase "${1:-}" in --version) echo "$FAKE_TAR_VERSION"; exit 0;; esac\n"%s" "$@"; rc=$?\ncase " $* " in *" -cf "*) exit "$FAKE_TAR_RC";; esac\nexit $rc\n' "$(command -v tar)" > "$SB/fake-tar/tar"
+chmod +x "$SB/fake-find/find" "$SB/fake-tar/tar"
+run_fake() { # run_fake <dir put first on PATH> <tar --version line> <tar create exit> <script> [args...]
+  local bin=$1 ver=$2 trc=$3; shift 3
+  OUT=$(cd "$SB" && env -i PATH="$bin:$PATH" FAKE_TAR_VERSION="$ver" FAKE_TAR_RC="$trc" HOME="$HOME_DIR" AH_HOME="$AH" WRANGL_HIERARCHY_DIR="$HIER" bash "$@" 2>&1); RC=$?
+}
+run_fake "$SB/fake-find" "" 0 "$BACKUP" --apply --out "$SB/bk-find"
+check "a failing find in the copy listing fails the backup and says so" "[ $RC -eq 1 ] && [ ! -e '$SB/bk-find/BACKUP.txt' ] && printf '%s' \"\$OUT\" | grep -q 'listing .* failed'"
+run_fake "$SB/fake-tar" "tar (GNU tar) 1.35" 1 "$BACKUP" --apply --out "$SB/bk-gnu1"
+check "GNU tar exit 1 does not fail the backup" "[ $RC -eq 0 ] && [ -f '$SB/bk-gnu1/BACKUP.txt' ]"
+run_fake "$SB/fake-tar" "tar (GNU tar) 1.35" 2 "$BACKUP" --apply --out "$SB/bk-gnu2"
+check "GNU tar exit 2 fails the backup (nearest non-match)" "[ $RC -eq 1 ] && [ ! -e '$SB/bk-gnu2/BACKUP.txt' ]"
+run_fake "$SB/fake-tar" "bsdtar 3.5.3 - libarchive 3.7.4" 1 "$BACKUP" --apply --out "$SB/bk-bsd1"
+check "another tar's exit 1 fails the backup (nearest non-match)" "[ $RC -eq 1 ] && [ ! -e '$SB/bk-bsd1/BACKUP.txt' ]"
+
 # ---- CO-4: restore after later activity
 printf '{"session":"s1","changed":true}\n' > "$AH/registrations/s1.json"
 printf '{"session":"s2"}\n' > "$AH/registrations/s2.json"

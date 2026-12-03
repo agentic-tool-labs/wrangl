@@ -13,8 +13,8 @@
 #   --auto-rebuild / --no-auto-rebuild
 #                     whether a plugin update may rebuild the binary in the background at SessionStart.
 #                     Neither flag: asked at a terminal (default yes); a non-interactive run takes yes.
-#   --rebuild-only    build and place both binaries, update the stamp and the ah link; never touch the ahd link, PATH, rc files
-#                     or the login item
+#   --rebuild-only    build and place both binaries, update the stamp and the ah link; never touch the ahd link, PATH or rc files,
+#                     and never turn the login item on (on Linux, one that is already on is rewritten when it is stale)
 #   --no-daemon-restart
 #                     the script starts nothing: it never restarts a running daemon, whatever its version or the binary's
 #                     change, and never starts a stopped one (for CI and sandboxes). A newer ah client may still replace an
@@ -1920,6 +1920,22 @@ if ! $rebuild_only && $login; then
         "$target" login on || link_failed=true
     else
         would "run $target login on"
+    fi
+elif [ "$(uname -s)" = Linux ]; then
+    # Without --login, and under --rebuild-only (the upgrade command), a login item that is already on goes through the same `login on`, which rewrites a unit an older
+    # version wrote and does nothing to a current one. Off or broken is left as it is. Linux only: on macOS `login on`
+    # rewrites the plist with this run's PATH.
+    if ! $apply; then
+        step "Login"
+        would "run $target login on, only if the login item is already on"
+    elif [ "$("$target" login status --plain 2>/dev/null | head -n 1)" = "login: on" ]; then
+        step "Login"
+        if $no_daemon_restart; then
+            # `login on` starts the unit, and so the daemon, when it rewrites it.
+            say "Leaving the login item as it is (--no-daemon-restart); refresh it later with $target login on."
+        else
+            "$target" login on --plain || say "warning: the login item was not refreshed; run: $target login on"
+        fi
     fi
 fi
 

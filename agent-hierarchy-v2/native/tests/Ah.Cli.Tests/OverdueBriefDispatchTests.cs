@@ -231,6 +231,52 @@ public sealed class OverdueBriefDispatchTests : IDisposable
         Assert.NotNull(Candidate().PartMs);
     }
 
+    /// <summary>
+    /// ah2-998: a follow-up from the same sender to the same member replaces its parent; negatives: no child, the member's own request to a
+    /// reviewer (the review handoff), and a follow-up to another member.
+    /// </summary>
+    [Fact]
+    public void AFollowUpToTheSameMemberReplacesItsParentAndNegativeAReviewHandoffOrAnotherMemberDoesNot()
+    {
+        const string Parent = "20260301-100000-aaaa";
+        var request = NewRequest("orchestrator", Parent);
+        NameAddressee(request, "impl-1");
+        bool Replaced() => _sandbox.Mirrored(() => _graph.Hierarchy.Core.RequestReplaced(Hierarchy, Parent));
+        void Child(string id, string to, string from, string toName) => _ = Ah.TestKit.TestMsgStore.Plant(
+            _sandbox.AhHome,
+            Path.Combine(Path.GetDirectoryName(request)!, $"{id}--{to}--t1--request.md"),
+            $"---\nid: {id}\ntype: request\nto: {to}\nfrom: {from}\nslug: t1\nparent: {Parent}\nto_name: {toName}\n---\n\n- body\n");
+
+        Assert.False(Replaced());
+
+        Child("20260301-100100-bbbb", "reviewer", "implementor", "rev-1");
+        Child("20260301-100200-cccc", "implementor", "orchestrator", "impl-2");
+        Assert.False(Replaced());
+
+        Child("20260301-100300-dddd", "implementor", "orchestrator", "impl-1");
+        Assert.True(Replaced());
+    }
+
+    /// <summary>ah2-998 F3: a replaced request stays in the open dispatches, flagged; negative: it is not flagged before its follow-up exists.</summary>
+    [Fact]
+    public void AReplacedRequestStaysListedAndFlaggedAndNegativeNotFlaggedBeforeItsFollowUp()
+    {
+        var request = NewRequest("orchestrator");
+        NameAddressee(request, "impl-1");
+        AsAdmin();
+        _ = Run("send", "impl-1@" + Team, "--ref", request, "--kind", "brief");
+
+        Assert.False(Assert.Single(Open(), static d => d.RequestId == RequestId).Replaced);
+
+        const string FollowUp = "99990101-000000-zzzz";
+        _ = Ah.TestKit.TestMsgStore.Plant(
+            _sandbox.AhHome,
+            Path.Combine(Path.GetDirectoryName(request)!, $"{FollowUp}--implementor--t1--request.md"),
+            $"---\nid: {FollowUp}\ntype: request\nto: implementor\nfrom: orchestrator\nslug: t1\nparent: {RequestId}\nto_name: impl-1\n---\n\n- body\n");
+
+        Assert.True(Assert.Single(Open(), static d => d.RequestId == RequestId).Replaced);
+    }
+
     /// <summary>ah2-32: this test process is the Claude harness and the user granted it admin rights; it is the user holding session "o".</summary>
     private void AsAdmin()
     {
