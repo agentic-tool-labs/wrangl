@@ -709,7 +709,7 @@ public sealed record MemberLauncher(
                         {
                             ["code"] = code,
                             ["detail"] = ErrorText(),
-                            ["remedy"] = $"{name} is live but awaiting a startup prompt — `herdr agent read {name} --source recent-unwrapped --lines 40` shows it, `herdr agent send-keys {name} <key>` answers it",
+                            ["remedy"] = $"{name} is live but awaiting a startup prompt — `<ah> roster term {name}` shows it, `<ah> roster term {name} --key <key>` answers it",
                         }),
                         ("retried", retried));
                     return hasHarness && Harnesses.HasComposerOrPrompts(kind) ? CheckStartupScreen(blockedAtStartup, trust, context) : blockedAtStartup;
@@ -1317,7 +1317,7 @@ public sealed record MemberLauncher(
     {
         try
         {
-            Herdr.Invoke(["pane", "rename", JsConvert.ToJsString(member.Get("transport_id")), JsConvert.ToJsString(Config.ResolveKind(member)), "-", JsConvert.ToJsString(member.Get("name"))]);
+            Herdr.Invoke(["pane", "rename", JsConvert.ToJsString(member.Get("transport_id")), JsConvert.ToJsString(Config.ResolveKind(member)), "-", Ah.Core.Mux.HerdrFlavour.AgentName(JsConvert.ToJsString(member.Get("name")), Herdr.Flavour)]);
             return null;
         }
         catch (InvalidOperationException)

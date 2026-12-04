@@ -159,6 +159,10 @@ public sealed record Teardown(
         var prefixes = !string.IsNullOrEmpty(context.TeamArg) || myCheckout is null
             ? [prefix]
             : new List<string> { prefix, NodePath.Basename(myCheckout) }.Distinct(StringComparer.Ordinal).ToList();
+        // the listing's names are herdr agent names: compare them with the stored prefixes folded for the listing's flavour
+        var flavour = Herdr.Flavour;
+        var herdrPrefix = Ah.Core.Mux.HerdrFlavour.AgentName(prefix, flavour);
+        var herdrPrefixes = prefixes.Select(p => Ah.Core.Mux.HerdrFlavour.AgentName(p, flavour)).ToList();
         (HashSet<string> Panes, HashSet<string> Names)? others = null;
         var matched = new JsonArray();
         foreach (var a in query.Agents)
@@ -179,14 +183,14 @@ public sealed record Teardown(
             var agentCwd = a.Member("cwd") is { IsTruthy: true } c ? JsConvert.ToJsString(c) : null;
             var partsPrefix = JsConvert.ToJsString(parts.Get("prefix"));
             // ah2-143: a stream member's cwd is a work tree of this repository, whose git root is not the caller's but whose checkout is
-            var sameRoot = partsPrefix == prefix
+            var sameRoot = partsPrefix == herdrPrefix
                 && (agentCwd is null
                     || (myRoot is not null && Config.FindGitRoot(Messages.RealCwd(agentCwd)) == myRoot)
                     || (myCheckout is not null && CheckoutRoot(Messages.RealCwd(agentCwd)) == myCheckout));
             var stray = false;
             if (!sameRoot)
             {
-                if (!prefixes.Contains(partsPrefix))
+                if (!herdrPrefixes.Contains(partsPrefix))
                 {
                     continue;
                 }
@@ -201,7 +205,7 @@ public sealed record Teardown(
                     continue;
                 }
 
-                others ??= OtherTeamMemberKeys(dir);
+                others ??= OtherTeamMemberKeys(dir, flavour);
                 if ((paneId is { IsText: true } p && others.Value.Panes.Contains(p.AsString())) || others.Value.Names.Contains(key))
                 {
                     continue;
@@ -249,6 +253,8 @@ public sealed record Teardown(
         ArgumentNullException.ThrowIfNull(tracked);
         var rows = new JsonArray();
         var orchestrators = OrchestratorSessions(dir, scope);
+        // a herdr slot carries the herdr agent name: a tracked name matches it folded for the listing's flavour
+        var herdrTracked = tracked.Select(t => HerdrFlavour.AgentName(t, Herdr.Flavour)).ToHashSet(StringComparer.Ordinal);
         foreach (var s in LiveRegistrySlots(dir, scope, context))
         {
             if (s.Member("live") is not { IsTruthy: true })
@@ -256,7 +262,7 @@ public sealed record Teardown(
                 continue;
             }
 
-            if (s.Member("name") is { IsText: true } name && tracked.Contains(name.AsString()))
+            if (s.Member("name") is { IsText: true } name && (tracked.Contains(name.AsString()) || herdrTracked.Contains(name.AsString())))
             {
                 continue;
             }
@@ -460,7 +466,7 @@ public sealed record Teardown(
                 var panes = new List<string>();
                 foreach (var p in topology)
                 {
-                    if (p.Member("name") is { IsText: true } n && n.AsString() == name && p.Member("pane_id") is { } pane)
+                    if (p.Member("name") is { IsText: true } n && n.AsString() == HerdrFlavour.AgentName(name, Herdr.Flavour) && p.Member("pane_id") is { } pane)
                     {
                         panes.Add(JsConvert.ToJsString(pane));
                     }
@@ -953,7 +959,8 @@ public sealed record Teardown(
     private string ScopePrefix(TeamScope scope, LaunchContext context) =>
         !scope.NoTeam && !string.IsNullOrEmpty(scope.Team) ? scope.Team : Config.TeamPrefix(context.Cwd, string.IsNullOrEmpty(context.TeamArg) ? null : context.TeamArg);
 
-    private (HashSet<string> Panes, HashSet<string> Names) OtherTeamMemberKeys(string dir)
+    /// <summary>Every pool member's pane id and name; a name folded for herdr <paramref name="flavour"/> (<see cref="HerdrFlavour.AgentName"/>).</summary>
+    private (HashSet<string> Panes, HashSet<string> Names) OtherTeamMemberKeys(string dir, string? flavour)
     {
         var panes = new HashSet<string>(StringComparer.Ordinal);
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -978,7 +985,7 @@ public sealed record Teardown(
 
                     if (m.Member("name") is { IsTruthy: true } n)
                     {
-                        names.Add(JsConvert.ToJsString(n));
+                        names.Add(HerdrFlavour.AgentName(JsConvert.ToJsString(n), flavour));
                     }
                 }
             }
@@ -1299,7 +1306,8 @@ public sealed record Teardown(
             return null;
         }
 
-        var name = JsConvert.ToJsString(nameValue);
+        // the listing carries herdr agent names: the stored name folded for this herdr's flavour
+        var name = HerdrFlavour.AgentName(JsConvert.ToJsString(nameValue), herdr.Flavour);
         var stray = m.Get("stray") is { IsTruthy: true };
         JsonArray agents;
         try

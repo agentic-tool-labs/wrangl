@@ -84,14 +84,15 @@ When the request names (or clearly implies) ONE role, skip everything below:
 
 ### Refusals
 
-Two refusals always go back to the user. Neither is a launch failure.
+Only `member-model-undefined` goes back to the user. No refusal is a launch
+failure.
 
-**`refused: "team-name-unusable"`** — the team name is the user's choice.
-
-1. Ask with AskUserQuestion. Options: the refusal's `suggestion` first, marked
-   "(Recommended)", then Other.
-2. Re-run the refusal's `rerun` with `<TEAM>` replaced by the answer.
-3. Never pick or sanitize a name yourself.
+**Team names.** A team name that cannot be used and has one valid replacement
+is replaced by ah itself, which says so (`team_name_replaced`). Tell the user
+the name in one line; never ask. **`refused: "team-name-unusable"`** means no
+name can work: tell the user its `message` (the fix is a shorter or renamed
+role or `--member` name) and do not retry with a name of your own. If the
+refusal carries a `rerun`, run it as printed — no question.
 
 **`refused: "member-model-undefined"`** — the member has no model and its model
 is the user's choice. A role with a shipped member default (today only

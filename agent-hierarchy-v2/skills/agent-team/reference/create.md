@@ -68,8 +68,9 @@ roster bar-named-roster"), run the steps below once per Team, driven by this lis
      options and the selected one first.
    - A plan that refuses because a live Team of that name exists: tell the
      user, and put "another name for <T>, or skip <T>" in the step 4 round.
-   - A plan that refuses with `team-name-unusable`: offer its `suggestion` in
-     the step 4 round, as for a single Team.
+   - A plan whose name was replaced reports `team_name_replaced`: pass
+     `--team <to>` to its later phases. A plan that refuses with
+     `team-name-unusable`: tell the user its `message` and stop for that Team.
 4. **Ask one question round for every team.** It holds only the Team names the
    user didn't give, the rosters still unsettled, each Team's
    `members_needing_model`, and the layout if the user asked to change it (one
@@ -147,18 +148,17 @@ roster bar-named-roster"), run the steps below once per Team, driven by this lis
    - The plan succeeded: first option is the plan's team name — show the
      member names it produces (`<name>-architect`, …, renamed or not), marked
      "(Recommended)".
-   - The plan refused with `refused: "team-name-unusable"` and
-     `needs_user_choice: true`: first option is "Use `<suggestion>`
-     (Recommended)", the refusal's own `suggestion`. Never compute or
-     sanitize a name yourself.
+     A plan whose name ah replaced reports `team_name_replaced`; its `to` is
+     the plan's team name.
    - Then up to two recent names from `<ah> roster history` for this repo
      (their `alias` field) that differ from the first; free text via Other.
 
-   A plan that refused with `needs_user_choice: false` has no name to offer:
+   A plan that refused with `team-name-unusable` has no name that can work:
    tell the user its `message` and stop. If the user keeps a successful bare
-   plan's name, keep every later phase bare. Otherwise re-run the plan with
-   `--team <chosen>` and pass the same `--team` to `--spawn` and `--commit`;
-   a chosen name that is refused again gets the question again.
+   plan's name, keep every later phase bare — or, when the plan reported
+   `team_name_replaced`, pass `--team <to>` to `--spawn` and `--commit`.
+   Otherwise re-run the plan with `--team <chosen>` and pass the same
+   `--team` to `--spawn` and `--commit`.
 
    **Roster — only when the plan lists `named_rosters`.** A create with no
    `--roster` builds from the selected roster — `WRANGL_ROSTER`, else
@@ -273,8 +273,8 @@ roster bar-named-roster"), run the steps below once per Team, driven by this lis
    sitting on its own first-run prompt (a non-Claude kind's "do you trust this
    directory?" gate). A non-Claude member stopped at a prompt spawn
    recognises carries a `blocked` object: relay it (§ Relaying a prompt). A
-   Claude member's is resolved deliberately with `herdr agent read <name>`
-   then `herdr agent send-keys <name> <key>` — nothing answers it for you, by
+   Claude member's is resolved deliberately with `<ah> roster term <name>`
+   then `<ah> roster term <name> --key <key>` — nothing answers it for you, by
    design. `partial: true` iff any peer-routed member's
    `launch_status` is `failed` — a `dispatched` member (tmux only) is not
    partial, see step 4. Skip straight to step 4 with this `members[]` — do not

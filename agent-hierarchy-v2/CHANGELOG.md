@@ -4,6 +4,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.93] - 2026-12-04
+
+A verb to read and type into a member's terminal, team names that fix themselves, and spawns into capital-letter teams under terminal herdr.
+
+### Added
+- `ah roster term <member>` reads a member's recent terminal output, and with `--key` sends it keys, in whichever herdr the member runs on (terminal herdr or Herdr desktop). The skills now name this verb instead of herdr's own commands.
+
+### Changed
+- A team name that can't be used and has one valid replacement is now applied without asking, including a folder name that can't name a team file and `ahd new --team`. The `team-name-unusable` refusal no longer asks the user to choose a name.
+- Spawning into a team whose name has capitals now works under terminal herdr: herdr is given the lower-cased member name, and ah keeps the stored name, address and `AH_MEMBER_NAME`.
+- `ah msg decision add` names every missing or empty field in one refusal, so a line with several gaps takes one call to fix instead of one per field.
+
 ## [2.0.92] - 2026-12-04
 
 Wrangl's Herdr layout is rebuilt on Herdr 0.1.19's new main layout.

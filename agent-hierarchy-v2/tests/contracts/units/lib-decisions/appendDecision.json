@@ -1177,7 +1177,7 @@
       "expect": {
         "refused": {
           "reason": "invalid",
-          "detail": "item must be a non-empty string"
+          "detail": "missing or empty field(s): item"
         }
       }
     },
@@ -1222,7 +1222,7 @@
       "expect": {
         "refused": {
           "reason": "invalid",
-          "detail": "item must be a non-empty string"
+          "detail": "missing or empty field(s): item"
         }
       }
     },
@@ -1267,7 +1267,7 @@
       "expect": {
         "refused": {
           "reason": "invalid",
-          "detail": "source must be a non-empty string"
+          "detail": "missing or empty field(s): source"
         }
       }
     },
@@ -1312,7 +1312,7 @@
       "expect": {
         "refused": {
           "reason": "invalid",
-          "detail": "question must be a non-empty string"
+          "detail": "missing or empty field(s): question"
         }
       }
     },

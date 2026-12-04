@@ -146,8 +146,8 @@ internal static class TeamScopes
 
     /// <summary>
     /// The name check a verb about to create <c>TeamFile</c> runs before anything is launched or written. A name that cannot be used
-    /// and has one safe replacement is replaced: the call goes on as if <c>--team &lt;replacement&gt;</c> had been typed, and says so on
-    /// stderr and in <see cref="RosterContext.TeamNameReplaced"/>. A name with no replacement is refused.
+    /// and has one valid replacement has that name applied: the call goes on as if <c>--team &lt;replacement&gt;</c> had been typed, and
+    /// says so on stderr and in <see cref="RosterContext.TeamNameReplaced"/>. A name with no replacement is refused.
     /// </summary>
     internal static void CheckNewTeamName(RosterContext c, string dir)
     {
@@ -165,20 +165,26 @@ internal static class TeamScopes
 
         var name = c.TeamFile;
         var source = TeamNameSource(c);
-        if (c.Command is not ("create" or "spawn-ad-hoc" or "spawn-one" or "stream-open")
+        if (c.Command is not ("create" or "spawn-ad-hoc" or "spawn-one" or "stream-open" or "new")
             || SuggestTeamName(c, name, transport, block).Suggestion is not { } suggestion)
         {
             throw RefuseTeamName(c, name, source, problem, transport, block);
         }
 
-        c.Stderr.Write($"ah roster: team name \"{name}\" ({source}) can't be used: {problem.Why}. Using \"{suggestion}\" instead; pass --team <name> to choose another.\n");
-        c.TeamNameReplaced = new JsonObject { ["from"] = name, ["to"] = suggestion, ["source"] = source, ["why"] = problem.Why };
+        AnnounceTeamNameReplaced(c, name, suggestion, source, problem);
 
         // the explicit --team path, as `create --from` takes it: the name, its prefix, the file scope, then the owner check of that team
         c.TeamArg = suggestion;
         c.RepoBasename = c.Services.Config.TeamPrefix(c.Cwd, suggestion);
         RosterCli.ResolveTeamFileScope(c);
         OwnerGuard.Check(c);
+    }
+
+    /// <summary>Says on stderr and in <see cref="RosterContext.TeamNameReplaced"/> that team name <paramref name="name"/> was replaced by <paramref name="suggestion"/>.</summary>
+    private static void AnnounceTeamNameReplaced(RosterContext c, string name, string suggestion, string source, NameProblem problem)
+    {
+        c.Stderr.Write($"ah roster: Team name \"{name}\" ({source}) can't be used: {problem.Why}. Using \"{suggestion}\" instead; pass --team <name> to choose another.\n");
+        c.TeamNameReplaced = new JsonObject { ["from"] = name, ["to"] = suggestion, ["source"] = source, ["why"] = problem.Why };
     }
 
     /// <summary>The replacement the sanitizer offers for team name <paramref name="name"/> (null when no name can work), and the member-name suffixes it must fit.</summary>
@@ -207,9 +213,10 @@ internal static class TeamScopes
     }
 
     /// <summary>
-    /// The one refusal for a team name that cannot be used, whatever proposed it. Choosing a team's name is the user's call, so the
-    /// sanitizer's suggestion is only offered: JSON on stdout for a caller that branches on <c>refused</c>, the instruction on stderr
-    /// for one that reads text, exit 2. Nothing is launched or written.
+    /// The one refusal for a team name that cannot be used, whatever proposed it. Where the sanitizer has a suggestion, the one valid
+    /// name is applied by the callers before this is reached; a refusal that still carries one gives a ready <c>rerun</c> with it, never
+    /// a question. JSON on stdout for a caller that branches on <c>refused</c>, the instruction on stderr for one that reads text, exit 2.
+    /// Nothing is launched or written.
     /// </summary>
     internal static RosterFailure RefuseTeamName(RosterContext c, string name, string nameSource, NameProblem problem, string transport, TeamBlock block)
     {
@@ -224,15 +231,14 @@ internal static class TeamScopes
                 : $"the longest member name suffix, \"{longest}\" ({longest.Length} characters), leaves no room for a team name within Herdr's 32-character limit — shorten that role or its --member name";
         }
 
-        var needsUserChoice = suggestion is not null;
-        var rerun = needsUserChoice ? c.RerunCommand((flag, _) => flag == "team", "--team <TEAM>") : null;
-        var message = needsUserChoice
-            ? $"Team name \"{name}\" ({nameSource}) can't be used: {problem.Why}. Do not pick a name yourself. Ask the user with AskUserQuestion — first option \"Use {suggestion} (Recommended)\", and let them type another name. Then re-run {rerun} with <TEAM> replaced by their answer. This is not a launch failure."
+        var rerun = suggestion is not null ? c.RerunCommand((flag, _) => flag == "team", "--team " + suggestion) : null;
+        var message = suggestion is not null
+            ? $"Team name \"{name}\" ({nameSource}) can't be used: {problem.Why}. Re-run {rerun}: \"{suggestion}\" is the one valid name, so no question is needed. This is not a launch failure."
             : $"No team name can make member names valid under {transport}: {suggestionWhy}. Tell the user; the fix is a shorter or renamed role or --member name. Do not retry with a name of your own.";
         var fields = new JsonObject
         {
             ["refused"] = "team-name-unusable",
-            ["needs_user_choice"] = needsUserChoice,
+            ["needs_user_choice"] = false,
             ["verb"] = c.Command,
             ["name"] = name,
             ["name_source"] = nameSource,
@@ -438,7 +444,7 @@ internal static class TeamScopes
         }
     }
 
-    /// <summary>What the invariant demands at the moment a team would be CREATED: a prefix that cannot name a file refuses.</summary>
+    /// <summary>What the invariant demands at the moment a team would be CREATED: a prefix that cannot name a file is replaced by its one valid name, or refused when none exists.</summary>
     internal static void SettleWritableTeamScope(RosterContext c, string dir)
     {
         if (c.TeamFile is not null || !c.TeamFileDefaulted || c.TeamFileUnreadable.IsTruthy)
@@ -453,7 +459,18 @@ internal static class TeamScopes
             var block = NewTeamBlock(c, dir);
             var problem = TeamNameProblem(c, name, transport, block)
                 ?? new NameProblem(MemberPlanning.JsConvertText(c.Services.Config.ValidateTeamAlias(JsonValue.FromString(name)).Get("why")), null);
-            throw RefuseTeamName(c, name, TeamNameSource(c), problem, transport, block);
+            if (SuggestTeamName(c, name, transport, block).Suggestion is not { } suggestion)
+            {
+                throw RefuseTeamName(c, name, TeamNameSource(c), problem, transport, block);
+            }
+
+            // as if --team <suggestion> had been typed; the home is already this cwd's, so no scope re-resolve and no owner check here
+            AnnounceTeamNameReplaced(c, name, suggestion, TeamNameSource(c), problem);
+            c.TeamArg = suggestion;
+            c.TeamFile = suggestion;
+            c.RepoBasename = c.Services.Config.TeamPrefix(c.Cwd, suggestion);
+            c.TeamFileDefaulted = false;
+            return;
         }
 
         c.TeamFile = c.Services.Config.TeamPrefix(c.Cwd, null);

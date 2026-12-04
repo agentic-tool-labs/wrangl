@@ -22,11 +22,13 @@ internal static class Resync
         a is null || b is null ? a is null && b is null : JsonText.Stringify(a.Value, 0) == JsonText.Stringify(b.Value, 0);
 
     /// <summary>Name first (durable across workspace moves), pane id second, else no match.</summary>
-    private static JsonValue? MatchMemberToPane(RosterContext c, JsonValue member, IReadOnlyList<JsonValue> topology)
+    /// <remarks>The topology carries herdr agent names: the stored name is folded for <paramref name="flavour"/>, the listing's.</remarks>
+    private static JsonValue? MatchMemberToPane(RosterContext c, JsonValue member, IReadOnlyList<JsonValue> topology, string? flavour)
     {
         if (member.Member("name") is { IsTruthy: true } name)
         {
-            var byName = topology.FirstOrDefault(p => Same(p.Member("name"), name));
+            JsonValue folded = name.IsText ? JsonValue.FromString(Ah.Core.Mux.HerdrFlavour.AgentName(name.AsString(), flavour)) : name;
+            var byName = topology.FirstOrDefault(p => Same(p.Member("name"), folded));
             if (byName.IsMap)
             {
                 return byName;
@@ -36,7 +38,7 @@ internal static class Resync
         if (member.Member("transport_id") is { IsTruthy: true } id)
         {
             var byId = topology.FirstOrDefault(p => Same(p.Member("pane_id"), id));
-            if (byId.IsMap && !CarriesAnotherName(c, member, byId))
+            if (byId.IsMap && !CarriesAnotherName(c, member, byId, flavour))
             {
                 return byId;
             }
@@ -49,11 +51,11 @@ internal static class Resync
     /// Whether a pane found by its recorded id carries a name that is not this member's: an id can be reused by an unrelated pane, and
     /// one that is named something else is never adopted. A pane with no name at all can still be the member's.
     /// </summary>
-    private static bool CarriesAnotherName(RosterContext c, JsonValue member, JsonValue pane)
+    private static bool CarriesAnotherName(RosterContext c, JsonValue member, JsonValue pane, string? flavour)
     {
         var current = pane.Member("name") is { IsTruthy: true } n ? MemberPlanning.JsConvertText(n)
             : pane.Member("title") is { IsTruthy: true } t ? MemberPlanning.JsConvertText(t) : null;
-        var recorded = MemberPlanning.Text(member.Member("name"));
+        var recorded = MemberPlanning.Text(member.Member("name")) is { } stored ? Ah.Core.Mux.HerdrFlavour.AgentName(stored, flavour) : null;
         if (current is null || recorded is null || current == recorded)
         {
             return false;
@@ -179,7 +181,7 @@ internal static class Resync
                 continue;
             }
 
-            var match = MatchMemberToPane(c, m, topology);
+            var match = MatchMemberToPane(c, m, topology, launch.Herdr.Flavour);
             if (match is { } found && claimed.Contains(Text(found.Member("pane_id"))))
             {
                 duplicate = true;

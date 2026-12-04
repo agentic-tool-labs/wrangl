@@ -16,8 +16,8 @@ it by its `name` as the CLI printed it (renamed or not):
 | send work | `<ah> roster deliver <name> --req <abs request path> --cwd <abs>`, run in the background |
 | answer its prompt | `<ah> roster answer <name> --prompt <blocked_by> --choice <id> --screen-hash <hash> --cwd <abs>`, after asking the user (§ Relaying a prompt) |
 | wait for a state | `herdr agent wait <name> [--until blocked] --timeout <ms>` |
-| read output | `herdr agent read <name> --source recent-unwrapped --lines <n>` (diagnostics only) |
-| answer a dialog | `herdr agent send-keys <name> <key>` — a Claude member's startup dialog only |
+| read output | `<ah> roster term <name> --lines <n> --cwd <abs>` (diagnostics only) |
+| answer a dialog | `<ah> roster term <name> --key <key> --cwd <abs>` — a Claude member's startup dialog only |
 | is it there? | `herdr agent get <name>` |
 | tear down | `herdr pane close <id>` (there is no `herdr agent stop`) |
 

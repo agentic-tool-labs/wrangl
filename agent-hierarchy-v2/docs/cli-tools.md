@@ -1166,7 +1166,7 @@ The close summary also adds `cleanup`, a map from member name to that member's [
 - `--effort` launches the member at effort `E` this time only, in place of its roster row's: `low`, `medium`, `high`, `xhigh` or `max`. Any other value, or a member of a kind other than claude, is exit 2 with nothing launched. The member's record, and so the spawn output's `member.effort`, carries it. `spawn-ad-hoc --effort` is checked the same way.
 - `--names-in-use` renames as `create` does, across the role's roster members: each first takes its team record (one renamed away from its derived name, then one under it), a record found not live whose name is in use is renamed in place, and `--member` matches the final names.
 - Not skill-gated.
-- `--allow-global` is an accepted no-op — under the terminal herdr the member name must be `[a-z][a-z0-9_-]`, at most 32 characters; under herdr desktop `[A-Za-z0-9][A-Za-z0-9_-]`, at most 32.
+- `--allow-global` is an accepted no-op — under the terminal herdr the member name, lower-cased, must match `[a-z][a-z0-9_-]`, at most 32 characters (herdr is given the lower-cased name and ah keeps the stored one); under herdr desktop `[A-Za-z0-9][A-Za-z0-9_-]`, at most 32.
 - A longer one is refused before any pane opens.
 - `--replace-live` spawns into a work root whose recorded member is live or of unknown liveness.
 - It is refused (exit 2, `refused: live-member`) otherwise. The refusal names why the liveness could not be checked.
@@ -1179,7 +1179,7 @@ The close summary also adds `cleanup`, a map from member name to that member's [
 - No roster needed.
 - Not skill-gated.
 - Global roster ignored (`--allow-global` accepted, no-op).
-- `--kind custom --harness <name>` admits an agent runtime ah has no adapter for as a `route: mail` member (see `docs/participation.md`), and `--command` also starts it in a new tmux window with `AH_HOME` and `AH_ADDRESS` set — on herdr or a plain terminal `--command` is refused and the user starts the harness themselves — under the terminal herdr the member name must be `[a-z][a-z0-9_-]`, at most 32 characters; under herdr desktop `[A-Za-z0-9][A-Za-z0-9_-]`, at most 32.
+- `--kind custom --harness <name>` admits an agent runtime ah has no adapter for as a `route: mail` member (see `docs/participation.md`), and `--command` also starts it in a new tmux window with `AH_HOME` and `AH_ADDRESS` set — on herdr or a plain terminal `--command` is refused and the user starts the harness themselves — under the terminal herdr the member name, lower-cased, must match `[a-z][a-z0-9_-]`, at most 32 characters (herdr is given the lower-cased name and ah keeps the stored one); under herdr desktop `[A-Za-z0-9][A-Za-z0-9_-]`, at most 32.
 - A longer one is refused before any pane opens.
 - `--replace-live` spawns into a work root whose recorded member is live or of unknown liveness.
 - It is refused (exit 2, `refused: live-member`) otherwise, with the same exception as `spawn-one`.
@@ -1274,7 +1274,7 @@ Run by the sub-orchestrator of stream `<ws>` of manager team `<X>`. The team is 
 <ah> roster spawn-one sub-orchestrator --stream <ws> [--team <X>]
 ```
 
-The member is named `<X>-so-<ws>` (never truncated; the name must match `^[a-z][a-z0-9_-]{0,31}$`, or `^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$` under herdr desktop), at most one live sub-orchestrator per stream and at most `max_lanes` live per team (default 6, set with `ah roster lane-caps --max-lanes N`; see [team-file.md](team-file.md)), and none from inside a child team.
+The member is named `<X>-so-<ws>` (never truncated; the name, lower-cased, must match `^[a-z][a-z0-9_-]{0,31}$` under the terminal herdr, which is given the lower-cased name while ah keeps the stored one, or `^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$` under herdr desktop), at most one live sub-orchestrator per stream and at most `max_lanes` live per team (default 6, set with `ah roster lane-caps --max-lanes N`; see [team-file.md](team-file.md)), and none from inside a child team.
 
 Refused before any pane opens, with the code `stream-required`, `sub-orchestrator-depth`, `sub-orchestrator-name`, `sub-orchestrator-exists` or `sub-orchestrator-breadth`.
 
@@ -1853,6 +1853,17 @@ Each approval answer is appended to `$AH_HOME/codex-grants.jsonl`, and `roster d
 Only after asking the user. Sends that option's keys from the kind's table, and only when one `visible` read still shows that prompt with that hash and that option. Exit 0 with `status`: `answered` (`agent_status`, `live`, `prompt_after`, `screen`), `screen-changed` (fresh `blocked_by`, `screen`, `screen_hash`, `options`; nothing sent), `not-live` or `indeterminate`. Takes no keys and no text.
 
 Exit 2 for a Claude member, an unknown `--prompt` or `--choice`, or an option not on the screen.
+
+#### Read or send keys to a member's terminal
+
+```
+<ah> roster term <name> [--lines <n>] [--team <t>] [--cwd <abs>]
+<ah> roster term <name> --key <key> [--key <key>…] [--team <t>] [--cwd <abs>]
+```
+
+Reaches the member's own herdr kind (terminal herdr or herdr desktop), taken from its row, else the team, else the session. A read prints `status: read` with `output` (the last `--lines`, default 40) or `status: not-read` with `error`. `--key` (repeatable) sends the key names in one call and prints `status: sent`; under herdr desktop only `Enter`, `C-c` and `Escape` exist. A tmux member gets `status: not-herdr` with the tmux forms, and nothing is read or sent. A pane member's send carries a `note`.
+
+It sends key names only. The relay rules (agent-team `reference/escalation.md`) govern every key it sends.
 
 #### Approve one held call (soft gate)
 
@@ -3094,17 +3105,19 @@ no replacement name exists, `create` (every phase), and `spawn-one` / `spawn-ad-
 would create a team, exit 2 with this JSON on stdout and its `message` on stderr, having launched
 and written nothing: `ok: false`, `refused: "team-name-unusable"`, `needs_user_choice`, `verb`,
 `name`, `name_source` (`basename` \| `legacy-team` \| `explicit`), `transport`, `why`,
-`failing_member: {name, length}\|null`, `suggestion` (a name to OFFER, never applied), `suggestion_why`
-(when there is no suggestion), `rerun` (the same command with a literal `--team <TEAM>`, `null` when
-`needs_user_choice` is false) and `message`. These verbs refuse when no replacement exists, and `create` still refuses for a folder name that cannot name a team file;
-with one, they carry on under it (`team_name_replaced`, next). Where a refusal has
-`needs_user_choice: true`, the name is the user's choice: ask, then re-run with `<TEAM>` replaced by
-their answer.
+`failing_member: {name, length}\|null`, `suggestion`, `suggestion_why`
+(when there is no suggestion), `rerun` and `message`. `needs_user_choice` is always `false`.
+`suggestion` and `rerun` (the same command with `--team <suggestion>`, ready to run) are set only on
+a fallback refusal believed unreachable; otherwise both are `null`. These verbs refuse only when no
+replacement exists; with one, they carry on under it (`team_name_replaced`, next).
+An existing team with capitals is used as is under the terminal herdr: only the herdr
+agent names of its members are lower-cased. A new team is still replaced (`team_name_replaced`).
 
-**`team_name_replaced`.** When the name cannot be used but one safe replacement exists, `create`,
-`spawn-one`, `spawn-ad-hoc` and `stream-open` do not refuse: the call goes on as if it had been run
-with `--team <replacement>`, for a derived name and a typed `--team` alike. It says so on stderr
-(`ah roster: team name "<name>" (<source>) can't be used: <why>. Using "<suggestion>" instead; pass --team <name> to choose another.`)
+**`team_name_replaced`.** When the name cannot be used but one valid replacement exists, `create`,
+`spawn-one`, `spawn-ad-hoc`, `stream-open` and `ahd new --team` do not refuse: the call goes on as if
+it had been run with `--team <replacement>`, for a typed `--team`, a folder name whose member names
+break the rule, and a folder name that cannot name a team file alike. It says so on stderr
+(`ah roster: Team name "<name>" (<source>) can't be used: <why>. Using "<suggestion>" instead; pass --team <name> to choose another.`)
 and in the result's top-level `team_name_replaced: {from, to, source: "basename"|"explicit", why}`,
 absent when nothing was replaced. The replacement is then checked as a typed `--team` would be: a
 live team of that name owned by another session is refused, and a spawn verb joins one this session

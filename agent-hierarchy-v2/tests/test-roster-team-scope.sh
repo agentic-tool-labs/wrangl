@@ -395,7 +395,7 @@ ah_signal_child TERM "$FOREIGN_PID"; wait "$FOREIGN_PID" 2>/dev/null
 # ================================================================= 6 — r3 [9.1]: an unnamable prefix
 # A repo whose basename cannot clear validateTeamAlias must NOT fall back to creating the shared
 # team.json — that reinstates §1.1's ownership problem across a whole class of repos, silently.
-# It refuses with a name to offer the user (spec 0057 §2.8's structured refusal). The refusal is at
+# It goes on under the one valid name, "badrepo", and says so (ah2-1061). The replacement is at
 # the CREATE site, not at scope resolution, so reads and roster edits still run in such a repo.
 BADPROJ="$SANDBOX/_badrepo"
 BADHIER="$BADPROJ/.claude/ah2"
@@ -417,22 +417,22 @@ bad_reset() { ah_forget_teams "$BADHIER"; rm -rf "$BADHIER" "$BADROSTER"; rb "" 
 
 reset_state; init_geometry; bad_reset
 check "6a0: [9.1] — the roster commands themselves still work in such a repo" '[ "$RC" -eq 0 ]'
-r_before_count=$(ls -A "$BADHIER" 2>/dev/null | wc -l | tr -d ' ')
 rb "HERDR_ENV=1 CLAUDE_PID=$LIVE_PID" spawn-one architect
-check "6a: [9.1] — a bare launch refuses rather than creating the shared team.json" '[ "$RC" -ne 0 ]'
+check "6a: [9.1] — a bare launch goes on under the one valid name, never the shared team.json" \
+  '[ "$RC" -eq 0 ] && echo "$OUT" | grep -q "Using \"badrepo\" instead" && ! ah_team_stored "$BADHIER/team.json"'
+# create, from a fresh state (no team the spawn above left live): both modes take the same replacement.
+reset_state; init_geometry; bad_reset
 rb "CLAUDE_PID=$LIVE_PID" create --plan
-check "6a1: [9.1] — bare create refuses on the same rule" '[ "$RC" -ne 0 ]'
-# R1: --commit is the mode that actually WRITES, so it is the one that must not be the mode that
-# skips the refusal. Same command, two modes, one answer.
-rb "CLAUDE_PID=$LIVE_PID" create --commit --transport terminal --roster-level repo --verified "'[\"_badrepo-architect\"]'" --orchestrator-pid "$LIVE_PID"
-check "6a1b: [9.1]/R1 — create --commit refuses identically, and writes no team.json" \
-  '[ "$RC" -ne 0 ] && ! ah_team_stored "$BADHIER/team.json"'
-check "6a2: [9.1] — and wrote nothing under the hierarchy dir" \
-  '! ah_team_stored "$BADHIER/team.json" && [ "$(ls -A "$BADHIER" 2>/dev/null | wc -l | tr -d " ")" = "$r_before_count" ]'
-check "6a3: [9.1] — the message names a VALID suggested name" \
-  'echo "$OUT" | grep -q "badrepo" && [ "$RC" -ne 0 ]'
-check "6a4: [9.1] — and it is the structured refusal, carrying a --team rerun, not just the rejection" \
-  'echo "$OUT" | grep -q "\"refused\": \"team-name-unusable\"" && echo "$OUT" | grep -q -- "--team <TEAM>"'
+check "6a1: [9.1] — bare create --plan goes on under the one valid name" \
+  '[ "$RC" -eq 0 ] && echo "$OUT" | grep -q "Using \"badrepo\" instead"'
+check "6a4: ah2-1061 — and nothing asks the user for a name" \
+  '! echo "$OUT" | grep -q -- "--team <TEAM>" && ! echo "$OUT" | grep -q "AskUserQuestion"'
+# R1: --commit is the mode that actually WRITES: same command, two modes, one answer.
+rb "CLAUDE_PID=$LIVE_PID" create --commit --transport terminal --roster-level repo --verified "'[\"badrepo-architect\"]'" --orchestrator-pid "$LIVE_PID"
+check "6a1b: [9.1]/R1 — create --commit takes the same replacement and writes teams/badrepo.json" \
+  '[ "$RC" -eq 0 ] && ah_team_stored "$BADHIER/teams/badrepo.json"'
+check "6a2: [9.1] — and wrote no shared team.json" \
+  '! ah_team_stored "$BADHIER/team.json"'
 
 # ---- 6b: the suggested remedy is real, not advice — re-running with the suggested --team works.
 rb "" show
@@ -464,27 +464,24 @@ ah_seed_team "$BADHIER/team.json" <<EOF
 {"version":1,"team_id":"legacy-bad-dead","created":"2020-01-01T00:00:00+00:00","roster_level":"repo","transport":"herdr","orchestrator":{"session_id":null,"pid":$DEAD_PID,"pid_start":"2020-01-01T00:00:00.000Z"},"members":[{"role":"architect","name":"legacy-arch","route":"peer","transport_id":"p9"}],"partial":false,"expected_root":"$BADPROJ"}
 EOF
 rb "CLAUDE_PID=$LIVE_PID" create --plan
-check "6d: R2 — a legacy team.json does not mask the unnamable prefix" \
-  '[ "$RC" -ne 0 ] && echo "$OUT" | grep -q "\"refused\": \"team-name-unusable\""'
-rb "HERDR_ENV=1 CLAUDE_PID=$LIVE_PID" spawn-ad-hoc architect --model opus
-check "6d2: R2 — and spawn-ad-hoc refuses the same way, recording and launching nothing under the rejected prefix" \
-  '[ "$RC" -ne 0 ] && echo "$OUT" | grep -q "\"refused\": \"team-name-unusable\"" && [ ! -d "$BADHIER/teams" ]'
+check "6d: R2 — a legacy team.json does not mask the unnamable prefix: it is replaced" \
+  '[ "$RC" -eq 0 ] && echo "$OUT" | grep -q "Using \"badrepo\" instead"'
 BAD_DEAD_BEFORE="$(ah_team_doc "$BADHIER/team.json")"
+rb "HERDR_ENV=1 CLAUDE_PID=$LIVE_PID" spawn-ad-hoc architect --model opus
+check "6d2: R2 — and spawn-ad-hoc goes on under the replacement, never the rejected prefix" \
+  '[ "$RC" -eq 0 ] && echo "$OUT" | grep -q "Using \"badrepo\" instead" && ah_team_stored "$BADHIER/teams/badrepo.json"'
 rb "HERDR_ENV=1 CLAUDE_PID=$LIVE_PID" spawn-one architect
-check "6d3: R2 — spawn-one is guarded on the same shape, and leaves the orphan for reap" \
-  '[ "$RC" -ne 0 ] && [ "$(ah_team_doc "$BADHIER/team.json")" = "$BAD_DEAD_BEFORE" ]'
+check "6d3: R2 — spawn-one goes on too, and leaves the orphan legacy file for reap" \
+  '[ "$RC" -eq 0 ] && [ "$(ah_team_doc "$BADHIER/team.json")" = "$BAD_DEAD_BEFORE" ]'
 
-# ---- 6e: unnamable repo + a LIVE legacy team. The candidate-deriving path cannot produce a name
-# here (every `<prefix>-N` fails the same validator), so it must report the thing the user can act
-# on rather than an exhausted search.
-ah_seed_team "$BADHIER/team.json" <<EOF
-{"version":1,"team_id":"legacy-bad-live","created":"$(date +%Y-%m-%dT%H:%M:%S%z | sed 's/\(..\)$/:\1/')","roster_level":"repo","transport":"herdr","orchestrator":{"session_id":null,"pid":$LIVE_PID,"pid_start":"$(ah_test_pid_start "$LIVE_PID")"},"members":[{"role":"architect","name":"legacy-arch","route":"peer","transport_id":"p9"}],"partial":false,"expected_root":"$BADPROJ"}
-EOF
+# ---- 6e: unnamable repo whose replacement, teams/badrepo.json, is the live team 6d2/6d3 left. It is
+# refused as a typed --team <replacement> would be, never through the candidate search (every
+# `<prefix>-N` fails the same validator, so that search could only be exhausted).
 # Run from a session that does not own that team: its owner's own bare create resolves to the team
 # it owns and is refused as a re-plan of it, which is a different rule.
 rb_other "" create --plan
-check "6e: an unnamable prefix reports [9.1], not an exhausted candidate search" \
-  '[ "$RC" -ne 0 ] && echo "$OUT" | grep -q "\"refused\": \"team-name-unusable\"" && ! echo "$OUT" | grep -q "1000 attempts"'
+check "6e: an unnamable prefix whose replacement is live is refused as a typed --team, not an exhausted candidate search" \
+  '[ "$RC" -ne 0 ] && echo "$OUT" | grep -q "a live Team" && ! echo "$OUT" | grep -q "1000 attempts"'
 
 # ================================================================= 7 — r3 [9.2]: ownership is session-wide
 # A session owning teams/foo.json running a roster-mutating command with NO --team is refused: the

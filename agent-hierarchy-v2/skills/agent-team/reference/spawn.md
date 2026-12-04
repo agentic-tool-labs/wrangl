@@ -69,9 +69,8 @@ gap; it is not a lighter-weight alternative to Create for a full team.
     (team name, second-team collision) are `create`'s, and none of them apply
     here: a user who named a team has already answered the only question, so
     `spawn-one <role> --team <what they said>` is the whole command. The
-    exceptions are a `team-name-unusable` refusal and a
-    `member-model-undefined` refusal, which always go back to the user (SKILL.md
-    § Refusals).
+    exception is a `member-model-undefined` refusal, which always goes back to
+    the user (SKILL.md § Refusals).
   - `--model <M>` launches the member on `M` this time only; the roster row is
     not changed. It is how a `member-model-undefined` refusal's `rerun` gives
     the answer.
