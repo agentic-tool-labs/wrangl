@@ -31,7 +31,7 @@ export function tabsInit(cx) {
     if (Date.now() - (Number(shared(CLICK_KEY)) || 0) > 5000 && activeTab(layout()) !== tab) run("layout.select", { stack: STACK, child: tab });
     await checkUpdate();
   });
-  cx.timer.every(3600e3, () => { checkUpdate(); });
+  cx.timer.every(300e3, () => { checkUpdate(); }); // 5 min: an ah left behind by /reload-plugins is rebuilt soon (ah2-1091)
 }
 
 export function tabsView(t) {

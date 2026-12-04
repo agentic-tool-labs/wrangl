@@ -196,7 +196,10 @@ export const BUSY_MS = 120e3;
 // "available" once per version. landed: this check follows an install that exited 0; if the mod still reads older (the two
 // versions disagree, e.g. a binary built from another plugin), that version is recorded stuck: no auto-install, no Update offer.
 // building: an ahd build holds the offer (buildHolds); the "available" notice waits for it to end (ah2-111 G2).
-export function updateStep(prev, p, now, auto, landed = false, building = false) {
+// asked: the user asked (notice click, Update button). While ah is behind the plugin (ah2-1091) nothing is installed; `rebuild`
+// says to start `ah doctor --fix --detach` instead: once automatically per plugin version (rebuildAsked), or whenever asked
+// (installAfter: install that version once the rebuilt binary arrives, auto-update off). Keys: the plugin version.
+export function updateStep(prev, p, now, auto, landed = false, building = false, asked = false) {
   const was = prev && typeof prev === "object" ? prev : {};
   const next = { ...was, installed: p.installed, bundled: p.bundled, notes: p.notes, behind: p.behind ?? null, checked: now };
   const newer = versionNewer(p.bundled, p.installed);
@@ -205,7 +208,7 @@ export function updateStep(prev, p, now, auto, landed = false, building = false)
     next.installing = 0;
     next.failed = { version: p.bundled, stuck: true, text: `the installed mod still reports v${p.installed}`, at: now };
     next.told = p.bundled; // the stuck notice is this version's one notice
-    return { next, newer, install: false, notice: { kind: "stuck", version: p.bundled, installed: p.installed } };
+    return { next, newer, install: false, rebuild: false, notice: { kind: "stuck", version: p.bundled, installed: p.installed } };
   }
   const busy = Boolean(was.installing) && now - was.installing < BUSY_MS;
   if (was.installing && p.installed && !newer) {
@@ -214,13 +217,32 @@ export function updateStep(prev, p, now, auto, landed = false, building = false)
     next.landed = now; // the update dialog's "done" (updateDialogOf)
     notice = { kind: "updated", version: p.installed, again: was.installed === p.installed };
   } else if (!busy) next.installing = 0;
-  const install = newer && auto && !busy && was.failed?.version !== p.bundled;
+  if (p.behind) {
+    const plugin = p.behind.plugin;
+    const rebuild = !busy && !building && (asked || (auto && was.rebuildAsked !== plugin));
+    if (rebuild) {
+      next.rebuildAsked = plugin;
+      if (asked) next.installAfter = plugin;
+      next.rebuildFailed = null;
+    }
+    // notice === null: an "updated" notice from this same check is kept, and "behind" is told on the next check
+    if (!auto && !rebuild && !building && was.toldBehind !== plugin && notice === null) {
+      next.toldBehind = plugin;
+      notice = { kind: "behind", version: plugin, have: p.behind.have };
+    }
+    return { next, newer, install: false, rebuild, notice };
+  }
+  const install = newer && (auto || was.installAfter === p.bundled) && !busy && was.failed?.version !== p.bundled;
   if (newer && !install && !busy && !building && was.told !== p.bundled) {
     next.told = p.bundled;
     notice = { kind: "available", version: p.bundled, installed: p.installed };
   }
-  return { next, newer, install, notice };
+  return { next, newer, install, rebuild: false, notice };
 }
+
+// Whether `ah doctor --fix --detach` ({code, stdout}) left a rebuild running (InstallStampNotice.Fix): "rebuild started; log …"
+// or "… is in progress". Its other lines end "no rebuild started" or say "could not start".
+export const rebuildStarted = (r) => r?.code === 0 && /is in progress|(?<!no )rebuild started/.test(r.stdout ?? "");
 
 // ah2-401 I3: whether the rebuild record (rebuild-model.js rebuildOf; null: none) holds the "available" notice for `offered`: a
 // build running for that version, a newer one, or one of unknown version holds it; one for an older version does not, nor a
@@ -256,6 +278,7 @@ export function updateNotify(n) {
     ? { title: `Wrangl v${n.version} reinstalled`, body: "The Wrangl sidebar reloaded with the new files.", level: "success" }
     : { title: `Wrangl mod updated to ${n.version}.`, body: "The Wrangl sidebar reloaded with the new files.", level: "success" };
   if (n?.kind === "stuck") return { title: `Wrangl v${n.version} didn't take`, body: `ah herdr install ran, but the mod still reports v${n.installed}. Rebuild ah from the plugin, then use Check now.`, level: "warning" };
+  if (n?.kind === "behind") return { title: "Wrangl", body: `Wrangl ${n.version} is available, but ah is still ${n.have}. Click to rebuild ah and update.`, level: "info", action: { name: `ah2.${INSTALL_COMMAND}` } };
   if (n?.kind === "available") return { title: "Wrangl", body: `Wrangl ${n.version} is available (installed ${n.installed}). Click to install.`, level: "info", action: { name: `ah2.${INSTALL_COMMAND}` } };
   return null;
 }
