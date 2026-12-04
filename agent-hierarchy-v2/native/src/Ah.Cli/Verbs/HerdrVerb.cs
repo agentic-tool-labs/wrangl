@@ -93,7 +93,10 @@ internal static partial class HerdrVerb
             }
 
             var sourceMod = source is null ? null : Path.Combine(source, "mods", "ah2");
-            var sourceLayout = source is null ? null : Path.Combine(source, "layouts", "wrangl.json");
+            // ah2-1060: a Herdr older than 0.1.19 has no mods/sheet-side, which the new layout needs; it gets the earlier one.
+            var legacyLayout = source is null ? null : Path.Combine(source, "layouts", "wrangl-legacy.json");
+            var legacy = legacyLayout is not null && !Directory.Exists(Path.Combine(home, "mods", "sheet-side")) && File.Exists(legacyLayout);
+            var sourceLayout = legacy ? legacyLayout : source is null ? null : Path.Combine(source, "layouts", "wrangl.json");
             if (sourceMod is null || sourceLayout is null || !Directory.Exists(sourceMod) || !File.Exists(sourceLayout))
             {
                 stderr.WriteLine($"ah herdr: the plugin has no herdr-desktop/mods/ah2 and layouts/wrangl.json{(source is null ? string.Empty : " under " + source)}");
@@ -180,6 +183,11 @@ internal static partial class HerdrVerb
             if (!write.ContainsKey(LayoutRel) && File.Exists(layout) && DeskMissing(sourceLayout, layout) is { Count: > 0 } missing)
             {
                 stderr.WriteLine($"ah herdr: layout wrangl.json is missing the Desk column ({missing[0]}); run 'ah herdr install --replace-layout' to replace it (a backup is kept)");
+            }
+
+            if (legacy)
+            {
+                stderr.WriteLine("ah herdr: this Herdr is older than 0.1.19, so the earlier Wrangl layout was installed; update Herdr, then run ah herdr install");
             }
 
             Prune(mod, marker);

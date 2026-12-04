@@ -4,6 +4,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.92] - 2026-12-04
+
+Wrangl's Herdr layout is rebuilt on Herdr 0.1.19's new main layout.
+
+### Changed
+- The Wrangl layout for Herdr now uses Herdr 0.1.19's new look: the new sidebar, the tab strip and the joined pane surface, with Files and Changes beside the panes. Wrangl's parts are added to it as before: the Agents | Wrangl sidebar tabs, the Desk column (now inside the pane surface), the Needs-you drawer and the status row, which is now full width at the bottom.
+- The layout carries Herdr's own layout options (pane gaps, sidebar button, space marks, helpers) in Settings > Look.
+- The new layout needs Herdr 0.1.19 or newer. `ah herdr install` replaces an installed Wrangl layout with it and keeps an edited copy as `wrangl.json.bak-<time>` beside it. On an older Herdr, `ah herdr install` installs the earlier Wrangl layout instead and says so; update Herdr and run it again for the new one.
+
+### Removed
+- Herdr's own status segment is no longer in the Wrangl layout: Herdr's main layout dropped its status row, and the agent count is now in the Agents heading.
+
 ## [2.0.91] - 2026-12-03
 
 The web Graph's Flow view has the Herdr desktop's coloured lanes, and the Theme Studio mod for Herdr can recolour Wrangl's Graph.

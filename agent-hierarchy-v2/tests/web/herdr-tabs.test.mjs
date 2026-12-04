@@ -17,7 +17,7 @@ test("the sidebar stack shows Herdr's agents or the ah2 sitrep, one at a time, u
   assert.deepEqual(stack.header.content, { mod: "ah2", props: { view: "tabs" } });
   const tabs = [...tabsSrc.matchAll(/\["([^"]+)", "([^"]+)"\]/g)].map((m) => m[1]);
   assert.deepEqual(stack.children.map((c) => c.id), tabs);
-  assert.deepEqual(stack.children.map((c) => c.content), [{ mod: "agents" }, { mod: "ah2", props: { view: "sitrep" } }]);
+  assert.deepEqual(stack.children.map((c) => c.content), [{ mod: "sheet-side", props: { part: "agents" } }, { mod: "ah2", props: { view: "sitrep" } }]);
   assert.ok(tabs.includes(stack.active), "the stack starts on one of the tabs");
 });
 
@@ -47,11 +47,12 @@ test("a docked view polls only while the open dock shows it", async () => {
   assert.equal(dockShown(shown, "graph"), false);
 });
 
-// The desk (atp-1495): the dock column's tab row, an ah2 segment in the status bar, the Needs-you drawer peeking on the right.
-test("the desk: the dock stack's header is the ah2 tab row, the status bar holds the ah2 segment, the drawer peeks 44 px on the right", () => {
+// The desk (atp-1495): the dock column's tab row, the ah2 status row (Herdr's main has had none since 0.1.19; this one runs the
+// Desk's one poll, so it stays), the Needs-you drawer peeking on the right.
+test("the desk: the dock stack's header is the ah2 tab row, the status row is the ah2 segment, the drawer peeks 44 px on the right", () => {
   assert.deepEqual(find(layout, "ah2-panel-body").header.content, { mod: "ah2", props: { view: "panel-tabs" } });
   const status = find(layout, "status");
-  assert.deepEqual(status.children.map((c) => c.content), [{ mod: "workspace-status" }, { mod: "ah2", props: { view: "status" } }]);
+  assert.deepEqual(status.children.map((c) => c.content), [{ mod: "ah2", props: { view: "status" } }]);
   const [drawer] = find(layout, "main").floating;
   assert.deepEqual([drawer.content, drawer.edge, drawer.peek], [{ mod: "ah2", props: { view: "peek" } }, "right", 44]);
 });

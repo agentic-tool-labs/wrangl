@@ -333,4 +333,26 @@ public sealed class HerdrVerbTests : IDisposable
         Assert.DoesNotContain("Desk column", reinstall.Err, StringComparison.Ordinal);
         Assert.Equal(Edited, File.ReadAllText(Layout));
     }
+
+    /// <summary>ah2-1060: a Herdr home with no mods/sheet-side (older than 0.1.19) gets the legacy layout; once it has one, the new layout.</summary>
+    [Fact]
+    public void AHerdrWithoutSheetSideGetsTheLegacyLayoutUntilItHasOne()
+    {
+        const string Legacy = """{"legacy":true}""";
+        const string Line = "ah herdr: this Herdr is older than 0.1.19, so the earlier Wrangl layout was installed; update Herdr, then run ah herdr install";
+        _shippedLayout = DeskLayout;
+        _sandbox.Write("plugin/herdr-desktop/layouts/wrangl-legacy.json", Legacy);
+
+        var old = Run("install");
+        Assert.Equal(0, old.Code);
+        Assert.Contains(Line, old.Err, StringComparison.Ordinal);
+        Assert.Equal(Legacy, File.ReadAllText(Layout));
+        Assert.False(File.Exists(Path.Combine(HerdrHome, "layouts", "wrangl-legacy.json")));
+
+        Directory.CreateDirectory(Path.Combine(HerdrHome, "mods", "sheet-side"));
+        var updated = Run("install");
+        Assert.Equal(0, updated.Code);
+        Assert.DoesNotContain("older than 0.1.19", updated.Err, StringComparison.Ordinal);
+        Assert.Equal(DeskLayout, File.ReadAllText(Layout));
+    }
 }
