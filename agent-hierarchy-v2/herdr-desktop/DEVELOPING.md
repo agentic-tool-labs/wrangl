@@ -6,11 +6,21 @@ Notes for people changing the Wrangl mod for the Herdr desktop app. The user gui
 
 - `mods/ah2/`: the mod. `main.js` holds the views, `model.js` holds the data rules (it imports no Herdr code), and
   `mod.json` sets `place: none`, so the mod shows only where a layout puts it.
-- `layouts/wrangl.json`: a copy of Herdr's `main` layout. The `agents` block becomes a stack of two blocks, Herdr's
-  own `agents` mod and `{ "mod": "ah2", "props": { "view": "sitrep" } }`, under a header the ah2 mod draws
-  (`props: { "view": "tabs" }`, `tabs.js`). A tab click is `layout.select`, which Herdr keeps as a click on the
-  layout, so the choice survives redraws and restarts. A hidden side column, `ah2-panel`, sits beside Herdr's Files
-  and Changes panel and holds the docked Desk views. Nothing else changes.
+- `layouts/wrangl.json`: a copy of Herdr's `main` layout as of Herdr 0.1.20 (`sheet-side`, `sheet-tabs`, `sheet-pane`,
+  bare Files and Changes, the rounded sheet, and Herdr's four `options`). It needs Herdr 0.1.19 or later. Wrangl adds
+  four things:
+  - The `agents` block becomes a stack of two blocks, Herdr's own agents list (`sheet-side`, `part: agents`) and
+    `{ "mod": "ah2", "props": { "view": "sitrep" } }`, under a header the ah2 mod draws (`props: { "view": "tabs" }`,
+    `tabs.js`). A tab click is `layout.select`, which Herdr keeps as a click on the layout, so the choice survives
+    redraws and restarts.
+  - A hidden side column, `ah2-panel`, sits inside the `sheet` row after Herdr's Files and Changes panel and holds the
+    docked Desk views. Each Pane gaps choice gives it the same patch as `panel`.
+  - The Needs-you drawer (`ah2-peek`) floats over `main`.
+  - A 28 px `status` row holding `ah2-status` takes the place of `main`'s 8 px `work-bottom` margin. Herdr's `main`
+    has no status row; this block must stay shown because its copy runs the one poll the Desk reads (`publishDesk`).
+
+  `main`'s `preview` is left out, because it pictures Herdr's layout. When Herdr changes `main`, copy it again and
+  put these four back.
 - `fixture/events.json`: one saved `ah view events` reply, shaped like the real slices. Use it to run the mod
   without a daemon.
 - `preview/render.mjs`: draws the mod as HTML from the same `model.js` and the fixture.

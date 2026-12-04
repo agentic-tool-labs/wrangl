@@ -14,6 +14,8 @@ use Wrangl (see [Wrangl and ah v1](../README.md#ah2-and-ah-v1)).
 
 ## Install
 
+The `wrangl` layout is built on the look Herdr got in 0.1.19, so it needs Herdr 0.1.19 or later.
+
 Run this once, in a terminal:
 
 ```sh
@@ -24,6 +26,8 @@ It copies the Wrangl mod and the `wrangl` layout into Herdr's home folder (`$HER
 `~/.config/herdr-app`). It writes nothing else, and it never overwrites a mod it did not install or a file you
 edited. The one exception is the layout: when a new `wrangl` layout ships, an edited one is replaced, and the old one
 is kept beside it as `wrangl.json.bak-<time>`. Herdr picks up the new files by itself, so there is no restart.
+A Herdr older than 0.1.19 gets the earlier `wrangl` layout; update Herdr, then run `ah herdr install` again to get
+the new one.
 
 To remove it again:
 
@@ -226,8 +230,9 @@ crumb above it, or `esc`, goes back out. The Graph is read only.
 
 ## Status bar and the Needs-you drawer
 
-- **Status bar:** to the right of Herdr's own status, Wrangl adds working and blocked counts across every team, the
-  **Needs you** badge (click it to open Q&A) and the newest event: a member's state change or an alert.
+- **Status bar:** a row under the terminals shows working and blocked counts across every team, the **Needs you**
+  badge (click it to open Q&A) and the newest event: a member's state change or an alert. Herdr's own layout has no
+  status row; its agent count is in the Agents heading, on the **Agents** tab.
 - **Needs-you drawer:** a small tab on the right edge of the terminals shows the Needs you count. Hover it to slide out
   the teams that need you; click it to open Q&A. It hides when nothing needs you or when Q&A is showing in the Desk.
   Drag it to another edge if it is in the way.
