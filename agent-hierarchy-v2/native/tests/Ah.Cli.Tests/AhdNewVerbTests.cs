@@ -301,22 +301,13 @@ public sealed class AhdNewVerbTests : IDisposable
     }
 
     [Fact]
-    public void AnUnusableTeamNameIsRefused()
+    public void AnUnusableTeamNameIsReplaced()
     {
-        AssertRefused("team-name-unusable", AhdNew("jim", "-t", "bad name!", "--dry-run"));
-    }
+        var (code, stdout, stderr) = AhdNew("jim", "-t", "bad name!", "--dry-run");
 
-    [Fact]
-    public void TheTeamRerunOfAnUnusableTeamNameRunsAsPrinted()
-    {
-        var rerun = Parse(AhdNew("jim", "-t", "bad name!", "--dry-run").Stdout)["rerun"].AsString();
-        Assert.DoesNotContain(" roster ", rerun, StringComparison.Ordinal);
-        Assert.Contains(" new ", rerun, StringComparison.Ordinal);
-        string[] words = [.. rerun.Split(' ', StringSplitOptions.RemoveEmptyEntries).SkipWhile(w => w != "new").Skip(1).Select(w => w == "<TEAM>" ? "rc4" : w)];
-
-        var (code, stdout, stderr) = AhdNew(words);
-
-        Assert.True(code == 0, rerun + "\n" + stdout + stderr);
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Contains("Using \"bad-name\" instead", stderr, StringComparison.Ordinal);
+        Assert.Contains("Team bad-name is new", Parse(stdout)["argv"].AsArray()[^1].AsString(), StringComparison.Ordinal);
     }
 
     // ---------------------------------------------------------------- foreground launch

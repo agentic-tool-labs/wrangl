@@ -35,6 +35,8 @@ public sealed class RosterPaneVerbTests : IDisposable
 
     private string? _session = "sess-test";
 
+    private readonly Dictionary<string, string?> _extraEnv = [];
+
     private string Project => Path.Combine(_sandbox.Root, "proj");
 
     private string MsgsDir => Path.Combine(Project, ".claude", "ah2", "msgs");
@@ -115,6 +117,11 @@ public sealed class RosterPaneVerbTests : IDisposable
         if (_session is not null)
         {
             variables["CLAUDE_CODE_SESSION_ID"] = _session;
+        }
+
+        foreach (var (key, value) in _extraEnv)
+        {
+            variables[key] = value;
         }
 
         var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, variables, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.2.3", "1"));
@@ -1024,5 +1031,65 @@ public sealed class RosterPaneVerbTests : IDisposable
         Assert.Contains("\"yes\" is not an answer to trust-dialog — the ids are: trust, distrust", notAnAnswer.Stderr, StringComparison.Ordinal);
         Assert.Equal("screen-changed", wrongPrompt["status"].AsString());
         Assert.DoesNotContain(_runner.Calls, c => c.Length > 2 && c[2] == "send-keys");
+    }
+
+    // ---------------------------------------------------------------- term
+
+    private static string Bin(string[] call) => Path.GetFileName(call[0]);
+
+    [Theory]
+    [InlineData("core")]
+    [InlineData("tui")]
+    public void TermReadsAndKeysAMemberThroughTheHerdrItsRowNames(string stamp)
+    {
+        _sandbox.Executable("bin/hc");
+        _extraEnv["HERDR_ENV"] = "1";
+        WriteTeam("{\"name\":\"proj-claude\",\"role\":\"architect\",\"route\":\"peer\",\"herdr_flavour\":\"" + stamp + "\"}");
+        _runner.Script = argv => Bin(argv) == "hc" && argv.Length > 1 && argv[1] == "ls"
+            ? (0, "{\"terminals\":[{\"address\":\"t7\"}]}")
+            : (0, "{}");
+
+        var read = Roster("term", "proj-claude");
+        var readCalls = _runner.Calls.ToList();
+        _runner.Calls.Clear();
+        var sent = Roster("term", "proj-claude", "--key", "Enter");
+
+        Assert.Equal(0, read.Code);
+        Assert.Equal("read", Parse(read.Stdout)["status"].AsString());
+        Assert.Equal(stamp, Parse(read.Stdout)["flavour"].AsString());
+        Assert.Equal(0, sent.Code);
+        Assert.Equal("sent", Parse(sent.Stdout)["status"].AsString());
+        if (stamp == "core")
+        {
+            Assert.Contains(readCalls, c => Bin(c) == "hc" && c.Skip(1).SequenceEqual(["read", "t7", "--lines", "40"]));
+            Assert.DoesNotContain(readCalls, c => Bin(c) == "herdr");
+            Assert.Contains(_runner.Calls, c => Bin(c) == "hc" && c.Skip(1).SequenceEqual(["keys", "t7", "enter"]));
+        }
+        else
+        {
+            Assert.Contains(readCalls, c => Bin(c) == "herdr" && c.Skip(1).SequenceEqual(["agent", "read", "proj-claude", "--source", "recent-unwrapped", "--lines", "40"]));
+            Assert.DoesNotContain(readCalls, c => Bin(c) == "hc");
+            Assert.Contains(_runner.Calls, c => Bin(c) == "herdr" && c.Skip(1).SequenceEqual(["agent", "send-keys", "proj-claude", "Enter"]));
+        }
+    }
+
+    [Fact]
+    public void TermNotesAPaneMembersKeysAndLeavesATmuxMemberAlone()
+    {
+        WriteTeam("{\"name\":\"proj-codex\",\"role\":\"implementor\",\"kind\":\"codex\",\"route\":\"pane\",\"transport_id\":\"w1:p3\"}");
+        _runner.Script = argv => (0, "{}");
+        var pane = Roster("term", "proj-codex", "--key", "Escape");
+
+        WriteTeam("{\"name\":\"proj-pi\",\"role\":\"implementor\",\"kind\":\"pi\",\"route\":\"pane\",\"transport\":\"tmux\",\"transport_id\":\"%3\"}");
+        _runner.Calls.Clear();
+        var tmux = Roster("term", "proj-pi", "--key", "Enter");
+
+        Assert.True(pane.Code == 0, pane.Stderr);
+        Assert.Equal("sent", Parse(pane.Stdout)["status"].AsString());
+        Assert.Contains("keys bypass its mailbox", Parse(pane.Stdout)["note"].AsString(), StringComparison.Ordinal);
+        Assert.Equal(0, tmux.Code);
+        Assert.Equal("not-herdr", Parse(tmux.Stdout)["status"].AsString());
+        Assert.Contains("tmux send-keys -t %3", Parse(tmux.Stdout)["message"].AsString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(_runner.Calls, c => Bin(c) is "herdr" or "hc" or "tmux");
     }
 }

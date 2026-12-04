@@ -260,12 +260,16 @@ public sealed record SpawnShapes(
             return Refused(transport, kind, cwd, $"member {name} (kind {kind}) has an invalid configuration: {string.Join("; ", configErrors)}");
         }
 
+        // herdr is given the member name folded for its flavour (lower-case under the terminal herdr); ah keeps the stored one
+        var herdrAgent = name;
         if (transport == "herdr")
         {
             // a process with neither herdr variable (ahd) takes the flavour its team stores; with none stored, the terminal herdr's rule
             var flavour = Ah.Core.Mux.HerdrFlavour.SessionFlavour(Environment.GetVariable)
                 ?? Ah.Core.Mux.HerdrFlavour.RecordedOfTeam(Roster.ReadTeamRecord(context.HierarchyDir ?? Config.HierarchyDir(cwd), context.TeamFile));
-            var herdrName = Config.ValidateHerdrName(member.Member("name"), flavour);
+            herdrAgent = Ah.Core.Mux.HerdrFlavour.AgentName(name, flavour);
+            var nameValue = member.Member("name");
+            var herdrName = Config.ValidateHerdrName(nameValue is { IsText: true } text ? JsonValue.FromString(Ah.Core.Mux.HerdrFlavour.AgentName(text.AsString(), flavour)) : nameValue, flavour);
             if (herdrName.Get("ok") is not { IsTruthy: true })
             {
                 return Refused(transport, kind, cwd, $"member {name}: {JsConvert.ToJsString(herdrName.Get("why"))}");
@@ -446,7 +450,7 @@ public sealed record SpawnShapes(
 
         var launchArgs = plan?.Appserver is not null ? plan.LaunchArgs! : plainWithMarker;
         string StartLine(IReadOnlyList<string> args) =>
-            $"herdr agent start {name} --kind {kind} --pane <TARGET>" + (args.Count > 0 ? " -- " + string.Join(' ', args.Select(ShQuote)) : string.Empty);
+            $"herdr agent start {herdrAgent} --kind {kind} --pane <TARGET>" + (args.Count > 0 ? " -- " + string.Join(' ', args.Select(ShQuote)) : string.Empty);
         var claudeCmd = ClaudeEnvPrefix(claudeEnv) + "claude " + string.Join(' ', agentFlags);
 
         if (orchestrator && transport == "foreground")
@@ -494,7 +498,7 @@ public sealed record SpawnShapes(
                 ["kind"] = kind,
                 ["args"] = nativeArgs is not null ? ToArray(nativeArgs) : JsonValue.Null,
                 ["layout"] = new JsonArray(),
-                ["launch"] = Array(isClaude ? $"herdr agent start {name} --kind claude --pane <TARGET> -- {string.Join(' ', agentFlags)}" : StartLine(launchArgs)),
+                ["launch"] = Array(isClaude ? $"herdr agent start {herdrAgent} --kind claude --pane <TARGET> -- {string.Join(' ', agentFlags)}" : StartLine(launchArgs)),
             };
             if (plan?.Appserver is { } appserver)
             {

@@ -644,12 +644,15 @@ internal static class ResumeCheckpoint
             return why + $"only herdr's agent list can prove it, and this team's transport is {transport ?? "none"}";
         }
 
-        if (c.Services.Launch?.PaneStateFor(IRosterLaunch.FlavourOf(c.Services, c.Dir, c.TeamFile, session ?? rowSession, name))?.Agents() is not { } agents)
+        var flavour = IRosterLaunch.FlavourOf(c.Services, c.Dir, c.TeamFile, session ?? rowSession, name);
+        if (c.Services.Launch?.PaneStateFor(flavour)?.Agents() is not { } agents)
         {
             return why + "the herdr agent list cannot be read";
         }
 
-        return agents.Any(a => MemberPlanning.Text(a.Member("name")) == name || IsMember(MemberPlanning.Text(a.Member("session_id"))))
+        // the list carries herdr agent names: the stored name folded for the listing's flavour
+        var herdrName = Ah.Core.Mux.HerdrFlavour.AgentName(name, flavour);
+        return agents.Any(a => MemberPlanning.Text(a.Member("name")) == herdrName || IsMember(MemberPlanning.Text(a.Member("session_id"))))
             ? why + "herdr lists an agent that is this member"
             : null;
     }

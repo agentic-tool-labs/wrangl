@@ -434,6 +434,11 @@ internal static class NewVerb
         if (doc.IsNull)
         {
             TeamScopes.CheckNewTeamName(c, c.Dir);
+            if (c.TeamFile != team)
+            {
+                return TeamPrompt(c, c.TeamFile);
+            }
+
             return $"Team {team} is new: stand it up with /wrangl:agent-team (team {team}).";
         }
 

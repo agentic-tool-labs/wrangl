@@ -2495,7 +2495,9 @@ internal static class MemberFlags
             return;
         }
 
-        var check = c.Services.Config.ValidateHerdrName(member.Get("name") ?? JsonValue.Null, TeamScopes.SessionHerdrFlavour(c));
+        var flavour = TeamScopes.SessionHerdrFlavour(c);
+        var name = member.Get("name") ?? JsonValue.Null;
+        var check = c.Services.Config.ValidateHerdrName(name is { IsText: true } text ? JsonValue.FromString(Ah.Core.Mux.HerdrFlavour.AgentName(text.AsString(), flavour)) : name, flavour);
         if (check.Get("ok") is { IsTruthy: true })
         {
             return;

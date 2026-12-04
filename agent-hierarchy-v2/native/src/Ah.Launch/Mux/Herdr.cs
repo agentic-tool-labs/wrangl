@@ -100,7 +100,28 @@ public sealed record Herdr(IMuxRunner Mux, IAhEnvironment Environment, IFileRead
     public Herdr ForFlavour(string flavour) => this with { FlavourOverride = flavour };
 
     public MuxResult Run(IReadOnlyList<string> args, double timeoutMs, int outputCapBytes = 1 << 20, IReadOnlyDictionary<string, string?>? environment = null) =>
-        IsCore ? Core.Run(args, timeoutMs, outputCapBytes, environment) : Mux.Run("herdr", args, timeoutMs, outputCapBytes, null, environment);
+        IsCore ? Core.Run(args, timeoutMs, outputCapBytes, environment) : Mux.Run("herdr", FoldAgentName(args), timeoutMs, outputCapBytes, null, environment);
+
+    private static readonly HashSet<string> NamedAgentVerbs = ["get", "read", "prompt", "send-keys", "wait", "attach", "start", "focus"];
+
+    /// <summary>Terminal herdr argv with the agent name of <c>agent &lt;verb&gt; &lt;name&gt;</c> folded (<see cref="Ah.Core.Mux.HerdrFlavour.AgentName"/>); other argv as is.</summary>
+    private static IReadOnlyList<string> FoldAgentName(IReadOnlyList<string> args)
+    {
+        if (args.Count < 3 || args[0] != "agent" || !NamedAgentVerbs.Contains(args[1]))
+        {
+            return args;
+        }
+
+        var folded = Ah.Core.Mux.HerdrFlavour.AgentName(args[2], Ah.Core.Mux.HerdrFlavour.Tui);
+        if (folded == args[2])
+        {
+            return args;
+        }
+
+        var copy = args.ToArray();
+        copy[2] = folded;
+        return copy;
+    }
 
     public bool AppPresent() => !IsCore || Core.AppPresent(EnvTimeout());
 

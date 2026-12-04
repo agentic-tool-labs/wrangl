@@ -185,7 +185,7 @@ internal static class PaneMembers
     }
 
     /// <summary>The herdr adapter of the server member <paramref name="name"/> lives on (<see cref="IRosterLaunch.FlavourOf"/>); with no <paramref name="session"/>, its team row's.</summary>
-    private static Ah.Launch.IHerdr HerdrOf(RosterContext c, string name, string? session)
+    internal static Ah.Launch.IHerdr HerdrOf(RosterContext c, string name, string? session)
     {
         var launch = Launch(c, "deliver");
         session ??= MemberPlanning.Text(c.Services.Roster.TeamMemberByName(c.Dir, name, c.TeamFile).Member("session_id"));

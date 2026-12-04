@@ -26,9 +26,12 @@ public sealed partial class RosterTeamVerbTests
     {
         WriteGlobalRosterMembers("""[{"role":"implementor","model":"opus"}]""");
 
-        // a process with neither herdr variable (ahd) takes the rule of the flavour its team stores; a team that stores none keeps the terminal herdr's
+        // a process with neither herdr variable (ahd) takes the rule of the flavour its team stores; a team that stores none keeps the terminal
+        // herdr's, which since ah2-1073 is given the name lower-cased
         Assert.DoesNotContain("-name rule", ShapeTextWithNoHerdrEnv("""{"transport":"herdr","herdr_flavour":"core","members":[]}"""), StringComparison.Ordinal);
-        Assert.Contains("Herdr's agent-name rule", ShapeTextWithNoHerdrEnv("""{"transport":"herdr","members":[]}"""), StringComparison.Ordinal);
+        var unflavoured = ShapeTextWithNoHerdrEnv("""{"transport":"herdr","members":[]}""");
+        Assert.DoesNotContain("-name rule", unflavoured, StringComparison.Ordinal);
+        Assert.Contains("herdr agent start abc-1234-implementor ", unflavoured, StringComparison.Ordinal);
 
         _extraEnv["HC_TERMINAL_ID"] = "t1";
         var config = ComposeServices().Config;
@@ -86,7 +89,7 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal("explicit", replaced.Member("source")!.Value.AsString());
         var why = replaced.Member("why")!.Value.AsString();
         Assert.Contains("does not match Herdr's agent-name rule", why, StringComparison.Ordinal);
-        Assert.Contains($"ah roster: team name \"ABC-1234\" (explicit) can't be used: {why}. Using \"abc-1234\" instead; pass --team <name> to choose another.\n", stderr, StringComparison.Ordinal);
+        Assert.Contains($"ah roster: Team name \"ABC-1234\" (explicit) can't be used: {why}. Using \"abc-1234\" instead; pass --team <name> to choose another.\n", stderr, StringComparison.Ordinal);
 
         // the folder's own name, with no --team: the same replacement, sourced "basename"
         var folder = Path.Combine(_sandbox.Root, "ABC-1234");
@@ -97,6 +100,17 @@ public sealed partial class RosterTeamVerbTests
         var derived = JsonText.Parse(derivedOut).Member("team_name_replaced")!.Value;
         Assert.Equal("abc-1234", derived.Member("to")!.Value.AsString());
         Assert.Equal("basename", derived.Member("source")!.Value.AsString());
+
+        // a folder name that fails the team-name rule itself: replaced too, not refused
+        var bad = Path.Combine(_sandbox.Root, "bad name!");
+        Directory.CreateDirectory(bad);
+        var (badCode, badOut, badErr) = Roster("create", "--plan", "--roster-level", "global", "--orchestrator-pid", Self, "--cwd", bad);
+
+        Assert.True(badCode == 0, badOut + badErr);
+        var badReplaced = JsonText.Parse(badOut).Member("team_name_replaced")!.Value;
+        Assert.Equal("basename", badReplaced.Member("source")!.Value.AsString());
+        Assert.Equal("bad-name", badReplaced.Member("to")!.Value.AsString());
+        Assert.Contains("Using \"bad-name\" instead; pass --team <name> to choose another.\n", badErr, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -118,5 +132,43 @@ public sealed partial class RosterTeamVerbTests
         Assert.True(refusal.Member("team_name_replaced") is null, stdout);
         Assert.Contains("No team name can make member names valid under herdr: ", stderr, StringComparison.Ordinal);
         Assert.Contains(". Tell the user; the fix is a shorter or renamed role or --member name. Do not retry with a name of your own.", stderr, StringComparison.Ordinal);
+    }
+
+    /// <summary>The herdr launch shape of <c>&lt;team&gt;-architect-1</c> in the existing team <paramref name="team"/>.</summary>
+    private (string Shape, string? Fail) CapitalTeamShape(string team = "MyRepo")
+    {
+        WriteTeam(team, """{"transport":"herdr","members":[]}""");
+        var services = ComposeServices();
+        var registry = services.Config.ResolveConfig(Project, new ResolveOptions(Team: team));
+        var member = JsonText.Parse($$"""{"role":"architect","name":"{{team}}-architect-1","route":"peer","model":"opus"}""");
+        var outcome = services.Launch!.Shapes.SpawnShape(member, "herdr", new Ah.Launch.LaunchContext(Project, team, team, registry));
+        return (JsonText.Stringify(outcome.Shape, 0), outcome.Fail);
+    }
+
+    [Fact]
+    public void UnderTheTerminalHerdrACapitalLetterTeamSpawnsWithTheLowerCasedAgentNameAndKeepsItsStoredName()
+    {
+        // ah2-1073: the terminal herdr is given the member name lower-cased; ah's name stays as stored
+        _extraEnv["HERDR_ENV"] = "1";
+        var (tui, tuiFail) = CapitalTeamShape();
+        Assert.Null(tuiFail);
+        Assert.Contains("herdr agent start myrepo-architect-1 ", tui, StringComparison.Ordinal);
+        Assert.DoesNotContain("herdr agent start MyRepo-architect-1", tui, StringComparison.Ordinal);
+        Assert.Contains("--name MyRepo-architect-1 ", tui, StringComparison.Ordinal);
+        Assert.Contains("""\"AH_MEMBER_NAME\":\"MyRepo-architect-1\"}""", tui, StringComparison.Ordinal);
+
+        // the nearest input folding cannot fix: a leading digit is still refused with today's text
+        var (digit, _) = CapitalTeamShape("1097");
+        Assert.Contains("member 1097-architect-1: derived name", digit, StringComparison.Ordinal);
+        Assert.Contains("does not match Herdr's agent-name rule", digit, StringComparison.Ordinal);
+        Assert.DoesNotContain("herdr agent start", digit, StringComparison.Ordinal);
+
+        // the nearest input that must not fold: herdr desktop takes the stored name as is
+        _extraEnv.Remove("HERDR_ENV");
+        _extraEnv["HC_TERMINAL_ID"] = "t1";
+        var (core, coreFail) = CapitalTeamShape();
+        Assert.Null(coreFail);
+        Assert.Contains("herdr agent start MyRepo-architect-1 ", core, StringComparison.Ordinal);
+        Assert.DoesNotContain("myrepo-architect-1", core, StringComparison.Ordinal);
     }
 }

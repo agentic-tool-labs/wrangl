@@ -166,6 +166,22 @@ public sealed class DecisionOperationalTests
         Assert.All(new[] { otherRole, notSelf, noDecider, noRationale, unknownField, otherClass, noClass }, r => Assert.Equal("invalid", Reason(r)));
     }
 
+    [Fact]
+    public void AnOperationalLineMissingTwoFieldsIsRefusedOnceNamingBoth()
+    {
+        var rig = Make();
+        static string Detail(JsonObject r) => r["refused"].Member("detail")!.Value.AsString();
+
+        var two = rig.Add(Op(o: "").Replace("\"rationale\":\"owner dead\",", string.Empty, StringComparison.Ordinal));
+        var invalidO = rig.Add(Op("O99"));
+        var emptyItem = rig.Add(Decided("q", item: " "));
+
+        Assert.Equal("missing or empty field(s): o, rationale", Detail(two));
+        Assert.Equal("o must be one of O1 to O10", Detail(invalidO));
+        Assert.Equal("missing or empty field(s): item", Detail(emptyItem));
+        Assert.False(File.Exists(rig.Log));
+    }
+
     private const string Relayed = "{\"role\":\"sub-orchestrator\",\"name\":\"lane-ops\",\"relayed_by\":\"orchestrator\"}";
 
     [Fact]

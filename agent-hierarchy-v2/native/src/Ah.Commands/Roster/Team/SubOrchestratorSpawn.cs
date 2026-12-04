@@ -99,7 +99,7 @@ internal static partial class SubOrchestratorSpawn
         }
 
         var flavour = TeamScopes.SessionHerdrFlavour(c);
-        var check = c.Services.Config.ValidateHerdrName(JsonValue.FromString(name), flavour);
+        var check = c.Services.Config.ValidateHerdrName(JsonValue.FromString(Ah.Core.Mux.HerdrFlavour.AgentName(name, flavour)), flavour);
         if (check.Get("ok") is not { IsTruthy: true })
         {
             return flavour == Ah.Core.Mux.HerdrFlavour.Core

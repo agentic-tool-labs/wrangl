@@ -419,20 +419,18 @@ internal sealed partial class HierLib : IHierarchyDecisions
             return Invalid($"missing field(s): {string.Join(", ", missing)}");
         }
 
+        var emptyText = InputFields.Where(k => k is "item" or "source" or "question" && !NonEmpty(obj[k])).ToList();
+        if (emptyText.Count > 0)
+        {
+            return Invalid($"missing or empty field(s): {string.Join(", ", emptyText)}");
+        }
+
         var kind = obj["kind"];
         var options = obj["options"];
         var decider = obj["decider"];
         if (!(kind.IsText && kind.AsString() is "decided" or "parked"))
         {
             return Invalid("kind must be decided or parked");
-        }
-
-        foreach (var k in new[] { "item", "source", "question" })
-        {
-            if (!NonEmpty(obj[k]))
-            {
-                return Invalid($"{k} must be a non-empty string");
-            }
         }
 
         if (!(options.IsArray && options.AsArray().Count is >= 2 and <= 4 && options.AsArray().All(o => NonEmpty(o))))
@@ -611,30 +609,27 @@ internal sealed partial class HierLib : IHierarchyDecisions
             return Invalid($"unknown field(s) on an operational line: {string.Join(", ", unknown)}");
         }
 
+        // every missing or empty field in one refusal; a present but invalid one is reported after (ah2-817)
+        var empty = OperationalFields.Where(k => k switch
+        {
+            "o" or "question" or "decision" or "rationale" or "revert" => !NonEmpty(G(k)),
+            "item" or "source" or CallerField => obj.ContainsKey(k) && !NonEmpty(G(k)),
+            "decider" => G(k).IsNull,
+            _ => false,
+        }).ToList();
+        if (empty.Count > 0)
+        {
+            return Invalid($"missing or empty field(s): {string.Join(", ", empty)}");
+        }
+
         if (!G("why_user").IsNull || (G("dangerous").IsBool && G("dangerous").AsBool()))
         {
             return Invalid("an operational line names no reserved class: why_user and dangerous are for the user's questions");
         }
 
-        if (!(G("o").IsText && Array.IndexOf(OperationalCalls, G("o").AsString()) >= 0))
+        if (Array.IndexOf(OperationalCalls, G("o").AsString()) < 0)
         {
             return Invalid("o must be one of O1 to O10");
-        }
-
-        foreach (var k in new[] { "question", "decision", "rationale", "revert" })
-        {
-            if (!NonEmpty(G(k)))
-            {
-                return Invalid($"{k} must be a non-empty string");
-            }
-        }
-
-        foreach (var k in new[] { "item", "source", CallerField })
-        {
-            if (obj.ContainsKey(k) && !NonEmpty(G(k)))
-            {
-                return Invalid($"{k} must be a non-empty string when given");
-            }
         }
 
         return IsOperationalDecider(G("decider"))

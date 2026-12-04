@@ -113,6 +113,29 @@ public sealed class HerdrCoreTests
     }
 
     [Fact]
+    public void UnderTuiAnAgentNameIsLowerCasedAndAPaneIdOrListIsNot()
+    {
+        // ah2-1073: the terminal herdr is given the member name lower-cased
+        var fake = new Fake((_, _) => Out("{}"));
+        var tui = new Herdr(fake, Env(("HERDR_ENV", "1")), new NoFiles());
+
+        tui.Run(["agent", "get", "MyRepo-architect-1"], 2000);
+        tui.Run(["agent", "rename", "W1:P2", "--clear"], 2000);
+        tui.Run(["agent", "list"], 2000);
+        tui.Run(["agent", "send-keys", "w1K:pDG", "Enter"], 2000);
+
+        Assert.Equal(["herdr", "agent", "get", "myrepo-architect-1"], fake.Argv(0));
+        Assert.Equal(["herdr", "agent", "rename", "W1:P2", "--clear"], fake.Argv(1));
+        Assert.Equal(["herdr", "agent", "list"], fake.Argv(2));
+        Assert.Equal(["herdr", "agent", "send-keys", "w1K:pDG", "Enter"], fake.Argv(3));
+
+        // the nearest input that must not fold: herdr desktop looks the stored name up as is
+        var coreFake = new Fake((_, _) => Out(Ls()));
+        Core(coreFake).Run(["agent", "get", "MyRepo-architect-1"], 2000);
+        Assert.Contains($"{HerdrCore.NameLabel}=MyRepo-architect-1", coreFake.Calls[0].Args);
+    }
+
+    [Fact]
     public void TheEnvDecidesTheFlavourOfTheComposedInstance()
     {
         var fake = new Fake((_, _) => Out(Ls()));

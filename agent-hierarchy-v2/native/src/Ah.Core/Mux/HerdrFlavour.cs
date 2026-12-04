@@ -66,4 +66,18 @@ public static class HerdrFlavour
     /// was stamped with a flavour at spawn (<see cref="OfMember"/>). An implicit team is written before any transport is known and keeps none.
     /// </summary>
     public static bool OnHerdr(JsonValue? member, string? transport) => transport == "herdr" || OfMember(member) is not null;
+
+    /// <summary>
+    /// The herdr agent name of member <paramref name="name"/>: lower-cased (ASCII) when <paramref name="flavour"/> is <see cref="Tui"/> or
+    /// null, unchanged under <see cref="Core"/>. The stored name never changes (ah2-1073). A herdr pane id (it contains <c>:</c>, a member
+    /// name never does) is returned unchanged under every flavour.
+    /// </summary>
+    public static string AgentName(string name, string? flavour) =>
+        flavour == Core || name.Contains(':') ? name : string.Create(name.Length, name, static (span, n) =>
+        {
+            for (var i = 0; i < n.Length; i++)
+            {
+                span[i] = n[i] is >= 'A' and <= 'Z' ? (char)(n[i] + 32) : n[i];
+            }
+        });
 }
