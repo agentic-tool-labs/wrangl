@@ -925,3 +925,43 @@ test("ah2-774: Flow on duty: the chief alone on top with its two subagents and t
   assert.deepEqual(onL.bands.map((b) => b.name), ["dep · on duty", "sub"]);
   assert.ok(onL.bands[1].y >= onL.bands[0].y + onL.bands[0].h && onL.pos.get(L).y > offL.pos.get(L).y);
 });
+
+test("ah2-1056: Theme Studio overrides recolour the Graph's palette, validated, and clearing them restores Wrangl's own", () => {
+  const roles = ["orchestrator", "architect", "qa", "reviewer", "custom-role"];
+  const look = (lt) => ({ hue: roles.map((r) => FM.roleHue(r, lt)), card: [true, false].map((a) => FM.cardStyle({ role: "architect", state: "working" }, a, lt, "#000000")),
+    edge: ["review", "brief", "subagent", "edge"].map((k) => FM.edgeStyle(k, lt)), dot: [true, false].map((r) => FM.dotColor(r, lt)), lane: [0, 1, 2, 3, 4, 5, 6].map((i) => FM.laneStyle(i, lt)) });
+  FM.setThemeOverrides({});
+  for (const lt of [false, true]) {
+    const w = lt ? FM.WEB.light : FM.WEB.dark;
+    assert.equal(FM.palette(lt), w, "no overrides: the WEB table itself");
+    const before = look(lt);
+    assert.deepEqual(before.hue, [null, w.role.architect, w.role.qa, w.role.reviewer, w.role.neutral], "no overrides: the WEB table");
+    FM.setThemeOverrides({ architect: "#112233", review: "#aabbccdd", qa: "accent", bogus: "#ffffff" });
+    assert.equal(FM.roleHue("architect", lt), "#112233");
+    assert.equal(FM.laneStyle(1, lt).color, "#112233", "the architect's lane follows");
+    assert.deepEqual(FM.laneStyle(3, lt), { color: "#aabbcc", band: "#aabbcc0d" }, "alpha dropped, the band's own added");
+    assert.equal(FM.roleHue("qa", lt), w.role.qa, "a theme name is not a colour");
+    assert.equal(FM.palette(lt).bogus, undefined);
+    assert.equal(FM.crownOverride(), null);
+    FM.setThemeOverrides(null);
+    assert.deepEqual(look(lt), before, "cleared: as before");
+  }
+  for (const bad of ["#fff", [1], "x", { __proto__: { architect: "#123456" } }, { qa: 12, neutral: null }]) {
+    FM.setThemeOverrides(bad);
+    assert.equal(FM.palette(false), FM.WEB.dark, `ignored: ${JSON.stringify(bad)}`);
+  }
+  FM.setThemeOverrides({ crown: "#00ff00" });
+  assert.equal(FM.crownOverride(), "#00ff00");
+  FM.setThemeOverrides({});
+});
+
+test("ah2-1056: theme-studio.json offers exactly the overrides Wrangl reads, every one a colour with no default", () => {
+  const j = JSON.parse(readFileSync(join(mod, "theme-studio.json"), "utf8"));
+  const settings = j.sections.flatMap((s) => s.settings);
+  assert.deepEqual(settings.map((s) => s.key).sort(), [...FM.THEME_KEYS].sort());
+  for (const s of settings) {
+    assert.match(s.key, /^[A-Za-z][\w-]{0,39}$/);
+    assert.equal(s.type, "color");
+    assert.equal(s.default, "");
+  }
+});

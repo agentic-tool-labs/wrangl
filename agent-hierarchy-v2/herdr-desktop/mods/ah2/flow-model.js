@@ -8,6 +8,10 @@ import { MAX_SPARKS, currentItem, itemsId, planId, planStreams, shortName, strea
 // ---- the columns by role, and where each card goes
 
 export const COLUMNS = ["Lead", "Advise · design", "Implement", "Review", "Test", "Sub-orchestrators"];
+// V10 (ah2-1055): each column's role class, by COLUMNS index, whose colour its lane takes on both Graphs: Lead the sub-orchestrator's (the
+// orchestrator's own is the ink, no hue), "review" the review violet; a column past these is neutral. LANE_ALPHA: the band behind its cards.
+export const LANE_CLASS = ["sub-orchestrator", "architect", "implementor", "review", "qa", "sub-orchestrator"];
+export const LANE_ALPHA = 0.05;
 // ah2-225 B2: QA members and full test runs. The daemon serves a QA member Review's column; Flow moves it here.
 export const TEST_COLUMN = 4;
 export const columnOf = (role, served) => (role === "qa" ? TEST_COLUMN : served);

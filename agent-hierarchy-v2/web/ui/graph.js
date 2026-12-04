@@ -5,7 +5,7 @@ import { ageOf, ageText } from "./store.js";
 import { hoverProps } from "./hover.js";
 import { DUTY, DUTY_TITLE, stateWord } from "./select.js";
 import { MAX_SPARKS, MODES, glyphOf, modeOf, shortName } from "./graph-world.js";
-import { COLUMNS, FLOW, WORK_MIN_K, ZOOM, fitView, flowCardOf, flowLayout, flowLinks, flowPath, isActive, onDuty, pairKey, pathText, runText, sparkKinds, underLinks, underTip } from "./flow-model.js";
+import { COLUMNS, FLOW, LANE_ALPHA, LANE_CLASS, WORK_MIN_K, ZOOM, fitView, flowCardOf, flowLayout, flowLinks, flowPath, isActive, onDuty, pairKey, pathText, runText, sparkKinds, underLinks, underTip } from "./flow-model.js";
 
 export { shortName, COLUMNS, FLOW, ZOOM, fitView, flowLayout, flowPath, isActive, pairKey, sparkKinds };
 
@@ -130,6 +130,17 @@ export const VIEW = { w: 1000, h: 700 };
 // ah2-373 R8: how long a card, lane band or column label that left stays, fading out: r6.css --spring-ms.
 const LEAVE_MS = 400;
 const at = (x, y) => `translate(${x}px, ${y}px)`;
+// V10 (ah2-1055): a column header in its lane's colour (flow-model.js LANE_CLASS by its COLUMNS index, so an undrawn column shifts
+// nothing; its data-role picks the token through r6.css's [data-role] table), the rule under it as wide as the lane's cards, and the band
+// behind the cards (r6-graph.css .flabel ::before/::after): from the header to the graph's foot, or across the graph's width in a vertical row.
+const laneRole = (l) => LANE_CLASS[COLUMNS.indexOf(l.text)] ?? "neutral";
+function laneStyle(l, pos, box, orient) {
+  const step = FLOW.card.h + FLOW.lane;
+  const [w, h] = orient === "vertical"
+    ? [(box ? box.x + box.w : l.x) - l.x + 8, Math.max(0, ...[...pos.values()].filter((r) => r.y >= l.y && r.y < l.y + step).map((r) => r.y + r.h - l.y)) + 4]
+    : [FLOW.card.w + 16, (box ? box.y + box.h : l.y) - l.y + 4];
+  return { transform: at(l.x, l.y), "--lane-alpha": `${LANE_ALPHA * 100}%`, "--lane-w": `${w}px`, "--lane-h": `${h}px`, "--rule-w": `${FLOW.card.w}px` };
+}
 
 // Flow's links: reporting lines from card to card, a brief in flight accent with a dot, a brief sent for review dashed.
 const FlowLinks = memo(function FlowLinks({ edges, sparks, rects, orient, nodes }) {
@@ -341,7 +352,7 @@ export class FlowStage extends Component {
   };
 
   render({ store, teamId, nodes, edges, sparks, selected, onSelect, orient = "horizontal", activeKey = "" }) {
-    const { pos, labels, bands } = this.layout(nodes, edges, orient, activeKey);
+    const { pos, labels, bands, box } = this.layout(nodes, edges, orient, activeKey);
     const byId = new Map(nodes.map((n) => [n.id, n])); // a job's or subagent's owner is named by its member name, as the mod names it
     const { w, h: ht } = this.size();
     const v = this.current();
@@ -359,8 +370,8 @@ export class FlowStage extends Component {
         ${rest > 0 ? html`<text class="more" x=${w - 20} y="30" text-anchor="end">+${rest} more briefs</text>` : null}
       </svg>
       <div class="flow-layer"><div class=${`world flow-world${instant}${v.k < WORK_MIN_K ? " far" : ""}`} style=${world}>
+        ${labels.map((l) => html`<span key=${l.text} class="flabel" data-role=${laneRole(l)} style=${laneStyle(l, pos, box, orient)}>${l.text}</span>`)}
         ${bands.map((b) => html`<div key=${`lane:${b.id}`} class="flane" style=${{ transform: at(b.x, b.y), width: `${b.w}px`, height: `${b.h}px` }}><span class="flane-label">${b.name}</span></div>`)}
-        ${labels.map((l) => html`<span key=${l.text} class="flabel" style=${{ transform: at(l.x, l.y) }}>${l.text}</span>`)}
         ${(this.gone ?? []).map((g) => html`<div key=${g.key} class=${g.cls} aria-hidden="true" style=${{ transform: at(g.r.x, g.r.y), width: g.label ? undefined : `${g.r.w}px`, height: g.cls === "flane fleave" ? `${g.r.h}px` : undefined }}>${g.label ?? (g.text ? html`<div class="fhead"><span class="fname">${g.text}</span></div>` : null)}</div>`)}
         ${nodes.map((n) => (!pos.has(n.id) ? null : n.item ? h(FlowUnder, { key: n.id, n, rect: pos.get(n.id), owner: n.after ? shortName(n.after, byId.get(n.after)?.name) : null }) : h(FlowCard, { key: n.id, store, teamId: n.team || teamId, id: n.id, rect: pos.get(n.id), selected: selected === n.id, onSelect, out: drawn.filter((s) => s.from === n.id).length })))}
       </div></div>

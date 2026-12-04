@@ -5,7 +5,9 @@ import { readFileSync } from "node:fs";
 const { laneOf } = await import("../../web/ui/select.js");
 const { flowLayout } = await import("../../web/ui/graph.js");
 const { FLOW_COLUMN } = await import("../../web/mock/model.mjs");
-const { flowColumn, flowLinks, onDuty } = await import("../../web/ui/flow-model.js");
+const { COLUMNS, LANE_CLASS, flowColumn, flowLinks, onDuty } = await import("../../web/ui/flow-model.js");
+
+test("ah2-1055: every Flow column has its lane colour class", () => assert.equal(LANE_CLASS.length, COLUMNS.length));
 
 const D = "member:d/top";
 const id = (name) => `${D}/${name}`;

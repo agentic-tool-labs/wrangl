@@ -19,14 +19,14 @@ import { boardSubs } from "./board-model.js";
 import { boardInit, boardLeave, boardView } from "./board.js";
 import { feedSubs } from "./feed-model.js";
 import { feedView } from "./feed.js";
-import { graphSubs, leaveGraph, rowMark, roleHue, laneHue, roleIcon, dotColor, dotAt, trackOf, travelsOf, travelClock, DOT_MS, memberPageLink } from "./graph-model.js";
+import { graphSubs, leaveGraph, rowMark, roleHue, laneHue, roleIcon, dotColor, dotAt, trackOf, travelsOf, travelClock, DOT_MS, memberPageLink, setThemeOverrides, crownOverride } from "./graph-model.js";
 import { graphView, graphInit, light as isLight } from "./graph-view.js";
 import { tabsView, tabsInit, menuView, panelTabsView } from "./tabs.js";
 import { openView, closeOf, shownIn, isDocked, deskWindow, teamDesk, setTeamDesk, openTeamDesk } from "./dock.js";
 import { teamLabel, realNameNote } from "./select.js";
 import { markCell } from "./marks.js";
 import { shownTeams, displayOrder, teamMove, newAlerts, DESK_KEY, DESK_WINDOW_KEY, TEAM_DESKS_KEY, DOCKABLE, peekDismissed, peekClosed, peekPressOutside, unionSubs, qaShowing, isInstallCommand, listen } from "./settings-model.js";
-import { settings, reducedMotion, setSetting, settingsView, checkUpdate, installClick, readRebuild } from "./settings.js";
+import { settings, reducedMotion, setSetting, settingsView, checkUpdate, installClick, readRebuild, studioProbe } from "./settings.js";
 import { openDismiss, dismissInit, dismissView } from "./dismiss.js";
 import { openRename, renameInit, renameView } from "./rename.js";
 import { openUpdate, updateOpen, updateInit, updateClose, updateView } from "./update.js";
@@ -96,6 +96,7 @@ export default class Ah2 extends View {
     // A team Desk (props.team, desk-per-team D1) writes its own entry in TEAM_DESKS_KEY instead (deskRec, setDeskRec).
     if (this.desk) this.setDeskRec({ overlay: (this.overlay = props()?.overlay ?? null), view: this.view, max: this.max });
     if (this.view === "settings") checkUpdate(); // fresh versions while the dialog is open
+    if (this.view === "settings") studioProbe(this, cx); // ah2-1056: the Look row's Theme Studio state
     if (this.team || ["qa", "board", "feed", "graph", "settings"].includes(this.view)) {
       this.keys = cx.focus_handle();
       // a window overlay does not take the keyboard by itself; Esc must reach us. A docked copy (dock.js) mounts in the layout
@@ -248,6 +249,8 @@ export default class Ah2 extends View {
   render(cx) {
     this.renders = (this.renders ?? 0) + 1; // graph-view.js grip: a held drag ends if its stage missed a render (b93)
     const t = theme();
+    // ah2-1056: the Theme Studio's Wrangl tab, for the shown layout (its README's reader); graph-model.js validates it
+    setThemeOverrides(((shared("theme-studio.ext-by") || {})[shared("layout")] || {}).ah2 || {});
     if (this.desk) return this.drawDesk(t, cx);
     if (this.view === "tabs") return tabsView(t);
     if (this.view === "menu") return menuView(this, t);
@@ -800,7 +803,7 @@ export default class Ah2 extends View {
       .tooltip(`${full} · peer session${web ? " · herdr TUI · opens in the browser" : ""}`) // ah2-225 B4: told apart from a subagent row without colour
       .accessibility_label(web ? `${full}, peer session in herdr TUI. Open its page in the browser`
         : address ? `${full}, peer session. Focus its terminal` : `${full}, peer session`)
-      .child(svg(roleIcon(mb.role)).size(14).flex_none().text_color(mb.role === "orchestrator" ? (lt ? "#8a6100" : "#e6b84a") // ah2-274: the Orchestrator's crown is gold
+      .child(svg(roleIcon(mb.role)).size(14).flex_none().text_color(mb.role === "orchestrator" ? (crownOverride() ?? (lt ? "#8a6100" : "#e6b84a")) // ah2-274: the Orchestrator's crown is gold
           : laneHue(mb.role, mb.column, lt) ?? t.foreground)
         .when(mb.state === "gone" || mb.state === "unknown", (el) => el.opacity(0.4)))
       .child(div().w(14).flex_none().flex().justify_center().text_size(11).text_color(mk.mark ?? t.blocked).child(mk.glyph))

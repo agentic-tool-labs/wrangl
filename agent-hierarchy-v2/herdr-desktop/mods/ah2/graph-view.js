@@ -19,7 +19,7 @@ import { isDocked } from "./dock.js";
 import { reducedMotion } from "./settings.js";
 import { graphModel, MAP_PX, KNOB, cursorAt, stepCursor, SCALE_STEP, clampPan, drillTo, rescaleTo, frameOf, LANE_PAD,
   flowModel, gridDots, graphChoice, flowPan, flowRescale, LEGEND_H, flowClamp, wheelAct, easedScale, freshDrawing, zoomFrom, reducedJump, reducedFit, applyPending, dragAct, wasDrag, dragDrawn,
-  cardStyle, edgeStyle, dotColor, ageText, flowCardText, travelsOf, travelClock, dotAt, settle, WEB, webGraphLink, sheetUi, sheetClick, laneStyle, paneOfMember, roleHue, roleIcon } from "./graph-model.js";
+  cardStyle, edgeStyle, dotColor, ageText, flowCardText, travelsOf, travelClock, dotAt, settle, palette, webGraphLink, sheetUi, sheetClick, laneStyle, paneOfMember, roleHue, roleIcon } from "./graph-model.js";
 import { GRAPH_KEY } from "./settings-model.js";
 import { FLOW, WORK_MIN_K } from "./flow-model.js";
 import { STEP_MS } from "./graph-world.js";
@@ -657,7 +657,7 @@ function flowBody(t, m, v, cx) {
   const k = m.k;
   const s = v.graphScale;
   const lt = light(t.surface);
-  const w = lt ? WEB.light : WEB.dark;
+  const w = palette(lt);
   const gr = grip(v, "flow");
   const now = Date.now();
   // ah2-373 Amendment 8: a layout change settles (graph-model.js settle) on the dots' clock, which runs only while a dot is drawn or

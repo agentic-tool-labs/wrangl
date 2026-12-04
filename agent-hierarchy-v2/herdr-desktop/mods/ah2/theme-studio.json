@@ -1,0 +1,32 @@
+{
+  "tab": "Wrangl",
+  "sections": [
+    {
+      "label": "Roles",
+      "help": "Each role's colour in the Graph, the Flow lanes and the sidebar. Left unset, Wrangl uses its own colour for light and dark.",
+      "settings": [
+        { "key": "orchestrator", "label": "Orchestrator", "type": "color", "default": "" },
+        { "key": "crown", "label": "Orchestrator crown", "type": "color", "default": "" },
+        { "key": "sub-orchestrator", "label": "Sub-orchestrator", "type": "color", "default": "" },
+        { "key": "architect", "label": "Architect", "type": "color", "default": "" },
+        { "key": "implementor", "label": "Implementor", "type": "color", "default": "" },
+        { "key": "ux-engineer", "label": "UX engineer", "type": "color", "default": "" },
+        { "key": "reviewer", "label": "Reviewer", "type": "color", "default": "" },
+        { "key": "ultra-advisor", "label": "Ultra-advisor", "type": "color", "default": "" },
+        { "key": "qa", "label": "QA", "type": "color", "default": "" },
+        { "key": "neutral", "label": "Other roles", "type": "color", "default": "" }
+      ]
+    },
+    {
+      "label": "Activity",
+      "help": "Links, moving dots and card tints in the Graph. Left unset, Wrangl uses its own colour for light and dark.",
+      "settings": [
+        { "key": "accent", "label": "Brief in flight", "type": "color", "default": "" },
+        { "key": "working", "label": "Working", "type": "color", "default": "" },
+        { "key": "review", "label": "Review", "type": "color", "default": "" },
+        { "key": "dim", "label": "Idle mark", "type": "color", "default": "" },
+        { "key": "lineRow", "label": "Graph grid", "type": "color", "default": "" }
+      ]
+    }
+  ]
+}

@@ -5,7 +5,7 @@
 
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex, Button, Checkbox, Radio, RadioGroup, TextView } from "gpui-base";
-import { readTextFile, appHome, shared, setShared, notify, openOverlay, machines, window } from "herdr";
+import { readTextFile, appHome, shared, setShared, notify, openOverlay, machines, window, run } from "herdr";
 import { ah, target } from "./ah.js";
 import { targetLabel } from "./target-model.js";
 import { sidebarModel } from "./model.js";
@@ -145,6 +145,19 @@ function ahOnChoices(current) {
   return opts;
 }
 
+// ah2-1056: the Theme Studio's state for the Look row, read once per dialog open (main.js init): undefined while reading, false when
+// its mod.json is absent or not JSON, else { version } (null when it has none). Its Wrangl tab needs 0.11.0 or later.
+const STUDIO_MIN = "0.11.0";
+export function studioProbe(self, cx) {
+  cx.spawn(async (cx) => {
+    const text = await readTextFile(`${appHome()}/mods/theme-studio/mod.json`).catch(() => null);
+    let j = null;
+    try { j = text ? JSON.parse(text) : null; } catch { j = null; }
+    self.studio = j && typeof j === "object" && !Array.isArray(j) ? { version: typeof j.version === "string" ? j.version : null } : false;
+    cx.notify();
+  });
+}
+
 export function settingsView(self, t, close) {
   const s = settings();
   const u = updateState();
@@ -274,6 +287,16 @@ export function settingsView(self, t, close) {
         .child(div().font_family("Geist Mono").text_size(12).text_color(t.muted).child(aboutVersions(u)))
         .child(TextView.markdown("set-about-url", ABOUT.url).selectable(true))));
 
+  // ---- Look: the Theme Studio (ah2-1056). Opening it closes this dialog first, which would sit over the Studio's window ----
+  const studio = self.studio;
+  const studioNew = Boolean(studio?.version && /^\d+\.\d+/.test(studio.version) && !versionNewer(STUDIO_MIN, studio.version));
+  const quietText = (text) => div().flex_none().text_size(12).text_color(t.muted).child(text);
+  const studioRow = studio === undefined ? row("Theme Studio", quietText("Checking…"))
+    : studio === false ? row("Theme Studio", quietText("Not installed"), "Wrangl uses its own colours and your Herdr theme.")
+    : row("Theme Studio", button("set-theme-studio", "Open Theme Studio", () => { close(); run("mod.open", { name: "theme-studio" }); }),
+      studioNew ? "Its Wrangl tab colours the Graph's roles, lanes and links. Saved colours apply to this layout; the Studio's Colors tab themes the rest of Wrangl."
+        : "This Theme Studio is too old for a Wrangl tab: update it to 0.11 or later. Its Colors tab still themes Wrangl's panels.");
+
   // ---- Layout: a wrangl.json without the Desk column (kept by ah herdr install as user-edited) can be replaced; a backup stays ----
   const replace = (_e, cx) => {
     if (self.replacing) return;
@@ -301,6 +324,7 @@ export function settingsView(self, t, close) {
       .child(section("Sidebar",
         row("Opens on", seg("set-tab", "Tab shown when the Wrangl layout opens", [["agents-list", "Agents"], ["ah2", "Wrangl"]], s.tab, (v, cx) => setSetting({ tab: v }, cx)),
           "The tab shown each time you switch to the Wrangl layout.")))
+      .child(section("Look", studioRow))
       .child(section("Tab strip",
         ...STRIP.map(([k, label]) => row(label, toggle(`set-strip-${k}`, s.strip[k], `Show ${label} in the tab strip`, (v, cx) => setSetting({ strip: { ...s.strip, [k]: v } }, cx))))))
       .child(section("Teams and lanes",
