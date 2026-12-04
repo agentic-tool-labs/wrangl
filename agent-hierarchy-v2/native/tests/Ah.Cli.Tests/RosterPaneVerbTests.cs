@@ -1092,4 +1092,45 @@ public sealed class RosterPaneVerbTests : IDisposable
         Assert.Contains("tmux send-keys -t %3", Parse(tmux.Stdout)["message"].AsString(), StringComparison.Ordinal);
         Assert.DoesNotContain(_runner.Calls, c => Bin(c) is "herdr" or "hc" or "tmux");
     }
+
+    // ---------------------------------------------------------------- answer on the member's own herdr
+
+    [Fact]
+    public void AnswerReadsAndPressesACoreMemberThroughHcUnderATuiSession()
+    {
+        _sandbox.Executable("bin/hc");
+        _extraEnv["HERDR_ENV"] = "1";
+        WriteTeam("{\"name\":\"proj-claude\",\"role\":\"architect\",\"route\":\"peer\",\"transport\":\"herdr\",\"transport_id\":\"w1:p2\",\"herdr_flavour\":\"core\"}");
+        var pressed = false;
+        _runner.Script = argv =>
+        {
+            if (Bin(argv) != "hc" || argv.Length < 2)
+            {
+                return (0, "{}");
+            }
+
+            switch (argv[1])
+            {
+                case "ls":
+                    return (0, "{\"terminals\":[{\"address\":\"t7\"}]}");
+                case "get":
+                    return (0, "{\"status\":{\"state\":\"" + (pressed ? "idle" : "blocked") + "\"}}");
+                case "read":
+                    return (0, Dialog);
+                case "keys":
+                    pressed = true;
+                    return (0, "{}");
+                default:
+                    return (0, "{}");
+            }
+        };
+
+        var (code, stdout, stderr) = Roster("answer", "proj-claude", "--cancel", "--screen-hash", HashOf(Dialog));
+
+        Assert.True(code == 0, stderr);
+        Assert.Equal("cancelled", Parse(stdout)["status"].AsString());
+        Assert.Contains(_runner.Calls, c => Bin(c) == "hc" && c.Skip(1).SequenceEqual(["read", "t7", "--lines", "0"]));
+        Assert.Contains(_runner.Calls, c => Bin(c) == "hc" && c.Skip(1).SequenceEqual(["keys", "t7", "esc"]));
+        Assert.DoesNotContain(_runner.Calls, c => Bin(c) == "herdr");
+    }
 }

@@ -426,6 +426,7 @@ public sealed class HerdrCoreTests
     [InlineData("Enter", "enter")]
     [InlineData("C-c", "ctrl+c")]
     [InlineData("Escape", "esc")]
+    [InlineData("esc", "esc")]
     public void SendKeysMapsTheKeyName(string tui, string core)
     {
         var fake = Named();
@@ -435,12 +436,14 @@ public sealed class HerdrCoreTests
         Assert.Equal(["hc", "keys", "t3", core], fake.Argv(^1));
     }
 
-    [Fact]
-    public void AnUnmappedKeyFailsAndPressesNothing()
+    [Theory]
+    [InlineData("Down")]
+    [InlineData("1")]
+    public void AnUnmappedKeyFailsAndPressesNothing(string key)
     {
         var fake = Named();
 
-        Assert.Throws<InvalidOperationException>(() => Core(fake).Invoke(["agent", "send-keys", "alpha", "Down"]));
+        Assert.Throws<InvalidOperationException>(() => Core(fake).Invoke(["agent", "send-keys", "alpha", key]));
 
         Assert.Empty(fake.Calls);
     }

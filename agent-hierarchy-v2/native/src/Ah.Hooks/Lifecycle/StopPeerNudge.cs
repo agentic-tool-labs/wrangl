@@ -782,9 +782,9 @@ internal static partial class StopPeerNudge
     {
         if (written is not null)
         {
-            return advisory.Directive.StopBriefWrittenLine(RecordShapes.Js(b.From), written);
+            return advisory.Directive.StopBriefWrittenLine(RecordShapes.Js(b.From), written, s.Config.CliCommand(CliTool.Msg, alwaysQuote: true));
         }
 
-        return advisory.Directive.StopBriefLine(b.Id, RecordShapes.Js(b.From), b.Ref, role, nudges + 1 >= HierarchyModule.MaxNudges);
+        return advisory.Directive.StopBriefLine(b.Id, RecordShapes.Js(b.From), b.Ref, role, nudges + 1 >= HierarchyModule.MaxNudges, s.Config.CliCommand(CliTool.Msg, alwaysQuote: true));
     }
 }

@@ -74,11 +74,13 @@ internal static partial class SoftRules
         }
 
         var id = c.Services.Hierarchy.Core.ParseMsgFilename(Path.GetFileName(path.AsString()))?.Id ?? "<id>";
+        var msg = c.Services.Config.CliCommand(Ah.Config.CliTool.Msg);
+        var cwd = Ah.Core.CoreModule.QuoteShellWord(c.Cwd());
         return SoftGate.Bounce(
             c,
             "msgs-files",
             "messages live in ahd, not in files.",
-            $"read with `<ah> msg show {id} [response]`; write with `<ah> msg fill --id {id} --from <role> --body-file -`.",
+            $"read with `{msg} show {id} [response] --cwd {cwd}`; write with `{msg} fill --id {id} --from <role> --body-file - --cwd {cwd}`.",
             retryPasses: false,
             noGiveup: true);
     }
@@ -146,7 +148,7 @@ internal static partial class SoftRules
             c,
             "reviewer-write",
             $"the {(role == "reviewer" ? "Reviewer" : role)} writes only its own response{(folders.Length > 0 ? " and: " + string.Join(", ", folders) : string.Empty)}.",
-            $"write your findings with `<ah> msg fill --id <id> --from {role} --body-file -`.",
+            $"write your findings with `{c.Services.Config.CliCommand(Ah.Config.CliTool.Msg)} fill --id <id> --from {role} --body-file - --cwd {Ah.Core.CoreModule.QuoteShellWord(c.Cwd())}`.",
             retryPasses: false);
     }
 
@@ -221,14 +223,15 @@ internal static partial class SoftRules
         // ah2-310 A1'': a lone `git clone` is lifted by the member's `worktree` approval; nothing else under self-care is.
         var clone = commands is [var only] && PlainGitClone(only);
         var member = clone ? MemberOfSession(c) : null;
+        var ah = c.Services.Config.CliCommand(Ah.Config.CliTool.Ah);
         return SoftGate.Bounce(
             c,
             "self-care",
-            $"the {role} runs only ah self-care in the shell (`<ah> roster checkin|whoami|status`, `<ah> msg new|list|index|show|send|fill|status|link-request`, `<ah> work list|show|log|mine|record|attach|add`, `<ah> adr list|show`, read-only `git diff|status|show|log|grep`), one call at a time.",
+            $"the {role} runs only ah self-care in the shell (`{ah} roster checkin|whoami|status`, `{ah} msg new|list|index|show|send|fill|status|link-request`, `{ah} work list|show|log|mine|record|attach|add`, `{ah} adr list|show`, read-only `git diff|status|show|log|grep`), one call at a time.",
             clone
                 ? $"delegate this to `task-gopher:task-gopher` (or `wrangl:task-runner`) with WHERE / HOW / BACK, or once your Orchestrator runs `{ApproveCommand(c, member)}`, re-run this call."
                 : commands.Any(static command => BriefRead(command.Argv))
-                ? "run `<ah> msg index` or `<ah> msg show` as a call of its own, with nothing chained to it."
+                ? $"run `{ah} msg index` or `{ah} msg show` as a call of its own, with nothing chained to it."
                 : "delegate this to `task-gopher:task-gopher` (or `wrangl:task-runner`) with WHERE / HOW / BACK.",
             retryPasses: false,
             member: member,

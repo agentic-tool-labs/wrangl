@@ -122,9 +122,13 @@ internal static class PaneMembers
         };
     }
 
-    /// <summary>One <c>visible</c> read of a herdr member's screen, with the answers to offer.</summary>
+    /// <summary>One <c>visible</c> read of a herdr member's screen, through the herdr it lives on (<see cref="HerdrOf"/>), with the answers to offer.</summary>
     internal static JsonObject ReadPrompt(RosterContext c, JsonObject member, string? agentStatus) =>
-        Launch(c, "deliver").Launcher.ReadPrompt(member, agentStatus, c.LaunchContext());
+        Launch(c, "deliver").Launcher.ReadPrompt(
+            member,
+            agentStatus,
+            c.LaunchContext(),
+            HerdrOf(c, MemberPlanning.Text(member, "name") ?? string.Empty, MemberPlanning.Text(member, "session_id")));
 
     /// <summary>One tmux capture of pane <paramref name="pane"/>, or null when it cannot be read.</summary>
     internal static string? TmuxCapture(RosterContext c, string pane)

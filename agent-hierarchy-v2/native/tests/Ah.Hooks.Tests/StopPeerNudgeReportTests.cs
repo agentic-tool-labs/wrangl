@@ -196,7 +196,7 @@ public sealed class StopPeerNudgeReportTests
 
         var output = Stop(rig, ReportState.WrittenNotSent);
 
-        Assert.Contains("report written, not sent yet: run `<ah> msg send orchestrator@tm --kind report --ref 20260101-000000-aa11 --cwd <abs cwd>`", output, StringComparison.Ordinal);
+        Assert.Contains($"report written, not sent yet: run `{rig.Services.Config.CliCommand(Ah.Config.CliTool.Msg, alwaysQuote: true).Replace("\"", "\\\"", StringComparison.Ordinal)} send orchestrator@tm --kind report --ref 20260101-000000-aa11 --cwd <abs cwd>`", output, StringComparison.Ordinal);
         Assert.DoesNotContain("is not written yet", output, StringComparison.Ordinal);
     }
 

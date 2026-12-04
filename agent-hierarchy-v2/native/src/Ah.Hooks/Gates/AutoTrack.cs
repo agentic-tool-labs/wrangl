@@ -290,7 +290,7 @@ internal static partial class AutoTrack
         context = $"ah: this reply could not be paired with one open request, so it went out bare. Open requests to you: {string.Join(", ", open.Select(r => $"{r.Id} ({r.Slug})"))}. Start the reply with `DONE <slug>` (or BLOCKED/VERDICT/NEEDS) naming one slug, or answer with a response file.";
         if (trimmed.StartsWith("DONE", StringComparison.Ordinal))
         {
-            context += "\nstart with DONE <slug>, or the Orchestrator closes it with: `<ah> msg close <id> --reason done --cwd <abs cwd>`";
+            context += $"\nstart with DONE <slug>, or the Orchestrator closes it with: `{c.Services.Config.CliCommand(CliTool.Msg)} close <id> --reason done --cwd <abs cwd>`";
         }
 
         return null;

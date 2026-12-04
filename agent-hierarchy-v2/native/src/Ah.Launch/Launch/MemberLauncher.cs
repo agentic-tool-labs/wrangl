@@ -69,8 +69,8 @@ public interface IMemberLauncher
     /// <summary>Herdr's state for the member once it is ready, or its last state when it is not ready within the launch wait (<c>AH_HERDR_READY_WAIT_MS</c>, 15 s by default).</summary>
     HerdrAgentState WaitUntilReady(string name);
 
-    /// <summary>One <c>visible</c> read of a non-Claude member's screen, with the answers to offer.</summary>
-    JsonObject ReadPrompt(JsonValue member, string? agentStatus, LaunchContext context);
+    /// <summary>One <c>visible</c> read of a non-Claude member's screen, with the answers to offer; through <paramref name="herdr"/> when given, else the launcher's own.</summary>
+    JsonObject ReadPrompt(JsonValue member, string? agentStatus, LaunchContext context, IHerdr? herdr = null);
 
     /// <summary>What the Orchestrator does about a member stopped at a prompt.</summary>
     string RelayMessage(JsonValue member, JsonObject blocked, string followUp, LaunchContext context);
@@ -1052,7 +1052,7 @@ public sealed record MemberLauncher(
         return RelayedAsHarnessPrompt(result);
     }
 
-    public JsonObject ReadPrompt(JsonValue member, string? agentStatus, LaunchContext context)
+    public JsonObject ReadPrompt(JsonValue member, string? agentStatus, LaunchContext context, IHerdr? herdr = null)
     {
         var kind = JsConvert.ToJsString(Config.ResolveKind(member));
         var core = Reading.ReadPromptCore(
@@ -1060,7 +1060,7 @@ public sealed record MemberLauncher(
             agentStatus,
             name =>
             {
-                var r = Herdr.InvokeAllowFailure(["agent", "read", name, "--source", "visible"]);
+                var r = (herdr ?? Herdr).InvokeAllowFailure(["agent", "read", name, "--source", "visible"]);
                 return r.Ok ? r.Stdout : string.Empty;
             });
         var options = core.Get("recognized") is { IsTruthy: true } recognized

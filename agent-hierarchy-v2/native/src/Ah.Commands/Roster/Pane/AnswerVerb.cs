@@ -132,7 +132,7 @@ internal static partial class AnswerVerb
     /// <summary>The one place the answer verb presses keys: a table row's keys, or the single Esc of <c>--cancel</c>.</summary>
     internal static void PressKeys(RosterContext c, string name, IEnumerable<string> keys)
     {
-        var herdr = PaneMembers.Launch(c, "answer").Herdr;
+        var herdr = PaneMembers.HerdrOf(c, name, null);
         try
         {
             foreach (var key in keys)

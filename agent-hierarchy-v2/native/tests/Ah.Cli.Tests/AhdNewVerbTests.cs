@@ -307,6 +307,7 @@ public sealed class AhdNewVerbTests : IDisposable
 
         Assert.True(code == 0, stdout + stderr);
         Assert.Contains("Using \"bad-name\" instead", stderr, StringComparison.Ordinal);
+        Assert.Single(stderr.Split("Using \"bad-name\" instead")[1..]);
         Assert.Contains("Team bad-name is new", Parse(stdout)["argv"].AsArray()[^1].AsString(), StringComparison.Ordinal);
     }
 

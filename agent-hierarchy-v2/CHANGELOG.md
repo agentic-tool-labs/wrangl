@@ -4,6 +4,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.94] - 2026-12-04
+
+Fixes that follow from 2.0.92 and 2.0.93.
+
+### Fixed
+- `ah roster answer` reads a member's screen and sends its keys through the member's own herdr kind, so answering a member on the other kind no longer fails with `screen-changed`. Under Herdr desktop it can press Enter, Ctrl-C and Escape; a numbered row is still refused there.
+- On a Herdr without the sheet-side mod, `ah herdr install` mentions the earlier layout only when it installs it, and says to start Herdr 0.1.19 or later once before running it again.
+- `ah roster term` treats a member listed by herdr as on herdr, resolves your owned team without `--team`, and names a tmux pane only when the id is a real tmux pane id.
+- Terminal herdr: a teardown no longer lists a member with capitals twice; a member name refused under terminal herdr is quoted as stored, not lower-cased; `ahd new -i` says a replaced team name once.
+
+### Changed
+- `ah test run` accepts `--cwd <dir>` before `--`.
+- More per-call notices print the resolved `ah` command and directory instead of the `<ah>` and `<abs cwd>` placeholders: the stop notices, the msgs-files and reviewer-write gates, and the role-not-defined refusal.
+
 ## [2.0.93] - 2026-12-04
 
 A verb to read and type into a member's terminal, team names that fix themselves, and spawns into capital-letter teams under terminal herdr.

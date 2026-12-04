@@ -2503,7 +2503,8 @@ internal static class MemberFlags
             return;
         }
 
-        var why = MemberPlanning.JsConvertText(check.Get("why"));
+        // refused on the folded name; the message quotes the stored one (folding only lower-cases, so it fails too)
+        var why = MemberPlanning.JsConvertText(c.Services.Config.ValidateHerdrName(name, flavour).Get("why"));
         if (MemberPlanning.KindOf(c, member) != c.Services.Launch!.Registry.KindDefault)
         {
             throw new RosterFailure($"{cmd}: {why}");

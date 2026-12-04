@@ -272,7 +272,8 @@ public sealed record SpawnShapes(
             var herdrName = Config.ValidateHerdrName(nameValue is { IsText: true } text ? JsonValue.FromString(Ah.Core.Mux.HerdrFlavour.AgentName(text.AsString(), flavour)) : nameValue, flavour);
             if (herdrName.Get("ok") is not { IsTruthy: true })
             {
-                return Refused(transport, kind, cwd, $"member {name}: {JsConvert.ToJsString(herdrName.Get("why"))}");
+                // refused on the folded name; the message quotes the stored one (folding only lower-cases, so it fails too)
+                return Refused(transport, kind, cwd, $"member {name}: {JsConvert.ToJsString(Config.ValidateHerdrName(nameValue, flavour).Get("why"))}");
             }
         }
 
@@ -871,7 +872,7 @@ public sealed record SpawnShapes(
         var entry = context.Registry.Get("roles") is { IsMap: true } roles ? roles.Member(role) : null;
         if (entry is not { IsTruthy: true } e)
         {
-            return new JsonObject { ["refuse"] = $"role \"{role}\" is not defined here — `<ah> roster role list --cwd <abs cwd>`", ["findings"] = new JsonArray() };
+            return new JsonObject { ["refuse"] = $"role \"{role}\" is not defined here — `{Config.CliCommand(CliTool.Roster)} role list --cwd {Ah.Core.CoreModule.QuoteShellWord(context.Cwd)}`", ["findings"] = new JsonArray() };
         }
 
         if (Config.IsBuiltinRole(role) && !Config.IsOverride(role, e))

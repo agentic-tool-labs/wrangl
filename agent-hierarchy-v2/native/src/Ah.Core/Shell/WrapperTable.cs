@@ -19,7 +19,7 @@ internal static class WrapperTable
 
     private sealed record Row(string[] Flags, string[] Valued, bool DashDash = false, bool Duration = false, bool NiceLevel = false, bool StopsAtV = false, bool PassesThrough = false, string[]? Script = null);
 
-    private static readonly Row AhTestRun = new([], ["--eta", "--tokens", "--label"], DashDash: true);
+    private static readonly Row AhTestRun = new([], ["--eta", "--tokens", "--label", "--cwd"], DashDash: true);
 
     private static readonly Dictionary<string, Row> Rows = new(StringComparer.Ordinal)
     {
@@ -39,8 +39,8 @@ internal static class WrapperTable
         ["xvfb-run"] = new(["-a", "--auto-servernum"], ["-s", "--server-args", "-e", "--error-file", "-f", "--auth-file", "-n", "--server-num", "-w", "--wait"]),
         ["npx"] = new(["-y", "--yes", "--no", "--no-install", "-q", "--quiet"], ["-p", "--package", "--registry", "--cache", "-c", "--call"], DashDash: true, Script: ["-c", "--call"]),
         ["bunx"] = new(["--bun"], ["-p", "--package"]),
-        ["with-slot.sh"] = new([], ["--eta", "--tokens", "--label"], DashDash: true),
-        ["ah-test-run"] = new([], ["--eta", "--tokens", "--label"], DashDash: true),
+        ["with-slot.sh"] = new([], ["--eta", "--tokens", "--label", "--cwd"], DashDash: true),
+        ["ah-test-run"] = new([], ["--eta", "--tokens", "--label", "--cwd"], DashDash: true),
     };
 
     private static readonly string[] Shells = ["sh", "bash", "zsh", "dash", "ksh"];

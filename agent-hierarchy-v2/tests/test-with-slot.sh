@@ -48,6 +48,13 @@ check "the command's exit code is passed through (7)" '[ $RC = 7 ]'
 AH_SLOTS_DIR="$SB/slots2" AH_TEST_TOKENS=2 bash "$WS" --eta 600 true >/dev/null 2>&1; RC=$?
 check "...and 0 as 0" '[ $RC = 0 ]'
 
+# ---- --cwd before the command is the directory it runs in, not the command (ah2-1075)
+mkdir -p "$SB/cwd-here"
+OUT=$(AH_SLOTS_DIR="$SB/slots2" AH_TEST_TOKENS=2 bash "$WS" --eta 600 --cwd "$SB/cwd-here" -- pwd -P 2>&1); RC=$?
+check "--cwd <dir> before --: the command runs in <dir>" '[ $RC = 0 ] && [ "$OUT" = "$(cd "$SB/cwd-here" && pwd -P)" ]'
+OUT=$(cd "$SB" && AH_SLOTS_DIR="$SB/slots2" AH_TEST_TOKENS=2 bash "$WS" --eta 600 -- pwd -P 2>&1); RC=$?
+check "...and without --cwd it runs where it was started" '[ $RC = 0 ] && [ "$OUT" = "$(cd "$SB" && pwd -P)" ]'
+
 # ---- stale slots are recovered; a path it did not make is left alone
 S3="$SB/slots3"; mkdir -p "$S3/held" "$S3/q"
 sh -c 'exit 0' & DEAD=$!; wait $DEAD
