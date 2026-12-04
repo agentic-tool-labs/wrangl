@@ -334,7 +334,7 @@ internal static partial class StopOrchestratorLiveness
             // A behind checklist goes to the session's own box as a note, read at its next prompt; it is still marked nudged.
             foreach (var nudge in behind)
             {
-                SendBehindNote(c, advisory, cwd, ownTeam!, advisory.Directive.StopBehindChecklist(nudge.Stream, nudge.ReportId, ownTeam!, nudge.Role, nudge.Open ?? []));
+                SendBehindNote(c, advisory, cwd, ownTeam!, advisory.Directive.StopBehindChecklist(nudge.Stream, nudge.ReportId, ownTeam!, nudge.Role, nudge.Open ?? [], s.Config.CliCommand(CliTool.Roster, alwaysQuote: true), cwd));
                 try
                 {
                     s.Hierarchy.Progress.MarkNudged(ProgressPool.Of(s, cwd), ownTeam!, nudge);
@@ -844,7 +844,7 @@ internal static partial class StopOrchestratorLiveness
     private static StopItem StopItemOf(Outstanding it) => new(it.Role, it.ToName, it.Id, it.Path, FormatAge(it.AgeSec), it.Pane);
 
     private static string CheckInReason(GateServices s, AdvisoryServices advisory, List<Outstanding> items, string cwd) =>
-        advisory.Directive.StopStillWaiting([.. items.Select(StopItemOf)], s.Config.CliCommand(CliTool.Roster, alwaysQuote: true), cwd);
+        advisory.Directive.StopStillWaiting([.. items.Select(StopItemOf)], s.Config.CliCommand(CliTool.Roster, alwaysQuote: true), cwd, s.Config.CliCommand(CliTool.Msg, alwaysQuote: true));
 
     /// <summary>How many times the gates say this session was blocked on a check-in for the request.</summary>
     private static int CheckInBlocks(JsonArray gates, string sessionId, string requestId) =>

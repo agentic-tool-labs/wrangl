@@ -41,9 +41,11 @@ internal static class TermVerb
             var transport = row.Member("transport") is { IsText: true } rt ? rt.AsString()
                 : c.Services.Roster.ReadTeamRecord(c.Dir, c.TeamFile).Member("transport") is { IsText: true } tt ? tt.AsString()
                 : null;
-            if (!HerdrFlavour.OnHerdr(row, transport))
+            // A row with a truthy source came from a herdr listing: Paste.PlacementOf places it on herdr whatever the team's transport.
+            var sourced = c.Services.Panes?.Paste.PlacementOf(row, transport).Get("transport") is { IsText: true } pt && pt.AsString() == "herdr";
+            if (!sourced && !HerdrFlavour.OnHerdr(row, transport))
             {
-                var pane = row.Member("transport_id") is { IsText: true } p && p.AsString().Length > 0 ? p.AsString() : "<pane>";
+                var pane = row.Member("transport_id") is { IsText: true } p && Ah.Launch.LaunchModule.IsTmuxPaneId(p.AsString()) ? p.AsString() : "<pane>";
                 c.Out(new JsonObject
                 {
                     ["status"] = "not-herdr",

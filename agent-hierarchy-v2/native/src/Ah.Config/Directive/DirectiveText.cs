@@ -92,7 +92,7 @@ public interface IDirectiveText
     string StopReportReady(IReadOnlyList<StopItem> items) => throw new NotSupportedException();
 
     /// <summary>Dispatches still waiting on a peer: the check-in prompt, with the commands for the members that sit in a pane.</summary>
-    string StopStillWaiting(IReadOnlyList<StopItem> items, string rosterCommand, string cwd) => throw new NotSupportedException();
+    string StopStillWaiting(IReadOnlyList<StopItem> items, string rosterCommand, string cwd, string msgCommand) => throw new NotSupportedException();
 
     /// <summary>The one non-blocking line for a dispatch that has already been checked in on as often as a Stop asks.</summary>
     string StopStillOpen(StopItem item) => throw new NotSupportedException();
@@ -107,7 +107,7 @@ public interface IDirectiveText
     string StopModNotice(string? floor) => throw new NotSupportedException();
 
     /// <summary>A stream whose checklist is behind a report that reached it.</summary>
-    string StopBehindChecklist(string stream, string reportId, string team, string role, IReadOnlyList<string> open) => throw new NotSupportedException();
+    string StopBehindChecklist(string stream, string reportId, string team, string role, IReadOnlyList<string> open, string rosterCommand, string cwd) => throw new NotSupportedException();
 
     /// <summary>Mailed briefs that still have no report: one bullet per brief.</summary>
     string StopBriefsOwed(IReadOnlyList<string> lines) => throw new NotSupportedException();
@@ -116,10 +116,10 @@ public interface IDirectiveText
     string StopStateUnreadable(string reason) => throw new NotSupportedException();
 
     /// <summary>One mailed brief whose report is not written yet.</summary>
-    string StopBriefLine(string entry, string from, string reference, string? role, bool last) => throw new NotSupportedException();
+    string StopBriefLine(string entry, string from, string reference, string? role, bool last, string msgCommand) => throw new NotSupportedException();
 
     /// <summary>One mailed brief whose report is written and not sent.</summary>
-    string StopBriefWrittenLine(string from, string written) => throw new NotSupportedException();
+    string StopBriefWrittenLine(string from, string written, string msgCommand) => throw new NotSupportedException();
 
     /// <summary>Peer reports that were owed and not sent: <paramref name="recipient"/> names who waits when one report is owed.</summary>
     string StopReportsOwed(string? recipient, IReadOnlyList<string> lines) => throw new NotSupportedException();
@@ -134,7 +134,7 @@ public interface IDirectiveText
     string StopFinalTooLong(string id, int bytes, int cap) => throw new NotSupportedException();
 
     /// <summary>A subagent whose brief was a message file and who has not answered with its response.</summary>
-    string StopWriteResponse(string id, string? role) => throw new NotSupportedException();
+    string StopWriteResponse(string id, string? role, string msgCommand, string cwd) => throw new NotSupportedException();
 
     /// <summary>
     /// What a member is told when its chain of command is down: wind down as if told to quit. <paramref name="form"/> is the role's
@@ -1066,9 +1066,10 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
     public string StopReportReady(IReadOnlyList<StopItem> items) =>
         Bullets("ah: a report is ready for you to read:", items.Select(i => $"{i.Role} \"{i.Name}\", request {i.Id}: {i.Path}{(i.Extra is { Length: > 0 } extra ? " — " + extra : string.Empty)}"));
 
-    public string StopStillWaiting(IReadOnlyList<StopItem> items, string rosterCommand, string cwd)
+    public string StopStillWaiting(IReadOnlyList<StopItem> items, string rosterCommand, string cwd, string msgCommand)
     {
-        var lines = new List<string> { "ah: still waiting on these (check in, or close one with `<ah> msg close <id> --reason abandoned --cwd <abs cwd>`):" };
+        var close = $"{msgCommand} close <id> --reason abandoned --cwd {Ah.Core.CoreModule.QuoteShellWord(cwd)}";
+        var lines = new List<string> { $"ah: still waiting on these (check in, or close one with `{close}`):" };
         foreach (var i in items)
         {
             var line = $"- {i.Role} \"{i.Name}\", request {i.Id}, sent {i.Age} ago ({i.Path})";
@@ -1084,7 +1085,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
         }
 
         lines.Add("If it answers, work continues. If it is gone or silent after checking, tell the user; do not take over its work or re-dispatch it elsewhere without the user's go-ahead.");
-        lines.Add("To close one: get the response, or tell the user it is abandoned and run `<ah> msg close <id> --reason abandoned --cwd <abs cwd>` (add `--team <team>` for a request that names no team). ah asks again later while these stay open.");
+        lines.Add($"To close one: get the response, or tell the user it is abandoned and run `{close}` (add `--team <team>` for a request that names no team). ah asks again later while these stay open.");
         return string.Join('\n', lines);
     }
 
@@ -1099,8 +1100,8 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
     public string StopModNotice(string? floor) =>
         $"ah: Claude Code needs an update for ah's mod{(floor is null ? string.Empty : $" ({floor} or later)")}; until then, team events arrive at the end of your turn. Mention it to the user in one line.";
 
-    public string StopBehindChecklist(string stream, string reportId, string team, string role, IReadOnlyList<string> open) =>
-        $"Stream {stream} got {(string.IsNullOrWhiteSpace(role) ? "member" : role)} report {reportId}. If it finished an item, record it: `<ah> roster progress item done {stream} <item> --commit <sha> --cwd <abs cwd>` "
+    public string StopBehindChecklist(string stream, string reportId, string team, string role, IReadOnlyList<string> open, string rosterCommand, string cwd) =>
+        $"Stream {stream} got {(string.IsNullOrWhiteSpace(role) ? "member" : role)} report {reportId}. If it finished an item, record it: `{rosterCommand} progress item done {stream} <item> --commit <sha> --cwd {Ah.Core.CoreModule.QuoteShellWord(cwd)}` "
         + $"(open: {string.Join(", ", open.Take(3))}{(open.Count > 3 ? $", +{open.Count - 3} more" : string.Empty)}).";
 
     public string StopBriefsOwed(IReadOnlyList<string> lines) => Bullets("ah: you have a brief to answer:", lines);
@@ -1108,16 +1109,16 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
     public string StopStateUnreadable(string reason) =>
         $"ah: the state database cannot be read ({reason}), so what this session owes is unknown. Stop again to leave anyway.";
 
-    public string StopBriefLine(string entry, string from, string reference, string? role, bool last)
+    public string StopBriefLine(string entry, string from, string reference, string? role, bool last, string msgCommand)
     {
         var id = MsgPointer.Id(reference) ?? reference;
         var line = $"entry {entry}, from {from}: [hierarchy-msg {MsgPointer.Handle(reference) ?? reference}]; its report is not written yet. "
-            + $"File it with `<ah> msg fill --id {id} --from {role ?? "<your role>"} --body-file - --cwd <abs cwd>`, then run: `<ah> msg send {from} --kind report --ref {id} --cwd <abs cwd>`.";
+            + $"File it with `{msgCommand} fill --id {id} --from {role ?? "<your role>"} --body-file - --cwd <abs cwd>`, then run: `{msgCommand} send {from} --kind report --ref {id} --cwd <abs cwd>`.";
         return last ? line + " This is the last reminder for it." : line;
     }
 
-    public string StopBriefWrittenLine(string from, string written) =>
-        $"report written, not sent yet: run `<ah> msg send {from} --kind report --ref {MsgPointer.Id(written) ?? written} --cwd <abs cwd>`";
+    public string StopBriefWrittenLine(string from, string written, string msgCommand) =>
+        $"report written, not sent yet: run `{msgCommand} send {from} --kind report --ref {MsgPointer.Id(written) ?? written} --cwd <abs cwd>`";
 
     public string StopReportsOwed(string? recipient, IReadOnlyList<string> lines) =>
         Bullets(recipient is null ? "ah: these reports have not been sent yet:" : $"ah: your report to {recipient} has not been sent yet:", lines);
@@ -1139,8 +1140,8 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
     public string StopFinalTooLong(string id, int bytes, int cap) =>
         $"ah: please shorten your final message to [hierarchy-msg {id} response] plus one status line; the response carries the report. It has {bytes} B after the pointer line (cap {cap}).";
 
-    public string StopWriteResponse(string id, string? role) =>
-        $"ah: please file your response and end with [hierarchy-msg {id} response] plus one status line:\n- your brief is `<ah> msg show {id} --cwd <abs cwd>`\n- file the response with `<ah> msg fill --id {id} --from {role ?? "<your role>"} --body-file - --cwd <abs cwd>`; fill every section (bullets, no prose; the [1] status bullet first: done|partial|blocked)";
+    public string StopWriteResponse(string id, string? role, string msgCommand, string cwd) =>
+        $"ah: please file your response and end with [hierarchy-msg {id} response] plus one status line:\n- your brief is `{msgCommand} show {id} --cwd {Ah.Core.CoreModule.QuoteShellWord(cwd)}`\n- file the response with `{msgCommand} fill --id {id} --from {role ?? "<your role>"} --body-file - --cwd {Ah.Core.CoreModule.QuoteShellWord(cwd)}`; fill every section (bullets, no prose; the [1] status bullet first: done|partial|blocked)";
 
     public string WindDown(string link, string why, string orchestratorAddress, string form)
     {

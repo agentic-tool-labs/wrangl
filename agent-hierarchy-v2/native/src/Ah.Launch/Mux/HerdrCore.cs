@@ -70,6 +70,7 @@ public sealed record HerdrCore(
         ["Enter"] = "enter",
         ["C-c"] = "ctrl+c",
         ["Escape"] = "esc",
+        ["esc"] = "esc",
     };
 
     /// <summary>The message of a TUI verb that has no core mapping.</summary>

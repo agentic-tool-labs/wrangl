@@ -1085,7 +1085,8 @@ public sealed record Teardown(
 
             if (k.Member("name") is { IsTruthy: true } n)
             {
-                names.Add(JsConvert.ToJsString(n));
+                // the listing's names are herdr agent names: fold the stored name for the listing's flavour
+                names.Add(HerdrFlavour.AgentName(JsConvert.ToJsString(n), Herdr.Flavour));
             }
 
             if (k.Member("session_id") is { IsTruthy: true } s)

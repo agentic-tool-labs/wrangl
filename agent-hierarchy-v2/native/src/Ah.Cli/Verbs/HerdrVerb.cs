@@ -185,9 +185,9 @@ internal static partial class HerdrVerb
                 stderr.WriteLine($"ah herdr: layout wrangl.json is missing the Desk column ({missing[0]}); run 'ah herdr install --replace-layout' to replace it (a backup is kept)");
             }
 
-            if (legacy)
+            if (legacy && write.ContainsKey(LayoutRel))
             {
-                stderr.WriteLine("ah herdr: this Herdr is older than 0.1.19, so the earlier Wrangl layout was installed; update Herdr, then run ah herdr install");
+                stderr.WriteLine("ah herdr: this Herdr has no sheet-side mod, so the earlier Wrangl layout was installed; on Herdr 0.1.19 or later, start Herdr once, then run ah herdr install");
             }
 
             Prune(mod, marker);

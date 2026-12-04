@@ -183,7 +183,13 @@ internal static class TeamScopes
     /// <summary>Says on stderr and in <see cref="RosterContext.TeamNameReplaced"/> that team name <paramref name="name"/> was replaced by <paramref name="suggestion"/>.</summary>
     private static void AnnounceTeamNameReplaced(RosterContext c, string name, string suggestion, string source, NameProblem problem)
     {
-        c.Stderr.Write($"ah roster: Team name \"{name}\" ({source}) can't be used: {problem.Why}. Using \"{suggestion}\" instead; pass --team <name> to choose another.\n");
+        // ahd new -i checks the team at its prompt and again when it resolves: the same replacement is said once
+        if (!(c.TeamNameReplaced is { } done && done.Get("from") is { IsText: true } from && from.AsString() == name
+              && done.Get("to") is { IsText: true } to && to.AsString() == suggestion))
+        {
+            c.Stderr.Write($"ah roster: Team name \"{name}\" ({source}) can't be used: {problem.Why}. Using \"{suggestion}\" instead; pass --team <name> to choose another.\n");
+        }
+
         c.TeamNameReplaced = new JsonObject { ["from"] = name, ["to"] = suggestion, ["source"] = source, ["why"] = problem.Why };
     }
 

@@ -339,7 +339,7 @@ public sealed class HerdrVerbTests : IDisposable
     public void AHerdrWithoutSheetSideGetsTheLegacyLayoutUntilItHasOne()
     {
         const string Legacy = """{"legacy":true}""";
-        const string Line = "ah herdr: this Herdr is older than 0.1.19, so the earlier Wrangl layout was installed; update Herdr, then run ah herdr install";
+        const string Line = "ah herdr: this Herdr has no sheet-side mod, so the earlier Wrangl layout was installed; on Herdr 0.1.19 or later, start Herdr once, then run ah herdr install";
         _shippedLayout = DeskLayout;
         _sandbox.Write("plugin/herdr-desktop/layouts/wrangl-legacy.json", Legacy);
 
@@ -352,7 +352,7 @@ public sealed class HerdrVerbTests : IDisposable
         Directory.CreateDirectory(Path.Combine(HerdrHome, "mods", "sheet-side"));
         var updated = Run("install");
         Assert.Equal(0, updated.Code);
-        Assert.DoesNotContain("older than 0.1.19", updated.Err, StringComparison.Ordinal);
+        Assert.DoesNotContain("no sheet-side mod", updated.Err, StringComparison.Ordinal);
         Assert.Equal(DeskLayout, File.ReadAllText(Layout));
     }
 }

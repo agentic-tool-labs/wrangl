@@ -26,8 +26,8 @@ It copies the Wrangl mod and the `wrangl` layout into Herdr's home folder (`$HER
 `~/.config/herdr-app`). It writes nothing else, and it never overwrites a mod it did not install or a file you
 edited. The one exception is the layout: when a new `wrangl` layout ships, an edited one is replaced, and the old one
 is kept beside it as `wrangl.json.bak-<time>`. Herdr picks up the new files by itself, so there is no restart.
-A Herdr older than 0.1.19 gets the earlier `wrangl` layout; update Herdr, then run `ah herdr install` again to get
-the new one.
+A Herdr older than 0.1.19 gets the earlier `wrangl` layout; on Herdr 0.1.19 or later, start Herdr once, then run
+`ah herdr install` again to get the new one.
 
 To remove it again:
 

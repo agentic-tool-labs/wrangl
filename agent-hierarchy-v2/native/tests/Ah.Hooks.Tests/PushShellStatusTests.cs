@@ -59,6 +59,16 @@ public sealed class PushShellStatusTests
         Assert.Equal(["cd", "for", "/a/with-slot.sh", "dotnet", "done"], programs);
     }
 
+    [Theory]
+    [InlineData("/a/with-slot.sh --cwd /w --eta s -- dotnet t", "/a/with-slot.sh")]
+    [InlineData("ah test run --cwd /w --eta s -- dotnet t", "ah")]
+    public void TheTestBucketsCwdTakesItsValueSoTheCommandAfterItIsTheOnlyOtherProgram(string text, string wrapper)
+    {
+        var programs = Calls(text, original: true).SelectMany(c => c.Programs!).Select(p => text[p.Start..p.End]);
+
+        Assert.Equal([wrapper, "dotnet"], programs);
+    }
+
     [Fact]
     public void ACallNoTextOffsetsApplyToHasNoProgramWords()
     {

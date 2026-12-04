@@ -52,7 +52,7 @@ internal static class RosterCli
     private static readonly HashSet<string> OwnedTeamVerbs = new(StringComparer.Ordinal)
     {
         "create", "spawn-one", "spawn-ad-hoc", "dismiss", "disband", "snapshot", "untrack", "resync", "move", "transfer", "deliver",
-        "answer", "stream-open", "stream-status", "stream-done", "stream-label", "progress", "stream-report", "checkpoint", "checklist", "lane-caps", "ledger", "timing",
+        "answer", "term", "stream-open", "stream-status", "stream-done", "stream-label", "progress", "stream-report", "checkpoint", "checklist", "lane-caps", "ledger", "timing",
         "quit", "pause", "stop", "duty", "pause-member", "resume-member", "rename",
     };
 

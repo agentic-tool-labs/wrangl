@@ -3,8 +3,9 @@
 # sessions start heavy work (a test run of any stack, a mutation sweep, a perf run) the work that runs at once never needs more than B
 # CPUs. This is the one implementation: `ah test run` execs it and tests/with-slot.sh is a shim that execs it.
 #
-#   ah test run [--tokens <k>] [--eta <seconds|small|medium|large>] [--label <text>] [--] <command> [args...]
+#   ah test run [--tokens <k>] [--eta <seconds|small|medium|large>] [--label <text>] [--cwd <dir>] [--] <command> [args...]
 #
+#   --cwd              the directory the command runs in (default: the current one).
 #   --eta              how long the command should take: seconds, or small = 300 s, medium = 600 s (the default), large = 1200 s. The
 #                      run is capped at 3 x the ETA (see below). Be honest, not generous: an overrun inside the cap only costs the
 #                      caller a late finish, but the cap is a kill.
@@ -72,7 +73,7 @@ case "$POOL" in
      HELD_VAR="AH_SLOT_HELD_$(printf '%s' "$POOL" | tr 'a-z-' 'A-Z_')" ;;
 esac
 
-USAGE="usage: ah test run [--tokens <k>] [--eta <seconds|small|medium|large>] [--label <text>] [--] <command> [args...]"
+USAGE="usage: ah test run [--tokens <k>] [--eta <seconds|small|medium|large>] [--label <text>] [--cwd <dir>] [--] <command> [args...]"
 ETA_ARG=""
 TOKENS=""
 while [ $# -gt 0 ]; do
@@ -80,6 +81,10 @@ while [ $# -gt 0 ]; do
     --eta|--tokens|--label)
       [ $# -ge 2 ] || { echo "with-slot: $1 needs a value. $USAGE" >&2; exit 2; }
       case "$1" in --eta) ETA_ARG="$2" ;; --tokens) TOKENS="$2" ;; --label) AH_SLOT_LABEL="$2" ;; esac
+      shift 2 ;;
+    --cwd)
+      [ $# -ge 2 ] || { echo "with-slot: $1 needs a value. $USAGE" >&2; exit 2; }
+      CDPATH= cd -- "$2" >/dev/null || { echo "with-slot: --cwd: cannot enter $2" >&2; exit 2; }
       shift 2 ;;
     --) shift; break ;;
     *) break ;;

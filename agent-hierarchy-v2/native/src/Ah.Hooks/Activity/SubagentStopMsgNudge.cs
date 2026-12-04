@@ -107,7 +107,7 @@ internal static class SubagentStopMsgNudge
         }
 
         options["req"] = requestPath!;
-        return HookEmit.Block(Directive(s).StopWriteResponse(meta.Id, role) + "\n- or write it as a file with " + s.Config.ResponseCommand(options));
+        return HookEmit.Block(Directive(s).StopWriteResponse(meta.Id, role, s.Config.CliCommand(Ah.Config.CliTool.Msg, alwaysQuote: true), cwd) + "\n- or write it as a file with " + s.Config.ResponseCommand(options));
     }
 
     private static Ah.Config.IDirectiveText Directive(GateServices s) =>

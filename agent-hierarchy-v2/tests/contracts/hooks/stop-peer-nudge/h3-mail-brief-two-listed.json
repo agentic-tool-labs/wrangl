@@ -21,7 +21,7 @@
   },
   "mutant": "briefs collapsed",
   "expect": {
-    "stdout": "{\"decision\":\"block\",\"reason\":\"ah: you have a brief to answer:\\n- entry <MSGID:1>, from orchestrator@tm: [hierarchy-msg <MSGID:2>]; its report is not written yet. File it with `<ah> msg fill --id <MSGID:2> --from implementor --body-file - --cwd <abs cwd>`, then run: `<ah> msg send orchestrator@tm --kind report --ref <MSGID:2> --cwd <abs cwd>`.\\n- entry <MSGID:3>, from orchestrator@tm: [hierarchy-msg <MSGID:4>]; its report is not written yet. File it with `<ah> msg fill --id <MSGID:4> --from implementor --body-file - --cwd <abs cwd>`, then run: `<ah> msg send orchestrator@tm --kind report --ref <MSGID:4> --cwd <abs cwd>`.\"}",
+    "stdout": "{\"decision\":\"block\",\"reason\":\"ah: you have a brief to answer:\\n- entry <MSGID:1>, from orchestrator@tm: [hierarchy-msg <MSGID:2>]; its report is not written yet. File it with `node \\\"<PLUGIN>/hooks/msg.mjs\\\" fill --id <MSGID:2> --from implementor --body-file - --cwd <abs cwd>`, then run: `node \\\"<PLUGIN>/hooks/msg.mjs\\\" send orchestrator@tm --kind report --ref <MSGID:2> --cwd <abs cwd>`.\\n- entry <MSGID:3>, from orchestrator@tm: [hierarchy-msg <MSGID:4>]; its report is not written yet. File it with `node \\\"<PLUGIN>/hooks/msg.mjs\\\" fill --id <MSGID:4> --from implementor --body-file - --cwd <abs cwd>`, then run: `node \\\"<PLUGIN>/hooks/msg.mjs\\\" send orchestrator@tm --kind report --ref <MSGID:4> --cwd <abs cwd>`.\"}",
     "stderr": "",
     "exit": 0,
     "tree_diff": {
