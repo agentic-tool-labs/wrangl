@@ -7,7 +7,7 @@ import { DUTY, DUTY_TITLE, laneChildren, memberIds, memberOf, reportsBack, spark
 import { LABEL_AT, MAX_SPARKS, STEP_MS, TIERS, WINDOWS, airOf, radiusOf, eventsOf, fadeOf, fitPack, flowId, glyphOf, hhmm, neededPages, nowOf, pageId, pagesOf, pairsOfTotals, planId, readout, scrubOf, scrubbed,
   shortName, sideways, streamOf, treeOf, usesTotals, widthOf } from "./graph-world.js";
 import { hierarchy, pack, bundle } from "./graph-layout.js";
-import { COLUMNS, FLOW, WORK_MIN_K, drawsWork, fitView as fitBox, isActive, flowActive, flowCardOf, flowLayout, flowLinks, flowNodes, flowExtras, activityId, columnOf, graphSources, jobsUnder, onDuty, runText, subagentsUnder, underLinks, underOf, underTip, workLeaseIds, workTitle } from "./flow-model.js";
+import { COLUMNS, FLOW, LANE_ALPHA, LANE_CLASS, WORK_MIN_K, drawsWork, fitView as fitBox, isActive, flowActive, flowCardOf, flowLayout, flowLinks, flowNodes, flowExtras, activityId, columnOf, graphSources, jobsUnder, onDuty, runText, subagentsUnder, underLinks, underOf, underTip, workLeaseIds, workTitle } from "./flow-model.js";
 import { hashOf, memberHref } from "./deeplink.js";
 import { memberLeaseIds } from "./member-model.js";
 import { STATES, sidebarModel, memberPane } from "./model.js";
@@ -650,6 +650,26 @@ export const WEB = {
 };
 const markOf = (w, light) => (light ? w.accent : w.working); // --working-mark: --working dark, --accent light
 
+// ah2-1056: the Theme Studio's Wrangl tab (theme-studio.json) stores colour overrides in another mod's shared key, so each is kept
+// only when its key is one of these and its value #rrggbb or #rrggbbaa (alpha dropped: laneStyle adds its own, mix reads six digits).
+// One value covers both appearances. main.js hands the shown layout's map in once per render (setThemeOverrides); with none, palette
+// is WEB as it is. `crown` is main.js's Orchestrator crown, not a WEB colour.
+const ROLE_KEYS = ["orchestrator", "sub-orchestrator", "architect", "implementor", "ux-engineer", "reviewer", "ultra-advisor", "qa", "neutral"];
+const TOP_KEYS = ["accent", "working", "review", "dim", "lineRow"];
+export const THEME_KEYS = [...ROLE_KEYS, "crown", ...TOP_KEYS];
+const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+let themed = { light: WEB.light, dark: WEB.dark, crown: null };
+export function setThemeOverrides(o) {
+  const ok = o && typeof o === "object" && !Array.isArray(o);
+  const v = Object.fromEntries(THEME_KEYS.filter((k) => ok && Object.hasOwn(o, k) && typeof o[k] === "string" && HEX.test(o[k])).map((k) => [k, o[k].slice(0, 7)]));
+  const pick = (keys) => Object.fromEntries(keys.filter((k) => k in v).map((k) => [k, v[k]]));
+  const [top, role] = [pick(TOP_KEYS), pick(ROLE_KEYS)];
+  const over = (w) => ({ ...w, ...top, role: { ...w.role, ...role } });
+  themed = Object.keys(v).length === 0 ? { light: WEB.light, dark: WEB.dark, crown: null } : { light: over(WEB.light), dark: over(WEB.dark), crown: v.crown ?? null };
+}
+export const palette = (light) => (light ? themed.light : themed.dark);
+export const crownOverride = () => themed.crown;
+
 // color-mix(in srgb, c p%, base) for #rrggbb
 export function mix(c, base, p) {
   if (!/^#[0-9a-f]{6}/i.test(base ?? "")) base = "#808080"; // a theme colour not in #rrggbb: a mid grey, still a tint
@@ -689,7 +709,7 @@ export function flowCardText(s, active, out, ago) {
 }
 // A role's colour: the web's role table; an unknown or custom role is neutral; null is the theme's foreground (the orchestrator).
 export const roleHue = (role, light) => {
-  const w = light ? WEB.light : WEB.dark;
+  const w = palette(light);
   return Object.hasOwn(w.role, role ?? "") && role !== "neutral" ? w.role[role] : w.role.neutral;
 };
 // ah2-265 D6/D7: a member's colour is its Flow lane's (laneStyle over flow-model.js columnOf and the served column), the one lookup
@@ -707,7 +727,7 @@ export function rowMark(s, light) {
   return { glyph: st.glyph, mark: st.mark, hue: roleHue(s.role, light) };
 }
 export function cardStyle(s, active, light, base) {
-  const w = light ? WEB.light : WEB.dark;
+  const w = palette(light);
   const pct = light ? 0.09 : 0.12;
   const reviewing = isReviewing(s, active);
   const role = roleHue(s.role, light);
@@ -720,13 +740,13 @@ export function cardStyle(s, active, light, base) {
 // A link's look (r6-graph.css .gflow .edge*): a reporting line thin in the theme's muted (the web's --edge is under 3:1), a brief in
 // flight 2 px accent, one sent for review 2 px dashed review. color null: the theme's muted.
 export function edgeStyle(kind, light) {
-  const w = light ? WEB.light : WEB.dark;
+  const w = palette(light);
   if (kind === "review") return { color: w.review, width: 2, dash: true };
   if (kind === "brief") return { color: w.accent, width: 2, dash: false };
   if (kind === "subagent") return { color: w.dim, width: 1, dash: true }; // ah2-225 B3: a subagent's link to its owner
   return { color: null, width: 1, dash: false };
 }
-export const dotColor = (review, light) => (review ? (light ? WEB.light : WEB.dark).review : markOf(light ? WEB.light : WEB.dark, light));
+export const dotColor = (review, light) => (review ? palette(light).review : markOf(palette(light), light));
 
 // The web's age text (store.js ageText for a dated value): "8 s ago", "3 m ago", "2 h ago". Seconds only while they are true
 // (Amendment 4): `live` is whether the dot clock is redrawing; without it the view redraws only on the half-minute tick or a poll, so
@@ -932,11 +952,9 @@ export const memberPageLink = (port, id) => (port ? { url: `http://127.0.0.1:${p
 // tokens: Lead the sub-orchestrator's (the orchestrator's own token is the ink, no hue), Advise · design the architect's, Implement the
 // implementor's, Review the review violet, Test (ah2-225 B2) the QA's. A lane past these is neutral. `band`: the colour at LANE_ALPHA, behind the lane's cards,
 // which keep their own opaque fill, so a card's state still reads first.
-// by flow-model.js COLUMNS: Lead, Advise · design, Implement, Review, Test, Sub-orchestrators (ah2-373)
-export const LANE_CLASS = ["sub-orchestrator", "architect", "implementor", "review", "qa", "sub-orchestrator"];
-export const LANE_ALPHA = 0.05;
+// LANE_CLASS and LANE_ALPHA: flow-model.js, beside COLUMNS (ah2-1055), so the web's Flow takes the same lanes.
 export function laneStyle(i, light) {
-  const w = light ? WEB.light : WEB.dark;
+  const w = palette(light);
   const c = LANE_CLASS[i];
   const color = c === "review" ? w.review : c ? w.role[c] : w.role.neutral;
   return { color, band: `${color}${Math.round(LANE_ALPHA * 255).toString(16).padStart(2, "0")}` };

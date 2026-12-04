@@ -4,6 +4,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.91] - 2026-12-03
+
+The web Graph's Flow view has the Herdr desktop's coloured lanes, and the Theme Studio mod for Herdr can recolour Wrangl's Graph.
+
+### Added
+- The web Graph's Flow view draws each column in its lane's colour, as the Herdr desktop Graph does: a coloured header, a rule under it and a faint band behind the column's cards.
+- Wrangl's Herdr mod ships a `theme-studio.json`, which gives the Theme Studio mod (0.11.0 or newer) a **Wrangl** tab with 15 colours: the role colours, the crown, and the accent, working, review, dim and row-line colours. A blank value keeps Wrangl's own colour. One value applies in light and dark.
+- The Wrangl settings dialog in Herdr has a **Look** section with an **Open Theme Studio** button. It says when the Theme Studio is not installed or is too old.
+
 ## [2.0.90] - 2026-12-03
 
 Updating the Herdr mod now brings a new Wrangl layout with it, even when the installed layout file was edited.

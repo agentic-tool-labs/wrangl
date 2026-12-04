@@ -33,6 +33,12 @@
 .r6 .flow-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .r6 .flow-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .r6 .flabel { position: absolute; font-size: var(--text-11); text-transform: uppercase; letter-spacing: .04em; color: var(--dim); white-space: nowrap; }
+/* V10 (ah2-1055): a drawn header takes its lane's --role (graph.js laneRole; r6.css [data-role]) and laneStyle's sizes; a leaving copy
+   has neither, so it stays muted with no rule or band. The band sits behind the header and, by its height, the lane's cards. */
+.r6 .flabel[data-role="review"] { --role: var(--review); }
+.r6 .flabel[data-role] { color: var(--role); }
+.r6 .flabel[data-role]::before { content: ""; position: absolute; z-index: -1; left: calc(-1 * var(--sp-8)); top: calc(-1 * var(--sp-4)); width: var(--lane-w); height: var(--lane-h); border-radius: var(--radius-card); background: color-mix(in srgb, var(--role) var(--lane-alpha), transparent); }
+.r6 .flabel[data-role]::after { content: ""; position: absolute; left: 0; top: var(--sp-16); width: var(--rule-w); height: var(--sp-2); background: var(--role); }
 .r6 .fcard { position: absolute; box-sizing: border-box; pointer-events: auto; background: var(--bar); border: 1px solid var(--line); border-radius: var(--radius-card); font-size: var(--text-13); cursor: pointer; }
 .r6 .fcard.active { background: var(--tint-working); border-color: var(--accent); }
 .r6 .fcard.reviewing { background: var(--tint-review); border-color: color-mix(in srgb, var(--review) 60%, var(--bg)); }
