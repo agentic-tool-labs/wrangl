@@ -252,7 +252,7 @@ Open **Wrangl settings…** from the **…** menu. Settings are kept by Herdr, n
 | Updates | the installed version against the Wrangl plugin's, **What's new**, **Update** or **Reinstall** (each runs `ah herdr install`, which keeps any mod file you edited; an edited layout is replaced when a new one ships, with the old one kept as `wrangl.json.bak-<time>`), **Check now** and **Auto-update** |
 | About | the mascot, what Wrangl is, the mod and `ah` versions, and the repository address |
 
-A check for updates runs when the Wrangl layout opens, then hourly.
+A check for updates runs when the Wrangl layout opens, then every 5 minutes.
 
 ## If something looks wrong
 

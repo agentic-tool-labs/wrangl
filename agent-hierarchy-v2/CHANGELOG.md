@@ -4,6 +4,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.95] - 2026-12-04
+
+The Herdr mod updates itself after `/reload-plugins`.
+
+### Fixed
+- Herdr desktop: when the `ah` binary is older than the installed plugin (the state `/reload-plugins` leaves), the Wrangl mod no longer reads as up to date. With Auto-update on it rebuilds `ah` (`ah doctor --fix --detach`) once per plugin version and installs the mod when the new binary is in place; with Auto-update off it shows one notice with an Update button that does the same. It never runs `ah herdr install` with the older binary, which used to write the earlier layout.
+
+### Changed
+- Herdr desktop: the mod checks for an update every 5 minutes instead of hourly.
+
 ## [2.0.94] - 2026-12-04
 
 Fixes that follow from 2.0.92 and 2.0.93.

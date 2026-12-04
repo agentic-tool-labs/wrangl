@@ -10,7 +10,7 @@ import { ah, target } from "./ah.js";
 import { targetLabel } from "./target-model.js";
 import { sidebarModel } from "./model.js";
 import { hasDesk } from "./dock.js";
-import { SETTINGS_KEY, UPDATE_KEY, BUSY_MS, STRIP, INTERVALS, settingsOf, displayOrder, updateStep, versionNewer, markerVersion, changelogEntry, ABOUT, aboutVersions, updateNotify, clickFree, INSTALL_CLICK_KEY, outputOf, buildHolds } from "./settings-model.js";
+import { SETTINGS_KEY, UPDATE_KEY, BUSY_MS, STRIP, INTERVALS, settingsOf, displayOrder, updateStep, versionNewer, markerVersion, changelogEntry, ABOUT, aboutVersions, updateNotify, clickFree, INSTALL_CLICK_KEY, outputOf, buildHolds, rebuildStarted } from "./settings-model.js";
 import { REBUILD_KEY, rebuildRead } from "./rebuild-model.js";
 import { openUpdate } from "./update.js";
 
@@ -93,9 +93,23 @@ export async function replaceLayout() {
 
 async function step(o) {
   const p = await probe();
-  const s = step0(p, await rebuildNow());
+  const s = step0(p, await rebuildNow(), false, undefined, Boolean(o.install));
+  if (s.rebuild) {
+    // ah is behind the plugin (ah2-1091): the one rebuild start path; the sidebar's stamp watch takes over from here, and its
+    // "ready" runs the check that installs with the new binary. rebuildAsked is already stored, so this is never retried by itself.
+    const r = await ah().exec("ah", ["doctor", "--fix", "--detach"], { timeout: 30000 })
+      .catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
+    if (!rebuildStarted(r)) {
+      const plugin = p.behind.plugin;
+      const last = (x) => (x ?? "").split("\n").map((l) => l.trim()).filter(Boolean).pop();
+      const text = last(r.stderr) ?? last(r.stdout) ?? "the rebuild did not start";
+      setShared(UPDATE_KEY, { ...shared(UPDATE_KEY), rebuildFailed: { version: plugin, text, at: Date.now() } });
+      notify({ title: "Wrangl", body: `Couldn't rebuild ah for ${plugin}: ${text}`, level: "warning", action: GO });
+    }
+    return s;
+  }
   const stuck = s.next.failed?.stuck && s.next.failed.version === p.bundled;
-  if (!(s.install || (o.install && !stuck && p.installed && p.bundled && (s.newer || o.reinstall)))) return s;
+  if (!(s.install || (o.install && !p.behind && !stuck && p.installed && p.bundled && (s.newer || o.reinstall)))) return s;
   setShared(UPDATE_KEY, { ...s.next, installing: Date.now(), failed: null, output: null });
   openUpdate(); // the update dialog (update.js), whatever started the install
   // Herdr may reload this mod mid-install; the next check then sees the new marker and says "updated" (updateStep).
@@ -113,9 +127,9 @@ async function step(o) {
   return s;
 }
 
-function step0(p, rebuild, landed = false, output = undefined) {
+function step0(p, rebuild, landed = false, output = undefined, asked = false) {
   const prev = shared(UPDATE_KEY);
-  const s = updateStep(output === undefined ? prev : { ...prev, output }, p, Date.now(), settings().autoUpdate, landed, buildHolds(rebuild, p.bundled, Date.now()));
+  const s = updateStep(output === undefined ? prev : { ...prev, output }, p, Date.now(), settings().autoUpdate, landed, buildHolds(rebuild, p.bundled, Date.now()), asked);
   setShared(UPDATE_KEY, s.next);
   tell(s.notice);
   return s;
@@ -229,13 +243,18 @@ export function settingsView(self, t, close) {
   // ---- Updates ----
   const busy = self.updating ?? (u.installing ? "install" : null);
   const stuck = u.stuck;
+  const plugin = u.behind?.plugin;
+  const building = Boolean(u.behind) && buildHolds(shared(REBUILD_KEY), plugin, Date.now());
   const status = busy === "install" ? `Installing v${u.bundled}…`
     : stuck && u.newer ? `v${u.bundled} didn't take: ${u.failed.text}. Rebuild ah from the plugin.`
     : u.failed && u.newer ? `Couldn't update to v${u.failed.version}: ${u.failed.text}`
     : !u.checked ? "Not checked yet"
     : !u.installed ? "Not installed by ah herdr install, so it can't update itself"
     : !u.bundled ? "The plugin's version is unknown (is ah on Herdr's PATH?)"
-    : u.behind ? `ah is v${u.behind.have} but the plugin is v${u.behind.plugin}: run ah doctor --fix`
+    : u.behind && building ? `Rebuilding ah for v${plugin}…`
+    : u.behind && u.rebuildFailed?.version === plugin ? `Couldn't rebuild ah for v${plugin}: ${u.rebuildFailed.text}. Run ah doctor --fix in a terminal.`
+    : u.behind && u.rebuildAsked === plugin ? `ah v${u.behind.have} wasn't rebuilt for v${plugin}; see logs/rebuild.log in ah's home, or run ah doctor --fix in a terminal.`
+    : u.behind ? `ah is v${u.behind.have} but the plugin is v${plugin}.`
     : u.newer ? `v${u.bundled} is ready to install`
     : "Up to date";
   const act = (o, what) => (_e, cx) => {
@@ -259,10 +278,11 @@ export function settingsView(self, t, close) {
       .when(Boolean(u.failed && u.newer), (el) => el.child(div().flex_none().text_color(t.blocked).child("⚠")))
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(status)),
     row("Auto-update", toggle("set-autoupdate", s.autoUpdate, "Auto-update", (v, cx) => setSetting({ autoUpdate: v }, cx)),
-      "Installs a newer plugin's mod as soon as a check finds it. A check runs when the Wrangl layout opens, then hourly."),
+      "Installs a newer plugin's mod as soon as a check finds it. A check runs when the Wrangl layout opens, then every 5 minutes."),
     h_flex().mt(12).gap(8).items_center().flex_none()
-      .when(canInstall && u.newer, (el) => el.child(button("set-update", `Update to v${u.bundled}`, act({ install: true }, "install"), true)))
-      .when(canInstall && !u.newer, (el) => el.child(button("set-reinstall", busy === "install" ? "Reinstalling…" : "Reinstall", act({ install: true, reinstall: true }, "install"))))
+      .when(Boolean(u.behind) && !busy && !building, (el) => el.child(button("set-update", `Update to v${plugin}`, act({ install: true }, "install"), true)))
+      .when(!u.behind && canInstall && u.newer, (el) => el.child(button("set-update", `Update to v${u.bundled}`, act({ install: true }, "install"), true)))
+      .when(!u.behind && canInstall && !u.newer, (el) => el.child(button("set-reinstall", busy === "install" ? "Reinstalling…" : "Reinstall", act({ install: true, reinstall: true }, "install"))))
       .child(button("set-check", busy === "check" ? "Checking…" : "Check now", act({}, "check")))
       .child(div().flex_1())
       .when(Boolean(notes), (el) => el.child(self.ring(t, Button.new("set-notes"), t.surface)

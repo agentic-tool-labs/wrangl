@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { settingsOf, shownTeams, displayOrder, teamMove, versionNewer, changelogEntry, updateStep, peekDismissed, peekClosed, peekPressOutside, deskRoute, unionSubs, qaShowing, deskWindowOpen, deskWindowSpec, DESK_WINDOW_SIZE, DESK_WINDOW_MAX, ABOUT, aboutVersions, updateNotify, clickFree, INSTALL_COMMAND, BUSY_MS, buildHolds, listen, isInstallCommand, updateDialogOf, outputOf, claimFresh, CLAIM_MS } from "../../herdr-desktop/mods/ah2/settings-model.js";
+import { settingsOf, shownTeams, displayOrder, teamMove, versionNewer, changelogEntry, updateStep, peekDismissed, peekClosed, peekPressOutside, deskRoute, unionSubs, qaShowing, deskWindowOpen, deskWindowSpec, DESK_WINDOW_SIZE, DESK_WINDOW_MAX, ABOUT, aboutVersions, updateNotify, clickFree, INSTALL_COMMAND, BUSY_MS, buildHolds, listen, isInstallCommand, updateDialogOf, outputOf, claimFresh, CLAIM_MS, rebuildStarted } from "../../herdr-desktop/mods/ah2/settings-model.js";
 import { rebuildRead } from "../../herdr-desktop/mods/ah2/rebuild-model.js";
 
 // atp-1727: maximize and restore reopen the Desk window on the same tab; the next plain open (the strip toggle, Needs you) reads the
@@ -113,6 +113,51 @@ test("behind passes through updateStep, and is null when the check did not repor
   assert.deepEqual(was.next.behind, behind);
   assert.equal(updateStep(was.next, p, 2000, false).next.behind, null, "negative: not behind any more: cleared, not carried over");
   assert.equal(updateStep(was.next, { ...p, behind: null }, 2000, false).next.behind, null);
+});
+
+// ah2-1091: while ah is behind the plugin the check asks for a rebuild instead of installing; one automatic attempt per version.
+test("behind: rebuild, never install; once per plugin version unless asked; held by a build or an install", () => {
+  const cur = { installed: "2.6.0", bundled: "2.6.0", notes: "" };
+  const newer = { installed: "2.5.0", bundled: "2.6.0", notes: "" };
+  const behind = { have: "2.6.0", plugin: "2.7.0" };
+  const B = { ...cur, behind };
+  // [name, prev, p, auto, building, asked, expected {install, rebuild, notice kind, next fields}]
+  const rows = [
+    ["not behind, current", {}, cur, true, false, false, { install: false, rebuild: false, notice: undefined }],
+    ["not behind, newer, auto on", {}, newer, true, false, false, { install: true, rebuild: false, notice: undefined }],
+    ["not behind, newer, auto off", {}, newer, false, false, false, { install: false, rebuild: false, notice: "available" }],
+    ["not behind, newer, auto off, installAfter that version", { installAfter: "2.6.0" }, newer, false, false, false, { install: true, rebuild: false, notice: undefined }],
+    ["negative: installAfter another version", { installAfter: "2.5.9" }, newer, false, false, false, { install: false, rebuild: false, notice: "available" }],
+    ["installAfter but that version failed", { installAfter: "2.6.0", failed: { version: "2.6.0" } }, newer, false, false, false, { install: false, rebuild: false }],
+    ["behind and marker older: no install, no available", {}, { ...newer, behind }, true, false, false, { install: false, rebuild: true, notice: undefined, rebuildAsked: "2.7.0" }],
+    ["behind, auto on, already asked for this version", { rebuildAsked: "2.7.0" }, B, true, false, false, { install: false, rebuild: false, notice: undefined }],
+    ["behind, auto on, asked for an older version", { rebuildAsked: "2.6.5", rebuildFailed: { version: "2.6.5" } }, B, true, false, false, { rebuild: true, rebuildAsked: "2.7.0", rebuildFailed: null, installAfter: undefined }],
+    ["behind, user asks again for this version", { rebuildAsked: "2.7.0" }, B, false, false, true, { install: false, rebuild: true, installAfter: "2.7.0", notice: undefined }],
+    ["behind, a build runs for it", {}, B, false, true, true, { rebuild: false, notice: undefined }],
+    ["behind, an install runs", { installing: 900 }, B, true, false, true, { rebuild: false }],
+    ["behind, auto off, told", { toldBehind: "2.7.0" }, B, false, false, false, { rebuild: false, notice: undefined }],
+    ["behind, auto off, not told", { toldBehind: "2.6.5" }, B, false, false, false, { install: false, rebuild: false, notice: "behind", toldBehind: "2.7.0" }],
+  ];
+  for (const [name, prev, p, auto, building, asked, want] of rows) {
+    const s = updateStep(prev, p, 1000, auto, false, building, asked);
+    const got = { install: s.install, rebuild: s.rebuild, notice: s.notice?.kind, rebuildAsked: s.next.rebuildAsked, rebuildFailed: s.next.rebuildFailed, installAfter: s.next.installAfter, toldBehind: s.next.toldBehind };
+    for (const k of Object.keys(want)) assert.deepEqual(got[k], want[k], `${name}: ${k}`);
+  }
+  assert.deepEqual(updateNotify({ kind: "behind", version: "2.7.0", have: "2.6.0" }),
+    { title: "Wrangl", body: "Wrangl 2.7.0 is available, but ah is still 2.6.0. Click to rebuild ah and update.", level: "info", action: { name: `ah2.${INSTALL_COMMAND}` } });
+});
+
+test("ah doctor --fix --detach: a started or running rebuild is started; every other outcome is not", () => {
+  const rows = [
+    [{ code: 0, stdout: "ahd-build stale: rebuild started; log '/h/logs/rebuild.log'; run ah doctor again to see the result\n" }, true],
+    [{ code: 0, stdout: "ahd-build stale: a rebuild started 2 m ago is in progress; no rebuild started\n" }, true],
+    [{ code: 0, stdout: "ahd-build: current with 2.7.0, or not installed; no rebuild started\n" }, false],
+    [{ code: 0, stdout: "ahd-build stale: cannot fix: no installer; no rebuild started\n" }, false],
+    [{ code: 0, stdout: "ahd-build stale: rebuild could not start: spawn failed\n" }, false],
+    [{ code: 2, stdout: "ahd-build stale: rebuild started; log x\n" }, false],
+    [{ code: 1, stdout: "", stderr: "boom" }, false],
+  ];
+  for (const [r, want] of rows) assert.equal(rebuildStarted(r), want, r.stdout || r.stderr);
 });
 
 // ah2-111 Amendment 2: the "available" notice installs on click, waits for a running ahd build, and a click installs once.
