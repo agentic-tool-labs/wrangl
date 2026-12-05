@@ -870,7 +870,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
     internal static string SubOrchestratorLines(IReadOnlyList<string> lines, bool handoffGate = true)
     {
         return AnchorsIntact(lines, handoffGate)
-            ? Join("\n", lines.Select(SubOrchestratorLine).OfType<string>())
+            ? Join("\n", lines.Select(SubOrchestratorLine).OfType<string>().Append(ScratchTreeRule))
             : SubOrchestratorFirstLine + "\nThe rest of this directive could not be built for a sub-orchestrator; report FRICTION to the top Orchestrator and do not act on user-facing duties.";
     }
 
@@ -945,6 +945,9 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
 
     /// <summary>The delete rule every member session gets; the Bash guard refuses what it forbids.</summary>
     internal const string DeleteRule = "Delete only by literal path: every `rm`, `git clean` or `find -delete` target is written in the command as a literal path (absolute, `$TMPDIR/…`, or relative inside your work tree), never `$(…)`, backticks, a variable, a glob over a computed root, or `xargs`/`-exec rm`. ah refuses any other form; rewrite it with the literal path. Scratch lives under `$TMPDIR` and needs no cleanup.";
+
+    /// <summary>ah2-1108: where a Claude member keeps scratch work trees, so the worktree gate's own-tree pass lets it switch them.</summary>
+    internal const string ScratchTreeRule = "Make scratch work trees under `$TMPDIR`; switch them with `git -C <abs path> switch|checkout`; remove them without `--force`.";
 
     /// <summary>The test-running mechanics of a member that builds or reviews: through the slot wrapper, no wait for a go-ahead; what to run is its testing order.</summary>
     internal const string MemberTestsLine = "Tests: run them yourself through `<plugin root>/tests/with-slot.sh --eta <eta> <cmd>`; it queues and caps concurrency, so never ask for or wait on a go-ahead. `<plugin root>/tests/affected-smoke.sh --base <the branch your brief names> --print` lists the test classes and shell suites your diff reaches.";
@@ -1027,7 +1030,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
             parts.Add(TestingOrderLine(role, orderKey, orders));
         }
 
-        var blocks = new List<string> { Join(" ", parts) + "\n" + ClassifierRefusal + "\n" + DeleteRule, IDirectiveText.ChainOfCommand };
+        var blocks = new List<string> { Join(" ", parts) + "\n" + ClassifierRefusal + "\n" + DeleteRule + "\n" + ScratchTreeRule, IDirectiveText.ChainOfCommand };
         if (viaAgentFile && ContractBlock(role, resolved, peerRoute: true) is { } contract)
         {
             blocks.Add(contract);

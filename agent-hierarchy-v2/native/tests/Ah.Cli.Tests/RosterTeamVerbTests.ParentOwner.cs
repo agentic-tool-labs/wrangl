@@ -94,19 +94,13 @@ public sealed partial class RosterTeamVerbTests
     }
 
     [Fact]
-    public void ParentOwnersBareDismissOfALaneMemberThatIsNotCleanClosesItAndWarnsWithItsReasons()
+    public void ParentOwnersBareDismissOfALaneMemberThatIsNotCleanIsRefusedWithThePlanToken()
     {
         ParentLane(LaneMember);
         PeerUp("proj-s1-reviewer", "%1");
 
-        var (code, stdout, stderr) = Roster("dismiss", "proj-s1-reviewer", "--team", "proj-s1");
-
-        Assert.True(code == 0, stdout + stderr);
-        Assert.True(Killed("%1"));
-        Assert.Empty(LaneChild()["members"].AsArray());
-        Assert.Contains(
-            JsonText.Parse(stdout).Member("warnings")!.Value.AsArray(),
-            w => w.AsString().StartsWith("not clean: proj-s1-reviewer: ", StringComparison.Ordinal));
+        _ = AssertRefusedNotCleanWithToken(Roster("dismiss", "proj-s1-reviewer", "--team", "proj-s1"), "proj-s1-reviewer", "proj-s1", "%1");
+        Assert.Single(LaneChild()["members"].AsArray());
     }
 
     [Theory]

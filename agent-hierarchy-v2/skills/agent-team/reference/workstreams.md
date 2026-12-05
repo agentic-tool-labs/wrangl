@@ -13,7 +13,8 @@ sub-orchestrator runs the stream, owns the sub-team, and reports to you.
    and nothing was started. `sub-orchestrator-name` means the stream name collides with a derived member name: a stream ending in
    `-<digits>` (like `lane-434`) or in `-<role>` is refused, so name it without that ending (`lane-434a`).
 3. Write the brief with `<ah> msg new --title "<few plain words, verb first>"` addressed to `<X>-so-<ws>`: the goal, the scope and what not to touch, the work tree and
-   branch, the acceptance criteria, the sub-team roster, whether it may push or open a draft PR (default neither), the `eta`, and
+   branch, the acceptance criteria, the sub-team roster, that it hands back commit and push (§ Hand-back) unless the brief names a
+   recorded push grant for that member and branch, the `eta`, and
    that it must wind its sub-team down before reporting `done`. Send it with `<ah> msg send <X>-so-<ws>@<X> --ref <id>`.
 
 The sub-orchestrator runs its own team. The spawn already made the child team `<X>-<ws>`, so the lead does not create it. Each
@@ -46,5 +47,43 @@ From then on the sub-orchestrator opens streams named `lane-stab-…` in its chi
 
 - Staff the lane in the child team, never from your own team: members of `<X>` stay with you.
 - The lead runs one plain `<ah> roster …` per shell command. A sandboxed lead runs each `<ah>` command alone, with no pipe or redirection; only an unsandboxed top-level session may pipe or redirect (`2>&1 | tail -15`). Variables, `NAME=value` prefixes, `$(…)`, backticks, `sh -c`, `eval` and wrappers such as `nohup` are not.
-- The sub-orchestrator never pushes, merges, tags or asks the user. It may park a pick inside its charter on Needs-you with `<ah> roster checklist set <item> --team <X>-<ws> --state waiting-user --note … --option …` (files go on with `<ah> work attach`). You are told at park, and the answer comes to the lead with a copy to you. Reserved, policy, product-direction, dangerous and design questions still come up to you as `QUESTION [<class>]`; no code checks that, and you can withdraw a park by setting the item back. A finished item comes back as a report naming the branch, the SHA, the suite lines and the review verdict, and you merge it.
+- The sub-orchestrator never pushes, merges, tags or asks the user. It may park a pick inside its charter on Needs-you with `<ah> roster checklist set <item> --team <X>-<ws> --state waiting-user --note … --option …` (files go on with `<ah> work attach`). You are told at park, and the answer comes to the lead with a copy to you. Reserved, policy, product-direction, dangerous and design questions still come up to you as `QUESTION [<class>]`; no code checks that, and you can withdraw a park by setting the item back. A finished item comes back as a Hand-back block, and you land it ([§ Hand-back](#hand-back)).
 - `stream-done` for a lane stream stays with you. It refuses `unshipped-commits` until the lane's work is in golden or a true flag records why; after the lane's members are dismissed, re-run it to archive the branch.
+
+## Hand-back
+
+A lane never runs `git commit` or `git push` (unless its brief names a recorded push grant for it and that branch). Its finished
+item (a `--part` fill, or the final charter fill) carries this block, fields in this order:
+
+```
+Hand-back
+- Work tree: <absolute path>
+- Branch: <branch name>
+- Commit: uncommitted | <sha>
+- Files: <one repo-relative path per line; every path git status shows changed, added or deleted for this item>
+- Suites: <suite lines, as today>
+- Review: <verdict, as today>
+- Push: <remote branch the top pushes to, e.g. origin <branch>> | none (local merge only)
+- Message:
+  <fenced block: subject line, blank line, body. NO trailer lines: no Co-Authored-By, no Claude-Session, no Signed-off-by>
+```
+
+- `Commit: uncommitted`: the changes sit in the tree uncommitted. `Message` is required.
+- `Commit: <sha>`: already committed by the member flow (member commits on its branch, the lane merges locally on its lane
+  branch). `Message` is omitted; `Files` lists the files the commit range changes.
+- `Push: none`: you merge locally as today (SKILL.md ship flow); nothing goes outward. A run marked local-only always uses it.
+- A draft PR the lane wants is said in the Hand-back; you open it.
+
+You land it in one turn:
+
+1. `git -C <tree> status --porcelain` lists exactly `Files` (for `Commit: <sha>`: clean, and the `<branch>` tip is `<sha>`).
+   Any mismatch: commit nothing and send it back to the lane as a finding.
+2. `Commit: uncommitted`: write `Message` to a file in your own scratch or `$TMPDIR`, strip any trailer line the lane left in
+   it (note that as FRICTION), append the attribution lines your own session gives (system reminder or the user's CLAUDE.md
+   rule), then `git -C <tree> add -- <Files>` and `git -C <tree> commit -F <file>`. Local; no push yet.
+3. `Push:` not `none`: push in the canonical bare form of
+   [push-regime.md § Push commands](../../autonomous-pipeline/reference/push-regime.md#push-commands), run with the tree as the
+   working directory, not `git -C`. Your own permission check judges it as it judges any push.
+4. Refused: [push-regime.md § When an outward action is refused](../../autonomous-pipeline/reference/push-regime.md#when-an-outward-action-is-refused)
+   applies unchanged. Never route it back to the lane or to any other session.
+5. Then dismiss or disband the lane as today; the tree is clean, so the dismiss safety report passes.

@@ -802,6 +802,22 @@ public sealed partial class RosterTeamVerbTests
         return id;
     }
 
+    /// <summary>E1 (c): two <c>--part</c> reports then a plain final fill (<c>parts: 2</c>, no <c>partial</c>, a <c>## final ·</c> section) close the request for dismiss.</summary>
+    [Fact]
+    public void ARequestWhosePartsWereFollowedByAFinalFillIsNotAnOpenRequest()
+    {
+        ArrangeCleanImplementor();
+        var id = "20261016-030000-ffff";
+        var request = MsgPath(id, "implementor", "brief", "request");
+        Directory.CreateDirectory(Path.GetDirectoryName(request)!);
+        _ = Ah.TestKit.TestMsgStore.Plant(_sandbox.AhHome, request, $"---\nid: {id}\ntype: request\nto: implementor\nfrom: orchestrator\nslug: brief\nparent: null\nreason: null\neta: null\nto_name: {Impl}\nfrom_name: null\nteam: proj\ncreated: 2026-10-16T01:00:00-04:00\n---\n\n## [0] tldr\nWork.\n");
+        _ = Ah.TestKit.TestMsgStore.Plant(_sandbox.AhHome, MsgPath(id, "orchestrator", "brief", "response"), $"---\nid: {id}\ntype: response\nto: orchestrator\nfrom: implementor\nslug: brief\nparts: 2\nteam: proj\ncreated: 2026-10-16T01:10:00-04:00\n---\n\n## part 1 · 2026-10-16T01:10:00-04:00\n- sha abc1234\n\n## part 2 · 2026-10-16T01:20:00-04:00\n- sha def5678\n\n## final · 2026-10-16T01:30:00-04:00\n- status: done\n");
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.True(Minted(plan), CleanReasons(plan));
+    }
+
     [Fact]
     public void B430ARequestWithAReportItsSenderAckedIsNotQueued()
     {

@@ -4,6 +4,37 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.98] - 2026-12-05
+
+The Herdr Desk gets its data as a push stream.
+
+### Added
+- Herdr desktop: the Desk receives changed data over one WebSocket to ahd's loopback bridge (`GET /ui/v1/stream`) instead of a long poll. It subscribes once and sends only the subscriptions it adds or drops. When the stream cannot be reached (an older ahd, WSL localhost forwarding off) the poll carries on and Settings says why (ah2-1114).
+- `ahd ui start --no-start` starts the bridge only when ahd is already running, and starts nothing otherwise. The Desk on this computer uses it, so it can stream without ever starting ahd (ah2-1114).
+- `ah view events` takes `--fresh <ids>` for newly added subscriptions, sends its list in a request body when the daemon accepts one, and takes `--sub-file <path>` in place of `--sub` for a long list (ah2-1114).
+
+### Changed
+- Herdr desktop: a changed subscription list no longer restarts the Desk's poll from zero; only the added subscriptions are sent in full (ah2-1114).
+- When a lead's `ah roster dismiss <member>` of a working member is refused, the `next` command it prints carries `--ignore-release <member>`, so one more call closes the member instead of two (ah2-1117).
+
+## [2.0.97] - 2026-12-05
+
+Fixes from a multi-lane review run: lanes hand commit and push back, a lead confirms before closing a member that is not clean, and a lane may switch its own scratch tree.
+
+### Changed
+- A member may run `git -C <tree> switch|checkout …` without `ah roster approve … worktree` when the tree's top lies inside its own recorded tmp, the tree is clean with nothing unpushed and no merge, rebase or other operation in progress, and the switch is not forced. Every other switch is refused as before, with the same text. Make scratch work trees under `$TMPDIR` (ah2-1098).
+- `ah roster dismiss <member>` by a lead (an Orchestrator or deputy of the team) no longer closes a member that is not clean with only a warning. It is refused with the reasons and a plan token; the `next` command it prints closes the member. A clean member still closes in one call, and the user's own dismiss is unchanged (ah2-1104).
+- A lane (sub-orchestrator) no longer tries `git commit` or `git push`. It files a Hand-back block with the tree, branch, files and a ready commit message, and the top Orchestrator commits and pushes. `skills/agent-team/reference/workstreams.md` has the block and the landing steps (ah2-1095).
+
+## [2.0.96] - 2026-12-05
+
+The Herdr Desk no longer reads "ahd not running" on a large team, and an Orchestrator's note reaches an idle member at once.
+
+### Fixed
+- Herdr desktop: the Desk showed "ahd not running" on every tab but Sitrep when a team had many open streams. The daemon socket kept an 8 KB limit on the request line, and the Desk's subscription list passed it. The socket now takes the same 32 KB the UI bridge does (ah2-1112).
+- Herdr desktop: a failed poll now shows the reason `ah` gave, and says "ahd not running" only when there is no other reason (ah2-1112).
+- A note from an Orchestrator (`orchestrator@<team>`) to an idle member is now delivered at the member's next mail poll, as a brief or report is, instead of waiting 5 minutes as a digest note. In another `orchestrator@` box such a note rings an idle session without interrupting a turn. Notes from other senders, notes to `chief@` boxes and an Orchestrator's notes to itself keep their timing (ah2-1096).
+
 ## [2.0.95] - 2026-12-04
 
 The Herdr mod updates itself after `/reload-plugins`.

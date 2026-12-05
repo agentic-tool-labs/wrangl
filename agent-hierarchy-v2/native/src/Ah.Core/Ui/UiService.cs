@@ -46,6 +46,9 @@ public static class UiService
     /// <summary>The argument of the holder process.</summary>
     public const string Hold = "--service-hold";
 
+    /// <summary>The flag of <c>ahd ui start</c> (and its holder) that uses a running ahd and never starts one.</summary>
+    public const string NoStart = "--no-start";
+
     /// <summary>The stop reason meaning the user opened the page and only the daemon ended it: the next daemon start brings it back.</summary>
     public const string DaemonEnded = "daemon_ended";
 
@@ -165,9 +168,10 @@ public static class UiService
 
     /// <summary>
     /// Has a live service: when none is, spawns the holder and waits up to <see cref="UiServiceSeams.StartWait"/> for it to report its
-    /// lease or its stop. The caller holds <see cref="TryLock"/>.
+    /// lease or its stop. The caller holds <see cref="TryLock"/>. <paramref name="noStart"/>: the holder uses a running ahd and never
+    /// starts one (<c>ahd ui start --no-start</c>, desk-stream P3).
     /// </summary>
-    public static async Task<UiServiceStart> EnsureAsync(UiServiceSeams svc, CancellationToken stop)
+    public static async Task<UiServiceStart> EnsureAsync(UiServiceSeams svc, CancellationToken stop, bool noStart = false)
     {
         ArgumentNullException.ThrowIfNull(svc);
         if (IsLive(svc, Read(svc)))
@@ -185,7 +189,8 @@ public static class UiService
         }
 
         // the home (the run dir's parent) rides last on the holder's command line, so the process list can tell whose it is
-        _ = svc.Spawn([svc.ProcessPath, "ui", Hold, svc.Self.ToString(CultureInfo.InvariantCulture), "--ah-home", Path.GetDirectoryName(svc.RunDir) ?? svc.RunDir]);
+        string[] hold = [svc.ProcessPath, "ui", Hold, svc.Self.ToString(CultureInfo.InvariantCulture)];
+        _ = svc.Spawn([.. hold, .. noStart ? (string[])[NoStart] : [], "--ah-home", Path.GetDirectoryName(svc.RunDir) ?? svc.RunDir]);
         var deadline = DateTime.UtcNow + svc.StartWait;
         while (true)
         {

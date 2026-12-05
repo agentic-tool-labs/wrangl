@@ -525,7 +525,7 @@ public sealed class StopOrchestratorLivenessTests
         var s = Arrange(doorbell: true);
         var box = s.Rig.Sandbox.Root + "/box";
         _ = Directory.CreateDirectory(box);
-        File.WriteAllText(box + "/entries.jsonl", "{\"id\":\"n1\",\"kind\":\"note\",\"from\":\"orchestrator@tm\",\"created\":\"2026-10-12T00:00:00.000Z\",\"text\":\"news\",\"route\":\"pull\"}\n");
+        File.WriteAllText(box + "/entries.jsonl", "{\"id\":\"n1\",\"kind\":\"note\",\"from\":\"a@tm\",\"created\":\"2026-10-12T00:00:00.000Z\",\"text\":\"news\",\"route\":\"pull\"}\n");
         var registration = BindingAttestationTests.MailboxFor(s.Rig).RegistrationFile(Session);
         _ = Directory.CreateDirectory(Path.GetDirectoryName(registration)!);
         File.WriteAllBytes(registration, JsonText.ToUtf8(new JsonObject { ["session_id"] = Session, ["address"] = "imp@tm", ["pid"] = Environment.ProcessId, ["boxes"] = new JsonObject { ["imp@tm"] = box } }, 0));

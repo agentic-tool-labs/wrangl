@@ -467,27 +467,46 @@ public sealed class MsgsDbWriteTests : IDisposable
     public void FillPartsKeepTheRequestOpenAndTheFinalFillKeepsEveryPartAndClosesIt()
     {
         var rig = NewRig();
-        Assert.True(rig.Create(RequestName, Request()).Ok);
-        rig.ProveOrchestrator();
 
-        Assert.Equal(0, rig.Cli("fill", "--id", Id, "--from", "orchestrator", "--part", "--body", "\"first deliverable\"").Code);
-        var two = rig.Cli("fill", "--id", Id, "--from", "orchestrator", "--part", "--body", "\"second deliverable\"");
+        // addressed to a role, not the Orchestrator (file name and front matter): a request to the Orchestrator closes on any response, parts included
+        Assert.True(rig.Create(Id + "--impl--s--request.md", Request("team: tm\n").Replace("to: orchestrator\nfrom: impl\n", "to: impl\nfrom: orchestrator\n", StringComparison.Ordinal)).Ok);
+        var teamFile = Path.Combine(rig.Dir, "teams", "tm.json");
+        TestPlant.Team(rig.Graph.Roster, rig.Graph.Writer, teamFile, "{\"version\":1,\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":1,\"session_id\":\"o\"},\"members\":[{\"role\":\"impl\",\"name\":\"impl\",\"kind\":\"claude\",\"session_id\":\"s-o\"}]}");
+        Assert.True(rig.Graph.Mailbox.WriteRegistration(new Ah.Mesh.RegistrationWrite("s-o", [new Ah.Mesh.BoxRef("impl@tm", rig.Graph.Mailbox.BoxDirFor(teamFile, "impl"))], teamFile, "claude", Environment.ProcessId, PidStart: FakeRunner.SelfStart)));
+
+        var one = rig.Cli("fill", "--id", Id, "--from", "impl", "--part", "--body", "\"first deliverable\"");
+        Assert.True(one.Code == 0, one.Err);
+        var two = rig.Cli("fill", "--id", Id, "--from", "impl", "--part", "--body", "\"second deliverable\"");
         Assert.True(two.Code == 0, two.Err);
         var partial = rig.Cli("show", Id, "response").Out;
         Assert.Contains("parts: 2\npartial: true\n", partial, StringComparison.Ordinal);
         Assert.True(MsgRows.Live(false, "impl", Id, true, System.Text.Encoding.UTF8.GetBytes(partial)));
 
-        var final = rig.Cli("fill", "--id", Id, "--from", "orchestrator", "--body", "\"all done\"");
+        // negative: after the parts alone the stored exchange is live and the open listing holds it
+        Assert.Equal(1L, Assert.Single(rig.Q("SELECT live FROM msg_exchanges WHERE id = ?1", Id))[0]);
+        var openAfterParts = rig.Cli("list");
+        Assert.True(openAfterParts.Code == 0, openAfterParts.Err);
+        Assert.Contains(Id, openAfterParts.Out, StringComparison.Ordinal);
+
+        var final = rig.Cli("fill", "--id", Id, "--from", "impl", "--body", "\"all done\"");
         Assert.True(final.Code == 0, final.Err);
         var shown = rig.Cli("show", Id, "response").Out;
         Assert.Matches("(?s)## part 1 · .*first deliverable.*## part 2 · .*second deliverable.*## final · .*all done", shown);
         Assert.DoesNotContain("partial:", shown, StringComparison.Ordinal);
 
+        // E1 (a): the stored exchange is no longer live and its state is not open; (b): the open listing leaves it out
+        var stored = Assert.Single(rig.Q("SELECT live, state FROM msg_exchanges WHERE id = ?1", Id));
+        Assert.Equal(0L, stored[0]);
+        Assert.NotEqual("open", stored[1]);
+        var openAfterFinal = rig.Cli("list");
+        Assert.True(openAfterFinal.Code == 0, openAfterFinal.Err);
+        Assert.DoesNotContain(Id, openAfterFinal.Out, StringComparison.Ordinal);
+
         // negative: a final report without the partial mark is not live
         Assert.False(MsgRows.Live(false, "impl", Id, true, System.Text.Encoding.UTF8.GetBytes(shown)));
 
         // a second plain fill after parts appends: the parts and the first final stay
-        var revised = rig.Cli("fill", "--id", Id, "--from", "orchestrator", "--body", "\"revised\"");
+        var revised = rig.Cli("fill", "--id", Id, "--from", "impl", "--body", "\"revised\"");
         Assert.True(revised.Code == 0, revised.Err);
         Assert.Matches("(?s)## part 1 · .*first deliverable.*## part 2 · .*second deliverable.*## final · .*all done.*## final · .*revised", rig.Cli("show", Id, "response").Out);
     }

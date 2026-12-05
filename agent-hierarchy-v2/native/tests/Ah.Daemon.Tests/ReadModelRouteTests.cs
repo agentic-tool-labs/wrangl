@@ -182,6 +182,42 @@ public sealed class ReadModelRouteTests
     }
 
     [Fact]
+    public async Task ThePostFormAsksTheModelWhatTheGetFormAsksAndReturnsItsBytes()
+    {
+        var (service, model, _) = Make();
+
+        var get = await service.ViewAsync(Request("/v1/view", "path=/events&since=7&epoch=e-1&wait=3&sub=view:summary,team:d/t,member:d/t/a&fresh=*,view:summary"), CancellationToken.None);
+        var body = "{\"sub\":[\"view:summary\",\"team:d/t\",\"member:d/t/a\"],\"fresh\":[\"*\",\"view:summary\"],\"since\":7,\"epoch\":\"e-1\",\"wait\":3}"u8.ToArray();
+        var post = await service.SliceEventsPostAsync(new RouteRequest("POST", "/v1/view", "", new Dictionary<string, string>(), body, new Dictionary<string, string>()), CancellationToken.None);
+
+        Assert.Equal(200, post.Status);
+        Assert.Equal(get.Body.ToArray(), post.Body.ToArray());
+        Assert.Equal((7L, "e-1", TimeSpan.FromSeconds(3)), (model.Polls[1].Since, model.Polls[1].Epoch, model.Polls[1].Wait));
+        Assert.Equal((model.Polls[0].Since, model.Polls[0].Epoch, model.Polls[0].Wait), (model.Polls[1].Since, model.Polls[1].Epoch, model.Polls[1].Wait));
+        Assert.Equal(model.Polls[0].Sub, model.Polls[1].Sub);
+        Assert.Equal(model.Fresh[0], model.Fresh[1]);
+        Assert.Equal(["view:summary", "team:d/t", "member:d/t/a"], model.Fresh[1]);
+    }
+
+    [Theory]
+    [InlineData("{\"fresh\":[\"a\"]}")]
+    [InlineData("{\"sub\":[]}")]
+    [InlineData("{\"sub\":\"a,b\"}")]
+    [InlineData("{\"sub\":[\"a\"],\"fresh\":\"a\"}")]
+    [InlineData("{\"sub\":[\"a\"],\"since\":-1}")]
+    [InlineData("{\"sub\":[\"a\"],\"wait\":26}")]
+    [InlineData("[\"a\"]")]
+    public async Task ThePostFormRefusesABodyThatIsNotTheQuery(string body)
+    {
+        var (service, model, _) = Make();
+
+        var reply = await service.SliceEventsPostAsync(new RouteRequest("POST", "/v1/view", "", new Dictionary<string, string>(), Encoding.UTF8.GetBytes(body), new Dictionary<string, string>()), CancellationToken.None);
+
+        Assert.Equal(400, reply.Status);
+        Assert.Empty(model.Polls);
+    }
+
+    [Fact]
     public async Task AnExplicitFreshListIsPassedAsItIs()
     {
         var (service, model, _) = Make();

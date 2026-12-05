@@ -1021,6 +1021,13 @@ internal sealed class AhdClient(DaemonClientDependencies deps) : IDaemonClient
         return found?.Info is null ? null : InfoOf(found.Info);
     }
 
+    public async Task<DaemonInfo?> FindRunningDaemonAsync(TimeSpan budget, CancellationToken cancellationToken = default)
+    {
+        // Launch off as well: a Start-false ensure still launches a replacement for a lost daemon (K3), and this form starts nothing
+        var found = await EnsureAsync(new EnsureOptions((int)budget.TotalMilliseconds, Start: false, Launch: false), cancellationToken).ConfigureAwait(false);
+        return found?.Info is null ? null : InfoOf(found.Info);
+    }
+
     public async Task<DaemonInfo?> EnsureDaemonForHookAsync(TimeSpan budget, CancellationToken cancellationToken = default)
     {
         var found = await EnsureAsync(new EnsureOptions((int)budget.TotalMilliseconds, Hook: true), cancellationToken).ConfigureAwait(false);

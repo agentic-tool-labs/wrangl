@@ -174,7 +174,7 @@ internal static class DismissVerb
         return (read, read.Team.IsNull ? JsonValue.Null : TeardownSupport.MergedTeam(read.Team, read.Extra));
     }
 
-    /// <summary>A bare <c>dismiss &lt;name&gt;</c>: closes a clean member at once; a member that is not clean is refused with its reasons, unless the caller is the user or a lead of the team.</summary>
+    /// <summary>A bare <c>dismiss &lt;name&gt;</c>: closes a clean member at once; a member that is not clean is refused with its reasons and the plan token, unless the caller is the user.</summary>
     private static int CloseIfClean(
         RosterContext c, string dir, string name, TeardownSupport.TeamRead read, JsonValue team, JsonValue target, List<string> warnings,
         Func<JsonObject> sources)
@@ -185,22 +185,25 @@ internal static class DismissVerb
             return Close(c, dir, name, read, team, target, warnings, sources);
         }
 
-        if (c.Services.OwnerProof?.IsUser() == true || Lead(c, read.Team))
+        if (c.Services.OwnerProof?.IsUser() == true)
         {
-            // ah2-76, ah2-245, adr-57: a lead of the team is never refused: say why it is not clean, then close.
-            c.Stderr.WriteLine($"dismiss: {name} is not clean ({string.Join("; ", clean.Failures)}); closing it because the caller is a lead of this team");
+            // ah2-1104, adr-76: only the user is not refused: say why it is not clean, then close. A lead gets the refusal and the plan token.
+            c.Stderr.WriteLine($"dismiss: {name} is not clean ({string.Join("; ", clean.Failures)}); closing it because the caller is the user");
             warnings.AddRange(clean.Failures.Select(static f => $"not clean: {f}"));
             return Close(c, dir, name, read, team, target, warnings, sources);
         }
 
-        var message = $"dismiss: {name} is not clean ({string.Join("; ", clean.Failures)}) — nothing was closed. {CleanMeans} Close it anyway: {TeardownSupport.CloseCommand(c, "dismiss", name, memberPlan.Token)}";
+        // ah2-1117: as NothingMayClose does, a member the release check holds is named with --ignore-release, so next closes it in one more call
+        var next = TeardownSupport.CloseCommand(c, "dismiss", name, memberPlan.Token)
+            + string.Concat(memberPlan.Release.Held.Select(static v => $" --{ReleaseGate.IgnoreFlag} {TeardownSupport.ShellWord(v.Member)}"));
+        var message = $"dismiss: {name} is not clean ({string.Join("; ", clean.Failures)}) — nothing was closed. {CleanMeans} Close it anyway: {next}";
         throw c.Refuse(
             new JsonObject
             {
                 ["refused"] = "not-clean",
                 ["member"] = name,
                 ["reasons"] = TeardownSupport.Strings(clean.Failures),
-                ["next"] = TeardownSupport.CloseCommand(c, "dismiss", name, memberPlan.Token),
+                ["next"] = next,
                 ["message"] = message,
             },
             message);

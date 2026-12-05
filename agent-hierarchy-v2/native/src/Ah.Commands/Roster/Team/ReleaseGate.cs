@@ -1,6 +1,4 @@
-using System.Text;
 using System.Text.RegularExpressions;
-using Ah.Abstractions;
 using Ah.Core.Json;
 using Ah.Core.Text;
 using Ah.Hierarchy;
@@ -668,27 +666,9 @@ internal static partial class ReleaseGate
         return null;
     }
 
-    internal sealed record TreeReading(string? Head, bool Dirty, string? Failure);
-
     /// <summary>The tree's HEAD and whether it is dirty; with <paramref name="member"/>, dirty only by <see cref="MembersDirt"/>.</summary>
-    internal static TreeReading TreeState(RosterContext c, string tree, JsonValue? member = null)
-    {
-        var head = Git(c, tree, "rev-parse", "HEAD");
-        if (!head.Ok)
-        {
-            return new TreeReading(null, false, $"git could not read the work tree {tree}: " + head.Detail);
-        }
-
-        var status = Git(c, tree, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none");
-        if (!status.Ok && !status.Truncated)
-        {
-            return new TreeReading(null, false, $"git could not read the work tree {tree}: " + status.Detail);
-        }
-
-        // the runner stops git once its output passes the cap; only whether anything is listed matters here, and more than the cap is listed
-        var dirty = member is { } m ? MembersDirt(c, tree, m, status) : status.Truncated || status.Stdout.Trim().Length > 0;
-        return new TreeReading(head.Stdout.Trim(), dirty, null);
-    }
+    internal static TreeReading TreeState(RosterContext c, string tree, JsonValue? member = null) =>
+        HierarchyModule.TreeState(c.Services.Launch!.Processes, tree, member is { } m ? status => MembersDirt(c, tree, m, status) : null);
 
     /// <summary>
     /// Whether the dirt git lists in <paramref name="tree"/> is the member's: an untracked file whose mtime and ctime both predate the
@@ -716,13 +696,5 @@ internal static partial class ReleaseGate
         return false;
     }
 
-    internal sealed record GitResult(bool Ok, string Stdout, string Detail, bool Truncated = false);
-
-    internal static GitResult Git(RosterContext c, string tree, params string[] argv)
-    {
-        var result = c.Services.Launch!.Processes.Run(new ProcessRequest(["env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "-u", "GIT_COMMON_DIR", "-u", "GIT_CONFIG_PARAMETERS", "-u", "GIT_CONFIG_COUNT", "git", "-C", tree, .. argv], Timeout: TimeSpan.FromSeconds(30)));
-        var stderr = Encoding.UTF8.GetString(result.Stderr.Span).Trim();
-        var ok = result.ExitCode == 0 && !result.TimedOut;
-        return new GitResult(ok, Encoding.UTF8.GetString(result.Stdout.Span), stderr.Length > 0 ? stderr : result.TimedOut ? "git timed out" : "git failed", result.Truncated && !result.TimedOut);
-    }
+    internal static GitResult Git(RosterContext c, string tree, params string[] argv) => HierarchyModule.TreeGit(c.Services.Launch!.Processes, tree, argv);
 }

@@ -106,6 +106,13 @@ public interface IDaemonClient
     Task<DaemonInfo?> EnsureDaemonForHookAsync(TimeSpan budget, CancellationToken cancellationToken = default) =>
         EnsureDaemonAsync(budget, cancellationToken);
 
+    /// <summary>
+    /// The running daemon, found within <paramref name="budget"/>; never starts one, and never launches a replacement for a lost one.
+    /// A client with no such mode answers as <see cref="DiscoverAsync"/> does.
+    /// </summary>
+    Task<DaemonInfo?> FindRunningDaemonAsync(TimeSpan budget, CancellationToken cancellationToken = default) =>
+        DiscoverAsync(budget, cancellationToken);
+
     Task<DaemonReply> RequestAsync(DaemonRequest request, CancellationToken cancellationToken = default);
 
     Task DrainAsync(DaemonInfo daemon, string reason, CancellationToken cancellationToken = default);

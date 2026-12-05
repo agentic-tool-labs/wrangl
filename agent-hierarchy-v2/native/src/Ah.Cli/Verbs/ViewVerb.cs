@@ -44,7 +44,7 @@ internal static class ViewVerb
 
         if (args.Count != 3 || args[0] != "open" || args[1] != "--kind" || args[2] != "web")
         {
-            stderr.WriteLine("ah view: usage: ah view open --kind web  (the token arrives as one JSON line on stdin) | ah view open --kind tui --session <id> | ah view events --sub <id,…> [--since N] [--epoch E] [--wait S] | ah view status --dir <hierarchy dir>");
+            stderr.WriteLine("ah view: usage: ah view open --kind web  (the token arrives as one JSON line on stdin) | ah view open --kind tui --session <id> | ah view events --sub <id,…> | --sub-file <path> [--fresh <id,…>] [--since N] [--epoch E] [--wait S] | ah view status --dir <hierarchy dir>");
             return UsageError;
         }
 
@@ -124,7 +124,7 @@ internal static class ViewVerb
     }
 
     /// <summary>
-    /// <c>ah view events --sub &lt;id,…&gt; [--since N] [--epoch E] [--wait S]</c>: one poll of the slice feed, printing the daemon's body as
+    /// <c>ah view events --sub &lt;id,…&gt; [--fresh &lt;id,…&gt;] [--since N] [--epoch E] [--wait S]</c>: one poll of the slice feed, printing the daemon's body as
     /// it came. It never starts ahd: no daemon, or any answer but 200, is exit 1 with one line on stderr.
     /// </summary>
     private const int MaxWaitSeconds = 600;
@@ -132,6 +132,8 @@ internal static class ViewVerb
     private static int Events(IDaemonClient daemon, IReadOnlyList<string> args, TextWriter stdout, TextWriter stderr)
     {
         string? sub = null;
+        string? subFile = null;
+        string? fresh = null;
         string? epoch = null;
         long since = 0;
         var wait = 0;
@@ -143,6 +145,12 @@ internal static class ViewVerb
             {
                 case "--sub":
                     sub = value;
+                    break;
+                case "--sub-file":
+                    subFile = value;
+                    break;
+                case "--fresh":
+                    fresh = value;
                     break;
                 case "--epoch":
                     epoch = value;
@@ -159,18 +167,48 @@ internal static class ViewVerb
             }
         }
 
+        // --sub-file: the same comma list read from a file, so a long list stays off the command line (wsl.exe caps one at 32,767)
+        if (ok && sub is not null && subFile is not null)
+            ok = false;
+        else if (ok && subFile is not null)
+        {
+            try
+            {
+                sub = File.ReadAllText(subFile).Trim();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                stderr.WriteLine($"ah view: cannot read --sub-file {subFile}: {e.Message}");
+                return UsageError;
+            }
+        }
+
         var ids = sub?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
         if (!ok || ids.Length == 0)
         {
-            stderr.WriteLine("ah view: usage: ah view events --sub <id,…> [--since N] [--epoch E] [--wait S]");
+            stderr.WriteLine("ah view: usage: ah view events --sub <id,…> | --sub-file <path> [--fresh <id,…>] [--since N] [--epoch E] [--wait S]");
             return UsageError;
         }
 
+        var freshIds = fresh?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
         DaemonReply reply;
         try
         {
-            var query = Ah.DaemonClient.DaemonClientModule.SliceEventsQuery(ids, [], since, epoch, wait);
-            reply = daemon.RequestAsync(new DaemonRequest("GET", "/v1/view?path=%2Fevents" + query, default, TimeSpan.FromSeconds(wait + 15), StartIfDown: false, AnyVersion: true)).GetAwaiter().GetResult();
+            // the query as a POST body, so a long sub list is not in the request line; an ahd older than the POST form gets the GET
+            var body = new JsonObject
+            {
+                ["sub"] = Strings(ids),
+                ["fresh"] = Strings(freshIds),
+                ["since"] = since,
+                ["epoch"] = epoch is null ? JsonValue.Null : epoch,
+                ["wait"] = wait,
+            };
+            reply = daemon.RequestAsync(new DaemonRequest("POST", "/v1/view", Encoding.UTF8.GetBytes(JsonText.Stringify(body, 0)), TimeSpan.FromSeconds(wait + 15), StartIfDown: false, AnyVersion: true)).GetAwaiter().GetResult();
+            if (reply.Status is 404 or 405)
+            {
+                var query = Ah.DaemonClient.DaemonClientModule.SliceEventsQuery(ids, freshIds, since, epoch, wait);
+                reply = daemon.RequestAsync(new DaemonRequest("GET", "/v1/view?path=%2Fevents" + query, default, TimeSpan.FromSeconds(wait + 15), StartIfDown: false, AnyVersion: true)).GetAwaiter().GetResult();
+            }
         }
         catch (Exception e) when (e is IOException or HttpRequestException or System.Net.Sockets.SocketException or OperationCanceledException)
         {
@@ -188,6 +226,13 @@ internal static class ViewVerb
 
         stdout.WriteLine(Encoding.UTF8.GetString(reply.Body.Span));
         return 0;
+    }
+
+    private static JsonArray Strings(IEnumerable<string> items)
+    {
+        var array = new JsonArray();
+        array.AddRange(items.Select(static s => JsonValue.FromString(s)));
+        return array;
     }
 
     private static int Failed(TextWriter stdout, string reason)

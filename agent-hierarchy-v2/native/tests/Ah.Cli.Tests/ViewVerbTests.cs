@@ -13,7 +13,7 @@ public sealed class ViewVerbTests : IDisposable
 
     public void Dispose() => _sandbox.Dispose();
 
-    private sealed class FakeDaemon(int status, string body, bool timedOut = false) : IDaemonClient
+    private sealed class FakeDaemon(int status, string body, bool timedOut = false, int? postStatus = null) : IDaemonClient
     {
         public List<DaemonRequest> Asked { get; } = [];
 
@@ -24,7 +24,8 @@ public sealed class ViewVerbTests : IDisposable
         public Task<DaemonReply> RequestAsync(DaemonRequest request, CancellationToken cancellationToken = default)
         {
             Asked.Add(request);
-            return Task.FromResult(new DaemonReply(status, Encoding.UTF8.GetBytes(body), TimedOut: timedOut));
+            var answer = request.Method == "POST" && postStatus is { } p ? p : status;
+            return Task.FromResult(new DaemonReply(answer, Encoding.UTF8.GetBytes(body), TimedOut: timedOut));
         }
 
         public Task DrainAsync(DaemonInfo daemon, string reason, CancellationToken cancellationToken = default) => Task.CompletedTask;
@@ -244,16 +245,69 @@ public sealed class ViewVerbTests : IDisposable
     }
 
     [Fact]
-    public void EventsPrintsTheBodyOfOneGetThatNeverStartsTheDaemon()
+    public void EventsPrintsTheBodyOfOnePostThatNeverStartsTheDaemon()
     {
-        var result = Run(new FakeDaemon(200, "{\"cursor\":9}"), null, "events", "--sub", "team:d/t", "--epoch", "e1", "--wait", "25");
+        var result = Run(new FakeDaemon(200, "{\"cursor\":9}"), null, "events", "--sub", "team:d/t,view:members", "--fresh", "view:members", "--epoch", "e1", "--wait", "25");
 
         Assert.Equal(0, result.Code);
         Assert.Equal("{\"cursor\":9}\n", result.Out.Replace("\r\n", "\n", StringComparison.Ordinal));
         var request = Assert.Single(result.Daemon.Asked);
-        Assert.Equal("GET", request.Method);
-        Assert.Equal("/v1/view?path=%2Fevents&since=0&epoch=e1&wait=25&sub=team%3Ad%2Ft", request.PathAndQuery);
+        Assert.Equal("POST", request.Method);
+        Assert.Equal("/v1/view", request.PathAndQuery);
+        Assert.Equal("{\"sub\":[\"team:d/t\",\"view:members\"],\"fresh\":[\"view:members\"],\"since\":0,\"epoch\":\"e1\",\"wait\":25}", Encoding.UTF8.GetString(request.Body.Span));
         Assert.False(request.StartIfDown);
+    }
+
+    [Fact]
+    public void SubFileCarriesTheListAndIsExclusiveWithSub()
+    {
+        var file = Path.Combine(_sandbox.Root, "subs.txt");
+        File.WriteAllText(file, "team:d/t,view:members\n");
+
+        var result = Run(new FakeDaemon(200, "{}"), null, "events", "--sub-file", file);
+        Assert.Equal(0, result.Code);
+        Assert.StartsWith("{\"sub\":[\"team:d/t\",\"view:members\"],", Encoding.UTF8.GetString(Assert.Single(result.Daemon.Asked).Body.Span), StringComparison.Ordinal);
+
+        var both = Run(new FakeDaemon(200, "{}"), null, "events", "--sub", "team:d/t", "--sub-file", file);
+        Assert.Equal(2, both.Code);
+        Assert.Empty(both.Daemon.Asked);
+
+        var missing = Run(new FakeDaemon(200, "{}"), null, "events", "--sub-file", Path.Combine(_sandbox.Root, "none.txt"));
+        Assert.Equal(2, missing.Code);
+        Assert.Single(missing.Err.Trim().Split('\n'));
+        Assert.Empty(missing.Daemon.Asked);
+    }
+
+    [Theory]
+    [InlineData(404)]
+    [InlineData(405)]
+    public void AnAhdWithoutThePostFormGetsTheGetWithFresh(int status)
+    {
+        var result = Run(new FakeDaemon(200, "{\"cursor\":9}", postStatus: status), null, "events", "--sub", "team:d/t", "--fresh", "team:d/t", "--epoch", "e1", "--wait", "25");
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["POST", "GET"], result.Daemon.Asked.Select(static r => r.Method));
+        Assert.Equal("/v1/view?path=%2Fevents&since=0&epoch=e1&wait=25&sub=team%3Ad%2Ft&fresh=team%3Ad%2Ft", result.Daemon.Asked[1].PathAndQuery);
+        Assert.False(result.Daemon.Asked[1].StartIfDown);
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(503)]
+    public void AnyOtherRefusalOfThePostIsNotRetriedAsAGet(int status)
+    {
+        var result = Run(new FakeDaemon(200, "{}", postStatus: status), null, "events", "--sub", "team:d/t");
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("POST", Assert.Single(result.Daemon.Asked).Method);
+    }
+
+    [Fact]
+    public void WithoutFreshThePostCarriesAnEmptyFreshList()
+    {
+        var result = Run(new FakeDaemon(200, "{}"), null, "events", "--sub", "a");
+
+        Assert.Equal("{\"sub\":[\"a\"],\"fresh\":[],\"since\":0,\"epoch\":null,\"wait\":0}", Encoding.UTF8.GetString(Assert.Single(result.Daemon.Asked).Body.Span));
     }
 
     [Theory]

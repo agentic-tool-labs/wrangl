@@ -20,11 +20,31 @@ const httpWait = (wait) => String(Math.min(Number(wait), HTTP_WAIT_S));
 export const formEncode = (s) => encodeURIComponent(s).replace(/[!'()~]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`).replace(/%20/g, "+");
 
 // The query `ah view events` sends to GET /v1/view (SliceQuery.Events); the bridge passes it through to the same handler.
-export const eventsQuery = ({ sub, since, epoch, wait }) =>
-  `path=%2Fevents&since=${since}${epoch ? `&epoch=${formEncode(epoch)}` : ""}&wait=${wait}&sub=${formEncode(sub)}`;
+export const eventsQuery = ({ sub, fresh, since, epoch, wait }) =>
+  `path=%2Fevents&since=${since}${epoch ? `&epoch=${formEncode(epoch)}` : ""}&wait=${wait}&sub=${formEncode(sub)}${fresh ? `&fresh=${formEncode(fresh)}` : ""}`;
+
+// The next poll for the sub list `list`, given the list the last reply answered (`subKey`, joined) and the held cursor `st`. A changed
+// list keeps the cursor and asks for the tokens it added as fresh: ahd sends every held slice they cover whatever its version, so a
+// change costs only the added slices. A change, or no cursor yet, answers at once (wait 0); else the long-poll of `waitS`.
+export const pollQuery = (list, subKey, st, waitS) => {
+  const sub = list.join(",");
+  const changed = sub !== subKey;
+  const had = new Set(subKey.split(","));
+  const fresh = changed && st.seq ? list.filter((t) => !had.has(t)).join(",") : "";
+  const long = st.seq && !changed;
+  return {
+    q: { sub, fresh, since: st.seq, epoch: st.epoch, wait: long ? waitS : "0" },
+    timeout: long ? 35000 : 10000, // `--wait 25` plus 10 s; a `--wait 0` reply needs no long wait
+  };
+};
 
 // The argv of the same poll through ah.
-export const eventsArgs = ({ sub, since, epoch, wait }) => ["view", "events", "--sub", sub, "--since", String(since), "--wait", String(wait), ...(epoch ? ["--epoch", epoch] : [])];
+// `subFile`: the list's file instead of `--sub` (desk-stream P2b).
+export const eventsArgs = ({ sub, fresh, since, epoch, wait }, subFile = null) =>
+  ["view", "events", ...(subFile ? ["--sub-file", subFile] : ["--sub", sub]), ...(fresh ? ["--fresh", fresh] : []), "--since", String(since), "--wait", String(wait), ...(epoch ? ["--epoch", epoch] : [])];
+
+// P2b: past this many argv characters a `local` or `wsl` exec poll passes the list by file (wsl.exe caps a command line at 32,767).
+export const SUB_FILE_AT = 24000;
 
 const ahdShaped = (doc) => doc !== null && typeof doc === "object" && "epoch" in doc && typeof doc.seq === "number";
 const json = (text) => {
@@ -35,11 +55,178 @@ const json = (text) => {
   }
 };
 
+// The stream (desk-stream P2, adr-79): GET /ui/v1/stream upgraded to a WebSocket; the client sends `sub` messages, ahd sends the
+// poll's reply per frame. Herdr's socket (websocket.rs): one read() outstanding at most, 8 messages buffered with no read pending
+// (the 9th closes it), an idle read never times out; so a stream with no frame for STREAM_IDLE_MS is taken as hung and closed.
+export const STREAM_TOO_OLD = "ahd too old for the stream";
+export const NO_WEBSOCKET = "herdr has no WebSocket client";
+export const STREAM_IDLE_MS = 30000;
+// One sub message stays under Herdr's 8 MiB message limit: a token's UTF-16 length is at most a third of its UTF-8 bytes' worth.
+const SUB_BUDGET = 2 * 1024 * 1024;
+const IDLE = Symbol("idle");
+const RESUB_MS = 100; // the redraw check's spacing: animations redraw at frame rate
+
+// The sub messages (JSON text) for adds and removes, split so none passes SUB_BUDGET; the first carries `first` ({since, epoch}).
+export const subMessages = (add, remove = [], first = null) => {
+  const out = [];
+  let m = { op: "sub", ...first, add: [], remove: [] };
+  let size = 96;
+  const put = (list, t) => {
+    if (size + t.length + 4 > SUB_BUDGET && (m.add.length || m.remove.length)) {
+      out.push(m);
+      m = { op: "sub", add: [], remove: [] };
+      size = 96;
+    }
+    m[list].push(t);
+    size += t.length + 4;
+  };
+  for (const t of add) put("add", t);
+  for (const t of remove) put("remove", t);
+  out.push(m);
+  return out.map((x) => JSON.stringify(x));
+};
+
 export class Link {
   // fetch: herdr's global fetch. runner: () => this copy's runner now (ah.js ah). sleep: ms => Promise. backoff: main.js BACKOFF_MS.
-  constructor({ fetch, runner, sleep, backoff, now = () => Date.now() }) {
-    Object.assign(this, { fetch, runner, sleep, backoff, now });
+  // ws: () => Herdr's `websocket` module's WebSocket, or null when this herdr has none.
+  // `files`: herdr's {read, write, home} (readTextFile, writeTextFile, appHome) for P2b's list file; null, no file route.
+  constructor({ fetch, runner, sleep, backoff, now = () => Date.now(), ws = () => null, files = null }) {
+    Object.assign(this, { fetch, runner, sleep, backoff, now, ws, files });
+    this.subFile = null; // {path, text}: this copy's list file and the text last written to it
     this.reset(null);
+  }
+
+  // The exec poll's argv run on `r`; over SUB_FILE_AT on `local`/`wsl`, the list goes by file in herdr's app dir (P2b).
+  async execEvents(r, q, opts) {
+    const [cmd, ...args] = await this.eventsCommand(r, q);
+    return r.exec(cmd, args, opts);
+  }
+
+  async eventsCommand(r, q) {
+    const args = eventsArgs(q);
+    if (!this.files || args.join(" ").length <= SUB_FILE_AT || (r.target.kind !== "local" && r.target.kind !== "wsl")) return ["ah", ...args];
+    // one file per Desk copy: writeTextFile replaces only the text it expects, so copies never race on one file
+    this.subFile ??= { path: `${this.files.home()}/ah2-sub-${Math.random().toString(36).slice(2, 10)}.txt`, text: null };
+    const f = this.subFile;
+    if (f.text !== q.sub) {
+      const was = f.text ?? (await this.files.read(f.path).catch(() => null)) ?? undefined;
+      await this.files.write(f.path, q.sub, was);
+      f.text = q.sub;
+    }
+    // on WSL the Windows path is translated in the distro, as the runner's install does (target-model.js)
+    return r.target.kind === "wsl"
+      ? ["sh", "-c", 'f="$(wslpath -u "$1")"; shift; exec ah view events --sub-file "$f" "$@"', "sh", f.path, ...args.slice(4)]
+      : ["ah", ...eventsArgs(q, f.path)];
+  }
+
+  // What Settings shows beside execReason: why the stream is not used; null while it is (or the poll is through ah anyway).
+  get streamReason() {
+    if (this.execWhy) return null;
+    return this.streamOff() ?? (this.ws() ? null : NO_WEBSOCKET);
+  }
+
+  // One stream over the bridge, run until it closes. `view`: subs() the set, st the held cursor. `frame(doc, key)` applies one frame
+  // synchronously (key: the confirmed part of the set); false from it closes the stream. Resolves to the frames it delivered: 0 when
+  // none opened or it closed before its first frame (the caller polls this turn).
+  async stream(view, frame, sleep = this.sleep) {
+    const WS = this.ws();
+    this.runnerNow();
+    if (!WS || this.streamOff() || this.execWhy || this.port === null) return 0;
+    const port = this.port;
+    let sock;
+    try {
+      sock = await WS.connect(`ws://127.0.0.1:${port}/ui/v1/stream`);
+    } catch (e) {
+      // Herdr's text for an upgrade ahd answered with another status: "WebSocket handshake failed: HTTP error: <status>"
+      // (herdr-app 7fe7ac3 websocket.rs:192 over tungstenite 0.29.0 error.rs:69, raised at handshake/client.rs:223-224). A
+      // refused or unreachable connect, a timeout or a closing ahd (503) is the poll's to meet and count (one accounting).
+      const status = /WebSocket handshake failed: HTTP error: (\d{3})/.exec(e?.message ?? String(e))?.[1];
+      if (status && status !== "503") this.streamWhy = { port, why: status === "404" ? STREAM_TOO_OLD : `the upgrade was answered ${status}` };
+      return 0;
+    }
+    let open = true;
+    let frames = 0;
+    let writing = Promise.resolve();
+    let reading = null;
+    const written = new Set(); // adds whose sub message went out: the next frame confirms them
+    const close = () => {
+      if (!open) return;
+      open = false;
+      this.resub = null;
+      reading?.catch(() => {});
+      writing.catch(() => {}).then(() => sock.close()).catch(() => {});
+    };
+    // writes are serialised, so Herdr's command queue holds at most a write and a close
+    const write = (text, add) => {
+      writing = writing.then(() => sock.write(text)).then(() => { for (const t of add) written.add(t); });
+      writing.catch(close);
+    };
+    const send = (add, remove, first) => {
+      for (const t of remove) this.confirmed.delete(t);
+      for (const m of subMessages(add, remove, first)) write(m, add);
+    };
+    // desk-stream Amendment 4: the held cursor only when a frame has confirmed every token of the set; any other token (written
+    // just before a drop, or added while disconnected) would miss its slices older than the cursor, so the set goes from 0
+    let sent = view.subs();
+    const whole = view.st.seq && sent.every((t) => this.confirmed.has(t));
+    send(sent, [], { since: whole ? view.st.seq : 0, epoch: view.st.epoch ?? null });
+    this.resub = () => {
+      if (!open) return;
+      const now = view.subs();
+      const was = new Set(sent);
+      const is = new Set(now);
+      const add = now.filter((t) => !was.has(t));
+      const remove = sent.filter((t) => !is.has(t));
+      if (!add.length && !remove.length) return;
+      sent = now;
+      send(add, remove);
+    };
+    try {
+      reading = sock.read();
+      while (open) {
+        const got = await Promise.race([reading, sleep(STREAM_IDLE_MS).then(() => IDLE)]);
+        if (got === IDLE || !open) break; // no frame in 30 s: ahd is hung
+        const doc = json(typeof got === "string" ? got : "");
+        if (!ahdShaped(doc)) break;
+        reading = sock.read(); // the next read is outstanding before anything else runs
+        frames++;
+        for (const t of written) this.confirmed.add(t);
+        written.clear();
+        // the frame answers the confirmed part of the set
+        if (frame(doc, sent.filter((t) => this.confirmed.has(t)).join(",")) === false) break;
+        this.resub();
+      }
+    } catch {
+      // closed by ahd, or the read failed (Herdr's read gives no close code: "WebSocket closed by peer"): reconnect by the backoff
+    } finally {
+      close();
+    }
+    return frames;
+  }
+
+  // The stream-off reason, kept only while the bridge stays on the port it was learnt on.
+  streamOff() {
+    if (this.streamWhy && this.streamWhy.port !== this.port) this.streamWhy = null;
+    return this.streamWhy?.why ?? null;
+  }
+
+  // A redraw's check for a sub change (main.js render), at most every RESUB_MS; a change inside that window is sent by one trailing
+  // check. `later(ms, fn)` runs fn after ms (a spawned task's sleep).
+  resubSoon(later) {
+    if (!this.resub) return;
+    const wait = RESUB_MS - (this.now() - (this.resubAt ?? -Infinity));
+    if (wait <= 0) {
+      this.resubAt = this.now();
+      this.resub();
+      return;
+    }
+    if (this.resubLater) return;
+    this.resubLater = true;
+    later(wait, () => {
+      this.resubLater = false;
+      this.resubAt = this.now();
+      this.resub?.();
+    });
   }
 
   // A new target (the setting, or herdr's machines, changed): what was learnt about the old one goes.
@@ -49,6 +236,9 @@ export class Link {
     // set: exec mode for the rest of this target's life, and why
     this.execWhy = typeof this.fetch === "function" ? null : "herdr has no HTTP client";
     this.odd = null; // the port a non-ahd reply came from
+    this.noFresh = false; // set: this target's ah rejects `--fresh`; exec polls use the old form
+    this.streamWhy = null; // set: {port, why}, the stream cannot be used on that port (an ahd without it); the poll carries on
+    this.confirmed = new Set(); // the tokens a reply or a frame has answered: a reconnect resumes at the cursor only over these
     this.refused = { port: null, n: 0 }; // refusals of a port `ah where` reported live
     this.fails = 0;
     this.nextFind = 0;
@@ -74,8 +264,26 @@ export class Link {
   // One poll ({sub, since, epoch, wait}) within `timeout` ms; `held` counts given-up requests (model.js pollExec). Resolves to the
   // reply document; throws an Error whose message is the down reason.
   async poll(q, timeout, held, again = false) {
+    const doc = await this.pollOnce(q, timeout, held, again);
+    this.confirmed = new Set(q.sub ? q.sub.split(",") : []); // a reply answers the whole set it was asked for
+    return doc;
+  }
+
+  async pollOnce(q, timeout, held, again) {
     const r = this.runnerNow();
-    const viaExec = async () => JSON.parse((await pollExec(() => r.exec("ah", eventsArgs(q), { timeout }), this.sleep, timeout, held)).stdout);
+    const viaExec = async () => {
+      // an ah older than --fresh: the old form, the whole set from cursor 0 (desk-stream Amendment 3)
+      const fresh = Boolean(q.fresh) && !this.noFresh;
+      const asked = fresh || !q.fresh ? q : { ...q, fresh: "", since: 0, wait: "0" };
+      let code;
+      try {
+        return JSON.parse((await pollExec(() => this.execEvents(r, asked, { timeout }).then((x) => ((code = x?.code), x)), this.sleep, timeout, held)).stdout);
+      } catch (e) {
+        if (!fresh || code !== 2) throw e;
+        this.noFresh = true; // exit 2 (usage) on a poll with --fresh: this target's ah predates it; at once again in the old form
+        return viaExec();
+      }
+    };
     if (!this.execWhy && this.port === null && r.target.kind !== "unresolved") await this.discover(r);
     if (this.execWhy || this.port === null) return viaExec();
     const port = this.port;
@@ -126,9 +334,9 @@ export class Link {
     throw new Error(UNREACHABLE);
   }
 
-  // The bridge's port, through `ah where`; when it reports none live and ah runs elsewhere (a herdr machine, WSL), the service lease
-  // (`ahd ui start --no-open`, which also starts ahd), then `ah where` again. This computer never takes a lease or starts ahd: no live
-  // bridge is the exec poll, as before. Paced by the backoff while it finds nothing.
+  // The bridge's port, through `ah where`; when it reports none live, the service lease, then `ah where` again. Where ah runs elsewhere
+  // (a herdr machine, WSL) the lease is `ahd ui start --no-open`, which also starts ahd. This computer never starts ahd (desk-stream
+  // P3): its lease is `--no-start`, taken only while ahd runs; ahd down is the exec poll, as before. Paced by the backoff.
   async discover(r) {
     if (this.now() < this.nextFind) return;
     if (await this.find(r)) {
@@ -140,15 +348,15 @@ export class Link {
   }
 
   async find(r) {
-    const { port, off } = await this.look(r, r.target.kind !== "local");
+    const { port, off } = await this.look(r, true, r.target.kind === "local");
     if (off) this.toExec("AH_UI=off");
     this.port = port;
     return port !== null;
   }
 
   // The live bridge's port from `ah where`; with `start`, and none live, the service lease first. Resolves to { port, off }: the
-  // port or null, and `off` when the start says the page is disabled.
-  async look(r, start) {
+  // port or null, and `off` when the start says the page is disabled. `noStart`: the lease form that never starts ahd.
+  async look(r, start, noStart = false) {
     const live = async () => {
       const w = await r.exec("ah", ["where"], { timeout: 10000 }).catch(() => null);
       const ui = w?.code === 0 ? json(w.stdout)?.ui : null;
@@ -157,7 +365,7 @@ export class Link {
     let port = await live();
     let off = false;
     if (port === null && start) {
-      const lease = await r.exec("ahd", ["ui", "start", "--no-open", "--json"], { timeout: 30000 }).catch(() => null);
+      const lease = await r.exec("ahd", ["ui", "start", "--no-open", ...(noStart ? ["--no-start"] : []), "--json"], { timeout: 30000 }).catch(() => null);
       off = /browser UI disabled/.test(lease?.stderr ?? "");
       if (lease?.code === 0) port = await live();
     }

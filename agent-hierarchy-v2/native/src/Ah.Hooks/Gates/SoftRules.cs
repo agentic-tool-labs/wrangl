@@ -385,6 +385,12 @@ internal static partial class SoftRules
             return null;
         }
 
+        // ah2-1108: git runs only here, on the would-bounce path (adr-7)
+        if (c.ToolName() != "EnterWorktree" && OwnCleanTrees(c, switches))
+        {
+            return null;
+        }
+
         var member = MemberOfSession(c);
         return SoftGate.Bounce(
             c,
@@ -408,31 +414,37 @@ internal static partial class SoftRules
     /// holds, so no approval matches and the loop breaker still applies. The team is read at the up row's <c>team_home</c> (the home
     /// SessionStart attributed, A4) when it has one. It never throws (A6): an error is logged and means no member, so the call still bounces.
     /// </summary>
-    internal static string? MemberOfSession(GateContext c)
+    internal static string? MemberOfSession(GateContext c) => SessionMember(c)?.Name;
+
+    /// <summary>
+    /// ah2-1108: <see cref="MemberOfSession"/>'s name with the team record it names a row of, read only when asked (an up row's
+    /// <c>name</c> is found without reading one; its <c>team</c>, at its <c>team_home</c>, is that record, and none when it has no team).
+    /// </summary>
+    private static (string Name, Func<JsonValue?> Record)? SessionMember(GateContext c)
     {
         try
         {
             var dir = c.Services.Config.HierarchyDir(c.Cwd());
             var session = c.SessionKey();
             var up = c.Services.Hierarchy.Roster.UpRecordFor(dir, session);
+            var home = up.Member("team_home") is { IsText: true } h && h.AsString().Length > 0 ? h.AsString() : dir;
             if (up.Member("name") is { IsText: true } name)
             {
-                return name.AsString();
+                return Found(name.AsString(), () => up.Member("team") is { IsText: true } upTeam ? c.Services.Roster.ReadTeamRecord(home, upTeam.AsString()) : (JsonValue?)null);
             }
 
-            var home = up.Member("team_home") is { IsText: true } h && h.AsString().Length > 0 ? h.AsString() : dir;
             if (up.Member("team") is not { IsText: true } team)
             {
                 // ah2-881 A1: a lane leader's start writes no up record. Its team is the one SessionStart attributes the session to,
                 // and its row there is the one stamped with this session id; nothing else (no member marker, no pane) names it.
                 var attributed = c.Services.Roster.AttributeSessionTeam(
                     dir, Role(c), null, Ah.Hooks.Lifecycle.SessionStart.PaneOf(c.Services), [dir, c.Services.Config.MainHierarchyDir(c.Cwd()) ?? string.Empty]);
-                return attributed.Member("team")?.Member("members") is { IsArray: true } stamped
+                return Found(attributed.Member("team")?.Member("members") is { IsArray: true } stamped
                     ? stamped.AsArray()
                         .Where(m => m.Member("session_id") is { IsText: true } s && s.AsString() == session)
                         .Select(m => m.Member("name") is { IsText: true } n ? n.AsString() : null)
                         .FirstOrDefault(n => n is not null)
-                    : null;
+                    : null, () => attributed.Member("team"));
             }
 
             var record = c.Services.Roster.ReadTeamRecord(home, team.AsString());
@@ -440,7 +452,7 @@ internal static partial class SoftRules
             // is found by the up row's pane, the lookup SessionStart claims the row by. ah2-608 P1: only when that row carries no
             // session id; one stamped with another session's id is a stale row on a reused pane. P4: or when the row's pid and pid start
             // equal this session's up row's (the same process after /clear or compaction whose SessionStart was skipped).
-            return (record.Member("members") is { IsArray: true } members
+            return Found((record.Member("members") is { IsArray: true } members
                     ? members.AsArray()
                         .Where(m => m.Member("session_id") is { IsText: true } s && s.AsString() == session)
                         .Select(m => m.Member("name") is { IsText: true } n ? n.AsString() : null)
@@ -454,13 +466,15 @@ internal static partial class SoftRules
                             && up.Member("pid_start") is { IsText: true } upStart && rowStart.AsString() == upStart.AsString()))
                     && paneRow.Member("name") is { IsText: true } byPane
                     ? byPane.AsString()
-                    : null);
+                    : null), () => record);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             c.LogError(e);
             return null;
         }
+
+        static (string, Func<JsonValue?>)? Found(string? name, Func<JsonValue?> record) => name is null ? null : (name, record);
     }
 
     /// <summary>
@@ -604,25 +618,144 @@ internal static partial class SoftRules
     /// above the cwd, else <c>WRANGL_EXPECTED_ROOT</c>). False, so the switch bounces, when the root or a dir cannot be resolved, or a dir is
     /// relative or holds text the shell expands.
     /// </summary>
-    private static bool OutsideWorkTree(GateContext c, List<ShellCommand> switches)
+    private static bool OutsideWorkTree(GateContext c, List<ShellCommand> switches) =>
+        SwitchRoot(c) is { } root && switches.All(cmd => PlainSwitchOutside(root, cmd) is { } real && PlainClone(c, real));
+
+    /// <summary>
+    /// The member's work tree as the switch passes judge it: the checkout at or above the cwd, else <c>WRANGL_EXPECTED_ROOT</c>. Null when
+    /// it is unset, relative or unresolvable, or the line holds <c>GIT_</c> anywhere.
+    /// </summary>
+    private static string? SwitchRoot(GateContext c)
     {
         var root = Ah.Hierarchy.HierarchyModule.CheckoutOfCwd(c.Cwd(), p => c.Services.Files.Stat(p) is not null)
             ?? c.Services.Environment.GetVariable("WRANGL_EXPECTED_ROOT");
         // A GIT_* variable anywhere in the line (a prefix, export or env) can point git's work tree back into the member's tree.
-        if (string.IsNullOrEmpty(root) || !Path.IsPathRooted(root) || Ah.Core.Text.PathGuard.RealPath(root, strict: true) is null
-            || (c.Command() ?? string.Empty).Contains("GIT_", StringComparison.Ordinal))
-        {
-            return false;
-        }
+        return string.IsNullOrEmpty(root) || !Path.IsPathRooted(root) || Ah.Core.Text.PathGuard.RealPath(root, strict: true) is null
+            || (c.Command() ?? string.Empty).Contains("GIT_", StringComparison.Ordinal)
+            ? null
+            : root;
+    }
 
+    /// <summary>
+    /// The real path of the switch's <c>-C</c> dir when the command is the plain form <c>git -C &lt;absolute dir&gt; switch|checkout …</c>
+    /// and the dir lies outside <paramref name="root"/>; null otherwise.
+    /// </summary>
+    private static string? PlainSwitchOutside(string root, ShellCommand cmd) =>
         // Only the plain form `git -C <dir> switch|checkout …` can be judged: any other option before the subcommand may move the tree.
-        return switches.All(cmd => cmd.Assignments.Count == 0 && cmd.Argv.Count > 3 && cmd.Argv[1] == "-C" && cmd.Argv[3] is "switch" or "checkout"
+        cmd.Assignments.Count == 0 && cmd.Argv.Count > 3 && cmd.Argv[1] == "-C" && cmd.Argv[3] is "switch" or "checkout"
             && cmd.Argv[2] is { Length: > 0 } dir
             && Path.IsPathRooted(dir) && !dir.AsSpan().ContainsAny(ExpandingChars)
             && Ah.Core.Text.PathGuard.RealPath(dir, strict: true) is { } real
             && !Ah.Core.Text.PathGuard.Within(root, real)
-            && PlainClone(c, real));
+            ? real
+            : null;
+
+    /// <summary>
+    /// ah2-1108: whether every switch moves a tree this member owns, clean and with nothing unpushed, with no option that forces or
+    /// discards: the plain form outside the member's work tree, its top (real path) strictly inside the member's own recorded
+    /// <c>tmp</c>, no operation in progress, and the dismiss release proof clean with every dirt counted. False on any failure or error.
+    /// </summary>
+    private static bool OwnCleanTrees(GateContext c, List<ShellCommand> switches)
+    {
+        try
+        {
+            if (switches.Count == 0 || c.Services.Advisory?.Runner is not { } inner || SwitchRoot(c) is not { } root || OwnTmp(c) is not { } tmp)
+            {
+                return false;
+            }
+
+            var runner = new BudgetRunner(inner, c.Services.Clock);
+            return switches.All(cmd => PlainSwitchOutside(root, cmd) is { } real && !ForcesSwitch(cmd) && OwnCleanTree(c, runner, real, tmp));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // Run turns an escaped error into a silent pass, so an error here must bounce.
+            c.LogError(e);
+            return false;
+        }
     }
+
+    /// <summary>
+    /// The real path of this member's recorded <c>tmp</c>: its row (by <see cref="MemberOfSession"/>'s name) in the team record it was
+    /// found in holds an absolute path, not <c>none (…)</c>, that no other member's row records. Null otherwise.
+    /// </summary>
+    private static string? OwnTmp(GateContext c)
+    {
+        if (SessionMember(c) is not ({ } name, var recordOf) || recordOf() is not { } record || record.Member("members") is not { IsArray: true } members)
+        {
+            return null;
+        }
+
+        var rows = members.AsArray();
+        var tmp = rows.Where(m => m.Member("name") is { IsText: true } n && n.AsString() == name)
+            .Select(m => m.Member("tmp") is { IsText: true } t ? t.AsString() : null).FirstOrDefault();
+        if (tmp is not { Length: > 0 } || tmp.StartsWith("none (", StringComparison.Ordinal) || !Path.IsPathRooted(tmp)
+            || Ah.Core.Text.PathGuard.RealPath(tmp, strict: true) is not { } real || real.TrimEnd('/').Length == 0)
+        {
+            return null;
+        }
+
+        // Another row's tmp spelled differently (a trailing slash, a link) is still the same directory.
+        return rows.Any(m => !(m.Member("name") is { IsText: true } n && n.AsString() == name) && m.Member("tmp") is { IsText: true } t
+                && Path.IsPathRooted(t.AsString()) && Ah.Core.Text.PathGuard.RealPath(t.AsString(), strict: true) is { } other && other.TrimEnd('/') == real.TrimEnd('/'))
+            ? null
+            : real;
+    }
+
+    private static readonly string[] InProgressMarkers = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "index.lock"];
+
+    /// <summary>
+    /// Whether the tree at <paramref name="dir"/> has its top strictly inside <paramref name="tmp"/>, no operation in progress, and is clean
+    /// with nothing unpushed by the dismiss proof (no member-dirt filter).
+    /// </summary>
+    private static bool OwnCleanTree(GateContext c, IProcessRunner runner, string dir, string tmp)
+    {
+        // The toplevel, not the dir: a dir in tmp that is no repo resolves upward to whatever repo holds it.
+        if (Ah.Hierarchy.HierarchyModule.TreeGit(runner, dir, "rev-parse", "--show-toplevel") is not { Ok: true } top
+            || Ah.Core.Text.PathGuard.RealPath(top.Stdout.Trim(), strict: true) is not { } tree
+            || tree == tmp.TrimEnd('/') || !Ah.Core.Text.PathGuard.Within(tmp, tree)
+            || Ah.Hierarchy.HierarchyModule.TreeGit(runner, dir, "rev-parse", "--git-dir") is not { Ok: true } gitDir
+            || gitDir.Stdout.Trim() is not { Length: > 0 } gitPath)
+        {
+            return false;
+        }
+
+        var git = Path.Combine(dir, gitPath);
+        if (InProgressMarkers.Any(marker => c.Services.Files.Stat(Path.Join(git, marker), followSymlinks: false) is not null))
+        {
+            return false;
+        }
+
+        return Ah.Hierarchy.HierarchyModule.TreeState(runner, tree) is { Failure: null, Dirty: false }
+            && Ah.Hierarchy.HierarchyModule.Unshipped(runner, tree) is null;
+    }
+
+    /// <summary>
+    /// ah2-1108 Amendment 2: the own-tree pass's git runner. Each call runs with a 2 s timeout, and once 8 s have passed since the pass
+    /// began a call is not run and reads as timed out, so the pass fails to the bounce well inside the gate's 15 s deadline.
+    /// </summary>
+    private sealed class BudgetRunner(IProcessRunner inner, IClock clock) : IProcessRunner
+    {
+        private static readonly TimeSpan PerCall = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan Total = TimeSpan.FromSeconds(8);
+        private readonly DateTimeOffset _until = clock.UtcNow + Total;
+
+        public ProcessResult Run(ProcessRequest request) =>
+            clock.UtcNow >= _until
+                ? new ProcessResult(null, null, TimedOut: true, Truncated: false, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty)
+                : inner.Run(request with { Timeout = PerCall });
+    }
+
+    private static readonly string[] ForcingLongOptions = ["--force", "--force-create", "--discard-changes", "--merge", "--orphan", "--ignore-other-worktrees"];
+
+    /// <summary>
+    /// Whether the switch's own options force or discard: a long option that is one of <see cref="ForcingLongOptions"/> or an abbreviation
+    /// git could take for one, or a short cluster holding <c>f</c>, <c>m</c>, <c>B</c> or <c>C</c>.
+    /// </summary>
+    private static bool ForcesSwitch(ShellCommand cmd) =>
+        cmd.Argv.Skip(4).Any(arg => arg.StartsWith("--", StringComparison.Ordinal)
+            ? arg.Split('=', 2)[0] is { Length: > 2 } option && ForcingLongOptions.Any(o => o.StartsWith(option, StringComparison.Ordinal))
+            : arg.Length > 1 && arg[0] == '-' && arg.AsSpan(1).IndexOfAny("fmBC") >= 0);
 
     /// <summary>
     /// Whether <paramref name="dir"/>/.git is a real directory (no gitfile, no link) whose config has no key starting <c>worktree</c> and no

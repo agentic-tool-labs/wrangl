@@ -12,7 +12,7 @@ const OR_PREFIX_AH = 'command -v ah >/dev/null 2>&1 || PATH="$HOME/.local/bin:$P
 const VIA_PREFIX = 'command -v "$0" >/dev/null 2>&1 || PATH="$HOME/.local/bin:$PATH"; exec "$0" "$@"';
 import { terminalFinder, qaModel, sendAnswer, NO_REPLY, readThread, pollExec } from "../../herdr-desktop/mods/ah2/model.js";
 import { readItemLog } from "../../herdr-desktop/mods/ah2/board-model.js";
-import { Link, UNREACHABLE, NO_ANSWER, TOO_OLD } from "../../herdr-desktop/mods/ah2/link-model.js";
+import { Link, UNREACHABLE, NO_ANSWER, TOO_OLD, pollQuery, eventsArgs, eventsQuery, STREAM_TOO_OLD, STREAM_IDLE_MS, NO_WEBSOCKET } from "../../herdr-desktop/mods/ah2/link-model.js";
 
 const fixture = JSON.parse(readFileSync(new URL("../../herdr-desktop/fixture/events.json", import.meta.url), "utf8"));
 // the fixture's single-choice decision card (as herdr-qa-model.test.mjs uses)
@@ -212,6 +212,195 @@ test("a good reply comes over the bridge with ah's own query, and no exec poll",
   assert.deepEqual(w.calls, ["ah where"], "the port is kept: no second discovery");
 });
 
+test("a changed sub list keeps the cursor and sends only its added tokens as fresh, over the bridge and through ah", async () => {
+  const st = { seq: 9, epoch: "e1" };
+  const { q, timeout } = pollQuery(["view:summary", "team:d/t", "list:feed:x"], "view:summary,team:d/t", st, "25");
+  assert.deepEqual(q, { sub: "view:summary,team:d/t,list:feed:x", fresh: "list:feed:x", since: 9, epoch: "e1", wait: "0" }, "cursor kept, not 0");
+  assert.equal(timeout, 10000);
+  const w = world({ bridge: () => reply(200, REPLY) });
+  await w.link.poll(q, timeout, { abandoned: 0 });
+  assert.equal(w.fetches.at(-1)[1], "http://127.0.0.1:4100/ui/v1/view?path=%2Fevents&since=9&epoch=e1&wait=0&sub=view%3Asummary%2Cteam%3Ad%2Ft%2Clist%3Afeed%3Ax&fresh=list%3Afeed%3Ax");
+  assert.deepEqual(eventsArgs(q), ["view", "events", "--sub", q.sub, "--fresh", "list:feed:x", "--since", "9", "--wait", "0", "--epoch", "e1"]);
+});
+
+test("an ah older than --fresh (exit 2): the poll is asked again at once in the old form, and the link keeps that form", async () => {
+  const asked = [];
+  const exec = async (cmd, args) => {
+    asked.push(args.join(" "));
+    return args.includes("--fresh") ? { code: 2, stdout: "", stderr: "ah view: usage: ah view events --sub <id,…>" } : { code: 0, stdout: JSON.stringify(REPLY), stderr: "" };
+  };
+  const link = new Link({ fetch: undefined, runner: () => ({ target: { kind: "local" }, exec }), sleep: () => new Promise(() => {}), backoff: [2000] });
+  const q = { sub: "a,b", fresh: "b", since: 9, epoch: "e1", wait: "0" };
+  assert.deepEqual(await link.poll(q, 10000, { abandoned: 0 }), REPLY);
+  assert.deepEqual(asked, ["view events --sub a,b --fresh b --since 9 --wait 0 --epoch e1", "view events --sub a,b --since 0 --wait 0 --epoch e1"]);
+  await link.poll({ ...q, sub: "a,b,c", fresh: "c" }, 10000, { abandoned: 0 });
+  assert.equal(asked.at(-1), "view events --sub a,b,c --since 0 --wait 0 --epoch e1", "remembered: no second try of --fresh");
+  // negative: exit 2 from a poll without --fresh is not this case and fails as before
+  const plain = new Link({ fetch: undefined, runner: () => ({ target: { kind: "local" }, exec: async () => ({ code: 2, stdout: "", stderr: "ah view: usage" }) }), sleep: () => new Promise(() => {}), backoff: [2000] });
+  await assert.rejects(plain.poll({ ...q, fresh: "" }, 10000, { abandoned: 0 }));
+  assert.equal(plain.noFresh, false);
+});
+
+// ---- the stream (desk-stream P2) against a stub of Herdr's WebSocket ----
+
+// Herdr's socket as websocket.rs has it: a second read() while one is pending is refused (recorded, so the test fails on it).
+function stubSocket({ refuse } = {}) {
+  const s = { writes: [], doubleRead: false, pending: null, closed: false };
+  const sock = {
+    read() {
+      if (s.pending) s.doubleRead = true;
+      return new Promise((resolve, reject) => { s.pending = { resolve, reject }; });
+    },
+    write: async (text) => { s.writes.push({ msg: JSON.parse(text), readPending: !!s.pending }); },
+    close: async () => { s.closed = true; s.pending?.reject(new Error("WebSocket closed by this endpoint")); s.pending = null; },
+  };
+  s.push = (doc) => { const p = s.pending; s.pending = null; p.resolve(JSON.stringify(doc)); };
+  s.WS = { connect: async (url) => { s.url = url; if (refuse) throw new Error(refuse); return sock; } };
+  return s;
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test("a stream resumes at the cursor only over confirmed tokens, sends each change as one diff while a read is pending, never reads twice", async () => {
+  const s = stubSocket();
+  const link = new Link({ fetch: async () => {}, runner: () => ({ target: { kind: "local" }, exec: async () => ({ code: 0, stdout: "{}" }) }), sleep: () => new Promise(() => {}), backoff: [2000], ws: () => s.WS });
+  link.runnerNow(); // the target, as a poll learns it first
+  link.port = 4100;
+  let list = ["a", "b", "c"];
+  const frames = [];
+  const view = { st: { seq: 5, epoch: "e1" }, subs: () => list };
+  const run = () => {
+    let idle;
+    const idleP = new Promise((r) => { idle = r; });
+    const ran = link.stream(view, (doc, key) => { frames.push(key); }, (ms) => (ms === STREAM_IDLE_MS ? idleP : new Promise(() => {})));
+    return { ran, idle }; // idle(): no frame for 30 s, ahd is taken as hung
+  };
+  const firsts = () => s.writes.filter((w) => "since" in w.msg).map((w) => w.msg.since);
+
+  link.confirmed = new Set(["a", "b", "c"]); // a poll answered the whole set
+  let r = run();
+  await tick();
+  assert.equal(s.url, "ws://127.0.0.1:4100/ui/v1/stream");
+  assert.deepEqual(s.writes[0].msg, { op: "sub", since: 5, epoch: "e1", add: ["a", "b", "c"], remove: [] }, "every token confirmed: the held cursor");
+  s.push({ epoch: "e1", seq: 6, slices: [] });
+  await tick();
+  list = ["a", "c", "d"];
+  s.push({ epoch: "e1", seq: 7, slices: [] });
+  await tick();
+  assert.deepEqual(s.writes.at(-1), { msg: { op: "sub", add: ["d"], remove: ["b"] }, readPending: true }, "one diff, written while a read is pending");
+  assert.deepEqual(frames, ["a,b,c", "a,b,c"], "each frame answers the set sent before it");
+  r.idle(); // the drop comes before any frame confirms d
+  assert.equal(await r.ran, 2);
+  await tick(); // the close follows the last write
+  assert.ok(s.closed);
+
+  r = run(); // row 1: a token added just before a drop
+  await tick();
+  assert.deepEqual(firsts(), [5, 0], "d unconfirmed: the whole set from 0");
+  s.push({ epoch: "e1", seq: 8, slices: [] });
+  await tick();
+  r.idle();
+  await r.ran;
+
+  list = ["a", "c", "d", "e"]; // row 2: a token added while disconnected
+  r = run();
+  await tick();
+  assert.deepEqual(firsts(), [5, 0, 0]);
+  s.push({ epoch: "e1", seq: 9, slices: [] });
+  await tick();
+  r.idle();
+  await r.ran;
+
+  r = run(); // all confirmed again: the cursor once more
+  await tick();
+  assert.deepEqual(firsts(), [5, 0, 0, 5]);
+  r.idle();
+  await r.ran;
+  assert.equal(s.doubleRead, false, "never a second read while one is pending");
+  assert.equal(link.resub, null);
+});
+
+test("a sub change inside the 100 ms redraw window is sent by one trailing check", () => {
+  let t = 0;
+  const link = new Link({ fetch: async () => {}, runner: () => ({ target: { kind: "local" }, exec: async () => ({}) }), sleep: () => new Promise(() => {}), backoff: [2000], now: () => t });
+  let checks = 0;
+  const timers = [];
+  link.resub = () => { checks++; };
+  const later = (ms, fn) => timers.push({ ms, fn });
+  link.resubSoon(later);
+  assert.equal(checks, 1);
+  t = 40;
+  link.resubSoon(later);
+  t = 60;
+  link.resubSoon(later);
+  assert.equal(checks, 1, "inside the window: not at once");
+  assert.deepEqual(timers.map((x) => x.ms), [60], "one timer, for the rest of the window");
+  t = 100;
+  timers[0].fn();
+  assert.equal(checks, 2, "never dropped");
+});
+
+test("a stream an older ahd refuses (404) leaves the poll for good; a refused connect leaves only this turn to it", async () => {
+  const mk = (refuse) => {
+    const s = stubSocket({ refuse });
+    const link = new Link({ fetch: async () => {}, runner: () => ({ target: { kind: "local" }, exec: async () => ({ code: 0, stdout: "{}" }) }), sleep: () => new Promise(() => {}), backoff: [2000], ws: () => s.WS });
+    link.runnerNow();
+    link.port = 4100;
+    return { s, link, view: { st: { seq: 0, epoch: null }, subKey: "", subs: () => ["view:summary"] } };
+  };
+  const old = mk("WebSocket handshake failed: HTTP error: 404 Not Found");
+  assert.equal(await old.link.stream(old.view, () => {}), 0);
+  assert.equal(old.link.streamReason, STREAM_TOO_OLD);
+  old.s.url = null;
+  assert.equal(await old.link.stream(old.view, () => {}), 0);
+  assert.equal(old.s.url, null, "not tried again");
+  old.link.port = 4200; // the bridge moved: the reason was the old port's
+  assert.equal(old.link.streamReason, null);
+  const closing = mk("WebSocket handshake failed: HTTP error: 503 Service Unavailable");
+  assert.equal(await closing.link.stream(closing.view, () => {}), 0);
+  assert.equal(closing.link.streamReason, null, "a closing ahd is not an old one");
+  const refused = mk("WebSocket connection failed: Connection refused (os error 61)");
+  assert.equal(await refused.link.stream(refused.view, () => {}), 0);
+  assert.equal(refused.link.streamReason, null, "the poll meets the refusal and counts it");
+  const none = new Link({ fetch: async () => {}, runner: () => ({ target: { kind: "local" }, exec: async () => ({}) }), sleep: () => new Promise(() => {}), backoff: [2000] });
+  none.runnerNow();
+  none.port = 4100;
+  assert.equal(await none.stream(old.view, () => {}), 0);
+  assert.equal(none.streamReason, NO_WEBSOCKET);
+});
+
+test("an exec poll over 24,000 argv characters on local or wsl passes the list by file; below it, and on a machine, the argv is as before", async () => {
+  const written = [];
+  const files = { home: () => "C:/herdr", read: async () => null, write: async (path, text, was) => { written.push({ path, text, was }); } };
+  const link = new Link({ fetch: async () => {}, runner: () => null, sleep: async () => {}, backoff: [2000], files });
+  const ran = [];
+  const runner = (kind) => ({ target: { kind }, exec: async (cmd, args) => { ran.push([cmd, ...args]); return { code: 0, stdout: "{}" }; } });
+  const q = { sub: "view:summary", fresh: "", since: 4, epoch: "e1", wait: "25" };
+  await link.execEvents(runner("local"), q, {});
+  assert.deepEqual(ran.pop(), ["ah", ...eventsArgs(q)], "below the budget: byte-identical argv");
+  const long = { ...q, sub: Array.from({ length: 2000 }, (_, i) => `team:d/t${i}`).join(",") };
+  await link.execEvents(runner("machine"), long, {});
+  assert.deepEqual(ran.pop(), ["ah", ...eventsArgs(long)], "a machine keeps the argv");
+  await link.execEvents(runner("local"), long, {});
+  const path = written[0].path;
+  assert.match(path, /^C:\/herdr\/ah2-sub-\w+\.txt$/);
+  assert.deepEqual(ran.pop(), ["ah", "view", "events", "--sub-file", path, "--since", "4", "--wait", "25", "--epoch", "e1"]);
+  await link.execEvents(runner("wsl"), long, {});
+  assert.equal(written.length, 1, "an unchanged list is not rewritten");
+  assert.deepEqual(ran.pop(), ["sh", "-c", 'f="$(wslpath -u "$1")"; shift; exec ah view events --sub-file "$f" "$@"', "sh", path, "--since", "4", "--wait", "25", "--epoch", "e1"]);
+  await link.execEvents(runner("local"), { ...long, sub: `${long.sub},x` }, {});
+  assert.equal(written[1].was, long.sub, "a rewrite replaces the text it wrote");
+});
+
+test("an unchanged list, a list that only lost tokens, and a first poll send no fresh", () => {
+  const st = { seq: 9, epoch: "e1" };
+  assert.deepEqual(pollQuery(["a", "b"], "a,b", st, "25").q, { sub: "a,b", fresh: "", since: 9, epoch: "e1", wait: "25" }, "unchanged: the long-poll");
+  assert.deepEqual(pollQuery(["a"], "a,b", st, "25").q, { sub: "a", fresh: "", since: 9, epoch: "e1", wait: "0" }, "only removed: cursor kept, nothing asked fresh");
+  assert.deepEqual(pollQuery(["a", "b"], "", { seq: 0, epoch: null }, "25").q, { sub: "a,b", fresh: "", since: 0, epoch: null, wait: "0" }, "since 0 sends everything already");
+  const q = pollQuery(["a"], "a", st, "25").q;
+  assert.ok(!eventsArgs(q).includes("--fresh"), "no --fresh flag when nothing is fresh (an older ah keeps working)");
+  assert.ok(!eventsQuery(q).includes("fresh="), "no fresh= when nothing is fresh");
+});
+
 test("refused (WSL): down, then rediscover; refused twice on the port ah where says is live: exec mode", async () => {
   const w = world({ bridge: refused, kind: "wsl" });
   assert.deepEqual(await w.poll(), { down: UNREACHABLE });
@@ -234,9 +423,10 @@ test("refused (this computer): never exec mode; back to discovery, and the link 
   const w = world({ bridge: () => (up ? reply(200, REPLY) : refused()) });
   for (let i = 0; i < 3; i++) assert.deepEqual(await w.poll(), { down: UNREACHABLE });
   assert.equal(w.link.execReason, null, "three refusals: still not exec mode");
-  w.where = { live: false, port: 4100 }; // ahd restarted with no bridge
+  w.where = { live: false, port: 4100 }; // ahd stopped: no bridge
+  w.lease = { code: 4, stderr: "ahd ui: ahd is not running; --no-start starts nothing" };
   assert.deepEqual(await w.poll(), REPLY, "no live bridge: the exec poll, as today");
-  assert.ok(!w.calls.some((c) => c.startsWith("ahd")), "no lease, no ahd start");
+  assert.deepEqual(w.calls.filter((c) => c.startsWith("ahd")), ["ahd ui start --no-open --no-start --json"], "only the form that never starts ahd");
   w.where = { live: true, port: 4100 };
   up = true;
   w.clock += 30000;
@@ -300,10 +490,16 @@ test("no live bridge (WSL): the service lease, then ah where again; it failing i
   const w = world({ bridge: () => reply(200, REPLY), where: { live: false, port: 4100 }, kind: "wsl" });
   assert.deepEqual(await w.poll(), REPLY);
   assert.deepEqual(w.calls, ["ah where", "ahd ui start --no-open --json", "ah where"]);
-  // this computer never takes the lease (so never starts ahd): no live bridge is today's exec poll
+  // this computer (P3): the lease form that never starts ahd; ahd down is today's exec poll; a click (pageLive) keeps the plain form
   const mac = world({ bridge: () => reply(200, REPLY), where: { live: false, port: 4100 } });
   assert.deepEqual(await mac.poll(), REPLY);
-  assert.deepEqual(mac.calls, ["ah where", "ah view events --sub view:summary --since 3 --wait 25 --epoch e1"]);
+  assert.deepEqual(mac.calls, ["ah where", "ahd ui start --no-open --no-start --json", "ah where"]);
+  const macDown = world({ bridge: () => reply(200, REPLY), where: { live: false, port: null }, lease: { code: 4, stderr: "ahd ui: ahd is not running; --no-start starts nothing" } });
+  await macDown.poll();
+  assert.deepEqual(macDown.calls, ["ah where", "ahd ui start --no-open --no-start --json", "ah view events --sub view:summary --since 3 --wait 25 --epoch e1"]);
+  macDown.calls.length = 0;
+  await macDown.link.pageLive();
+  assert.deepEqual(macDown.calls, ["ah where", "ahd ui start --no-open --json"]);
   const down = world({ bridge: () => reply(200, REPLY), where: { live: false, port: null }, lease: { code: 4, stderr: "ahd ui: the daemon is not reachable" }, kind: "wsl" });
   await down.poll();
   assert.deepEqual(down.calls, ["ah where", "ahd ui start --no-open --json", "ah view events --sub view:summary --since 3 --wait 25 --epoch e1"]);

@@ -51,25 +51,44 @@ public sealed partial class RosterTeamVerbTests
         Assert.False(Killed("%1"));
     }
 
-    /// <summary>adr-57: the hold reports, and the lane lead's second call that names the member closes it with no green light.</summary>
+    /// <summary>adr-76: a lane lead's dismiss of a working member is refused with the plan token; the call <c>next</c> names closes it with no green light.</summary>
     [Fact]
-    public void ALaneLeadsDismissOfAWorkingMemberHoldsAndTheSameCallNamingItClosesItWithNoGrant()
+    public void ALaneLeadsDismissOfAWorkingMemberIsRefusedWithThePlanTokenAndTheNextCallClosesItWithNoGrant()
     {
         ArrangeLaneMember();
         Activity("sess-impl.json", "working", DateTimeOffset.UtcNow);
         AsSubOrchestrator();
 
-        var held = Roster("dismiss", Impl, "--team", ChildName);
+        // this call names the member with --ignore-release, so next carries it
+        var refused = Roster("dismiss", Impl, "--ignore-release", Impl, "--team", ChildName);
 
-        Assert.Equal(3, held.Code);
-        Assert.False(Killed("%1"));
-
-        var (code, stdout, stderr) = Roster("dismiss", Impl, "--ignore-release", Impl, "--team", ChildName);
+        _ = AssertRefusedNotCleanWithToken(refused, Impl, ChildName, "%1");
+        var next = JsonText.Parse(refused.Stdout).Member("next")!.Value.AsString().Split(' ');
+        var (code, stdout, stderr) = Roster(next[(Array.IndexOf(next, "roster") + 1)..]);
 
         Assert.True(code == 0, stdout + stderr);
         Assert.True(Killed("%1"));
-        Assert.Contains("\"status\":\"ignored\"", stdout.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
         Assert.DoesNotContain("close_grants", _sandbox.TeamText(ManagerPath), StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-1117: a lead's bare dismiss of a working member is refused, and its <c>next</c> names the member with --ignore-release, so running it closes the member: two calls.</summary>
+    [Fact]
+    public void ALeadsBareDismissOfAWorkingMemberClosesItInTwoCallsThroughNext()
+    {
+        ArrangeLaneMember();
+        Activity("sess-impl.json", "working", DateTimeOffset.UtcNow);
+        AsSubOrchestrator();
+
+        var refused = Roster("dismiss", Impl, "--team", ChildName);
+
+        _ = AssertRefusedNotCleanWithToken(refused, Impl, ChildName, "%1");
+        var nextText = JsonText.Parse(refused.Stdout).Member("next")!.Value.AsString();
+        Assert.Contains($"--ignore-release {Impl}", nextText, StringComparison.Ordinal);
+        var next = nextText.Split(' ');
+        var (code, stdout, stderr) = Roster(next[(Array.IndexOf(next, "roster") + 1)..]);
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.True(Killed("%1"));
     }
 
     [Fact]
@@ -146,24 +165,44 @@ public sealed partial class RosterTeamVerbTests
         Assert.Contains("uncommitted work in", stdout, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ah2-1104, adr-76: a lead's bare dismiss of member <paramref name="name"/> of <paramref name="team"/> that is not clean closes nothing:
+    /// it is refused <c>not-clean</c>, the member row stays, and <c>next</c> carries the plan token, which this returns.
+    /// </summary>
+    private string AssertRefusedNotCleanWithToken((int Code, string Stdout, string Stderr) run, string name, string team, string pane)
+    {
+        Assert.NotEqual(0, run.Code);
+        var refusal = JsonText.Parse(run.Stdout);
+        Assert.Equal("not-clean", refusal.Member("refused")!.Value.AsString());
+        Assert.False(Killed(pane));
+        Assert.Contains($"\"{name}\"", _sandbox.TeamText(TeamPath(team)), StringComparison.Ordinal);
+        var next = refusal.Member("next")!.Value.AsString();
+        var token = System.Text.RegularExpressions.Regex.Match(next, "--plan-token (\\S+)");
+        Assert.True(token.Success, next);
+        return token.Groups[1].Value;
+    }
+
     [Fact]
-    public void ALaneLeadsBareDismissOfAMemberThatIsNotCleanClosesItWithAWarning()
+    public void ALaneLeadsBareDismissOfAMemberThatIsNotCleanIsRefusedWithThePlanToken()
     {
         ArrangeLaneMember();
         _porcelain = " M src/file.cs\n";
         AsSubOrchestrator();
 
-        var (code, stdout, stderr) = Roster("dismiss", Impl, "--team", ChildName);
+        var refused = Roster("dismiss", Impl, "--team", ChildName);
+        var token = AssertRefusedNotCleanWithToken(refused, Impl, ChildName, "%1");
+        // ah2-1117 negative: uncommitted work is no release hold, so next names no member with --ignore-release
+        Assert.DoesNotContain("--ignore-release", JsonText.Parse(refused.Stdout).Member("next")!.Value.AsString(), StringComparison.Ordinal);
 
+        // the second call with the token closes it: the two-phase path end to end for a lead
+        var (code, stdout, stderr) = Roster("dismiss", Impl, "--close", "--confirm", "--plan-token", token, "--team", ChildName);
         Assert.True(code == 0, stdout + stderr);
         Assert.True(Killed("%1"));
-        Assert.Contains("not clean: ", stdout, StringComparison.Ordinal);
-        Assert.Contains($"dismiss: {Impl} is not clean", stderr, StringComparison.Ordinal);
     }
 
-    /// <summary>adr-57: the deputy on duty is a lead of its own team, so its bare dismiss of a member that is not clean closes it with a warning.</summary>
+    /// <summary>adr-76: the deputy on duty is a lead of its own team; its bare dismiss of a member that is not clean is refused with the plan token.</summary>
     [Fact]
-    public void TheDeputyOnDutysBareDismissOfAMemberThatIsNotCleanClosesItWithAWarning()
+    public void TheDeputyOnDutysBareDismissOfAMemberThatIsNotCleanIsRefusedWithThePlanToken()
     {
         WriteTeam("proj", LiveTeamJson("tmux", OneImplementor + "," + DeputyRow, GonePid().ToString(System.Globalization.CultureInfo.InvariantCulture)).TrimEnd('}')
             + ",\"duty\":{\"deputy\":\"proj-deputy-chief\",\"since\":\"2026-11-08T00:00:00.000Z\",\"cause\":\"duty on\"}}");
@@ -174,12 +213,7 @@ public sealed partial class RosterTeamVerbTests
         _porcelain = " M src/file.cs\n";
         AsMember("proj-deputy-chief");
 
-        var (code, stdout, stderr) = Roster("dismiss", Impl, "--team", "proj");
-
-        Assert.True(code == 0, stdout + stderr);
-        Assert.True(Killed("%1"));
-        Assert.Contains("not clean: ", stdout, StringComparison.Ordinal);
-        Assert.Contains($"dismiss: {Impl} is not clean", stderr, StringComparison.Ordinal);
+        _ = AssertRefusedNotCleanWithToken(Roster("dismiss", Impl, "--team", "proj"), Impl, "proj", "%1");
     }
 
     private void AsMember(string name)

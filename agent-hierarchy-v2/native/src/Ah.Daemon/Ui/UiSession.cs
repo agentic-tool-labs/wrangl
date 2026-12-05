@@ -25,7 +25,7 @@ internal sealed class UiBindException(string message, Exception? inner = null) :
 internal sealed class UiSession : IDisposable
 {
     /// <summary>The routes the listener serves, exactly. Everything else is 404.</summary>
-    internal static readonly IReadOnlyList<string> RouteTable = ["GET /ui/", "GET /ui/{file}", "POST /ui/v1/answer", "GET /ui/v1/answer-status", "GET /ui/v1/history", "POST /ui/v1/team-close", "POST /ui/v1/team-rename", "POST /ui/v1/member-rename", "GET /ui/v1/rules", "POST /ui/v1/rules", "GET /ui/v1/looks", "POST /ui/v1/looks", "POST /ui/v1/looks/merge", "GET /ui/v1/view", "GET /ui/v1/view/{name}", "GET /ui/v1/read-model", "GET /ui/v1/list/{*id}", "GET /ui/v1/actions", "GET /ui/v1/actions/{*id}", "GET /ui/v1/evidence/{id}/{ek}"];
+    internal static readonly IReadOnlyList<string> RouteTable = ["GET /ui/", "GET /ui/{file}", "POST /ui/v1/answer", "GET /ui/v1/answer-status", "GET /ui/v1/history", "POST /ui/v1/team-close", "POST /ui/v1/team-rename", "POST /ui/v1/member-rename", "GET /ui/v1/rules", "POST /ui/v1/rules", "GET /ui/v1/looks", "POST /ui/v1/looks", "POST /ui/v1/looks/merge", "GET /ui/v1/view", "GET /ui/v1/view/{name}", "GET /ui/v1/read-model", "GET /ui/v1/list/{*id}", "GET /ui/v1/actions", "GET /ui/v1/actions/{*id}", "GET /ui/v1/evidence/{id}/{ek}", "GET /ui/v1/stream"];
 
     internal const int MaxBodyBytes = 4096;
 
@@ -50,6 +50,7 @@ internal sealed class UiSession : IDisposable
     private const string LooksPath = "/ui/v1/looks";
     private const string LooksMergePath = "/ui/v1/looks/merge";
     private const string EvidencePath = "/ui/v1/evidence/";
+    private const string StreamPath = "/ui/v1/stream";
 
     private readonly UiBridgeOptions _o;
     private readonly UiStatic _static;
@@ -62,6 +63,9 @@ internal sealed class UiSession : IDisposable
     private int _port;
     private long _lastAuthenticatedMs;
     private WebApplication? _app;
+
+    /// <summary>The open streams, oldest first; past <see cref="UiStream.Cap"/> the oldest is closed 1013.</summary>
+    private readonly LinkedList<UiStream> _streams = new();
 
     private UiSession(UiBridgeOptions options)
     {
@@ -108,6 +112,8 @@ internal sealed class UiSession : IDisposable
             k.Listen(IPAddress.Loopback, port);
         });
         var app = builder.Build();
+        // protocol pings every 10 s find a dead stream client (desk-stream §3.1)
+        _ = app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = UiStream.Heartbeat });
         app.Run(session.HandleAsync);
         session._app = app;
         try
@@ -197,6 +203,7 @@ internal sealed class UiSession : IDisposable
         Looks,
         LooksMerge,
         Evidence,
+        Stream,
     }
 
     private static Kind Classify(string path) => path switch
@@ -212,6 +219,7 @@ internal sealed class UiSession : IDisposable
         LooksMergePath => Kind.LooksMerge,
         ViewPath or ViewPath + "/" => Kind.View,
         ReadModelPath => Kind.ReadModel,
+        StreamPath => Kind.Stream,
         _ when ManifestName(path) is not null => Kind.Manifest,
         _ when path.StartsWith(ListPath, StringComparison.Ordinal) && path.Length > ListPath.Length => Kind.List,
         _ when path.StartsWith(EvidencePath, StringComparison.Ordinal) => Kind.Evidence,
@@ -367,6 +375,13 @@ internal sealed class UiSession : IDisposable
             return;
         }
 
+        if (kind == Kind.Stream)
+        {
+            Touch();
+            await ServeStreamAsync(ctx).ConfigureAwait(false);
+            return;
+        }
+
         if (kind == Kind.Evidence)
         {
             Touch();
@@ -381,6 +396,51 @@ internal sealed class UiSession : IDisposable
         else
         {
             await ReplyAsync(ctx, 404, "not_found").ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// <c>GET /ui/v1/stream</c> (desk-stream P2): the Host/Origin checks above have run; a WebSocket upgrade runs one <see cref="UiStream"/>
+    /// until the client leaves, the listener closes or the daemon drains (both 1000), or a newer stream past the cap evicts it (1013).
+    /// </summary>
+    private async Task ServeStreamAsync(HttpContext ctx)
+    {
+        if (!ctx.WebSockets.IsWebSocketRequest)
+        {
+            await ReplyAsync(ctx, 400, "websocket").ConfigureAwait(false);
+            return;
+        }
+
+        using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
+        using var stream = new UiStream(ws, _o.View, Touch);
+        LinkedListNode<UiStream> node;
+        UiStream? oldest = null;
+        lock (_streams)
+        {
+            if (_streams.Count >= UiStream.Cap)
+            {
+                oldest = _streams.First!.Value;
+                _streams.RemoveFirst();
+            }
+
+            node = _streams.AddLast(stream);
+        }
+
+        oldest?.Evict();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(CloseToken, _o.DrainToken);
+        try
+        {
+            await stream.RunAsync(stop.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_streams)
+            {
+                if (node.List is not null)
+                {
+                    _streams.Remove(node);
+                }
+            }
         }
     }
 

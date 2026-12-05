@@ -2350,7 +2350,7 @@ What the band's buttons run. Exit 0 opened, 2 usage, 3 did not open, 4 the daemo
 *Who runs it:* you, mods.
 
 ```
-<ah> view events --sub <id,…> [--since N] [--epoch E] [--wait S]
+<ah> view events --sub <id,…> [--fresh <id,…>] [--since N] [--epoch E] [--wait S]
 ```
 
 One poll of the daemon's slice feed: prints the body `GET /v1/view?path=/events` returns as one JSON document on stdout. `--since` defaults to 0 and `--wait` (seconds, long-poll) to 0. It never starts ahd: no daemon, or any answer but 200, is exit 1 with one line on stderr. Exit 0 printed, 1 down or refused, 2 usage. What the herdr desktop mod polls.

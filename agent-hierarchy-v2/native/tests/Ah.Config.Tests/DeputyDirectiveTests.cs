@@ -77,6 +77,21 @@ public sealed class DeputyDirectiveTests
         Assert.DoesNotContain("Decide operational calls yourself; never ask the user.", text, StringComparison.Ordinal);
     }
 
+    // ah2-1108 Amendment 3: a sub-orchestrator gets the scratch-tree rule; the Orchestrator's own directive does not
+    [Fact]
+    public void ASubOrchestratorIsToldWhereToMakeScratchTreesAndTheOrchestratorIsNot()
+    {
+        string sub = string.Empty, top = string.Empty;
+        ConfigDispatchTests.WithConfig("{\"version\":1}", null, (config, directive, repo) =>
+        {
+            sub = directive.BuildDirective(config.ResolveConfig(repo), null, null, null, subOrchestrator: true);
+            top = directive.BuildDirective(config.ResolveConfig(repo), null, null, null, subOrchestrator: false);
+        });
+
+        Assert.Contains(DirectiveText.ScratchTreeRule, sub, StringComparison.Ordinal);
+        Assert.DoesNotContain(DirectiveText.ScratchTreeRule, top, StringComparison.Ordinal);
+    }
+
     // ah2-900: item 0 is only in the Orchestrator's lines under handoffs "confirm"; its absence under "auto" is not a reworded anchor
     [Theory]
     [InlineData("{\"version\":1}", false)]

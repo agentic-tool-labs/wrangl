@@ -1335,4 +1335,175 @@ public sealed partial class HooksHostTests
         e["cwd"] = cwd;
         return JsonText.Stringify(e, 0);
     }
+
+    /// <summary>
+    /// ah2-1108: member impl-1 (this session) records tmp <c>t/own</c> and impl-2 records <c>t/other</c>; each holds a clean linked tree of
+    /// <c>src</c> (<c>rv1</c>, <c>rv2</c>) detached at a commit on origin. With <paramref name="ownTmp"/> false impl-1's row has no tmp.
+    /// The gate's git runs through a real process runner.
+    /// </summary>
+    private static (Rig Rig, Func<GateServices> Services) OwnTreeRig(
+        bool ownTmp = true, Action<string, JsonObject, JsonObject>? rows = null, Func<Rig, Ah.Abstractions.IProcessRunner, Ah.Abstractions.IProcessRunner>? runner = null)
+    {
+        var rig = SoftRig(new() { ["WRANGL_TEAM_FILE"] = "/x/team.json" });
+        var root = rig.Sandbox.Root;
+        Directory.CreateDirectory(root + "/proj/.git");
+        var src = root + "/src";
+        Directory.CreateDirectory(src);
+        GitIn(src, "init", "-q", "-b", "main");
+        GitIn(src, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-q", "-m", "a");
+        GitIn(src, "update-ref", "refs/remotes/origin/main", "HEAD");
+        GitIn(src, "remote", "add", "origin", "https://example.invalid/x.git");
+        Directory.CreateDirectory(root + "/t/own");
+        Directory.CreateDirectory(root + "/t/other");
+        GitIn(src, "worktree", "add", "-q", "--detach", root + "/t/own/rv1", "HEAD");
+        GitIn(src, "worktree", "add", "-q", "--detach", root + "/t/other/rv2", "HEAD");
+        var own = new JsonObject { ["name"] = "impl-1", ["role"] = "implementor", ["session_id"] = "sess-1" };
+        if (ownTmp)
+        {
+            own["tmp"] = root + "/t/own";
+        }
+
+        var other = new JsonObject { ["name"] = "impl-2", ["role"] = "implementor", ["session_id"] = "sess-2", ["tmp"] = root + "/t/other" };
+        rows?.Invoke(root, own, other);
+        AutoTrackTests.WriteTeam(rig, new JsonObject { ["members"] = new JsonArray { own, other } });
+        rig.PutPeers(HierDir(rig), "{\"type\":\"peer\",\"status\":\"up\",\"session_id\":\"sess-1\",\"team\":\"tm\",\"role\":\"implementor\",\"ts\":\"" + DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") + "\"}\n");
+        var services = rig.Services with
+        {
+            Advisory = new AdvisoryServices(
+                null!, null!, null!, null!, (runner ?? ((_, real) => real))(rig, Ah.Platform.PlatformModule.CreateProcessRunner()), null!, null!, null!, null!, null!, null!),
+        };
+        return (rig, () => services);
+    }
+
+    /// <summary>
+    /// A git runner for the time-budget cases: records each call's timeout, moves the rig's clock on by <paramref name="step"/> per call,
+    /// and with <paramref name="hang"/> answers every call as timed out without running it; otherwise runs it for real.
+    /// </summary>
+    private sealed class SlowGit(Rig rig, Ah.Abstractions.IProcessRunner real, TimeSpan step, bool hang) : Ah.Abstractions.IProcessRunner
+    {
+        internal List<TimeSpan?> Timeouts { get; } = [];
+
+        public Ah.Abstractions.ProcessResult Run(Ah.Abstractions.ProcessRequest request)
+        {
+            Timeouts.Add(request.Timeout);
+            var clock = (Ah.TestKit.FakeClock)rig.Services.Clock;
+            clock.UtcNow += step;
+            return hang
+                ? new Ah.Abstractions.ProcessResult(null, null, TimedOut: true, Truncated: false, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty)
+                : real.Run(request);
+        }
+    }
+
+    [Fact]
+    public void NegativeSlowGitDuringTheOwnTreePassGivesTheUnchangedBounceAndEachCallWaitsTwoSeconds()
+    {
+        SlowGit? slow = null;
+        var (rig, services) = OwnTreeRig(runner: (r, real) => slow = new SlowGit(r, real, TimeSpan.FromSeconds(2), hang: true));
+
+        var outcome = rig.Run("pretooluse-chain", BashAs(string.Empty, "git -C " + rig.Sandbox.Root + "/t/own/rv1 checkout --detach HEAD"), services: services);
+
+        Assert.True(IsDenied(outcome));
+        Assert.Contains("switching this member's tree or branch is the Orchestrator's call.", Reason(outcome), StringComparison.Ordinal);
+        Assert.DoesNotContain("timed out", Reason(outcome), StringComparison.Ordinal);
+        Assert.NotEmpty(slow!.Timeouts);
+        Assert.All(slow.Timeouts, t => Assert.Equal(TimeSpan.FromSeconds(2), t));
+    }
+
+    /// <summary>Six git calls at 1 s each fit the 8 s budget and pass; at 3 s each the fourth call is past it, so the pass bounces.</summary>
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(3, true)]
+    public void TheOwnTreePassStopsOnceEightSecondsAreSpent(int secondsPerCall, bool bounces)
+    {
+        var (rig, services) = OwnTreeRig(runner: (r, real) => new SlowGit(r, real, TimeSpan.FromSeconds(secondsPerCall), hang: false));
+
+        var outcome = rig.Run("pretooluse-chain", BashAs(string.Empty, "git -C " + rig.Sandbox.Root + "/t/own/rv1 checkout --detach HEAD"), services: services);
+
+        Assert.Equal(bounces, IsDenied(outcome));
+    }
+
+    [Fact]
+    public void AWorktreeApprovalStillLiftsASwitchWhoseOwnTreePassTimedOut()
+    {
+        var (rig, services) = OwnTreeRig(runner: (r, real) => new SlowGit(r, real, TimeSpan.FromSeconds(2), hang: true));
+        Approve(rig, "impl-1");
+
+        Assert.Equal(string.Empty, Text(rig.Run("pretooluse-chain", BashAs(string.Empty, "git -C " + rig.Sandbox.Root + "/t/own/rv1 checkout --detach HEAD"), services: services)));
+        Assert.Equal("impl-1", Assert.Single(SoftRows(rig, "approved")).Member("member")!.Value.AsString());
+    }
+
+    [Fact]
+    public void AMembersSwitchOfItsOwnCleanTreeUnderItsTmpPassesWithNoApproval()
+    {
+        var (rig, services) = OwnTreeRig();
+        var tree = rig.Sandbox.Root + "/t/own/rv1";
+
+        Assert.Equal(string.Empty, Text(rig.Run("pretooluse-chain", BashAs(string.Empty, "git -C " + tree + " checkout --detach HEAD"), services: services)));
+        Assert.Equal(string.Empty, Text(rig.Run("pretooluse-chain", BashAs(string.Empty, "git -C " + tree + " switch --detach HEAD"), services: services)));
+        Assert.Empty(SoftRows(rig));
+    }
+
+    [Theory]
+    [InlineData("dirty")]
+    [InlineData("unpushed")]
+    [InlineData("other-members-tmp")]
+    [InlineData("forced")]
+    [InlineData("no-tmp")]
+    [InlineData("index-lock")]
+    [InlineData("tmp-itself")]
+    [InlineData("tmp-shared-spelled-differently")]
+    [InlineData("tmp-is-root")]
+    public void NegativeAMembersSwitchOfATreeItDoesNotOwnCleanStillBouncesWithTheSameText(string shape)
+    {
+        var (rig, services) = OwnTreeRig(ownTmp: shape != "no-tmp", rows: (root, own, other) =>
+        {
+            if (shape == "tmp-shared-spelled-differently")
+            {
+                other["tmp"] = root + "/t/own/";
+            }
+            else if (shape == "tmp-is-root")
+            {
+                own["tmp"] = "/";
+            }
+        });
+        var root = rig.Sandbox.Root;
+        var tree = root + "/t/own/rv1";
+        var command = "git -C " + tree + " checkout --detach HEAD";
+        switch (shape)
+        {
+            case "dirty":
+                File.WriteAllText(tree + "/new.txt", "x");
+                break;
+            case "unpushed":
+                GitIn(tree, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-q", "-m", "local");
+                break;
+            case "other-members-tmp":
+                command = "git -C " + root + "/t/other/rv2 checkout --detach HEAD";
+                break;
+            case "forced":
+                command = "git -C " + tree + " checkout -f --detach HEAD";
+                break;
+            case "index-lock":
+                File.WriteAllText(root + "/src/.git/worktrees/rv1/index.lock", string.Empty);
+                break;
+            case "tmp-itself":
+                // a clean repo of its own whose top is the tmp, so only the strictly-inside check refuses it
+                GitIn(root + "/t/own", "init", "-q", "-b", "main");
+                GitIn(root + "/t/own", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-q", "-m", "a");
+                GitIn(root + "/t/own", "update-ref", "refs/remotes/origin/main", "HEAD");
+                GitIn(root + "/t/own", "remote", "add", "origin", "https://example.invalid/x.git");
+                File.WriteAllText(root + "/t/own/.gitignore", "rv1/\n");
+                GitIn(root + "/t/own", "add", ".gitignore");
+                GitIn(root + "/t/own", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "b");
+                GitIn(root + "/t/own", "update-ref", "refs/remotes/origin/main", "HEAD");
+                command = "git -C " + root + "/t/own checkout --detach HEAD";
+                break;
+        }
+
+        var outcome = rig.Run("pretooluse-chain", BashAs(string.Empty, command), services: services);
+
+        Assert.True(IsDenied(outcome));
+        Assert.Contains("switching this member's tree or branch is the Orchestrator's call.", Reason(outcome), StringComparison.Ordinal);
+        Assert.Equal("worktree", Assert.Single(SoftRows(rig, "bounce")).Member("rule")!.Value.AsString());
+    }
 }

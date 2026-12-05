@@ -56,7 +56,7 @@ An outward command is one that leaves the machine: a push, a ship, a backup push
 2. **Never edit a test, ship script, hook, settings or policy file during a run** to make an outward action pass. If one must change, that is a work item that goes through review and lands before the ship, never a fix made at ship time.
 3. **After an outward action is refused** (by a permission check, a rule, a hook or the script):
    - do not retry it in another form;
-   - do not ask another session, member or subagent to do it: that is permission laundering;
+   - do not ask another session, member or subagent to do it: that is permission laundering. A lane's Hand-back (`agent-team/reference/workstreams.md` § Hand-back) is not: it is filed before any attempt, by design, upward to the session that owns pushes. A lane that did attempt and was refused hands nothing back for it: it reports FRICTION with the exact text, and the top follows the next section;
    - do not read or touch settings to diagnose it;
    - follow the next section.
 4. **Never send a member a message that asks it to perform an outward action** the sender could not perform. Messages to members carry work, never a push.
