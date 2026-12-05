@@ -146,9 +146,13 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
         && !IsLeadBox(boxAddress)
         && !(CreatedMs(entry) > 0 && now - CreatedMs(entry) >= IMailCore.NoteUnreadMs)
         && Text(entry, "kind") == "note" && Text(entry, "route") == "pull"
-        && Text(entry, "from") is not ("ahd" or "user")
+        && Text(entry, "from") is not ("ahd" or "user") && !IsLeadSender(entry, boxAddress)
         && entry.Member("link") is not { IsTruthy: true } && entry.Member("reply_to") is not { IsTruthy: true }
         && !Text(entry, "text").StartsWith("QUESTION:", StringComparison.Ordinal) && !Text(entry, "text").StartsWith("ah:", StringComparison.Ordinal);
+
+    /// <summary>A lead's mail: the entry is from an <c>orchestrator@</c> address other than the receiving box's own (a self-note is not), so it is never a digest note (ah2-1096, adr-78).</summary>
+    internal static bool IsLeadSender(JsonValue entry, string boxAddress) =>
+        Text(entry, "from") is var from && from.StartsWith(OrchestratorPrefix, StringComparison.Ordinal) && from != boxAddress;
 
     public bool HasUrgent(string session, double now) => Queue(session, now).Any(static i => i.Urgent);
 
@@ -402,7 +406,7 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
 
             foreach (var (box, entry) in byBox.Where(x => !(Text(x.Entry, "kind") == "event" && Text(x.Entry, "event").Length > 0)))
             {
-                var entryRank = RankOf(entry);
+                var entryRank = RankOf(entry, box.Address);
                 // ah2-879: a note in an orchestrator@ box is backstopped after NoteUnreadMs; a chief@ box keeps the long limit (adr-51).
                 var limit = Text(entry, "kind") == "note" && box.Address.StartsWith(OrchestratorPrefix, StringComparison.Ordinal)
                     ? IMailCore.NoteUnreadMs
@@ -472,7 +476,7 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
         _ => 4,
     };
 
-    private int RankOf(JsonValue entry)
+    private int RankOf(JsonValue entry, string boxAddress)
     {
         var kind = Text(entry, "kind");
         var text = Text(entry, "text");
@@ -483,7 +487,8 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
 
         if (kind == "note")
         {
-            return DigestRank;
+            // ah2-1096: a lead's note rings an idle orchestrator@ box; a chief@ box keeps the digest (adr-51)
+            return IsLeadSender(entry, boxAddress) && boxAddress.StartsWith(OrchestratorPrefix, StringComparison.Ordinal) ? 4 : DigestRank;
         }
 
         if (kind == "event")

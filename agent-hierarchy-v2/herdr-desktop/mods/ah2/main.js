@@ -10,7 +10,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Button, Popover } from "gpui-base";
-import { readTextFile, theme, run, props, agents, terminals, setAgentOrder, closeOverlay, notify, shared, setShared, placement, checking, nextCommand } from "herdr";
+import { readTextFile, writeTextFile, appHome, theme, run, props, agents, terminals, setAgentOrder, closeOverlay, notify, shared, setShared, placement, checking, nextCommand } from "herdr";
 import { REBUILD_KEY, REBUILD_EVERY_MS, REBUILD_WATCH_MS, rebuildStep, rebuildGaveUp, rebuildNotify } from "./rebuild-model.js";
 import { STATES, applyReply, age, counts, deskModel, needsMark, blockedText, sidebarModel, sitrepModel, qaModel, qaSubs, loadingOf, terminalFinder, memberClick, STUCK, retryMs, activitySubs, dotSubs, rowTrack, paneTree, teamTotals } from "./model.js";
 import { runText, underTip } from "./flow-model.js";
@@ -32,10 +32,13 @@ import { openRename, renameInit, renameView } from "./rename.js";
 import { openUpdate, updateOpen, updateInit, updateClose, updateView } from "./update.js";
 import { ah, target } from "./ah.js";
 import { UNRESOLVED, targetKey } from "./target-model.js";
-import { Link } from "./link-model.js";
+import { Link, pollQuery } from "./link-model.js";
 
 const WAIT_S = "25"; // fits inside the 35 s exec timeout fetch passes
 const BACKOFF_MS = [2000, 4000, 8000, 16000, 30000];
+// Herdr's `websocket` module (desk-stream P2), when this herdr has one; without it the poll carries on (link-model.js stream).
+let WS = null;
+import("websocket").then((m) => { WS = m?.WebSocket ?? null; }, () => {});
 const MONO = "Geist Mono"; // ships with Herdr; gives ages and counts even digit widths (GPUI has no tabular-nums)
 const AGENT_STATE = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 // ah2-207 D2/D3: the tree's indent step (one connector column, and the disclosure's column); the roles' icons are graph-model.js
@@ -174,21 +177,58 @@ export default class Ah2 extends View {
       if (text == null) throw new Error(`no fixture at ${fixture}`);
       return JSON.parse(text);
     }
-    // `ah view events` has no fresh: a slice newly subscribed but published before the cursor would never come, so a changed
-    // subscription starts again from 0 (one full reply, no wait).
-    const sub = this.subs().join(",");
-    if (sub !== this.subKey) {
-      this.subKey = sub;
-      this.st.seq = 0;
-    }
-    const q = { sub, since: this.st.seq, epoch: this.st.epoch, wait: this.st.seq ? WAIT_S : "0" };
-    const timeout = this.st.seq ? 35000 : 10000; // `--wait 25` plus 10 s; a `--wait 0` reply needs no long wait
+    // a changed subscription keeps the cursor and asks only for what it added (link-model.js pollQuery); subKey moves only once a
+    // reply came, so a failed poll asks for the same added tokens again
+    const { q, timeout } = pollQuery(this.subs(), this.subKey, this.st, WAIT_S);
     // over ahd's loopback bridge, else through ah where it runs (link-model.js)
-    this.link ??= new Link({ fetch: globalThis.fetch, runner: ah, sleep: (ms) => cx.sleep(ms), backoff: BACKOFF_MS });
-    return this.link.poll(q, timeout, this);
+    const reply = await this.linkOf(cx).poll(q, timeout, this);
+    this.subKey = q.sub;
+    return reply;
   }
 
   // The long-poll. A redraw only when the data or the up/down state changed (every redraw is a whole-window redraw).
+  linkOf(cx) {
+    this.link ??= new Link({ fetch: globalThis.fetch, runner: ah, sleep: (ms) => cx.sleep(ms), backoff: BACKOFF_MS, ws: () => WS, files: { read: readTextFile, write: writeTextFile, home: appHome } });
+    return this.link;
+  }
+
+  // One reply, from the poll or a stream frame: applied, and what it changes about the window. `paced`: a stream frame, whose
+  // redraws the Refresh setting holds to one per interval (the poll is paced by sleeping instead).
+  took(reply, cx, paced = false) {
+    const changed = applyReply(this.st, reply);
+    if (changed) this.sliceGen++; // graph-view.js keeps its model until this moves
+    if (changed && (this.desk || this.view === "board")) qaPrune(this); // the Desk window holds Q&A cards on any tab
+    // the sub set this reply answered (the Q&A window grows its set after the first reply, so it loads until this catches up)
+    const got = props()?.fixture ? this.subs().join(",") : this.subKey;
+    const caught = got !== this.gotKey;
+    this.gotKey = got;
+    // A window loads only until the first reply that answered the whole sub set; a later grown set does not blink it.
+    if (got === this.subs().join(",")) this.ready = true;
+    const was = this.status;
+    this.status = "up";
+    this.updated = Date.now();
+    if (this.view === "qa" && (changed || caught)) qaTake(this, undefined, cx); // after ready and status: a whole answer only (qa.js)
+    if (changed && this.view === "sitrep" && !this.team) this.alarms();
+    if (this.view === "status") this.publishDesk();
+    this.owed ||= changed || caught || was !== "up";
+    const every = paced ? settings().interval : 0;
+    if (this.owed && !(every && Date.now() - (this.notifiedAt ?? 0) < every * 1000)) {
+      this.owed = false;
+      this.notifiedAt = Date.now();
+      cx.notify();
+    }
+  }
+
+  // One stream frame (link-model.js stream), applied synchronously: nothing here awaits, so the next read is never held up. A turn
+  // of the poll's own duties runs with it; false closes the stream (a docked copy hidden asks nothing until shown).
+  frame(doc, key, cx) {
+    if (props()?.dock && !shownIn(this.view)) return false;
+    if (this.view === "sitrep" && !this.team && !this.rebuildBusy && !checking()) cx.spawn((cx) => this.rebuild(cx));
+    this.subKey = key;
+    this.took(doc, cx, true);
+    return true;
+  }
+
   async poll(cx) {
     let fails = 0;
     let downSince = null; // when the current run of failed polls began
@@ -201,31 +241,28 @@ export default class Ah2 extends View {
         continue;
       }
       try {
+        // the stream when the bridge offers it (link-model.js stream): it runs until it closes, then reconnects by the backoff;
+        // one that did not open, or gave no frame, leaves this turn to the poll
+        const frames = !props()?.fixture && this.link ? await this.link.stream(this, (doc, key) => this.frame(doc, key, cx), (ms) => cx.sleep(ms)) : 0;
+        if (frames) {
+          fails = 0;
+          downSince = null;
+          // Amendment 4: a stream that ran normally resets the backoff; one ended after fewer than 3 frames steps it (Herdr's read
+          // gives no close code, so a 1013 shows only as a short stream)
+          this.streamFails = frames < 3 ? (this.streamFails ?? 0) + 1 : 0;
+          await cx.sleep(BACKOFF_MS[Math.min(Math.max(this.streamFails - 1, 0), BACKOFF_MS.length - 1)]);
+          continue;
+        }
         const reply = await this.fetch(cx);
-        const changed = applyReply(this.st, reply);
-        if (changed) this.sliceGen++; // graph-view.js keeps its model until this moves
-        if (changed && (this.desk || this.view === "board")) qaPrune(this); // the Desk window holds Q&A cards on any tab
-        // the sub set this reply answered (the Q&A window grows its set after the first reply, so it loads until this catches up)
-        const got = props()?.fixture ? this.subs().join(",") : this.subKey;
-        const caught = got !== this.gotKey;
-        this.gotKey = got;
-        // A window loads only until the first reply that answered the whole sub set; a later grown set does not blink it.
-        if (got === this.subs().join(",")) this.ready = true;
-        const was = this.status;
-        this.status = "up";
-        this.updated = Date.now();
+        this.took(reply, cx);
         fails = 0;
         downSince = null;
-        if (this.view === "qa" && (changed || caught)) qaTake(this, undefined, cx); // after ready and status: a whole answer only (qa.js)
-        if (changed && this.view === "sitrep" && !this.team) this.alarms();
-        if (this.view === "status") this.publishDesk();
-        if (changed || caught || was !== "up") cx.notify();
         if (props()?.fixture) return;
         // The Refresh setting: at most one reply per interval (Live, 0: the long-poll alone paces it).
         const every = settings().interval;
         if (every) await cx.sleep(every * 1000);
       } catch (e) {
-        const reason = e?.message ?? "ahd not running";
+        const reason = typeof e?.message === "string" && e.message ? e.message : String(e);
         downSince ??= Date.now();
         if (this.status !== "down" || this.reason !== reason) {
           this.status = "down";
@@ -248,6 +285,9 @@ export default class Ah2 extends View {
 
   render(cx) {
     this.renders = (this.renders ?? 0) + 1; // graph-view.js grip: a held drag ends if its stage missed a render (b93)
+    // A UI event that changes the sub set (a tab, a board card) ends in a redraw: a stream sends the change at once (link-model.js
+    // resubSoon: at most every 100 ms, one trailing check for a change inside that window).
+    this.link?.resubSoon((ms, fn) => cx.spawn(async (cx) => { await cx.sleep(ms); fn(); }));
     const t = theme();
     // ah2-1056: the Theme Studio's Wrangl tab, for the shown layout (its README's reader); graph-model.js validates it
     setThemeOverrides(((shared("theme-studio.ext-by") || {})[shared("layout")] || {}).ah2 || {});

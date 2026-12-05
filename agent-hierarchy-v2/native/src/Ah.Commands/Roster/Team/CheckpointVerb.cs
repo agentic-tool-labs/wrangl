@@ -763,7 +763,7 @@ internal static class CheckpointVerb
     }
 
     /// <summary>A member that is no longer live is safe only if it was idle and clean, or answered ready, before it left, and its work tree is clean now.</summary>
-    private static Judged Left(string name, string classification, JsonValue entry, string? tree, ReleaseGate.TreeReading? state, (string? Response, ReleaseGate.Answer? Answer) answer)
+    private static Judged Left(string name, string classification, JsonValue entry, string? tree, Ah.Hierarchy.TreeReading? state, (string? Response, ReleaseGate.Answer? Answer) answer)
     {
         var wasReady = classification is IdleClean or NotRunning || answer.Answer is { Ready: true };
         if (!wasReady)

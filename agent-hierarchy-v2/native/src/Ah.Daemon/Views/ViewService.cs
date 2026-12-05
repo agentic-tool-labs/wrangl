@@ -415,13 +415,97 @@ internal sealed class ViewService
 
         var sub = q["sub"].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var fresh = q.GetValueOrDefault("fresh")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return await SliceEventsAsync(model, since, q.GetValueOrDefault("epoch"), sub, fresh, wait, cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>POST /v1/view</c>: the slice form of the events long-poll with its query as a JSON body, <c>{sub, fresh, since, epoch, wait}</c>
+    /// (<c>sub</c> and <c>fresh</c> arrays of tokens), so a long subscription list does not travel in the request line. The GET form's handler.
+    /// </summary>
+    internal async Task<RouteResponse> SliceEventsPostAsync(RouteRequest request, CancellationToken cancellation)
+    {
+        if (!JsonText.TryParse(request.Body.Span, out var parsed) || !parsed.IsMap)
+        {
+            return BadRequest("the body must be one JSON object");
+        }
+
+        var body = parsed.AsObject();
+        if (Tokens(body.Get("sub")) is not { Length: > 0 } sub)
+        {
+            return BadRequest("sub must be a non-empty array of strings");
+        }
+
+        var fresh = Tokens(body.Get("fresh"));
+        if (body.Get("fresh") is { IsNull: false } && fresh is null)
+        {
+            return BadRequest("fresh must be an array of strings");
+        }
+
+        var since = 0L;
+        if (body.Get("since") is { IsNull: false } s)
+        {
+            if (!s.IsNumber || s.AsNumber() < 0 || Math.Floor(s.AsNumber()) != s.AsNumber() || s.AsNumber() >= long.MaxValue)
+            {
+                return BadRequest("since must be a publish counter, a non-negative integer");
+            }
+
+            since = (long)s.AsNumber();
+        }
+
+        string? epoch = null;
+        if (body.Get("epoch") is { IsNull: false } e)
+        {
+            if (!e.IsText)
+            {
+                return BadRequest("epoch must be a string");
+            }
+
+            epoch = e.AsString();
+        }
+
+        var wait = 0;
+        if (body.Get("wait") is { IsNull: false } w && (!w.IsNumber || !LongPoll.TryParseWait(w.AsNumber().ToString(CultureInfo.InvariantCulture), out wait)))
+        {
+            return BadRequest(LongPoll.WaitMessage);
+        }
+
+        return await SliceEventsAsync(_d.Model!, since, epoch, sub, fresh, wait, cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>The strings of a JSON array, blanks dropped and each trimmed as the query form splits them; null when it is not an array of strings.</summary>
+    private static string[]? Tokens(JsonValue? value)
+    {
+        if (value is not { IsArray: true } array)
+        {
+            return null;
+        }
+
+        var tokens = new List<string>();
+        foreach (var item in array.AsArray())
+        {
+            if (!item.IsText)
+            {
+                return null;
+            }
+
+            if (item.AsString().Trim() is { Length: > 0 } token)
+            {
+                tokens.Add(token);
+            }
+        }
+
+        return [.. tokens];
+    }
+
+    private static async Task<RouteResponse> SliceEventsAsync(IReadModel model, long since, string? epoch, string[] sub, string[]? fresh, int wait, CancellationToken cancellation)
+    {
         if (fresh is not null && fresh.Contains("*"))
         {
             // "*" stands for every exact slice id of the subscription (no view, no list), so a first poll need not repeat them all.
             fresh = [.. fresh.Where(static f => f != "*").Concat(sub.Where(static id => !id.StartsWith("view:", StringComparison.Ordinal) && !id.StartsWith("list:", StringComparison.Ordinal))).Distinct(StringComparer.Ordinal)];
         }
 
-        var bytes = await model.PollAsync(since, q.GetValueOrDefault("epoch"), sub, TimeSpan.FromSeconds(wait), cancellation, fresh).ConfigureAwait(false);
+        var bytes = await model.PollAsync(since, epoch, sub, TimeSpan.FromSeconds(wait), cancellation, fresh).ConfigureAwait(false);
         return new RouteResponse(200, NoHeaders, bytes);
     }
 

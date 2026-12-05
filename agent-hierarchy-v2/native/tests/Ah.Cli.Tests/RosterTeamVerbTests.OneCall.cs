@@ -75,18 +75,14 @@ public sealed partial class RosterTeamVerbTests
     }
 
     [Fact]
-    public void TheOwningOrchestratorsBareDismissOfAMemberThatIsNotCleanClosesItAndWarnsWithItsReasons()
+    public void TheOwningOrchestratorsBareDismissOfAMemberThatIsNotCleanIsRefusedWithThePlanToken()
     {
         ArrangeCleanImplementor(streamState: "open");
 
-        var (code, stdout, stderr) = Roster(["dismiss", Impl, "--team", "proj"]);
+        var run = Roster(["dismiss", Impl, "--team", "proj"]);
 
-        Assert.True(code == 0, stdout + stderr);
-        Assert.True(Killed("%1"));
-        Assert.Contains(
-            JsonText.Parse(stdout).Member("warnings")!.Value.AsArray(),
-            w => w.AsString().Contains("stream s1 is not done", StringComparison.Ordinal));
-        Assert.Contains("stream s1 is not done", stderr, StringComparison.Ordinal);
+        _ = AssertRefusedNotCleanWithToken(run, Impl, "proj", "%1");
+        Assert.Contains("stream s1 is not done", run.Stdout, StringComparison.Ordinal);
     }
 
     /// <summary>

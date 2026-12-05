@@ -33,11 +33,16 @@ internal static class UiVerb
     /// <param name="OpenLease">Requests the lease over the socket and returns once its first line has arrived.</param>
     /// <param name="OpenBrowser">Hands the URL to the system opener; false when there is none, or it failed.</param>
     /// <param name="OpenServiceLease">Requests the lease that `ahd ui start` keeps, which the idle stop does not end; null where a test needs none.</param>
+    /// <param name="FindRunning">The running daemon's socket, never starting one (`ahd ui start --no-start`); null, FindSocket.</param>
     internal sealed record Seams(
         Func<CancellationToken, Task<string?>> FindSocket,
         Func<string, CancellationToken, Task<IHeldReply>> OpenLease,
         Func<string, bool> OpenBrowser,
-        Func<string, CancellationToken, Task<IHeldReply>>? OpenServiceLease = null);
+        Func<string, CancellationToken, Task<IHeldReply>>? OpenServiceLease = null,
+        Func<CancellationToken, Task<string?>>? FindRunning = null);
+
+    /// <summary>Exit code of <c>ahd ui start --no-start</c> when ahd is not running: nothing was started.</summary>
+    internal const int NotRunning = 4;
 
     /// <summary>Runs the verb with the process's own services and a stop on SIGINT or SIGTERM.</summary>
     internal static int Run(CliContext context, IDaemonClient daemon, IReadOnlyList<string> args, TextWriter stdout, TextWriter stderr)
@@ -56,7 +61,8 @@ internal static class UiVerb
             async cancellation => (await daemon.EnsureDaemonAsync(DaemonBudget, cancellation).ConfigureAwait(false))?.Socket,
             (socket, cancellation) => PlatformModule.OpenHeldAsync(socket, "POST", "/v1/ui/lease", BuildInfo.Version, LeaseTimeout, cancellation),
             OpenWithSystem,
-            (socket, cancellation) => PlatformModule.OpenHeldAsync(socket, "POST", "/v1/ui/lease?service=1", BuildInfo.Version, LeaseTimeout, cancellation));
+            (socket, cancellation) => PlatformModule.OpenHeldAsync(socket, "POST", "/v1/ui/lease?service=1", BuildInfo.Version, LeaseTimeout, cancellation),
+            async cancellation => (await daemon.FindRunningDaemonAsync(DaemonBudget, cancellation).ConfigureAwait(false))?.Socket);
         return args.Count > 0 && UiServiceVerb.Handles(args[0])
             ? UiServiceVerb.RunAsync(args, stdout, stderr, seams, UiServiceVerb.RealSeams(context, CurrentEnvironment()), stop.Token).GetAwaiter().GetResult()
             : RunAsync(args, stdout, stderr, seams, stop.Token).GetAwaiter().GetResult();

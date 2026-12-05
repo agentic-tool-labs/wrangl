@@ -604,8 +604,11 @@ export function answerState(r) {
     reply = null;
   }
   const status = r.code === 0 ? 200 : r.code === 2 && reply?.refused ? 409 : 400;
-  return replyState(status, reply ?? { detail: (r.stderr ?? "").trim().split("\n")[0] || `ah exited ${r.code}` });
+  return replyState(status, reply ?? { detail: stderrLine(r) || `ah exited ${r.code}` });
 }
+
+// An exec result's stderr line: what `ah` itself said went wrong, or "" when it said nothing.
+export const stderrLine = (r) => (r.stderr ?? "").trim().split("\n")[0];
 
 // The poll's one call to ah (main.js fetch), bounded twice: `start` runs herdr's exec with `timeout` ms, after which herdr stops
 // `ah`, and a deadline 5 s later gives up on an exec that never settles (herdr joins ah's pipe readers, so a grandchild holding
@@ -639,7 +642,7 @@ export async function pollExec(start, sleep, timeout, held) {
   }
   // a runner's own reason (target-model.js: where ah runs is unset, or WSL is down) is shown as it is
   if (won.e) throw new Error(won.e?.down ?? (/longer than/.test(won.e?.message ?? String(won.e)) ? NO_ANSWER : "ah is not on Herdr's PATH"));
-  if (won.r.code !== 0) throw new Error("ahd not running");
+  if (won.r.code !== 0) throw new Error(stderrLine(won.r) || "ahd not running");
   return won.r;
 }
 

@@ -418,6 +418,9 @@ internal sealed class DaemonServer : IAsyncDisposable
             o.Limits.MinRequestBodyDataRate = null;
             o.Limits.RequestHeadersTimeout = t.RequestHeaders;
             o.Limits.KeepAliveTimeout = t.KeepAlive;
+            // ponytail: the events poll's sub list travels in the query, so a poll is capped at 32 KB of encoded ids on both the
+            // socket and the bridge (the same constant, so they cannot drift). Sending sub in a POST body lifts it; a protocol change.
+            o.Limits.MaxRequestLineSize = UiSession.MaxRequestLineBytes;
             o.ListenHandle((ulong)socket.Handle, listen => listen.Use(CapturePeer));
         });
         var app = builder.Build();

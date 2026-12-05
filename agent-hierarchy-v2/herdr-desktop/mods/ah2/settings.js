@@ -366,7 +366,8 @@ export function settingsView(self, t, close) {
         row("ah runs on", seg("set-ah-on", "Where ah runs", ahOnChoices(s.ahOn), s.ahOn, (v, cx) => setSetting({ ahOn: v }, cx)),
           `Now: ${targetLabel(target())}. Auto is this computer, except on Windows: the one herdr machine, else WSL. Windows with ah in WSL2 is untested.`),
         row("Link", div().flex_none().text_size(12).text_color(t.muted).child(self.link?.execReason ? `Polling through ah (bridge: ${self.link.execReason})`
-          : self.link?.port ? `ahd's bridge, 127.0.0.1:${self.link.port}` : "Polling through ah"))))
+          : self.link?.port ? `ahd's bridge, 127.0.0.1:${self.link.port}` : "Polling through ah")),
+        ...(self.link?.streamReason ? [row("Stream", div().flex_none().text_size(12).text_color(t.muted).child(`Not used (${self.link.streamReason}); the bridge is polled`))] : [])))
       .child(updates)
       .child(about));
 }

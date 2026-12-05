@@ -126,42 +126,14 @@ internal static class BranchHygiene
     }
 
     /// <summary>The commit <c>refs/heads/&lt;branch&gt;</c> names, or null when there is no such branch.</summary>
-    internal static string? HeadOf(RosterContext c, string root, string branch) =>
-        ReleaseGate.Git(c, root, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch + "^{commit}") is { Ok: true } r && r.Stdout.Trim() is { Length: > 0 } sha
-            ? sha
-            : null;
+    internal static string? HeadOf(RosterContext c, string root, string branch) => Ah.Hierarchy.HierarchyModule.GitHeadOf(c.Services.Launch!.Processes, root, branch);
 
     /// <summary>
     /// The branch each work tree of the repo has checked out, and whether it is locked (<c>git worktree list --porcelain</c>); empty
     /// when git fails.
     /// </summary>
-    internal static List<(string Path, string? Branch, bool Locked)> Worktrees(RosterContext c, string root)
-    {
-        var listed = ReleaseGate.Git(c, root, "worktree", "list", "--porcelain");
-        var entries = new List<(string Path, string? Branch, bool Locked)>();
-        if (!listed.Ok)
-        {
-            return entries;
-        }
-
-        foreach (var line in listed.Stdout.Split('\n'))
-        {
-            if (line.StartsWith("worktree ", StringComparison.Ordinal))
-            {
-                entries.Add((line["worktree ".Length..], null, false));
-            }
-            else if (entries.Count > 0 && line.StartsWith("branch refs/heads/", StringComparison.Ordinal))
-            {
-                entries[^1] = entries[^1] with { Branch = line["branch refs/heads/".Length..] };
-            }
-            else if (entries.Count > 0 && (line == "locked" || line.StartsWith("locked ", StringComparison.Ordinal)))
-            {
-                entries[^1] = entries[^1] with { Locked = true };
-            }
-        }
-
-        return entries;
-    }
+    internal static List<(string Path, string? Branch, bool Locked)> Worktrees(RosterContext c, string root) =>
+        Ah.Hierarchy.HierarchyModule.GitWorktrees(c.Services.Launch!.Processes, root);
 
     /// <summary>One stream record of some team of this checkout.</summary>
     internal sealed record StreamRow(string? Team, string Name, JsonValue Record)

@@ -72,7 +72,7 @@ public sealed class MailDueRouteTests
         internal void AppendFromPeer(string id, string kind, string text) =>
             File.AppendAllText(
                 Dir + "/entries.jsonl",
-                "{\"id\":\"" + id + "\",\"kind\":\"" + kind + "\",\"from\":\"orchestrator@tm\",\"created\":\"2026-10-12T00:00:00.000Z\",\"text\":\"" + text + "\",\"route\":\"pull\"}\n");
+                "{\"id\":\"" + id + "\",\"kind\":\"" + kind + "\",\"from\":\"a@tm\",\"created\":\"2026-10-12T00:00:00.000Z\",\"text\":\"" + text + "\",\"route\":\"pull\"}\n");
 
         internal static string Input(string session = "s1", double now = Now) =>
             "{\"session\":\"" + session + "\",\"now\":" + now.ToString("R", CultureInfo.InvariantCulture)

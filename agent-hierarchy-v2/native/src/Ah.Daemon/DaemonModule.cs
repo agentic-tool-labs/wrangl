@@ -81,6 +81,7 @@ public static class DaemonModule
         routes.Add("GET /v1/view", service.ViewAsync);
         if (dependencies.Model is not null)
         {
+            routes.Add("POST /v1/view", service.SliceEventsPostAsync);
             routes.Add("GET /v1/view/{name}", service.ManifestAsync);
             routes.Add("GET /v1/list/{*id}", service.ListAsync);
         }

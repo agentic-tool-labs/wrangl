@@ -145,10 +145,10 @@ internal static class SubOrchestratorStart
             .Append("- Closing your sub-team: run `ah roster disband` for the safety report, then `disband --close`. ")
             .Append("Never pass `--kill`.\n")
             .Append("- Your own release answer: `Release: not-ready reason=sub-team live (<n> members, <m> open exchanges)` while any sub-team member's process is not gone or any exchange is open; ")
-            .Append("`ready` only after your sub-team is closed and your worktree is clean.\n")
+            .Append("`ready` only after your sub-team is closed and your worktree is clean, or its only changes are exactly the `Files` of a Hand-back you have filed that the orchestrator has not yet landed.\n")
             .Append("- User questions go to the orchestrator as a request (`reason: context`, slug `ws-").Append(stream).Append("-question`), together with `stream-report --state blocked`.\n")
             .Append("- An Ultra-Advisor need goes to the orchestrator as NEEDS-ULTRA-ADVISOR.\n")
-            .Append("- You do not spawn sub-orchestrators. You never push; you merge only on your own lane branch, in your lane's tree.\n")
+            .Append("- You do not spawn sub-orchestrators. You never run `git commit` or `git push` unless your brief names a recorded grant for you and that branch; you merge only on your own lane branch, in your lane's tree. Finished work goes upward as a Hand-back block (fields: `<plugin root>/skills/agent-team/reference/workstreams.md` § Hand-back).\n")
             .Append("- You decide contained, reversible calls in your own lane. Shipping stays with the orchestrator.");
         return b.ToString();
     }

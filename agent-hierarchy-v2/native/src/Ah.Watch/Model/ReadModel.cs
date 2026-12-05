@@ -231,10 +231,12 @@ internal sealed class ReadModel : IReadModel
             if (fresh is { Count: > 0 } && !delta.Resync)
             {
                 // A slice the client does not hold is sent whatever its version: one that was published while no poll named it has a
-                // version at or below the client's cursor and would never reach it.
+                // version at or below the client's cursor and would never reach it. A view:/list: token stands for every held slice it covers.
                 var held = Store.Current.Slices;
                 var sent = delta.Changed.Select(static s => s.Id).ToHashSet(StringComparer.Ordinal);
-                var extra = fresh.Where(id => (subset is null || subset(id)) && !sent.Contains(id) && held.ContainsKey(id)).Distinct(StringComparer.Ordinal).Select(id => held[id]).ToList();
+                var covers = fresh.Where(static t => t.StartsWith("view:", StringComparison.Ordinal) || t.StartsWith("list:", StringComparison.Ordinal)).ToList();
+                var ids = covers.Count == 0 ? fresh : fresh.Concat(held.Keys.Where(ModelViews.Subscription(covers)!));
+                var extra = ids.Where(id => (subset is null || subset(id)) && !sent.Contains(id) && held.ContainsKey(id)).Distinct(StringComparer.Ordinal).Select(id => held[id]).ToList();
                 if (extra.Count > 0)
                 {
                     delta = delta with { Changed = [.. delta.Changed, .. extra] };

@@ -64,10 +64,19 @@ file is the durable identity underneath it:
   same-turn follow-up keeps one alive. Run at most one implement-class member
   per ready, file-disjoint item, and no more live members than your lane's
   `max_members`; at `max_members`, queue or dismiss, never reuse.
-- **You never push, never merge** into the integration branch or a release
-  branch, never tag, and never file GitHub issues. A finished item goes upward
-  as a report naming the branch, the SHA, the suite lines and the review
-  verdict. The top Orchestrator merges.
+- **You never run `git commit` or `git push`** unless your brief names a push
+  grant recorded for you and that branch. A grant covers only that push.
+  Otherwise you never push, never merge into the integration branch or a
+  release branch, never open a PR (ask for one in the Hand-back), never tag,
+  and never file GitHub issues. Your local merges on your own lane branch stay
+  as they are (agent-team ship flow; adr-56).
+- **A finished item goes upward as a Hand-back block** in your `msg fill`; its
+  fields are in the Hand-back section of
+  `<plugin root>/skills/agent-team/reference/workstreams.md`. Leave the trailer out of its
+  message: the top session adds its own. The top Orchestrator lands it.
+- After filing a Hand-back, do not touch that tree again (no edits, no stash,
+  no checkout, no reset) until the top Orchestrator's reply. Rework comes as a
+  new brief.
 - **Your calls:** decide contained, reversible calls in your own lane yourself.
   Shipping stays with the top Orchestrator.
 - Never kill or abandon in-flight member work without asking the top

@@ -399,6 +399,7 @@ internal sealed partial class Mailbox
     private bool IsDigestNote(JsonObject entry, ResolvedAddress to, double nowMs) =>
         IsMemberDigestNote(JsonValue.FromObject(entry), to.Address, nowMs)
         || (Js(entry.Get("kind")) == "note" && !Js(entry.Get("text")).StartsWith("QUESTION:", StringComparison.Ordinal)
+            && !MailDoorbell.IsLeadSender(JsonValue.FromObject(entry), to.Address)
             && ClaudeReceiverOf(entry, new JsonObject(), to) is { } receiver && DoorbellServes(entry, to, receiver));
 
     /// <summary>

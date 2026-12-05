@@ -62,8 +62,17 @@ public sealed class UiServiceVerbTests
 
         internal string StatePath => Path.Combine(_runDir, "ui-service.json");
 
+        /// <summary>Finds that may start ahd (the plain form's), and whether the non-starting find sees a running ahd.</summary>
+        internal int StartingFinds { get; private set; }
+
+        internal bool AhdRunning { get; set; } = true;
+
         internal UiVerb.Seams Seams => new(
-            _ => Task.FromResult<string?>(Server.SocketPath),
+            _ =>
+            {
+                StartingFinds++;
+                return Task.FromResult<string?>(Server.SocketPath);
+            },
             (socket, ct) =>
             {
                 LeaseRequests++;
@@ -74,7 +83,8 @@ public sealed class UiServiceVerbTests
                 Opened.Add(url);
                 return true;
             },
-            (socket, ct) => PlatformModule.OpenHeldAsync(socket, "POST", "/v1/ui/lease?service=1", "test", TimeSpan.FromSeconds(10), ct));
+            (socket, ct) => PlatformModule.OpenHeldAsync(socket, "POST", "/v1/ui/lease?service=1", "test", TimeSpan.FromSeconds(10), ct),
+            _ => Task.FromResult(AhdRunning ? Server.SocketPath : null));
 
         internal UiServiceVerb.ServiceSeams Service => new(
             _runDir,
@@ -154,6 +164,32 @@ public sealed class UiServiceVerbTests
         Assert.Equal(["http://127.0.0.1:4711/ui/"], rig.Opened);
         Assert.Contains("\"already_running\":false", rig.Out.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("Zm9vYmFy", File.ReadAllText(rig.StatePath), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task NoStartWithAhdDownStartsNothingAndItsHolderNeverUsesTheStartingFind()
+    {
+        using var rig = new Rig { AhdRunning = false };
+
+        var exit = await rig.RunAsync(false, "start", "--no-open", "--no-start");
+
+        Assert.Equal(UiVerb.NotRunning, exit);
+        Assert.Empty(rig.Spawned);
+        Assert.Equal(0, rig.StartingFinds);
+        Assert.Equal(0, rig.LeaseRequests);
+        Assert.Single(rig.Err.ToString().Trim().Split('\n'));
+
+        // the holder a --no-start spawns (ahd gone by the time it looks): refused, and still no find that may start ahd
+        var held = await rig.RunAsync(false, UiServiceVerb.Hold, "100", "--no-start", "--ah-home", rig.Home);
+        Assert.Equal(UiVerb.Refused, held);
+        Assert.Equal(0, rig.StartingFinds);
+
+        // ahd up: today's --no-open start, and the holder it spawns carries --no-start
+        rig.AhdRunning = true;
+        Assert.Equal(0, await rig.RunAsync(true, "start", "--no-open", "--no-start"));
+        Assert.Equal([["/bin/ahd", "ui", "--service-hold", "100", "--no-start", "--ah-home", rig.Home]], rig.Spawned);
+        Assert.Equal(0, rig.StartingFinds);
+        Assert.Equal(2, await rig.RunAsync(false, "restart", "--no-start"));
     }
 
     [Fact]

@@ -64,6 +64,13 @@ internal static class UiServiceVerb
         var rest = args.Skip(1).ToList();
         var noOpen = rest.Remove("--no-open");
         var json = rest.Remove("--json");
+        var noStart = rest.Remove(NoStart);
+        if (noStart)
+        {
+            // a running ahd's socket only: never one started, here or in the holder (desk-stream P3)
+            seams = seams with { FindSocket = seams.FindRunning ?? seams.FindSocket };
+        }
+
         if (args[0] == Hold)
         {
             // a trailing --ah-home <home> is a tag for the process list only: it is never read to resolve the home
@@ -77,14 +84,14 @@ internal static class UiServiceVerb
                 : Usage(stderr);
         }
 
-        if (rest.Count > 0 || (noOpen && args[0] is not ("start" or "restart")))
+        if (rest.Count > 0 || (noOpen && args[0] is not ("start" or "restart")) || (noStart && args[0] != "start"))
         {
             return Usage(stderr);
         }
 
         return args[0] switch
         {
-            "start" => await StartAsync(noOpen, json, seams, svc, stdout, stderr, stop).ConfigureAwait(false),
+            "start" => await StartAsync(noOpen, json, seams, svc, stdout, stderr, stop, noStart).ConfigureAwait(false),
             "stop" => await StopAsync(json, svc, stdout, stderr).ConfigureAwait(false),
             "restart" => await RestartAsync(noOpen, json, seams, svc, stdout, stderr, stop).ConfigureAwait(false),
             _ => Status(json, svc, stdout),
@@ -99,7 +106,7 @@ internal static class UiServiceVerb
 
     private static int Usage(TextWriter stderr)
     {
-        stderr.WriteLine("ahd ui: usage: ahd ui start|restart [--no-open] [--json] | ahd ui stop [--json] | ahd ui status [--json]");
+        stderr.WriteLine("ahd ui: usage: ahd ui start [--no-open] [--no-start] [--json] | ahd ui restart [--no-open] [--json] | ahd ui stop [--json] | ahd ui status [--json]");
         return UiVerb.UsageError;
     }
 
@@ -155,7 +162,7 @@ internal static class UiServiceVerb
         return UiVerb.Refused;
     }
 
-    private static async Task<int> StartAsync(bool noOpen, bool json, UiVerb.Seams seams, ServiceSeams svc, TextWriter stdout, TextWriter stderr, CancellationToken stop)
+    private static async Task<int> StartAsync(bool noOpen, bool json, UiVerb.Seams seams, ServiceSeams svc, TextWriter stdout, TextWriter stderr, CancellationToken stop, bool noStart = false)
     {
         using var gate = await WaitLockAsync(svc, stop).ConfigureAwait(false);
         if (gate is null)
@@ -164,7 +171,19 @@ internal static class UiServiceVerb
             return UiVerb.Refused;
         }
 
-        var ensured = await EnsureAsync(svc, stop).ConfigureAwait(false);
+        // --no-start with ahd down: no holder is spawned either (seams.FindSocket is the non-starting find here)
+        if (noStart && await seams.FindSocket(stop).ConfigureAwait(false) is null)
+        {
+            if (json)
+            {
+                stdout.WriteLine(JsonText.Stringify(new JsonObject { ["ok"] = false, ["running"] = false, ["reason"] = "ahd is not running" }, 0));
+            }
+
+            stderr.WriteLine("ahd ui: ahd is not running; --no-start starts nothing");
+            return UiVerb.NotRunning;
+        }
+
+        var ensured = await EnsureAsync(svc, stop, noStart).ConfigureAwait(false);
         var already = ensured.Outcome == UiServiceOutcome.Already;
         if (ensured.Outcome == UiServiceOutcome.Stopped)
         {
