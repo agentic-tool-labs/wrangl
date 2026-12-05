@@ -4,6 +4,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.96] - 2026-12-05
+
+The Herdr Desk no longer reads "ahd not running" on a large team, and an Orchestrator's note reaches an idle member at once.
+
+### Fixed
+- Herdr desktop: the Desk showed "ahd not running" on every tab but Sitrep when a team had many open streams. The daemon socket kept an 8 KB limit on the request line, and the Desk's subscription list passed it. The socket now takes the same 32 KB the UI bridge does (ah2-1112).
+- Herdr desktop: a failed poll now shows the reason `ah` gave, and says "ahd not running" only when there is no other reason (ah2-1112).
+- A note from an Orchestrator (`orchestrator@<team>`) to an idle member is now delivered at the member's next mail poll, as a brief or report is, instead of waiting 5 minutes as a digest note. In another `orchestrator@` box such a note rings an idle session without interrupting a turn. Notes from other senders, notes to `chief@` boxes and an Orchestrator's notes to itself keep their timing (ah2-1096).
+
 ## [2.0.95] - 2026-12-04
 
 The Herdr mod updates itself after `/reload-plugins`.

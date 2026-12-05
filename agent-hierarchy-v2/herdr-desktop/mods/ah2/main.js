@@ -225,7 +225,7 @@ export default class Ah2 extends View {
         const every = settings().interval;
         if (every) await cx.sleep(every * 1000);
       } catch (e) {
-        const reason = e?.message ?? "ahd not running";
+        const reason = typeof e?.message === "string" && e.message ? e.message : String(e);
         downSince ??= Date.now();
         if (this.status !== "down" || this.reason !== reason) {
           this.status = "down";

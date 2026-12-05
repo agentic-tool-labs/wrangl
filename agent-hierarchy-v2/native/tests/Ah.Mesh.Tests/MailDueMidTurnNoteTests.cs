@@ -66,6 +66,23 @@ public sealed class MailDueMidTurnNoteTests
     }
 
     [Fact]
+    public void AnIdleMembersNoteFromItsLeadIsHandedOverAtOnceAndNegativeAPeersIsNot()
+    {
+        var lead = Rig();
+        lead.Send("n1", from: "orchestrator@tm", session: null, text: "go with option B");
+        var peer = Rig();
+        peer.Send("n1", text: "amend step 3");
+
+        var fromLead = Due(lead, TimeSpan.FromMinutes(1), DoorbellCarrier.Prompt, busy: false);
+        var fromPeer = Due(peer, TimeSpan.FromMinutes(1), DoorbellCarrier.Prompt, busy: false);
+
+        Assert.Equal(["n1"], fromLead.Ids);
+        Assert.NotNull(fromLead.Prompt);
+        Assert.Empty(fromPeer.Ids);
+        Assert.Null(fromPeer.Prompt);
+    }
+
+    [Fact]
     public void WithNoNoteTheToolCallGetsNoContext()
     {
         var rig = Rig();

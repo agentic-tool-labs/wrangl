@@ -50,6 +50,7 @@ test("the down reasons: herdr's timeout, any other throw, a non-zero exit", asyn
   await assert.rejects(pollExec(fail("No such file or directory"), never, 35000, held()), { message: "ah is not on Herdr's PATH" });
   await assert.rejects(pollExec(() => { throw new Error("sync"); }, never, 35000, held()), { message: "ah is not on Herdr's PATH" });
   await assert.rejects(pollExec(() => Promise.resolve({ code: 1, stdout: "" }), never, 35000, held()), { message: "ahd not running" });
+  await assert.rejects(pollExec(() => Promise.resolve({ code: 1, stdout: "", stderr: "ah view events: the daemon answered 400: x\n" }), never, 35000, held()), { message: "ah view events: the daemon answered 400: x" });
 });
 
 // pack with every radius 0 puts the circles on one point; an infinite radius makes the enclosing circle non-finite.

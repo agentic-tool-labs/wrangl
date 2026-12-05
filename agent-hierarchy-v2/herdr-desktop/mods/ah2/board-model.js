@@ -4,7 +4,7 @@
 import { COLUMNS, DAY_MS, DONE_CAP, STATE_LABEL, WAVES, boardOf, descriptionBlocks, historyOf, httpUrl, itemLogId, itemsId, planChangesId, planIdOf, queueRows, stalledOf, streamName, teamModel, waveColumns } from "./plans-model.js";
 import { isQuiet, teamRows, teamLabel } from "./select.js";
 import { questionsId } from "./questions-model.js";
-import { askerText, qaModel, age, sidebarModel, within, late, NO_ANSWER } from "./model.js";
+import { askerText, qaModel, age, sidebarModel, within, late, NO_ANSWER, stderrLine } from "./model.js";
 import { marksOf, snapshotOf } from "./plans-seen.js";
 import { memberLeaseIds } from "./member-model.js";
 import { eventsQuery } from "./link-model.js";
@@ -484,7 +484,7 @@ export async function readItemLog(exec, sel, sleep = null, read = null) {
     if (read) text = await read(`/ui/v1/view?${eventsQuery({ sub: id, since: 0, epoch: null, wait: "0" })}`, 15000);
     if (text === null) {
       const r = await within(exec("ah", ["view", "events", "--sub", id, "--since", "0", "--wait", "0"], { timeout: 15000 }), sleep, 15000);
-      if (r.code !== 0) return { error: "ahd not running" };
+      if (r.code !== 0) return { error: stderrLine(r) || "ahd not running" };
       text = r.stdout;
     }
   } catch (e) {
