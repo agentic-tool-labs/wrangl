@@ -41,7 +41,7 @@ public sealed partial class TreeLanesTests
         }
     }
 
-    private static (ReadModel Model, Clock Clock) MakeWithActivity(TreeReader reader, ISliceComposer? summary = null, IModelLane? plan = null, Func<string, string, bool>? teamHeld = null, long? wallClockMs = null, Func<string, string?>? branchOf = null, WatchCoverage? coverage = null)
+    private static (ReadModel Model, Clock Clock) MakeWithActivity(TreeReader reader, ISliceComposer? summary = null, IModelLane? plan = null, Func<string, string, bool>? teamHeld = null, long? wallClockMs = null, Func<string, string?>? branchOf = null, WatchCoverage? coverage = null, IModelLane? parked = null)
     {
         coverage ??= new WatchCoverage();
         var clock = new Clock();
@@ -61,6 +61,11 @@ public sealed partial class TreeLanesTests
             lanes.Add(plan);
         }
 
+        if (parked is not null)
+        {
+            lanes.Add(parked);
+        }
+
         LastProcesses = processes;
         var composers = summary is null
             ? TreeModel.Composers(static () => FixtureNowMs, null, () => processes.ObservedAtMs, teamHeld: teamHeld)
@@ -74,9 +79,9 @@ public sealed partial class TreeLanesTests
         return (model, clock);
     }
 
-    private static (ReadModel Model, Clock Clock) SeededWithActivity(TreeReader reader, ISliceComposer? summary = null, IModelLane? plan = null, Func<string, string, bool>? teamHeld = null, long? wallClockMs = null, Func<string, string?>? branchOf = null, WatchCoverage? coverage = null)
+    private static (ReadModel Model, Clock Clock) SeededWithActivity(TreeReader reader, ISliceComposer? summary = null, IModelLane? plan = null, Func<string, string, bool>? teamHeld = null, long? wallClockMs = null, Func<string, string?>? branchOf = null, WatchCoverage? coverage = null, IModelLane? parked = null)
     {
-        var (model, clock) = MakeWithActivity(reader, summary, plan, teamHeld, wallClockMs, branchOf, coverage);
+        var (model, clock) = MakeWithActivity(reader, summary, plan, teamHeld, wallClockMs, branchOf, coverage, parked);
         foreach (var lane in new[] { "teams", "worktrees", "decisions", "registrations", "known-dirs", "messages", "status", "activity", CoverageLane.LaneName })
         {
             model.EmitKeySet(lane);
@@ -1180,6 +1185,28 @@ public sealed partial class TreeLanesTests
         Assert.Null(Summary(model).Member("member_states")!.Value.Member(TreeIds.Member(Canon, "default", TreeIds.Orchestrator))?.Member("item"));
         Assert.Null(dev.Member("branch"));
         Assert.Equal(0, Num(Summary(model), "worktrees"));
+    }
+
+    /// <summary>ah2-1228 D9: needs_you carries its parts; negative: a working member is not named among the blocked, and a parked question is not a decision.</summary>
+    [Fact]
+    public void D9NeedsYouNamesItsPartsAWaitingItemAParkedQuestionAndABlockedMember()
+    {
+        var reader = Truth();
+        reader.LivePids.AddRange([1, 42]);
+        reader.Activities["s-dev"] = Act("blocked");
+        reader.Activities["so"] = Act("working");
+        const string question = """{"kind":"parked","id":"q1","at":"2026-06-01T10:00:00Z","team":"default","question":{"question":"Ship today?","header":"Ship","options":[]},"default":"none"}""";
+        var parked = new ParkedLane(_ => Ah.Hierarchy.ParkedQuestions.Fold(question), static () => [Canon]);
+        var (model, clock) = SeededWithActivity(reader, plan: new ProgressLane(new PlanReader(), TestFolds.New, static () => [Canon]), parked: parked);
+        using var owner = model;
+        model.EmitKeySet(ProgressLane.LaneName);
+        model.EmitKeySet(ParkedLane.LaneName);
+        Drain(model, clock);
+        var body = Summary(model);
+        var parts = body.Member("needs_you_parts")!.Value;
+        Assert.Equal(3, Num(body, "needs_you"));
+        Assert.Equal((0d, 1d, 1d), (Num(parts, "decisions"), Num(parts, "questions"), Num(parts, "waiting_user")));
+        Assert.Equal(["dev"], parts.Member("blocked_members")!.Value.AsArray().Select(static m => m.AsString()));
     }
 
     [Fact]

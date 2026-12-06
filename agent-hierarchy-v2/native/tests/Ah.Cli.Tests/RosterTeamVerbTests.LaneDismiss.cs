@@ -200,6 +200,57 @@ public sealed partial class RosterTeamVerbTests
         Assert.True(Killed("%1"));
     }
 
+    /// <summary>Records <paramref name="tree"/> as the work tree of the lane stream ws1 on the manager team.</summary>
+    private void LaneTreeIs(string tree) =>
+        WriteTeam("mo", _sandbox.TeamText(ManagerPath).Replace(
+            $"\"sub_orchestrator\":\"{SoName}\"", $"\"sub_orchestrator\":\"{SoName}\",\"worktree\":{JsonText.Stringify(JsonValue.FromString(tree), 0)}", StringComparison.Ordinal));
+
+    /// <summary>lane-run2 D4 (ah2-1223): dirt in the lane lead's own lane tree, which its member shares, stays with the lane: a note, not a dirty verdict.</summary>
+    [Fact]
+    public void ALaneLeadsBareDismissOfAMemberSharingItsLaneTreeClosesItWithTheSharedTreeNote()
+    {
+        ArrangeLaneMember();
+        LaneTreeIs(Project);
+        _porcelain = " M src/file.cs\n";
+        AsSubOrchestrator();
+
+        var (code, stdout, stderr) = Roster("dismiss", Impl, "--team", ChildName);
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.True(Killed("%1"));
+        Assert.Contains($"shared tree: uncommitted work stays with the lane ({Project})", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"status\":\"dirty\"", stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Negative of D4: a member whose own work tree is not the lane tree is held dirty as before.</summary>
+    [Fact]
+    public void NegativeALaneLeadsBareDismissOfAMemberWithItsOwnDirtyTreeIsStillRefusedNotClean()
+    {
+        ArrangeLaneMember();
+        LaneTreeIs(Path.Combine(Project, "elsewhere"));
+        _porcelain = " M src/file.cs\n";
+        AsSubOrchestrator();
+
+        var refused = Roster("dismiss", Impl, "--team", ChildName);
+
+        _ = AssertRefusedNotCleanWithToken(refused, Impl, ChildName, "%1");
+        Assert.DoesNotContain("shared tree", refused.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Negative of D4: the managing Orchestrator is not the lane's lead, so the same shared dirty tree holds as before.</summary>
+    [Fact]
+    public void NegativeTheManagersDismissOfAMemberSharingTheLaneTreeStillSeesItDirty()
+    {
+        ArrangeLaneMember();
+        LaneTreeIs(Project);
+        _porcelain = " M src/file.cs\n";
+
+        var (_, stdout, stderr) = Roster("dismiss", Impl, "--plan", "--team", ChildName);
+
+        Assert.Contains("uncommitted work in", stdout + stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("shared tree", stdout + stderr, StringComparison.Ordinal);
+    }
+
     /// <summary>adr-76: the deputy on duty is a lead of its own team; its bare dismiss of a member that is not clean is refused with the plan token.</summary>
     [Fact]
     public void TheDeputyOnDutysBareDismissOfAMemberThatIsNotCleanIsRefusedWithThePlanToken()

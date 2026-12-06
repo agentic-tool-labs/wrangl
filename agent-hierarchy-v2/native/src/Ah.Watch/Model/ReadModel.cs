@@ -727,7 +727,8 @@ internal sealed class ReadModel : IReadModel
             _ = ProjectEntries(open.AsArray(), nowMs, out stuck);
         }
 
-        // a stuck member is the Orchestrator's to handle: counted in stuck_tasks, never in the user's needs_you. The summary's stuck is the Stuck column's items.
+        // a stuck task is the Orchestrator's to handle: counted in stuck_tasks, never in the user's needs_you, which counts what waits on the user and the members
+        // Herdr reports blocked (needs_you_parts). The summary's stuck is the Stuck column's items.
         body["stuck_tasks"] = JsonValue.FromNumber(stuck.Count);
         var needsYou = body.Get("needs_you") is { IsNumber: true } n ? n.AsNumber() : 0;
         body["state"] = SummaryData.TeamState(

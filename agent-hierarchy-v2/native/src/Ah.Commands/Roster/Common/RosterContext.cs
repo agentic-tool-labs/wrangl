@@ -301,7 +301,10 @@ internal sealed partial class RosterContext
     internal string? LaunchCwd { get; set; }
 
     /// <summary>What a launch is about: the working directory, the team file, the repo base name, the registry and where the member starts.</summary>
-    internal LaunchContext LaunchContext() => new(Cwd, TeamFile, RepoBasename, Registry, Command, TeamArg, LaunchCwd, MemberTmp) { HierarchyDir = TeamHomeElsewhere };
+    internal LaunchContext LaunchContext() => new(Cwd, TeamFile, RepoBasename, Registry, Command, TeamArg, LaunchCwd, MemberTmp) { HierarchyDir = TeamHomeElsewhere, PlannedLane = PlannedLane };
+
+    /// <summary>The lane a sub-orchestrator spawn is placing, as (stream, member), once its preflight passed; null otherwise.</summary>
+    internal (string Stream, string Member)? PlannedLane { get; set; }
 
     /// <summary>The hierarchy directory <c>--team</c> was pinned to because the owned team of that name is homed in another repo than <see cref="Cwd"/>'s; else null.</summary>
     internal string? TeamHomeElsewhere { get; set; }

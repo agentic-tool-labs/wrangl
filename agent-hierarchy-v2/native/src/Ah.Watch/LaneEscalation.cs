@@ -70,6 +70,8 @@ internal static class LaneEscalation
 
     internal const string DoneState = "done";
 
+    internal const string DissolvedState = "dissolved";
+
     private static readonly string[] ActiveStates = ["working", "blocked", "review"];
 
     /// <summary>An open escalation: its reason, the <c>due_slot</c> its event carried, and the parent team and sub-orchestrator its events are copied to and named for.</summary>
@@ -86,16 +88,22 @@ internal static class LaneEscalation
         public HashSet<string> Known { get; } = new(StringComparer.Ordinal);
     }
 
-    /// <summary>The reason a lane is escalated at <paramref name="now"/> (E-a to E-d, first that holds), or null. A paused lane has none.</summary>
+    /// <summary>
+    /// Whether <paramref name="lane"/> is finished and so not evaluated for any reason: dissolved by <c>stream-done</c> (its members' open work is the manager's now),
+    /// or done with nothing open (b377).
+    /// </summary>
+    internal static bool Finished(LaneFact lane) =>
+        lane.StreamState == DissolvedState || (lane.StreamState == DoneState && lane.Open.Count == 0);
+
+    /// <summary>The reason a lane is escalated at <paramref name="now"/> (E-a to E-d, first that holds), or null. A paused or finished lane has none.</summary>
     internal static string? ReasonOf(LaneFact lane, double now, double deadSince, double deadGraceMs)
     {
-        if (lane.StreamState == PausedState)
+        if (lane.StreamState == PausedState || Finished(lane))
         {
             return null;
         }
 
-        // b377: a lead that stopped after its lane reported done with nothing open is finished, not dead
-        if (lane.Dead && now - deadSince >= deadGraceMs && !(lane.StreamState == DoneState && lane.Open.Count == 0))
+        if (lane.Dead && now - deadSince >= deadGraceMs)
         {
             return "E-a";
         }
@@ -144,6 +152,12 @@ internal static class LaneEscalation
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var lane in lanes)
         {
+            // a finished lane is not listed: its state is dropped below with no lane-recovered
+            if (Finished(lane))
+            {
+                continue;
+            }
+
             var key = session + "|" + lane.Lane;
             _ = seen.Add(key);
             if (lane.Dead)

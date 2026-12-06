@@ -30,6 +30,17 @@ public static class MsgPointer
         };
     }
 
+    /// <summary>
+    /// ah2-1226 (lane-run2 AM3.1): the address a report to a brief sent by <paramref name="from"/> goes to: <c>orchestrator@&lt;team&gt;</c>
+    /// for <c>chief@&lt;team&gt;</c> (it resolves at send time to whoever decides for the team), else <paramref name="from"/> unchanged.
+    /// </summary>
+    public static string ReportAddress(string from)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        const string chief = "chief@";
+        return from.Length > chief.Length && from.StartsWith(chief, StringComparison.Ordinal) ? "orchestrator@" + from[chief.Length..] : from;
+    }
+
     /// <summary>The id of <paramref name="key"/>, or <see cref="Fallback"/> when it is not a message file name.</summary>
     public static string Id(string key) => Handle(key) is { } h ? h.Split(' ')[0] : Fallback(key);
 

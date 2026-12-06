@@ -67,7 +67,7 @@ internal sealed partial class Mailbox
         if (responsePath is not null && hierarchy.Core.MsgExists(responsePath))
         {
             drafted = meta is null || hierarchy.Messages.ReportStatus(responsePath, meta.Id) != "no-report";
-            if (drafted && ListBoxes().Where(b => b.Address == sender).Any(b => FindReport(b.Dir, responsePath, null, address => address == to, null) is not null))
+            if (drafted && ListBoxes().Where(b => b.Address == sender || b.Address == MsgPointer.ReportAddress(sender)).Any(b => FindReport(b.Dir, responsePath, null, address => address == to, null) is not null))
             {
                 throw new MailboxError("already_reported", $"entry {id} was already reported by {to}; there is nothing left to withdraw");
             }

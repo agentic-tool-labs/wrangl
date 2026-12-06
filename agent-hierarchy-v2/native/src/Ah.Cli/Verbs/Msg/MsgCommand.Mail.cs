@@ -62,7 +62,11 @@ internal sealed partial class MsgCommand
             var hint = _cmd == "send" && failure.Code == "bad_request" && (failure.Message == "note needs --text or --ref <file>" || failure.Message.Contains("characters; the limit is", StringComparison.Ordinal))
                 ? "; a report goes as the response: `ah msg fill --id <id> --from <your role> --body-file -`, then `ah msg send <orchestrator> --kind report --ref <id>`; longer text goes in a file: `ah msg send <address> --kind note --ref <abs file> [--text <short line>]`"
                 : string.Empty;
-            _out.Note($"error: {failure.Code}: {failure.Message}{hint}");
+            // ah2-1229 e: the send already fails; a stray --body is named first
+            var body = _cmd == "send" && _opts.Has("body") && failure.Message == "note needs --text or --ref <file>"
+                ? "--body is not a msg send flag: use --text \"<line>\" or --ref <abs file>; "
+                : string.Empty;
+            _out.Note($"error: {failure.Code}: {body}{failure.Message}{hint}");
             return Array.IndexOf(UsageCodes, failure.Code) >= 0 ? 2 : 1;
         }
     }

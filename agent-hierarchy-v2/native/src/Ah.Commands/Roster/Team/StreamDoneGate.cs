@@ -142,7 +142,7 @@ internal static class StreamDoneGate
         string verdict;
         if (merged is not null)
         {
-            verdict = MergedInto(c, root, release, branch, merged, streams, IsThis);
+            verdict = MergedInto(c, root, release, branch, merged, streams, IsThis, Ah.Roster.RosterModule.LaneBase(team, name));
         }
         else if (!release.Active)
         {
@@ -230,11 +230,12 @@ internal static class StreamDoneGate
     }
 
     /// <summary>
-    /// <c>--merged-into X</c>: X is golden's local name (when golden resolves) or the branch of a live stream of any team, and
-    /// <c>git cherry X branch</c> has no <c>+</c> lines.
+    /// <c>--merged-into X</c>: X is golden's local name (when golden resolves), the branch of a live stream of any team, or this
+    /// stream's recorded base <paramref name="laneBase"/> as a local branch, and <c>git cherry X branch</c> has no <c>+</c> lines.
     /// </summary>
     private static string MergedInto(
-        RosterContext c, string root, BranchHygiene.ReleaseRef release, string branch, string merged, List<BranchHygiene.StreamRow> streams, Func<BranchHygiene.StreamRow, bool> isThis)
+        RosterContext c, string root, BranchHygiene.ReleaseRef release, string branch, string merged, List<BranchHygiene.StreamRow> streams, Func<BranchHygiene.StreamRow, bool> isThis,
+        string? laneBase)
     {
         var golden = release.Active ? BranchHygiene.BranchPart(c, root, release.Ref!) : null;
         string? target = null;
@@ -246,11 +247,30 @@ internal static class StreamDoneGate
         {
             target = release.Ref!;
         }
+        else if (merged != branch && laneBase == merged && BranchHygiene.HeadOf(c, root, merged) is not null)
+        {
+            // lane-run2 D5 (ah2-1224): the branch this stream was opened against with --base; the cherry check below still decides
+            target = "refs/heads/" + merged;
+        }
 
         if (target is null)
         {
-            var allowed = golden is null ? "the branch of a live stream" : $"{golden} nor the branch of a live stream";
-            throw Refuse(c, "merged-into-invalid", $"--merged-into {merged} is neither {allowed}", new JsonObject { ["branch"] = merged });
+            // D6: name every accepted target, and the escape for work that landed anywhere else
+            var accepted = new List<string>();
+            if (golden is not null)
+            {
+                accepted.Add($"golden ({golden})");
+            }
+
+            if (laneBase is not null && laneBase != golden)
+            {
+                accepted.Add($"this lane's base ({laneBase})");
+            }
+
+            accepted.Add("the branch of a live stream");
+            var allowed = accepted.Count == 1 ? $"not {accepted[0]}"
+                : $"neither {string.Join(", ", accepted[..^1])}{(accepted.Count > 2 ? "," : string.Empty)} nor {accepted[^1]}";
+            throw Refuse(c, "merged-into-invalid", $"--merged-into {merged} is {allowed}; if the work landed elsewhere, use --covered \"<where it landed>\"", new JsonObject { ["branch"] = merged });
         }
 
         var missing = Count(c, root, target, "refs/heads/" + branch);

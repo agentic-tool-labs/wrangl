@@ -1541,6 +1541,14 @@ internal sealed class TeamSummaryComposer(Func<long>? nowMs = null, Func<long>? 
             ["working"] = working,
             ["blocked"] = blocked,
             ["needs_you"] = work.Waiting + blocked,
+            // what needs_you counts, so a count that looks wrong can be explained (D9)
+            ["needs_you_parts"] = new JsonObject
+            {
+                ["decisions"] = work.Rows.Count(static r => r["kind"].AsString() == "decision" && !r.ContainsKey("source")),
+                ["questions"] = work.Rows.Count(static r => r["kind"].AsString() == "decision" && r.ContainsKey("source")),
+                ["waiting_user"] = work.Rows.Count(static r => r["kind"].AsString() == "item"),
+                ["blocked_members"] = TreeData.Ids(members.Where(static m => m.State == "blocked").Select(static m => m.Member)),
+            },
             ["waiting_on_you"] = work.Waiting,
             ["waiting_blockers"] = work.Rows.Count(static r => r["class"].AsString() == "blocker"),
             ["waiting_rows"] = waitingRows,

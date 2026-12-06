@@ -264,9 +264,18 @@ internal static partial class ReleaseGate
             return Noted(name, notes);
         }
 
+        // lane-run2 D4 (ah2-1223): dirt in the dismissing lane lead's own lane tree stays with the lane, so it is a note, not a dirty verdict
+        string? shared = null;
         if (MembersDirt(c, tree, member, status))
         {
-            notes.Add(("dirty", $"uncommitted work in {tree}"));
+            if (CallersLaneTree(c, tree))
+            {
+                shared = SharedTreeNote(tree);
+            }
+            else
+            {
+                notes.Add(("dirty", $"uncommitted work in {tree}"));
+            }
         }
 
         if (AheadNote(c, tree, member) is { } ahead)
@@ -274,8 +283,26 @@ internal static partial class ReleaseGate
             notes.Add(ahead);
         }
 
-        return notes.Count == 0 ? new Verdict(name, "ready", "idle-clean", true) : Noted(name, notes);
+        if (notes.Count == 0)
+        {
+            return new Verdict(name, "ready", shared ?? "idle-clean", true);
+        }
+
+        var noted = Noted(name, notes);
+        return shared is null ? noted : noted with { Detail = $"{noted.Detail}; {shared}" };
     }
+
+    private static string SharedTreeNote(string tree) => $"shared tree: uncommitted work stays with the lane ({tree})";
+
+    /// <summary>
+    /// lane-run2 D4 (ah2-1223): whether <paramref name="tree"/> is the recorded work tree (<c>streams.&lt;ws&gt;.worktree</c> of the manager
+    /// team) of a stream whose <c>sub_orchestrator</c> is the proved, carved caller. A close never removes that tree; <c>stream-done</c> does.
+    /// </summary>
+    private static bool CallersLaneTree(RosterContext c, string tree) =>
+        c.Proved().Carve is { Disagreement: null } carve
+        && SubOrchestratorCarve.ReadTeam(c, carve.Team).Member("streams") is { IsMap: true } streams
+        && streams.AsObject() is var rows && rows.Keys.Select(k => rows[k]).Any(s => MemberPlanning.Text(s.Member("sub_orchestrator")) == carve.Member
+            && MemberPlanning.Text(s.Member("worktree")) is { Length: > 0 } lane && WorkTreeAssignment.SameTree(c, lane, tree));
 
     private static string UnknownText(JsonObject state) => $"its liveness cannot be decided ({MemberPlanning.JsConvertText(state.Get("why"))})";
 
@@ -318,7 +345,7 @@ internal static partial class ReleaseGate
             {
                 if (MembersDirt(c, tree, member, status))
                 {
-                    parts.Add($"uncommitted work in {tree}");
+                    parts.Add(CallersLaneTree(c, tree) ? SharedTreeNote(tree) : $"uncommitted work in {tree}");
                 }
 
                 // adr-56: in a lane's child team the safe refs decide; elsewhere the run's branch and the release, as for a member that closes
@@ -450,7 +477,7 @@ internal static partial class ReleaseGate
             return new Verdict(name, "stale", "no work tree", true, Warn: true);
         }
 
-        var state = TreeState(c, tree, member);
+        var state = TreeState(c, tree, member, out var shared);
         if (state.Failure is { } failure)
         {
             return new Verdict(name, "stale", failure, true, Warn: true);
@@ -460,7 +487,7 @@ internal static partial class ReleaseGate
         var unshipped = ahead is { } note ? "; " + note.Detail : string.Empty;
         return state.Dirty
             ? new Verdict(name, "not-running-dirty", "the session is not running and its work tree has uncommitted changes" + unshipped, true, Warn: true)
-            : new Verdict(name, "not-running", "work tree clean" + unshipped, true, Warn: ahead is not null);
+            : new Verdict(name, "not-running", (shared ? SharedTreeNote(tree) : "work tree clean") + unshipped, true, Warn: ahead is not null);
     }
 
     /// <summary>Whether the session is running. A liveness that cannot be decided counts as running, the side that asks for an answer.</summary>
@@ -666,9 +693,30 @@ internal static partial class ReleaseGate
         return null;
     }
 
-    /// <summary>The tree's HEAD and whether it is dirty; with <paramref name="member"/>, dirty only by <see cref="MembersDirt"/>.</summary>
-    internal static TreeReading TreeState(RosterContext c, string tree, JsonValue? member = null) =>
-        HierarchyModule.TreeState(c.Services.Launch!.Processes, tree, member is { } m ? status => MembersDirt(c, tree, m, status) : null);
+    /// <summary>
+    /// The tree's HEAD and whether it is dirty; with <paramref name="member"/>, dirty only by <see cref="MembersDirt"/>, and not by dirt
+    /// in the caller's own lane tree (lane-run2 D4).
+    /// </summary>
+    internal static TreeReading TreeState(RosterContext c, string tree, JsonValue? member = null) => TreeState(c, tree, member, out _);
+
+    /// <summary><see cref="TreeState(RosterContext, string, JsonValue?)"/>; <paramref name="shared"/> is true when the member's dirt was left out because the tree is the caller's lane tree.</summary>
+    private static TreeReading TreeState(RosterContext c, string tree, JsonValue? member, out bool shared)
+    {
+        var left = false;
+        var reading = HierarchyModule.TreeState(c.Services.Launch!.Processes, tree, member is { } m ? status =>
+        {
+            if (!MembersDirt(c, tree, m, status))
+            {
+                return false;
+            }
+
+            left = CallersLaneTree(c, tree);
+            return !left;
+        }
+        : null);
+        shared = left;
+        return reading;
+    }
 
     /// <summary>
     /// Whether the dirt git lists in <paramref name="tree"/> is the member's: an untracked file whose mtime and ctime both predate the

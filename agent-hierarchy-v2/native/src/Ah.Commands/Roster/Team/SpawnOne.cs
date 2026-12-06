@@ -581,6 +581,8 @@ internal static class SpawnOne
         }
 
         var subOrchestratorName = isSubOrchestrator ? SubOrchestratorSpawn.NameOf(c, dir, stream!.Name) : null;
+        // ah2-1237: the settings file is written at planning, before the stream row names this lead
+        c.PlannedLane = subOrchestratorName is not null ? (stream!.Name, subOrchestratorName) : null;
         var streamTree = stream is null ? null : MemberPlanning.Text(stream.Record.Member("worktree")) is { Length: > 0 } recorded ? recorded : null;
         c.LaunchCwd = streamTree is not null ? LaunchableTree(c, stream!, streamTree, label) : null;
         if (c.DaemonPrincipal && c.PinnedRoot is { } pinned

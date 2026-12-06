@@ -852,6 +852,27 @@ internal static partial class AutoTrack
     }
 
     /// <summary>
+    /// ah2-1229 g (Amendment 4): whether a plain send that would create a new request goes to the team's recorded <c>duty.deputy</c> while
+    /// that deputy is on duty and live by mail routing's own predicate. Chief to deputy is not lead to worker, so no request is made.
+    /// A failed read is false: the send is tracked as before.
+    /// </summary>
+    private static bool PlainNudgeToDeputy(GateContext c, AdvisoryServices advisory, Plan plan, string dir)
+    {
+        try
+        {
+            var s = c.Services;
+            return plan.Team is { } team
+                && s.Roster.ReadTeamRecord(dir, team).Member("duty")?.Member("deputy") is { IsText: true } deputy && deputy.AsString() == plan.ToName
+                && advisory.Mailbox.DeputyOnDutyLive(s.Roster.TeamPath(dir, team), team);
+        }
+        catch (Exception e) when (e is not OperationCanceledException and not OutOfMemoryException)
+        {
+            c.LogError(e);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// board-derive § C: a plain Orchestrator send that went out is recorded here, never in PreSend, and nothing is written once the hook's
     /// deadline has passed. A follow-up to the member's newest open request is filed as an entry of that request, already delivered by this
     /// SendMessage, with a <c>followup</c> peer row that restarts its idle-without-report count; any other send becomes a
@@ -874,6 +895,11 @@ internal static partial class AutoTrack
         var path = open;
         if (path is null)
         {
+            if (PlainNudgeToDeputy(c, advisory, plan, dir))
+            {
+                return;
+            }
+
             if (HookHost.PastDeadline || s.Hierarchy.Messages.CreateMessage(dir, RequestOptions(c, plan, input, text, "## [0] message\n" + text, dir)).Member("path") is not { IsText: true } made)
             {
                 return;

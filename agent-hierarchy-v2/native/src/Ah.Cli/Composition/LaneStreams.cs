@@ -33,9 +33,21 @@ internal static class LaneStreams
                 continue;
             }
 
-            var name = streams.AsObject().Get(stream)?.Member("sub_orchestrator") is { IsText: true } so ? so.AsString() : HierarchyModule.OrchestratorAddress(child);
+            var row = streams.AsObject().Get(stream);
+            var name = row?.Member("sub_orchestrator") is { IsText: true } so ? so.AsString() : HierarchyModule.OrchestratorAddress(child);
             var workstream = record.Member("workstream");
             var state = workstream?.Member("state") is { IsText: true } text ? text.AsString() : null;
+            // the manager's row is the lane's lifecycle: done is done from either side unless the child reads dissolved; an open row makes a
+            // dissolved child a stale mark from an earlier run, so the lane reads as having no state (AM5)
+            var rowState = row?.Member("state") is { IsText: true } rowText ? rowText.AsString() : null;
+            if (rowState == "done" && state != "dissolved")
+            {
+                state = "done";
+            }
+            else if (rowState == "open" && state == "dissolved")
+            {
+                state = null;
+            }
             var updated = workstream?.Member("updated") is { IsText: true } at && Ah.Core.Time.Timestamps.TryParseMs(at.AsString(), out var updatedMs) ? (double?)updatedMs : null;
             // a sub-orchestrator that mails its parent is alive: its latest mail counts as a write of its status record
             foreach (var sender in new[] { name.Contains('@', StringComparison.Ordinal) ? name : name + "@" + parentTeam, HierarchyModule.OrchestratorAddress(child) })

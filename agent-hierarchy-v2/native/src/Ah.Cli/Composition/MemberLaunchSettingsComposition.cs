@@ -46,6 +46,12 @@ internal sealed class MemberLaunchSettingsComposition(
             writer.Mkdir(launchDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             writer.WriteAtomic(file, file + ".tmp", Encoding.UTF8.GetBytes(JsonText.Stringify(built.Settings, 2) + "\n"), OwnerOnly);
             var stamp = new JsonObject { ["surface_version"] = built.SurfaceVersion, ["generated_at"] = Timestamps.ToIsoString(clock.UtcNow) };
+            if (built.Lane is { } lane)
+            {
+                // ah2-1227 F1: why a lane lead has or lacks its lane git rules, read by permissions show
+                stamp["lane_rules"] = new JsonObject { ["commit"] = lane.Commit, ["push"] = lane.Push, ["rebase"] = lane.Rebase, ["cause"] = lane.Cause };
+            }
+
             writer.WriteAtomic(meta, meta + ".tmp", Encoding.UTF8.GetBytes(JsonText.Stringify(stamp, 2) + "\n"), OwnerOnly);
             return new MemberLaunchOutcome(file);
         }
@@ -56,7 +62,7 @@ internal sealed class MemberLaunchSettingsComposition(
         }
     }
 
-    private sealed record Built(JsonObject Settings, double SurfaceVersion);
+    private sealed record Built(JsonObject Settings, double SurfaceVersion, LaneRuleGroups? Lane);
 
     /// <summary>The settings of a consented member, or the cause it has none: no consent, no plugin root, a role that is not text, or a launch tree that is not the member's root.</summary>
     private (Built? Built, string? Cause) Settings(MemberLaunchSettingsRequest request, string name)
@@ -124,7 +130,8 @@ internal sealed class MemberLaunchSettingsComposition(
             request.LaunchCwd,
             tmp,
             team,
-            facts);
+            facts,
+            request.Context.PlannedLane);
         var generated = HooksModule.GenerateMemberPermissions(permissions);
         var settings = new JsonObject();
         foreach (var key in request.Settings.Keys)
@@ -141,7 +148,7 @@ internal sealed class MemberLaunchSettingsComposition(
             settings["autoMode"] = autoMode;
         }
 
-        return (new Built(settings, surface.Member("version") is { IsNumber: true } v ? v.AsNumber() : 0), null);
+        return (new Built(settings, surface.Member("version") is { IsNumber: true } v ? v.AsNumber() : 0, generated.LaneRules), null);
     }
 
     private void Remove(string file, string meta)

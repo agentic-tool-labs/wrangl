@@ -33,6 +33,12 @@ public sealed record LaunchContext(
 
     /// <summary>The hierarchy directory of the team when it is not <see cref="Cwd"/>'s: a <c>--team</c> this session owns that is homed in another repo.</summary>
     public string? HierarchyDir { get; init; }
+
+    /// <summary>
+    /// ah2-1237: the lane a sub-orchestrator spawn is placing, as (stream, member), set only after its preflight passed; null otherwise.
+    /// Its settings file is written before its stream row names it, so the lane binding reads this instead.
+    /// </summary>
+    public (string Stream, string Member)? PlannedLane { get; init; }
 }
 
 /// <summary>

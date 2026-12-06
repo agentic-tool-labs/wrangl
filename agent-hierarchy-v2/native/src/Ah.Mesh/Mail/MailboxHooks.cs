@@ -536,6 +536,9 @@ internal sealed partial class MailboxHooks(Mailbox mailbox, RelayObligations rel
             senders.Add($"{fmFrom.AsString()}@{fmTeam.AsString()}");
         }
 
+        // ah2-1226 (lane-run2 AM3.2): a report follows the brief's delivery line to the sender's report address.
+        senders.UnionWith(senders.Select(MsgPointer.ReportAddress).ToList());
+
         foreach (var box in mailbox.ListBoxes().Where(b => senders.Contains(b.Address)))
         {
             if (mailbox.FindReport(box.Dir, responsePath, null, mine.Contains, null) is not null)

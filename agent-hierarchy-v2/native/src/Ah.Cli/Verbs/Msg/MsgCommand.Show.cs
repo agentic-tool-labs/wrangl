@@ -223,20 +223,33 @@ internal sealed partial class MsgCommand
 
     /// <summary>
     /// ah2-78: when <paramref name="id"/> is a mailbox entry of the caller's that carries a message, the line naming that message and how to
-    /// read it; null otherwise. A box that cannot be read names nothing.
+    /// read it; null otherwise. A box that cannot be read names nothing. ah2-1229 f (AM2.1): an entry with no <c>ref</c> is a text note;
+    /// <c>show</c> prints its text while the box still holds it (exit 0), and otherwise the line says what it is.
     /// </summary>
     private string? EntryRedirect(string id)
     {
+        string? note = null;
+        var isNote = false;
         try
         {
             foreach (var box in Me())
             {
                 foreach (var entry in _graph.Mailbox.ReadEntries(box.Dir).Entries)
                 {
-                    if (entry.Member("id") is { IsText: true } entryId && entryId.AsString() == id
-                        && entry.Member("ref") is { IsText: true } reference && MsgPointer.Handle(reference.AsString()) is { } handle)
+                    if (entry.Member("id") is not { IsText: true } entryId || entryId.AsString() != id)
+                    {
+                        continue;
+                    }
+
+                    if (entry.Member("ref") is { IsText: true } reference && MsgPointer.Handle(reference.AsString()) is { } handle)
                     {
                         return $"{id} is a mailbox entry for {handle}; run `ah msg show {handle}`";
+                    }
+
+                    if (entry.Member("ref") is null or { IsNull: true } && !isNote)
+                    {
+                        isNote = true;
+                        note = entry.Member("text") is { IsText: true } text && text.AsString().Length > 0 ? text.AsString() : null;
                     }
                 }
             }
@@ -246,7 +259,20 @@ internal sealed partial class MsgCommand
             return null;
         }
 
-        return null;
+        if (!isNote)
+        {
+            return null;
+        }
+
+        if (note is not null && _cmd == "show")
+        {
+            _stdout.Write(note.EndsWith('\n') ? note : note + "\n");
+            throw new MsgExit(0);
+        }
+
+        return note is null
+            ? $"{id} is a mailbox entry (a text note, no file); its text is no longer stored: `ah msg next` showed it once; `ah msg status {id}` gives its delivery state only"
+            : $"{id} is a mailbox entry (a text note, no file); read it with `ah msg show {id}`; `ah msg status {id}` gives its delivery state only";
     }
 
     /// <summary>The caller's pool (or <c>--pool</c>) and every pool a handle may resolve in: the caller's and the main checkout's teams' pools.</summary>
@@ -387,6 +413,9 @@ internal sealed partial class MsgCommand
         var joined = string.Join('\n', kept);
         return joined.EndsWith('\n') ? joined : joined + "\n";
     }
+
+    /// <summary>Whether <paramref name="text"/> holds a <c>## [n]</c> section marker for <paramref name="n"/>.</summary>
+    private static bool HasSection(string text, string n) => HierarchyModule.SectionMarkers(text.Split('\n')).Any(m => m?.N == n);
 
     /// <summary>The body of <paramref name="text"/> with section <c>## [n]</c>'s body replaced by <paramref name="replacement"/>, or the section appended when absent.</summary>
     private static string SplicedBody(string text, string n, string replacement)

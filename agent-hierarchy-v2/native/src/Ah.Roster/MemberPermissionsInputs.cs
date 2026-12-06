@@ -24,7 +24,8 @@ internal static class MemberPermissionsInputs
         string workRoot,
         string? memberTmp,
         JsonValue? team = null,
-        LaneFacts? facts = null)
+        LaneFacts? facts = null,
+        (string Stream, string Member)? plannedLane = null)
     {
         ArgumentNullException.ThrowIfNull(files);
         var roleClass = ConfigModule.BuiltinRoleClass(role) ?? throw new InvalidOperationException($"role {role} has no built-in class");
@@ -50,44 +51,74 @@ internal static class MemberPermissionsInputs
             }
         }
 
+        var (lane, laneCause) = LaneOf(files, team, member, role, launchCwd, memberTmp, facts, plannedLane);
         return new MemberPermissionsRequest(
-            member, roleClass, role, workRoot, mainCheckout, ahPath, pluginRoot, memberTmp, allow, problems, LaneOf(files, team, member, role, launchCwd, memberTmp, facts));
+            member, roleClass, role, workRoot, mainCheckout, ahPath, pluginRoot, memberTmp, allow, problems, lane, laneCause);
     }
 
     /// <summary>
     /// ah2-1177: the lane binding of a sub-orchestrator that <paramref name="team"/>'s <c>streams.&lt;ws&gt;.sub_orchestrator</c> names,
     /// or null. Push is allowed only on known facts: a known non-local-only run, a valid or unresolved golden, and a branch that is not
-    /// the base, <c>main</c>, <c>master</c> or golden's branch.
+    /// the base, <c>main</c>, <c>master</c> or golden's branch. ah2-1237: a row whose <c>sub_orchestrator</c> is absent or null also
+    /// binds when <paramref name="plannedLane"/> names its stream and this member (a first spawn, planned before its row is written).
+    /// ah2-1227 F1: with it, for a sub-orchestrator, the reason it binds nothing or, when bound, the reason push is not allowed.
     /// </summary>
-    internal static LaneGitBinding? LaneOf(IFileReader files, JsonValue? team, string member, string role, string tree, string? tmp, LaneFacts? facts)
+    internal static (LaneGitBinding? Lane, string? Cause) LaneOf(IFileReader files, JsonValue? team, string member, string role, string tree, string? tmp, LaneFacts? facts, (string Stream, string Member)? plannedLane = null)
     {
-        if (role != "sub-orchestrator" || team is not { } record || record.Member("streams") is not { IsMap: true } streams)
+        if (role != "sub-orchestrator")
         {
-            return null;
+            return (null, null);
         }
 
+        if (team is not { IsMap: true } record)
+        {
+            return (null, "team-unread");
+        }
+
+        if (record.Member("streams") is not { IsMap: true } streams)
+        {
+            return (null, "no-stream-row");
+        }
+
+        string? cause = null;
         foreach (var key in streams.AsObject().Keys)
         {
-            if (streams.Member(key) is { } row && row.Member("sub_orchestrator") is { IsText: true } so && so.AsString() == member
-                && row.Member("branch") is { IsText: true } b && b.AsString() is { Length: > 0 } branch)
+            if (streams.Member(key) is not { } row || !Leads(row.Member("sub_orchestrator"), key))
             {
-                // A4.2: a recorded work tree must be the launch tree, by canonical path; one that cannot be resolved binds nothing
-                if (row.Member("worktree") is { IsText: true } w && w.AsString().Length > 0
-                    && (Ah.Core.Text.CanonicalPath.Resolve(files, w.AsString()) is not { } recorded
-                        || Ah.Core.Text.CanonicalPath.Resolve(files, tree) is not { } launched
-                        || recorded.TrimEnd('/') != launched.TrimEnd('/')))
-                {
-                    return null;
-                }
-
-                var laneBase = LaneRecord.Base(record, key);
-                var push = facts is { ReleaseInvalid: false, LocalOnly: false }
-                    && branch != laneBase && branch is not ("main" or "master") && branch != facts.ReleaseBranch;
-                return new LaneGitBinding(tree, tmp, branch, laneBase, push, facts?.LocalOnly == true);
+                continue;
             }
+
+            if (row.Member("branch") is not { IsText: true } b || b.AsString() is not { Length: > 0 } branch)
+            {
+                cause = "no-branch";
+                continue;
+            }
+
+            // A4.2: a recorded work tree must be the launch tree, by canonical path; one that cannot be resolved binds nothing
+            if (row.Member("worktree") is { IsText: true } w && w.AsString().Length > 0
+                && (Ah.Core.Text.CanonicalPath.Resolve(files, w.AsString()) is not { } recorded
+                    || Ah.Core.Text.CanonicalPath.Resolve(files, tree) is not { } launched
+                    || recorded.TrimEnd('/') != launched.TrimEnd('/')))
+            {
+                return (null, "tree-mismatch");
+            }
+
+            var laneBase = LaneRecord.Base(record, key);
+            var push = facts is { ReleaseInvalid: false, LocalOnly: false }
+                && branch != laneBase && branch is not ("main" or "master") && branch != facts.ReleaseBranch;
+            var pushCause = push ? null
+                : facts?.LocalOnly is not { } localOnly ? "local-only-unknown"
+                : localOnly ? "local-only"
+                : facts.ReleaseInvalid ? "release-invalid"
+                : "branch-protected";
+            return (new LaneGitBinding(tree, tmp, branch, laneBase, push, facts?.LocalOnly == true), pushCause);
         }
 
-        return null;
+        return (null, cause ?? "no-stream-row");
+
+        bool Leads(JsonValue? so, string stream) =>
+            so is { IsText: true } named ? named.AsString() == member
+            : (so is null || so.Value.IsNull) && plannedLane is { } planned && planned.Stream == stream && planned.Member == member;
     }
 
     /// <summary>The managed-settings paths whose presence alone makes the compound-allow gate silent (S6.8 G4.2).</summary>

@@ -387,6 +387,12 @@
         "working": 0,
         "blocked": 0,
         "needs_you": 0,
+        "needs_you_parts": {
+          "decisions": 0,
+          "questions": 0,
+          "waiting_user": 0,
+          "blocked_members": []
+        },
         "waiting_on_you": 0,
         "waiting_blockers": 0,
         "waiting_rows": [],

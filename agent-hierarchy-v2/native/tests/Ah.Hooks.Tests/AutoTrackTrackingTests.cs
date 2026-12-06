@@ -636,6 +636,44 @@ public sealed class AutoTrackTrackingTests
         }
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)] // negative: duty recorded but the deputy is not live, so the plain send is a request as before
+    public void AChiefsPlainSendToTheLiveDeputyOnDutyCreatesNoRequest(bool live, bool filed)
+    {
+        var a = DeputyOnDuty(live);
+
+        _ = AutoTrack.AfterSend(Ctx(a, Original, to: "tm-deputy-chief", tool: "PostToolUse", response: new JsonObject { ["msg_id"] = "m1", ["success"] = true }));
+
+        Assert.Equal(filed, a.Sender.Requests.Count == 1);
+        Assert.Equal(filed, Written(a).Contains("\\nreason: plain-send\\n", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void NegativeAChiefsSendToTheLiveDeputyNamingAnOpenRequestIsFiledOnThatRequest()
+    {
+        var a = DeputyOnDuty(live: true);
+        var request = $"{a.Msgs}/{Id}--deputy-chief--lock--request.md";
+        File.WriteAllText(request, File.ReadAllText(a.Rig.Sandbox.Root + "/kept-request.md").Replace("to: implementor", "to: deputy-chief", StringComparison.Ordinal).Replace("to_name: tm-implementor", "to_name: tm-deputy-chief", StringComparison.Ordinal));
+
+        var tracking = AutoTrack.PreSend(Ctx(a, "Brief: " + request, to: "tm-deputy-chief"), true, out _);
+
+        Assert.Equal(AutoTrack.Tracking.Done, tracking);
+        var sent = Assert.Single(a.Sender.Requests);
+        Assert.Equal(request, T(sent, "ref"));
+        Assert.Equal("tm-deputy-chief@tm", T(sent, "to"));
+    }
+
+    /// <summary>The owner rig with a real <c>deputy-chief</c> member, tm-deputy-chief, recorded on duty; the implementor's request moved aside.</summary>
+    private static Arranged DeputyOnDuty(bool live)
+    {
+        var a = Arrange(live: live);
+        File.Move(a.Request, a.Rig.Sandbox.Root + "/kept-request.md");
+        var teamPath = a.Services.Roster.TeamPath(a.Services.Config.HierarchyDir(a.Rig.Sandbox.Root + "/proj"), "tm");
+        File.WriteAllText(teamPath, File.ReadAllText(teamPath).Replace("\"members\":[", "\"duty\":{\"deputy\":\"tm-deputy-chief\"},\"members\":[{\"name\":\"tm-deputy-chief\",\"role\":\"deputy-chief\"},", StringComparison.Ordinal));
+        return a;
+    }
+
     [Fact]
     public void ASecondPlainSendToAnUnarmedPlainSendHolderIsAFollowUpAndFilesNoSecondRequest()
     {

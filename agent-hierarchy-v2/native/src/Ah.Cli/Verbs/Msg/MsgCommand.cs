@@ -877,7 +877,14 @@ internal sealed partial class MsgCommand
 
             var target = amend ? req : Hier.Messages.ResponsePlan(req).Member("path")!.Value.AsString();
             var sectionText = JsonText.Parse(body) is { IsText: true } plain ? plain.AsString() : throw _out.Fail("fill: --body must be a JSON string");
-            body = System.Text.Encoding.UTF8.GetString(JsonText.ToUtf8(JsonValue.FromString(SplicedBody(MessageTextAt(target, id), sections[0], sectionText)), 0));
+            var targetText = MessageTextAt(target, id);
+            if (!amend && reqKnown && !HasSection(targetText, sections[0]) && HasSection(MessageTextAt(req, id), sections[0]))
+            {
+                // ah2-1229 b: a hint only; the section is still appended to the response
+                _stderr.Write($"section [{sections[0]}] is in the request; to replace it there add --request (appended to the response instead)\n");
+            }
+
+            body = System.Text.Encoding.UTF8.GetString(JsonText.ToUtf8(JsonValue.FromString(SplicedBody(targetText, sections[0], sectionText)), 0));
         }
         else if (!amend && !part && body is not null && reqKnown && Hier.Messages.ResponsePlan(req).Member("path") is { IsText: true } stored
             && Hier.Core.MsgExists(stored.AsString()) && EarlierReportKept(MessageTextAt(stored.AsString(), id), body) is { } kept)
