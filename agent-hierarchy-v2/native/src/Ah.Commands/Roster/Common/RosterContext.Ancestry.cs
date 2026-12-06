@@ -15,6 +15,9 @@ internal sealed record ProvedCaller(bool Marked, NearestSession Nearest, string?
     /// <summary>For a marked shell that names an orchestrate member but whose ancestry proves none: the walk's answer, so the refusal says the owner is unproven.</summary>
     internal bool Unproven { get; init; }
 
+    /// <summary>For a marked shell refused as a plain member: what its one walk found, for the refusal to print. Diagnostics only.</summary>
+    internal string? MarkedWalk { get; init; }
+
     /// <summary>The caller acts as an owner: an owner session, or a proved sub-orchestrator whose marker agrees with its registration.</summary>
     internal bool Acts => Owns || Carve is { Disagreement: null };
 

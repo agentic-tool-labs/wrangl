@@ -4,6 +4,7 @@ using Ah.Cli.Verbs;
 namespace Ah.Cli.Tests;
 
 /// <summary><c>ah herdr install [--uninstall]</c>: copies into <c>$HERDR_APP_HOME</c>, marks ownership, never touches an unowned target.</summary>
+[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 public sealed class HerdrVerbTests : IDisposable
 {
     private readonly Sandbox _sandbox = new();
@@ -33,13 +34,81 @@ public sealed class HerdrVerbTests : IDisposable
         Directory.CreateDirectory(Path.Combine(source, "layouts"));
         File.WriteAllText(Path.Combine(source, "layouts", "wrangl.json"), _shippedLayout);
         _sandbox.Write("plugin/.claude-plugin/plugin.json", $"{{\"name\":\"wrangl\",\"version\":\"{_sourceVersion}\"}}");
-        var variables = new Dictionary<string, string?> { ["HOME"] = _sandbox.Home, ["HERDR_APP_HOME"] = HerdrHome };
+        var variables = new Dictionary<string, string?> { ["HOME"] = _sandbox.Home, ["HERDR_APP_HOME"] = _appHomeSet ? HerdrHome : null };
         IAhEnvironment env = wrap is null
             ? new FakeEnv(_sandbox.Home, _sandbox.AhHome, variables, new PluginInfo(_sandbox.PluginRoot, "wrangl", "9.9.9", "1"))
             : wrap(new FakeEnv(_sandbox.Home, _sandbox.AhHome, variables, null));
         var context = new CliContext(env, new RecordingExec(), new FakeRunner(), "ah", _sandbox.Executable("install/ah"), _sandbox.Home, 501);
         var stderr = new StringWriter();
-        return (HerdrVerb.Run(context, args, new StringWriter(), stderr), stderr.ToString());
+        _stdout = new StringWriter();
+        var code = _wsl is null ? HerdrVerb.Run(context, args, _stdout, stderr) : HerdrVerb.Run(context, args, _stdout, stderr, _wsl);
+        return (code, stderr.ToString());
+    }
+
+    private bool _appHomeSet = true;
+
+    private Ah.Platform.IWslHost? _wsl;
+
+    private StringWriter _stdout = new();
+
+    private sealed class Wsl(Ah.Platform.WindowsProfile? profile) : Ah.Platform.IWslHost
+    {
+        public int Asked { get; private set; }
+
+        public bool IsWsl => true;
+
+        public Ah.Platform.WindowsProfile? Profile
+        {
+            get
+            {
+                Asked++;
+                return profile;
+            }
+        }
+
+        public string? HerdrAppExe => null;
+    }
+
+    [Fact]
+    public void OnWslWithNoHerdrAppHomeItInstallsIntoTheWindowsHome()
+    {
+        var user = Path.Combine(_sandbox.Home, "mnt-c-users-jim");
+        _appHomeSet = false;
+        _wsl = new Wsl(new Ah.Platform.WindowsProfile(user, Path.Combine(user, "AppData", "Local")));
+
+        var (code, err) = Run("install");
+
+        Assert.Equal(0, code);
+        var home = Path.Combine(user, ".config", "herdr-app");
+        Assert.True(File.Exists(Path.Combine(home, "layouts", "wrangl.json")), err);
+        Assert.Contains($"installed into {home} (Windows home);", _stdout.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnWslASetHerdrAppHomeWinsAndTheProfileIsNeverRead()
+    {
+        var wsl = new Wsl(new Ah.Platform.WindowsProfile("/nonexistent-ah/users/jim", "/nonexistent-ah/local"));
+        _wsl = wsl;
+
+        var (code, _) = Run("install");
+
+        Assert.Equal(0, code);
+        Assert.True(File.Exists(Layout));
+        Assert.Equal(0, wsl.Asked);
+        Assert.DoesNotContain("Windows home", _stdout.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnWslWithNoProfileTheLinuxHomeIsUsedAsToday()
+    {
+        _appHomeSet = false;
+        _wsl = new Wsl(null);
+
+        var (code, err) = Run("install");
+
+        Assert.Equal(0, code);
+        Assert.True(File.Exists(Path.Combine(_sandbox.Home, ".config", "herdr-app", "layouts", "wrangl.json")), err);
+        Assert.DoesNotContain("Windows home", _stdout.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

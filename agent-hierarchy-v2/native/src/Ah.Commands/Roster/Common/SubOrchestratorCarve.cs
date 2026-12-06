@@ -39,7 +39,10 @@ internal static class SubOrchestratorCarve
             };
         }
 
-        if ((RegisteredSo(c, proof, nearest, c.TeamFile) ?? RegisteredSo(c, proof, nearest)) is { } owned)
+        var judged = JudgeRegisteredSo(c, proof, nearest, c.TeamFile);
+        var fellBack = judged.Carve is null && c.TeamFile is not null && c.TeamFile != nearest.Team;
+        var walkTeam = fellBack ? JudgeRegisteredSo(c, proof, nearest, null) : judged;
+        if ((judged.Carve ?? walkTeam.Carve) is { } owned)
         {
             var carve = owned with { Disagreement = Agrees(c, owned.Team, owned.Member) ? null : "disagrees" };
             return new ProvedCaller(true, nearest, OrchestratorSession.StartOf(c, nearest.Pid), OrchestratorSession.ProcessTied(c, nearest.Pid)) { Carve = carve };
@@ -47,7 +50,9 @@ internal static class SubOrchestratorCarve
 
         return hinted && nearest.Kind is NearestKind.None or NearestKind.Unavailable
             ? member with { Nearest = nearest, Unproven = true }
-            : member;
+            : member with { MarkedWalk = OwnerGuard.Seen(nearest) + (nearest.Kind != NearestKind.Orchestrator ? string.Empty
+                : !fellBack ? $" so-check={judged.Failed}."
+                : $" so-check={judged.Failed}; fallback so-check={walkTeam.Failed}.") };
     }
 
     /// <summary>
@@ -70,25 +75,56 @@ internal static class SubOrchestratorCarve
     /// The fact is judged for <paramref name="target"/> (the team the command acts on; the walk's team when null), because a process
     /// that owns several teams is the walk's answer for only one of them. The marker is not read. Null when any of that fails.
     /// </summary>
-    internal static SoCarve? RegisteredSo(RosterContext c, IRosterOwnerProof proof, NearestSession nearest, string? target = null)
+    internal static SoCarve? RegisteredSo(RosterContext c, IRosterOwnerProof proof, NearestSession nearest, string? target = null) =>
+        JudgeRegisteredSo(c, proof, nearest, target).Carve;
+
+    /// <summary>
+    /// <see cref="RegisteredSo"/>, with the first of its checks that failed when the carve is null, for a refusal to print. The checks
+    /// run in one fixed order and the first failure decides, so the carve is the same as the plain answer.
+    /// </summary>
+    private static (SoCarve? Carve, string? Failed) JudgeRegisteredSo(RosterContext c, IRosterOwnerProof proof, NearestSession nearest, string? target)
     {
-        if (nearest.Kind != NearestKind.Orchestrator || nearest.LegacyStart || (target ?? nearest.Team) is not { } childName)
+        if (nearest.Kind != NearestKind.Orchestrator)
         {
-            return null;
+            return (null, "not-orchestrator");
+        }
+
+        if (nearest.LegacyStart)
+        {
+            return (null, "legacy-start");
+        }
+
+        if ((target ?? nearest.Team) is not { } childName)
+        {
+            return (null, "no-team");
         }
 
         var child = ReadTeam(c, childName);
         var owner = child.Member("orchestrator");
         var recordedStart = MemberPlanning.Text(owner?.Member("pid_start"));
-        if (child.IsNull || owner?.Member("pid") is not { IsNumber: true } pid || pid.AsNumber() != nearest.Pid || string.IsNullOrEmpty(recordedStart)
-            || c.Services.Callers is not { } callers || callers.OwnerProcessIsGone(pid.AsNumber(), recordedStart))
+        if (child.IsNull || owner?.Member("pid") is not { IsNumber: true } pid || pid.AsNumber() != nearest.Pid)
         {
-            return null;
+            return (null, "child-owner-pid");
+        }
+
+        if (string.IsNullOrEmpty(recordedStart))
+        {
+            return (null, "pid-start-empty");
+        }
+
+        if (c.Services.Callers is not { } callers)
+        {
+            return (null, "callers-unavailable");
+        }
+
+        if (callers.OwnerProcessIsGone(pid.AsNumber(), recordedStart))
+        {
+            return (null, "owner-gone");
         }
 
         if (RosterModule.LaneLeaderOf(c.Services.Roster, c.Dir, childName, name => ReadTeam(c, name), role => c.Services.Config.RoleClass(role, c.Registry) == "orchestrate") is not { } lane)
         {
-            return null;
+            return (null, "no-lane-leader");
         }
 
         var managerName = lane.Manager;
@@ -97,7 +133,7 @@ internal static class SubOrchestratorCarve
         var tied = OrchestratorSession.ProcessTied(c, nearest.Pid);
         var registered = proof.RegistrationsOf(nearest.Pid)
             .Any(r => r.Address == $"{member}@{managerName}" && r.PidStart == recordedStart && !string.IsNullOrEmpty(r.SessionId) && (tied is null || tied == r.SessionId));
-        return registered ? new SoCarve(managerName, member, null, childName) : null;
+        return registered ? (new SoCarve(managerName, member, null, childName), null) : (null, "no-registration");
     }
 
     /// <summary>Refuses a carved caller's verb unless it is one of the carved verbs on the sub-orchestrator's own child team.</summary>
@@ -283,12 +319,14 @@ internal static class SubOrchestratorCarve
 
     private static readonly string[] PaneDestinationFlags = ["tab", "workspace", "new-workspace", "allow-global"];
 
-    internal static OwnerRefusal MarkedRefusal(string verb) =>
+    /// <summary>The refusal of a marked shell's owner verb; <paramref name="walk"/>, what the walk found, goes into the why line and <c>proof_failed</c>.</summary>
+    internal static OwnerRefusal MarkedRefusal(string verb, string? walk = null) =>
         new(
             $"member-cannot-{verb}",
             "member-marker",
             $"ah roster {verb}: this shell carries a member marker, and a member session cannot run owner verbs; nothing was changed.",
-            "owner proof: this shell carries a member marker.");
+            "owner proof: this shell carries a member marker." + (walk is null ? string.Empty : " " + walk),
+            walk);
 
     /// <summary>The streams of the manager team whose sub-orchestrator is <paramref name="member"/>.</summary>
     private static List<string> StreamsOf(JsonValue manager, string member) =>

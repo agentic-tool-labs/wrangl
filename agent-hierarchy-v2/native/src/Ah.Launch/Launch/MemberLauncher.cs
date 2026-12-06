@@ -18,9 +18,10 @@ public sealed record LayoutOptions(IReadOnlyList<string>? SeedPanes = null, Plac
 /// <summary>
 /// What a layout-and-launch came to. <paramref name="Fail"/> is the message of a refusal that ends the command (exit 2);
 /// <paramref name="Partial"/> is the report of a command that stopped with some panes made (exit 3); otherwise
-/// <paramref name="Members"/> are the launch results aligned to the members given.
+/// <paramref name="Members"/> are the launch results aligned to the members given. <paramref name="Warning"/> is the one line a launch with no
+/// pane (herdr core with no app) adds to the output; it changes no status (ah2-1129).
 /// </summary>
-public sealed record LayoutAndLaunchResult(IReadOnlyList<JsonObject> Members, string? Fail, JsonObject? Partial);
+public sealed record LayoutAndLaunchResult(IReadOnlyList<JsonObject> Members, string? Fail, JsonObject? Partial, string? Warning = null);
 
 /// <summary>Launching members into panes: layout, launch with retry, the startup-screen check, and the screens a member can stop at.</summary>
 public interface IMemberLauncher
@@ -83,6 +84,9 @@ public interface IMemberLauncher
 
     /// <summary>The error code of a herdr launch failure (its JSON is on stdout), or null.</summary>
     string? HerdrErrorCode(ShellResult attempt);
+
+    /// <summary>The line said when herdr-app does not answer under herdr core, so members start with no pane.</summary>
+    string NoAppWarning() => MemberLauncher.NoAppText(wsl: false);
 }
 
 /// <summary>The member launcher.</summary>
@@ -111,8 +115,17 @@ public sealed record MemberLauncher(
     IProcessTable? Processes = null,
     IReadOnlyDictionary<string, string?>? ProcessEnvironment = null,
     Func<string, string, bool>? Registered = null,
-    IHomeDocs? HomeDocs = null) : IMemberLauncher
+    IHomeDocs? HomeDocs = null,
+    Func<bool>? WindowsExeMissing = null) : IMemberLauncher
 {
+    /// <summary><see cref="IMemberLauncher.NoAppWarning"/>'s text; <paramref name="wsl"/> adds where Windows Herdr's exe was looked for.</summary>
+    public static string NoAppText(bool wsl) =>
+        "herdr core: herdr-app did not answer, so members start with no pane (hc ls shows them; ah roster move <member> --new-tab gives one a pane)"
+        + (wsl ? "; on Windows, Herdr's herdr-app.exe was not found under %LOCALAPPDATA%\\Programs\\herdr-app" : string.Empty);
+
+    /// <summary>The no-app line, with the WSL part only when <see cref="WindowsExeMissing"/> says WSL looked for the exe and found none (Amendment 4).</summary>
+    public string NoAppWarning() => NoAppText(WindowsExeMissing?.Invoke() == true);
+
     /// <summary>How long a launch that reported ready or dispatched waits for the member's registration before it reports unconfirmed.</summary>
     internal static readonly TimeSpan RegistrationWait = TimeSpan.FromSeconds(10);
 
@@ -426,7 +439,7 @@ public sealed record MemberLauncher(
             }
         }
 
-        return new LayoutAndLaunchResult(aligned, null, null);
+        return new LayoutAndLaunchResult(aligned, null, null, hidden ? NoAppWarning() : null);
     }
 
     public JsonObject LaunchMember(JsonObject member, string transport, LaunchContext context)

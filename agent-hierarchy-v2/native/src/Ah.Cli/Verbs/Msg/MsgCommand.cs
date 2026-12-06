@@ -393,6 +393,41 @@ internal sealed partial class MsgCommand
         }
     }
 
+    /// <summary>
+    /// ah2-1162 (adr-58): the caller is a deputy on duty, holding <c>orchestrator@T</c> by the deputy proof: it also holds the member
+    /// box T's <c>duty.deputy</c> names. A chief holds <c>orchestrator@T</c> and no member box in T; an SO's two boxes are in different
+    /// teams. A caller whose boxes cannot be resolved is no deputy. A box read from the registration carries no team file, so T's record
+    /// is then read from this hierarchy dir.
+    /// </summary>
+    private bool DeputyOnDuty()
+    {
+        try
+        {
+            var mine = Me();
+            return mine.Any(o => o.Address.StartsWith("orchestrator@", StringComparison.Ordinal) && o.Address["orchestrator@".Length..] is { Length: > 0 } team
+                && (o.TeamFile is { } file ? RosterCore.ReadTeamFileAt(file) : RosterCore.ReadTeamRecord(HierarchyDir, team)).Member("duty")?.Member("deputy") is { IsText: true } deputy
+                && deputy.AsString().Length > 0 && mine.Any(b => b.Address == $"{deputy.AsString()}@{team}"));
+        }
+        catch (MailFailure)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>ah2-1161: the caller's member names (the local part of each box that is not <c>orchestrator@</c> or <c>chief@</c>); none when its boxes cannot be resolved.</summary>
+    private HashSet<string> MyMemberNames()
+    {
+        try
+        {
+            return Me().Select(static b => b.Address[..Math.Max(0, b.Address.IndexOf('@', StringComparison.Ordinal))])
+                .Where(static n => n.Length > 0 && n is not ("orchestrator" or "chief")).ToHashSet(StringComparer.Ordinal);
+        }
+        catch (MailFailure)
+        {
+            return [];
+        }
+    }
+
     private int New()
     {
         foreach (var key in _opts.Keys)
@@ -418,7 +453,7 @@ internal sealed partial class MsgCommand
 
         RequireOwnFrom();
         var type = _opts.Text("type") ?? "request";
-        if (type == "request" && !_opts.Has("body-file") && _env.GetVariable(Ah.Mesh.MeshModule.MemberMarkerEnv) is { Length: > 0 })
+        if (type == "request" && !_opts.Has("body-file") && _env.GetVariable(Ah.Mesh.MeshModule.MemberMarkerEnv) is { Length: > 0 } && !DeputyOnDuty())
         {
             throw _out.Fail("members cannot edit msgs files; write the body to a file and pass --body-file <path>");
         }
@@ -1141,6 +1176,14 @@ internal sealed partial class MsgCommand
             items = items.Where(e => e.Member("to") is { IsText: true } t && t.AsString() == to).ToList();
         }
 
+        // ah2-1161 A2.2: a request whose to_name is one of the caller's own member names, in any team, is never hidden by the team
+        // filter (an SO's request is stored in its manager team's pool). Read-only; the request file is read only for a row the filter drops.
+        HashSet<string>? myNames = null;
+        bool AddressedToMe(JsonValue e) => (myNames ??= MyMemberNames()).Count > 0
+            && e.Member("request")?.Member("path") is { IsText: true } p && Hier.Core.MsgBytes(p.AsString()) is { } bytes
+            && MessageFront.ParseFrontmatter(System.Text.Encoding.UTF8.GetString(bytes))?.Fields.Get("to_name") is { IsText: true } n
+            && myNames.Contains(n.AsString());
+
         // --closed/--all show the newest 200 unless --limit says otherwise (0 = all); request files are read a chunk at a time,
         // so a bounded list never reads the rest of history
         tagged = [];
@@ -1161,7 +1204,7 @@ internal sealed partial class MsgCommand
                 : TeamTagOf(requestFiles[next++]);
             foreach (var t in paths.Select((p, i) => (E: chunk[i], Tag: Tag(p))).ToList())
             {
-                if (_everyTeam is { } every ? every.Contains(t.Tag) : t.Tag == _teamArg)
+                if ((_everyTeam is { } every ? every.Contains(t.Tag) : t.Tag == _teamArg) || AddressedToMe(t.E))
                 {
                     tagged.Add(t);
                 }

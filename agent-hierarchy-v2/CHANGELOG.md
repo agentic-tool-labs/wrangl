@@ -4,6 +4,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.99] - 2026-12-05
+
+Windows + WSL2 with Herdr desktop works without manual fixes, and lanes with a deputy chief wind up and down cleanly.
+
+### Added
+- In WSL, `ah` finds Herdr's Windows program (`%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe`) when `herdr-app` is not on PATH, so members get panes. A `herdr-app` on PATH still wins (ah2-1129).
+- `ah` handles Herdr's machine-prefixed ids (`wsl/t12`): it adds the prefix on the way into `herdr-app` and removes it on the way out, and learns the prefix from one `herdr-app ls`. `hc` only ever sees bare ids (ah2-1147).
+- `ah roster doctor` has a `herdr-app` row under Herdr's core flavour: whether the app answers, and the id prefix in use (ah2-1129, ah2-1147).
+- `install.sh` detects WSL with Herdr on Windows and offers the Herdr desktop step there too (ah2-1135).
+- `ah roster teams` lists a team record that a live session names in another folder, marked `elsewhere` with its folder (ah2-1152).
+- A marked caller's refused roster command names the check that failed (`walk: … so-check=<code>`), so a sub-orchestrator that cannot spawn into its lane says why (ah2-1151).
+
+### Changed
+- A spawn whose member got no pane says so in one warning line, on `create --spawn`, `spawn-one`, `spawn-ad-hoc` and `roster add`. The member stays usable (ah2-1129).
+- `ah roster move` gives a terminal that has no pane a pane instead of refusing (ah2-1130).
+- `ah herdr install` in WSL installs into the Windows Herdr home (`<USERPROFILE>/.config/herdr-app`) unless `HERDR_APP_HOME` is set, and prints the folder it used (ah2-1131).
+- Herdr desktop with "ah runs on" set to WSL runs `ah` and `ahd` through a shell that has `~/.local/bin` on PATH, so no `sudo` links are needed (ah2-1132).
+- Herdr desktop stops retrying a bridge lease that ahd refused as not opened by the user, and Settings says how to open it (ah2-1133).
+- With a deputy on duty, the chief can send to any address again, and a session that holds `orchestrator@<team>` beside another address in that team sends as `orchestrator@<team>` without `--from`, to its own team and to a lane (ah2-1152, ah2-1154).
+- A deputy on duty can create requests with `ah msg new`, and `ah msg list` shows a request addressed to the caller's own member name in another team (ah2-1161, ah2-1162).
+- `ah roster duty on|off` warns with the real refusal when its event cannot be delivered (ah2-1153).
+- `ah roster stream-done` no longer reports `branch-shared` for a lane's own mirror stream, also after its sub-orchestrator is dismissed (ah2-1163).
+- `ah roster create --spawn` output carries each member's `effort`, and a non-git folder gets one warning line instead of one per member (ah2-1134, ah2-1136).
+
+### Fixed
+- `ah roster create --spawn` no longer drops the member temp-folder warnings when another warning is present (ah2-1129).
+- Docs: the `ah msg new --slug` example, sending as the chief while a deputy is on duty, and what `ah roster dismiss` does for a member that is not clean (ah2-1157, ah2-1160).
+
 ## [2.0.98] - 2026-12-05
 
 The Herdr Desk gets its data as a push stream.

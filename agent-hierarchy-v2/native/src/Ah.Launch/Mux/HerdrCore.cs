@@ -7,6 +7,12 @@ using Ah.Core.Text;
 namespace Ah.Launch;
 
 /// <summary>
+/// The machine prefix herdr-app's ids carry for this machine: <paramref name="Machine"/> (<c>wsl</c> for <c>wsl/t12</c>), null when ids
+/// are bare or none could be matched; <paramref name="Unmatched"/> when <c>ls</c> held prefixed ids and none was learnt.
+/// </summary>
+public sealed record AppIds(string? Machine, bool Unmatched);
+
+/// <summary>
 /// The herdr core (herdr desktop) translator: one herdr TUI call in, the <c>hc</c> / <c>herdr-app</c> calls that do it under core, and the
 /// TUI-shaped answer the callers already parse out. Agents are named by the label <c>ah.name</c>, and a pane id is a terminal address
 /// (<c>t7</c>). A TUI verb it has no mapping for fails with "`&lt;verb&gt;` is not supported under herdr core" and runs nothing.
@@ -16,15 +22,40 @@ namespace Ah.Launch;
 /// <param name="Now">The clock the move polls against; null: the system clock.</param>
 /// <param name="Sleep">The wait between polls; null: <see cref="Thread.Sleep(TimeSpan)"/>.</param>
 /// <param name="MintHex">32 lowercase hex for a minted tab or space id; null: random.</param>
+/// <param name="WindowsHerdrApp">On WSL, Windows Herdr's <c>herdr-app.exe</c> when it exists, else null; asked only when <c>herdr-app</c> is not on PATH. Null: none.</param>
 public sealed record HerdrCore(
     IMuxRunner Mux,
     IAhEnvironment Environment,
     Func<DateTimeOffset>? Now = null,
     Action<TimeSpan>? Sleep = null,
-    Func<string>? MintHex = null)
+    Func<string>? MintHex = null,
+    Func<string?>? WindowsHerdrApp = null)
 {
     /// <summary>The label that names an agent's terminal.</summary>
     public const string NameLabel = "ah.name";
+
+    /// <summary>A1 going in: <paramref name="args"/> with each bare id-flag value prefixed by <paramref name="machine"/>.</summary>
+    internal static List<string> QualifyIds(IReadOnlyList<string> args, string machine) => Call.Qualify(args, machine);
+
+    /// <summary>A1 coming out: <paramref name="reply"/> with a leading <c>machine/</c> taken off every string under an id key.</summary>
+    internal static JsonValue LocalIds(JsonValue reply, string machine) => Call.Local(reply, machine, id: false);
+
+    private string? appBinary;
+
+    private AppIds? appIds;
+
+    /// <summary>
+    /// The machine prefix herdr-app puts on this machine's ids (<c>wsl/t12</c> from WSL), learnt once from one <c>herdr-app ls</c> (spec
+    /// Amendment 1, A2); runs that <c>ls</c> when nothing was learnt yet.
+    /// </summary>
+    public AppIds LearnIds(double timeoutMs) => new Call(this, timeoutMs, 1 << 20, CoreEnvironment(null), null).Ids();
+
+    /// <summary>
+    /// The binary run as <c>herdr-app</c>: the bare name when one is on PATH, else <see cref="WindowsHerdrApp"/>'s exe (WSL), else the
+    /// bare name, which fails as it always did. Worked out once per instance.
+    /// </summary>
+    public string AppBinary => appBinary ??=
+        OnPath("herdr-app", Environment.GetVariable("PATH")) is null && WindowsHerdrApp?.Invoke() is { Length: > 0 } exe ? exe : "herdr-app";
 
     /// <summary>The first executable <paramref name="name"/> on <paramref name="path"/>, as an absolute path; null when none is.</summary>
     internal static string? OnPath(string name, string? path)
@@ -214,7 +245,182 @@ public sealed record HerdrCore(
     {
         public MuxResult Hc(IReadOnlyList<string> args) => core.Mux.Run("hc", args, timeoutMs, cap, null, environment);
 
-        public MuxResult App(IReadOnlyList<string> args) => core.Mux.Run("herdr-app", args, timeoutMs, cap, null, environment);
+        private static readonly HashSet<string> IdFlags = ["--space", "--tab", "--pane", "--terminal", "--id"];
+
+        private static readonly HashSet<string> IdKeys = ["space", "tab", "pane", "terminal", "focused_pane", "id", "parent", "sub_agents"];
+
+        /// <summary>
+        /// One herdr-app call, the one place its ids are translated (Amendment 1, A1): with a learnt prefix <c>M</c>, a bare value of an
+        /// id flag goes in as <c>M/value</c>, and a leading <c>M/</c> comes off every string under an id key of a JSON reply. With none,
+        /// argv and reply are as they were.
+        /// </summary>
+        public MuxResult App(List<string> args)
+        {
+            var verb = args.Count > 0 ? args[0] : string.Empty;
+            var tried = verb is not ("ls" or "status");
+            if (tried)
+            {
+                _ = Ids();
+            }
+
+            var machine = core.appIds?.Machine;
+            var reply = core.Mux.Run(core.AppBinary, machine is null ? args : Qualify(args, machine), timeoutMs, cap, null, environment);
+            if (core.appIds is null)
+            {
+                if (verb == "ls")
+                {
+                    core.appIds = Learn(reply);
+                }
+                else if (!tried && Json(reply) is { } unlearnt && HasPrefixedId(unlearnt))
+                {
+                    // Amendment 6: a prefixed id is never handed up before the prefix is known
+                    _ = Ids();
+                }
+
+                machine = core.appIds?.Machine;
+            }
+
+            return machine is not null && Json(reply) is { } doc ? reply with { Stdout = JsonText.Stringify(Local(doc, machine, id: false), 0) + "\n" } : reply;
+        }
+
+        /// <summary>
+        /// The learnt prefix; while none is learnt, each ask runs one untranslated <c>herdr-app ls</c>. A failed <c>ls</c> is not kept, so
+        /// the next ask learns again (Amendment 5).
+        /// </summary>
+        public AppIds Ids() => core.appIds ?? (core.appIds = Learn(core.Mux.Run(core.AppBinary, ["ls"], timeoutMs, cap, null, environment))) ?? new AppIds(null, false);
+
+        private static bool HasPrefixedId(JsonValue reply)
+        {
+            var ids = new List<string>();
+            IdsOf(reply, id: false, ids);
+            return ids.Any(i => i.Contains('/', StringComparison.Ordinal));
+        }
+
+        internal static List<string> Qualify(IReadOnlyList<string> args, string machine)
+        {
+            var given = args.ToList();
+            for (var i = 0; i + 1 < given.Count; i++)
+            {
+                if (IdFlags.Contains(given[i]))
+                {
+                    i++;
+                    if (!given[i].Contains('/', StringComparison.Ordinal))
+                    {
+                        given[i] = machine + "/" + given[i];
+                    }
+                }
+            }
+
+            return given;
+        }
+
+        internal static JsonValue Local(JsonValue value, string machine, bool id)
+        {
+            if (value.IsMap)
+            {
+                var map = value.AsObject();
+                foreach (var key in map.Keys.ToList())
+                {
+                    map[key] = Local(map[key], machine, IdKeys.Contains(key));
+                }
+            }
+            else if (value.IsArray)
+            {
+                var list = value.AsArray();
+                for (var i = 0; i < list.Count; i++)
+                {
+                    list[i] = Local(list[i], machine, id);
+                }
+            }
+            else if (id && value.IsText && value.AsString().StartsWith(machine + "/", StringComparison.Ordinal))
+            {
+                return JsonValue.FromString(value.AsString()[(machine.Length + 1)..]);
+            }
+
+            return value;
+        }
+
+        /// <summary>The strings under id keys of a reply.</summary>
+        private static void IdsOf(JsonValue value, bool id, List<string> into)
+        {
+            if (value.IsMap)
+            {
+                var map = value.AsObject();
+                foreach (var key in map.Keys)
+                {
+                    IdsOf(map[key], IdKeys.Contains(key), into);
+                }
+            }
+            else if (value.IsArray)
+            {
+                foreach (var item in value.AsArray())
+                {
+                    IdsOf(item, id, into);
+                }
+            }
+            else if (id && value.IsText)
+            {
+                into.Add(value.AsString());
+            }
+        }
+
+        /// <summary>A2's rules over one <c>ls</c> reply: own terminal bare → none; one <c>x/T</c> (narrowed by the own space) → x; else one shared prefix and no bare id → it; else none.</summary>
+        private AppIds? Learn(MuxResult ls)
+        {
+            if (!ls.Ok)
+            {
+                return null;
+            }
+
+            if (Json(ls) is not { IsMap: true } doc)
+            {
+                return new AppIds(null, false);
+            }
+
+            var terminals = new List<(string Id, string? Space)>();
+            foreach (var space in doc.Member("spaces") is { IsArray: true } spaces ? spaces.AsArray() : [])
+            {
+                var spaceId = space.Member("id") is { IsText: true } s ? s.AsString() : null;
+                foreach (var tab in space.Member("tabs") is { IsArray: true } tabs ? tabs.AsArray() : [])
+                {
+                    foreach (var term in tab.Member("terminals") is { IsArray: true } terms ? terms.AsArray() : [])
+                    {
+                        if (term.Member("terminal") is { IsText: true } t)
+                        {
+                            terminals.Add((t.AsString(), spaceId));
+                        }
+                    }
+                }
+            }
+
+            if (CallerTerminal() is { } own)
+            {
+                static string? MachineOf(string id, string own) =>
+                    id.EndsWith("/" + own, StringComparison.Ordinal) && id[..^(own.Length + 1)] is { Length: > 0 } x && !x.Contains('/', StringComparison.Ordinal) ? x : null;
+                if (terminals.Any(t => t.Id == own))
+                {
+                    return new AppIds(null, false);
+                }
+
+                var hits = terminals.Where(t => MachineOf(t.Id, own) is not null).ToList();
+                if (hits.Count > 1 && Get(own).Doc is { } ownDoc && Label(ownDoc, "herdr.space") is { } ownSpace)
+                {
+                    hits = hits.Where(h => h.Space == MachineOf(h.Id, own) + "/" + ownSpace).ToList();
+                }
+
+                if (hits.Count == 1)
+                {
+                    return new AppIds(MachineOf(hits[0].Id, own), false);
+                }
+            }
+
+            var ids = new List<string>();
+            IdsOf(doc, id: false, ids);
+            var prefixes = ids.Select(i => i.IndexOf('/', StringComparison.Ordinal) is > 0 and var at ? i[..at] : null).Distinct().ToList();
+            return prefixes is [{ } only]
+                ? new AppIds(only, false)
+                : new AppIds(null, ids.Any(i => i.Contains('/', StringComparison.Ordinal)));
+        }
 
         public static JsonValue? Json(MuxResult r) => r.Ok && JsonText.TryParse(Utf8Text.Encode(r.Stdout), out var v) ? v : (JsonValue?)null;
 
@@ -956,7 +1162,9 @@ public sealed record HerdrCore(
                 return Relabel(address, core.Mint("sp"), core.Mint("tb"));
             }
 
-            string space;
+            // a terminal in no tab (a pane-less spawn) is not listed: it is already parked (ah2-1130)
+            var listed = listing!.Any(p => p.Terminal == address);
+            string? wanted;
             string? tab;
             string place;
             if (Flag(rest, "--tab") is { } x)
@@ -966,18 +1174,18 @@ public sealed record HerdrCore(
                     return Refuse($"pane move: tab {x} is not in herdr-app");
                 }
 
-                space = xSpace;
+                wanted = xSpace;
                 tab = x;
                 place = Flag(rest, "--split") is "down" ? "down" : "right";
             }
             else if (rest.Contains("--new-tab"))
             {
-                if ((Flag(rest, "--workspace") ?? listing!.FirstOrDefault(p => p.Terminal == address)?.Space) is not { } current)
+                wanted = Flag(rest, "--workspace") ?? listing!.FirstOrDefault(p => p.Terminal == address)?.Space;
+                if (wanted is null && listed)
                 {
                     return Refuse($"pane move: the space of {address} is unknown");
                 }
 
-                space = current;
                 tab = null;
                 place = "tab";
             }
@@ -991,17 +1199,26 @@ public sealed record HerdrCore(
                 return Refuse("`pane move` needs herdr-app under herdr core");
             }
 
+            // an unlisted terminal with --new-tab and no --workspace goes to the space in view
+            if ((wanted ?? (view.Member("space") is { IsText: true } viewSpace ? viewSpace.AsString() : null)) is not { } space)
+            {
+                return Refuse($"pane move: the space of {address} is unknown");
+            }
+
             try
             {
-                var parked = App(["do", "terminal.park", "--terminal", address]);
-                if (!parked.Ok)
+                if (listed)
                 {
-                    return Missed(address, "terminal.park failed: " + JsText.Trim(parked.Stderr));
-                }
+                    var parked = App(["do", "terminal.park", "--terminal", address]);
+                    if (!parked.Ok)
+                    {
+                        return Missed(address, "terminal.park failed: " + JsText.Trim(parked.Stderr));
+                    }
 
-                if (!Until(() => Get(address).Doc is { } d && Label(d, "herdr.space") is null))
-                {
-                    return Missed(address, "the park did not land");
+                    if (!Until(() => Get(address).Doc is { } d && Label(d, "herdr.space") is null))
+                    {
+                        return Missed(address, "the park did not land");
+                    }
                 }
 
                 var shown = App(["do", "space.select", "--id", space]);

@@ -63,9 +63,15 @@ export function runnerOf(exec, readTextFile, t, { platform = null, onMissingWsl 
   const run = (cmd, args, opts = {}) => {
     if (t.kind === "unresolved") return Promise.reject(down(UNRESOLVED));
     if (t.kind === "machine") return exec(cmd, args, { ...opts, on: t.name }).catch(failed);
-    if (t.kind === "wsl") return exec("wsl.exe", [...(t.distro ? ["-d", t.distro] : []), "--exec", cmd, ...args], opts).catch(failed);
+    const ahOrAhd = cmd === "ah" || cmd === "ahd";
+    if (t.kind === "wsl") {
+      // `wsl.exe --exec` starts no login shell, so ~/.local/bin is not on PATH there either (ah2-1132): ah and ahd go through sh too
+      const wslArgs = [...(t.distro ? ["-d", t.distro] : []), "--exec", ...(ahOrAhd ? ["sh", "-c", VIA_PREFIX] : []), cmd, ...args];
+      const ranWsl = exec("wsl.exe", wslArgs, opts).catch(failed);
+      return ahOrAhd ? ranWsl.then((r) => (r?.code === 127 ? Promise.reject(new Error(`${cmd}: No such file or directory`)) : r)) : ranWsl;
+    }
     // this computer, off Windows: ah and ahd run through sh, so one missing from PATH is still found in its install folder
-    const viaSh = platform !== "windows" && (cmd === "ah" || cmd === "ahd");
+    const viaSh = platform !== "windows" && ahOrAhd;
     const ran = exec(viaSh ? "sh" : cmd, viaSh ? ["-c", VIA_PREFIX, cmd, ...args] : args, opts);
     // sh exits 127 when the command is in neither place. That is a rejection here, which is what the callers read as ah not being on Herdr's PATH.
     return viaSh ? ran.then((r) => (r?.code === 127 ? Promise.reject(new Error(`${cmd}: No such file or directory`)) : r)) : ran;
@@ -78,7 +84,7 @@ export function runnerOf(exec, readTextFile, t, { platform = null, onMissingWsl 
       : Promise.resolve(null)),
     // `flags`: constant install flags (`--replace-layout`), appended to the command line.
     install: (appHome, opts, flags = []) => (platform === "windows" && t.kind !== "local"
-      ? run("sh", ["-c", `HERDR_APP_HOME="$(wslpath -u "$1")" exec ah herdr install${flags.map((f) => ` ${f}`).join("")}`, "sh", appHome], opts)
+      ? run("sh", ["-c", `${t.kind === "wsl" ? orPrefix("ah") : ""}HERDR_APP_HOME="$(wslpath -u "$1")" exec ah herdr install${flags.map((f) => ` ${f}`).join("")}`, "sh", appHome], opts)
       : exec("sh", ["-c", `${orPrefix("ah")}HERDR_APP_HOME="$1" exec ah herdr install${flags.map((f) => ` ${f}`).join("")}`, "sh", appHome], opts)),
   };
 }

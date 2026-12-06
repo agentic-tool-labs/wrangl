@@ -81,8 +81,13 @@ public sealed partial class RosterOwnerGuardTests : IDisposable
         _sandbox.Dispose();
     }
 
-    private sealed class CountingProof(Func<NearestSession> nearest, OwnerProofResult? check = null, Func<int?, int?>? harness = null, Func<int, bool?>? isAncestor = null) : IRosterOwnerProof
+    /// <summary>The registrations the fake proof answers for any pid.</summary>
+    private readonly List<OwnerRegistration> _registrations = [];
+
+    private sealed class CountingProof(Func<NearestSession> nearest, OwnerProofResult? check = null, Func<int?, int?>? harness = null, Func<int, bool?>? isAncestor = null, IReadOnlyList<OwnerRegistration>? registrations = null) : IRosterOwnerProof
     {
+        public IReadOnlyList<OwnerRegistration> RegistrationsOf(int pid) => registrations ?? [];
+
         public OwnerProofResult Check(string dir, string? team) => check ?? new(true, null, "orchestrator", false, null);
 
         public OwnerActor Actor() => new(4242, "Thu Oct 15 20:38:50 2026", [], "ah roster gate");
@@ -207,7 +212,7 @@ public sealed partial class RosterOwnerGuardTests : IDisposable
         {
             _walks++;
             return _picked is { } h && _nearest.Kind == NearestKind.None && RowSessions(h).Count > 0 ? new NearestSession(NearestKind.Session, null, null, h) : _nearest;
-        }, null, PickHarness, pid => pid == _harness || _harnessLine.Contains(pid)) : null;
+        }, null, PickHarness, pid => pid == _harness || _harnessLine.Contains(pid), _registrations) : null;
         var services = new Services(graph, io.Files, io.Clock, env, Project, proof, _codexTrust?.Invoke(io.Files, env), _withScratch, _callers, _withMailbox);
         CommandsModule.ComposeRoster(() => services);
         var verb = CommandsModule.Registry.Verbs.Single(v => v.Name == "roster");

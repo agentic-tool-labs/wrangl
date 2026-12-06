@@ -125,7 +125,8 @@ internal static class StreamDoneGate
             return Off;
         }
 
-        bool IsThis(BranchHygiene.StreamRow r) => r.Name == name && r.Team == c.TeamFile;
+        // ah2-1163: this stream's lane child keeps a mirror row of the same name; it is this stream, never a twin on the branch
+        bool IsThis(BranchHygiene.StreamRow r) => r.Name == name && (r.Team == c.TeamFile || IsLaneMirrorRow(c, name, prior, r));
         var branch = MemberPlanning.Text(prior.Member("branch"));
         if (alreadyDone)
         {
@@ -320,6 +321,29 @@ internal static class StreamDoneGate
             paths.AddRange(dirty.Select(p => (JsonValue)p));
             throw Refuse(c, "worktree-dirty", $"{tree} has uncommitted changes ({string.Join(", ", dirty)}); commit or remove them", new JsonObject { ["worktree"] = tree, ["paths"] = paths });
         }
+    }
+
+    /// <summary>
+    /// ah2-1170 (lanes-deputy Amendment 4): <paramref name="r"/> is the mirror row of stream <paramref name="name"/> kept by this
+    /// stream's lane child. The child's <c>parent</c> names this team and stream, <c>FindChildTeam</c> picks that child, the manager's
+    /// row <paramref name="managerRow"/> names a <c>sub_orchestrator</c> (the member row is not needed, so a dismissed lead still
+    /// counts), and the branch and any recorded worktrees agree. It judges a branch-shared warning only; it proves no owner or lead.
+    /// </summary>
+    private static bool IsLaneMirrorRow(RosterContext c, string name, JsonValue managerRow, BranchHygiene.StreamRow r)
+    {
+        if (c.TeamFile is not { } manager || r.Team is not { } child || r.Name != name)
+        {
+            return false;
+        }
+
+        var parent = c.Services.Roster.ReadTeamRecord(c.Dir, child).Member("parent");
+        var worktree = MemberPlanning.Text(r.Record.Member("worktree"));
+        var managerWorktree = MemberPlanning.Text(managerRow.Member("worktree"));
+        return MemberPlanning.Text(parent?.Member("team")) == manager && MemberPlanning.Text(parent?.Member("stream")) == name
+            && c.Services.Roster.FindChildTeam(c.Dir, manager, name) == child
+            && MemberPlanning.Text(managerRow.Member("sub_orchestrator")) is { Length: > 0 }
+            && r.Branch is { } branch && branch == MemberPlanning.Text(managerRow.Member("branch"))
+            && (worktree is null || managerWorktree is null || worktree == managerWorktree);
     }
 
     /// <summary>Step 6's decision: archive only when every member of the stream is dismissed or proven gone and no other live stream shares the branch.</summary>

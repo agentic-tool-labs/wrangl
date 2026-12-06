@@ -1,3 +1,4 @@
+using Ah.Commands;
 using Ah.Core.Json;
 using Ah.Hierarchy;
 
@@ -44,6 +45,30 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal(0, Roster("duty", "off", "--team", "proj").Code);
         Assert.Equal(2, mail.Sent.Count);
         Assert.StartsWith("duty-off:proj:proj-deputy-chief:", mail.Sent[1].Id, StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-1153 (S5): a refused duty-on event's warning carries the refusal's code and message. Negative: zero boxes with no refusal keeps "reached no box".</summary>
+    [Theory]
+    [InlineData(true, "duty: proj-deputy-chief@proj was not told that its duty is on: ambiguous_address: two files")]
+    [InlineData(false, "duty: proj-deputy-chief@proj was not told that its duty is on: the event reached no box")]
+    public void ARefusedDutyEventsWarningCarriesTheRefusal(bool refused, string warning)
+    {
+        WriteTeamWithDeputy(onDuty: false);
+        _eventMail = new RefusingMail(refused);
+
+        var (code, stdout, err) = Roster("duty", "on", "proj-deputy-chief", "--team", "proj");
+
+        Assert.True(code == 0, err);
+        Assert.Contains(warning, stdout, StringComparison.Ordinal);
+        Assert.Equal(refused, stdout.Contains("ambiguous_address", StringComparison.Ordinal));
+    }
+
+    private sealed class RefusingMail(bool refused) : IRosterEventMail
+    {
+        public IReadOnlyList<string> SendEvent(string cwd, string hierarchyDir, string id, string eventName, string text, JsonObject data, IReadOnlyList<string> recipients) => [];
+
+        public EventSent SendEventWithRefusals(string cwd, string hierarchyDir, string id, string eventName, string text, JsonObject data, IReadOnlyList<string> recipients) =>
+            new([], refused ? [new EventRefusal(recipients[0], "ambiguous_address", "two files")] : []);
     }
 
     /// <summary>The checklist the hand-over tests start from: what the deputy holds or its role names, beside the nearest items that must stay.</summary>

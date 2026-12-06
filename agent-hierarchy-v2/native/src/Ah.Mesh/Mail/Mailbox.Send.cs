@@ -1169,14 +1169,13 @@ internal sealed partial class Mailbox
             return new MailboxOutcome<string>(callerAddresses[0], null);
         }
 
-        var inTeam = InTeam(toTeam);
-        if (inTeam.Count == 1)
+        if (Pick(toTeam) is { } own)
         {
-            return new MailboxOutcome<string>(inTeam[0], null);
+            return new MailboxOutcome<string>(own, null);
         }
 
-        // ah2-472: none in the recipient's own team (a child team), so its nearest ancestor holding exactly one decides
-        if (inTeam.Count == 0 && (toTeamAncestors ?? []).Select(InTeam).FirstOrDefault(static held => held.Count == 1) is [var ancestral])
+        // ah2-472: none in the recipient's own team (a child team), so its nearest ancestor that decides one (Pick) decides
+        if (InTeam(toTeam).Count == 0 && (toTeamAncestors ?? []).Select(Pick).FirstOrDefault(static p => p is not null) is { } ancestral)
         {
             return new MailboxOutcome<string>(ancestral, null);
         }
@@ -1187,5 +1186,13 @@ internal sealed partial class Mailbox
 
         static MailboxOutcome<string> Refused(string code, string message) => new(null, new MailboxFailure(code, message));
         List<string> InTeam(string? team) => callerAddresses.Where(a => a.EndsWith($"@{team}", StringComparison.Ordinal)).ToList();
+
+        // the one address held in team, else (ah2-1154) its orchestrator@ among several: only a deputy on duty holds that shape
+        string? Pick(string? team) => InTeam(team) switch
+        {
+            [var one] => one,
+            { Count: > 1 } held when held.Contains($"orchestrator@{team}") => $"orchestrator@{team}",
+            _ => null,
+        };
     }
 }

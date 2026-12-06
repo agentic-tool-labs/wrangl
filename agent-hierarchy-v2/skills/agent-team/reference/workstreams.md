@@ -34,7 +34,7 @@ response with `<ah> msg send orchestrator@<X> --kind report --ref <id>`. Read th
 
 ## Close
 
-The sub-orchestrator closes its own sub-team once its members are idle. It dismisses a member with `dismiss`, which needs no green light; a member that is working now is held, and it closes it with `--ignore-release <name>` only after reading the report. It never uses `--kill`.
+The sub-orchestrator closes its own sub-team once its members are idle. It dismisses a member with `dismiss`. A member with uncommitted or unlanded work is refused `not-clean`: dismiss the lane only after the top Orchestrator has landed its hand-back (the tree is then clean and a bare `dismiss` closes it); if you dismiss earlier, read the reasons and run the `next` command the refusal prints. A member that is working now is held, and it closes it with `--ignore-release <name>` only after reading the report. It never uses `--kill`.
 
 ## A lane: staff it in the child team
 
@@ -86,4 +86,4 @@ You land it in one turn:
    working directory, not `git -C`. Your own permission check judges it as it judges any push.
 4. Refused: [push-regime.md § When an outward action is refused](../../autonomous-pipeline/reference/push-regime.md#when-an-outward-action-is-refused)
    applies unchanged. Never route it back to the lane or to any other session.
-5. Then dismiss or disband the lane as today; the tree is clean, so the dismiss safety report passes.
+5. Then dismiss or disband the lane as today; the tree is clean now, so a bare `dismiss` closes it. Dismissed before this step, the lane gets `not-clean`. After the lane's last member is gone its team record stays, and `teams` lists it as orphaned; clear it with `<ah> roster reap --commit`.

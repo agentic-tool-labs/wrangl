@@ -280,23 +280,24 @@ internal sealed partial class MeshSend(
             return new MeshParty("member", address, parts.Name, parts.Team, listed.AsObject().Get("role") is { IsTruthy: true } r ? JsConvert.ToJsString(r) : null);
         }
 
-        // ah2-745: the chief on leave holds chief@T, which no member row lists; to the deputy it put on duty it sends as the team's
-        // Orchestrator, any kind. Everything else it sends goes the removed-member way below, as before
-        if (address == HierarchyModule.ChiefAddress(parts.Team) && data.Member("duty")?.Member("deputy") is { IsText: true } deputy
-            && deputy.AsString().Length > 0 && Falsy(req.Get("to")) == $"{deputy.AsString()}@{parts.Team}" && OwnsByPredicate(data, reg))
+        // ah2-745, adr-54: the chief on leave holds chief@T, which no member row lists; while a deputy is on duty and it owns the team,
+        // it sends as the team's Orchestrator, to any address and any kind
+        var chief = address == HierarchyModule.ChiefAddress(parts.Team);
+        if (chief && data.Member("duty")?.Member("deputy") is { IsText: true } deputy && deputy.AsString().Length > 0 && OwnsByPredicate(data, reg))
         {
             return new MeshParty("orchestrator", address, parts.Name, parts.Team, "orchestrator");
         }
 
+        var notOwner = $"{address} is not the live owner of team {parts.Team} (duty off or ownership not proved); send as orchestrator@{parts.Team}";
         if (removedAt?.Invoke(path, parts.Name) is { } removed && clock.UtcNow - removed > RemovedWindow)
         {
-            throw new MailboxError("removed_member", $"{address} was removed from its team more than 30 minutes ago");
+            throw new MailboxError("removed_member", chief ? notOwner : $"{address} was removed from its team more than 30 minutes ago");
         }
 
         var kind = req.Get("kind") is { IsTruthy: true } k ? Js(k) : Mailbox.KindFromPayload(req);
         if (Falsy(req.Get("to")) != HierarchyModule.OrchestratorAddress(parts.Team) || kind is not ("report" or "note"))
         {
-            throw new MailboxError("removed_member", $"{address} was removed from its team; it may only send a report or a note to orchestrator@{parts.Team}");
+            throw new MailboxError("removed_member", chief ? notOwner : $"{address} was removed from its team; it may only send a report or a note to orchestrator@{parts.Team}");
         }
 
         if (team.Get("orchestrator") is not { IsMap: true } orchestrator || !Running(orchestrator.AsObject()))

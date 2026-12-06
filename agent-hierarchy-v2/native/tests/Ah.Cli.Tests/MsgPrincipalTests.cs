@@ -25,6 +25,7 @@ public sealed class MsgPrincipalTests : IDisposable
     private readonly string _teamFile;
     private readonly CliContext _context;
     private readonly ServiceGraph _graph;
+    private readonly Dictionary<string, string?> _variables;
 
     public MsgPrincipalTests()
     {
@@ -34,7 +35,7 @@ public sealed class MsgPrincipalTests : IDisposable
             _teamFile,
             "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + Self + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\",\"session_id\":\"o\"},"
             + "\"members\":[{\"role\":\"implementor\",\"name\":\"tm-implementor\",\"kind\":\"claude\",\"transport_id\":\"p1\"}]}\n");
-        var variables = new Dictionary<string, string?>
+        var variables = _variables = new Dictionary<string, string?>
         {
             ["AH_TEST"] = "1",
             ["AH_HOME"] = _sandbox.AhHome,
@@ -170,7 +171,7 @@ public sealed class MsgPrincipalTests : IDisposable
         Assert.Null(_graph.Mailbox.ChooseFrom([], "b", "orchestrator@b", ["orchestrator@b"]).Value); // nor may it be claimed explicitly
     }
 
-    /// <summary>ah2-472 D3: with no address in a child team, the nearest ancestor holding exactly one decides; no ancestor, or one holding two, stays ambiguous.</summary>
+    /// <summary>ah2-472 D3: with no address in a child team, the nearest ancestor holding exactly one (or, Amendment 6, its orchestrator@ among several) decides; no ancestor, or a real tie, stays ambiguous.</summary>
     [Fact]
     public void AChildTeamsRecipientTakesTheSenderFromItsNearestAncestor()
     {
@@ -179,8 +180,11 @@ public sealed class MsgPrincipalTests : IDisposable
         Assert.Equal("orchestrator@pantry", mailbox.ChooseFrom(two, "pantry-web", toTeamAncestors: ["pantry"]).Value);
         Assert.Equal("orchestrator@pantry", mailbox.ChooseFrom(two, "pantry-web-a", toTeamAncestors: ["pantry-web", "pantry"]).Value);
         Assert.Equal("ambiguous_address", mailbox.ChooseFrom(two, "pantry-web", toTeamAncestors: []).Failure?.Code);
-        Assert.Equal("ambiguous_address", mailbox.ChooseFrom(["chief@pantry", "orchestrator@pantry"], "pantry-web", toTeamAncestors: ["pantry"]).Failure?.Code);
-        Assert.Equal("orchestrator@p", mailbox.ChooseFrom(["chief@m", "orchestrator@m", "orchestrator@p"], "c", toTeamAncestors: ["m", "p"]).Value);
+        // lanes-deputy Amendment 6: an ancestor holding its orchestrator@ among several decides as it; a real tie is walked past or refuses
+        Assert.Equal("orchestrator@pantry", mailbox.ChooseFrom(["chief@pantry", "orchestrator@pantry"], "pantry-web", toTeamAncestors: ["pantry"]).Value);
+        Assert.Equal("orchestrator@m", mailbox.ChooseFrom(["chief@m", "orchestrator@m", "orchestrator@p"], "c", toTeamAncestors: ["m", "p"]).Value);
+        Assert.Equal("orchestrator@p", mailbox.ChooseFrom(["a@m", "b@m", "orchestrator@p"], "c", toTeamAncestors: ["m", "p"]).Value);
+        Assert.Equal("ambiguous_address", mailbox.ChooseFrom(["a@pantry", "b@pantry"], "pantry-web", toTeamAncestors: ["pantry"]).Failure?.Code);
         Assert.Equal("ambiguous_address", mailbox.ChooseFrom(["a@w", "b@w", "orchestrator@p"], "w", toTeamAncestors: ["p"]).Failure?.Code); // two in its own team: no walk
 
         // the walk: a child's parent chain, stopping at a missing record and at a cycle
@@ -536,6 +540,74 @@ public sealed class MsgPrincipalTests : IDisposable
         var show = new StringWriter();
         Assert.Equal(0, Ah.Cli.Verbs.BacklogVerb.Run(_context, ["show", "b1", "--history", "--json", "--cwd", _sandbox.Root], show, new StringWriter()));
         Assert.Contains(ExchangeId, show.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The team with tm-deputy-chief a member row registered with orchestrator@tm too, as duty on rewrites it; <paramref name="onDuty"/> sets duty.</summary>
+    private void PlantDeputyTeam(bool onDuty)
+    {
+        _sandbox.PlantTeam(
+            _teamFile,
+            "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + Self + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\",\"session_id\":\"o\"},"
+            + "\"members\":[{\"role\":\"deputy-chief\",\"name\":\"tm-deputy-chief\",\"kind\":\"claude\",\"session_id\":\"s-dep\",\"pid\":" + Self + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\"},"
+            + "{\"role\":\"implementor\",\"name\":\"tm-implementor\",\"kind\":\"claude\",\"transport_id\":\"p1\"}]"
+            + (onDuty ? ",\"duty\":{\"deputy\":\"tm-deputy-chief\",\"since\":\"2026-03-01T12:00:00.000Z\",\"cause\":\"duty on\"}" : string.Empty) + "}\n");
+        FakeRunner.RegisterSelf(_graph.Mailbox, "s-dep", _teamFile, "tm-deputy-chief@tm", "orchestrator@tm");
+    }
+
+    /// <summary>ah2-1162 A2.1: the deputy on duty, member marker set, writes a request with no --body-file.</summary>
+    [Fact]
+    public void TheDeputyOnDutyWritesARequestWithNoBodyFileDespiteTheMemberMarker()
+    {
+        PlantDeputyTeam(onDuty: true);
+        _variables[MeshModule.MemberMarkerEnv] = "tm-deputy-chief";
+
+        var (code, err) = Run("new", "--type", "request", "--to", "architect", "--from", "orchestrator", "--team", "tm", "--slug", "s", "--title", "Design the lane wind-down", "--session", "s-dep");
+
+        Assert.True(code == 0, err);
+        Assert.DoesNotContain("members cannot edit msgs files", err, StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-1162 A2.1 negatives: the same call from the deputy after duty off, and from a plain marked member, keeps the rule.</summary>
+    [Fact]
+    public void NegativeTheDeputyOffDutyAndAPlainMemberStillNeedABodyFile()
+    {
+        PlantDeputyTeam(onDuty: false);
+        AsMember();
+        _variables[MeshModule.MemberMarkerEnv] = "tm-deputy-chief";
+
+        var (offDuty, offErr) = Run("new", "--type", "request", "--to", "architect", "--from", "orchestrator", "--team", "tm", "--slug", "s", "--title", "Design the lane wind-down", "--session", "s-dep");
+        _variables[MeshModule.MemberMarkerEnv] = "tm-implementor";
+        var (member, memberErr) = Run("new", "--type", "request", "--to", "architect", "--from", "implementor", "--team", "tm", "--slug", "s", "--title", "Design the lane wind-down", "--session", "s-impl");
+
+        Assert.NotEqual(0, offDuty);
+        Assert.Contains("members cannot edit msgs files", offErr, StringComparison.Ordinal);
+        Assert.NotEqual(0, member);
+        Assert.Contains("members cannot edit msgs files", memberErr, StringComparison.Ordinal);
+    }
+
+    /// <summary>A request file in the pool, tagged <paramref name="team"/>, for <paramref name="toName"/>.</summary>
+    private void PlantRequest(string id, string team, string toName)
+    {
+        var msgs = Path.Combine(_sandbox.Root, "hier", "msgs");
+        Directory.CreateDirectory(msgs);
+        File.WriteAllText(
+            Path.Combine(msgs, $"{id}--implementor--t1--request.md"),
+            $"---\nid: {id}\ntype: request\nto: implementor\nfrom: orchestrator\nslug: t1\nparent: null\nreason: null\neta: small\nto_name: {toName}\nfrom_name: null\nteam: {team}\ncreated: 2026-10-16T12:00:00+00:00\n---\n\n## [0] tldr\n- x\n");
+    }
+
+    /// <summary>ah2-1161 A2.2: a request in another team's pool addressed by name to the caller is listed; one to another name stays hidden.</summary>
+    [Fact]
+    public void ARequestAddressedToMyMemberNameInAnotherTeamIsListedAndNegativeAnotherNameStaysHidden()
+    {
+        AsMember();
+        PlantRequest("20261016-120000-ff01", "mgr", "tm-implementor");
+        PlantRequest("20261016-120000-ff02", "mgr", "mgr-implementor");
+
+        var (code, err) = Run("list", "--json", "--session", "s-impl");
+
+        Assert.True(code == 0, err);
+        Assert.Contains("20261016-120000-ff01", _lastOut, StringComparison.Ordinal);
+        Assert.DoesNotContain("20261016-120000-ff02", _lastOut, StringComparison.Ordinal);
     }
 
     private void OpenExchange()

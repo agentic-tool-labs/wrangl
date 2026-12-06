@@ -1385,6 +1385,93 @@ public sealed class BranchHygieneTests : IDisposable
         Assert.True(HasRef("refs/heads/feat"));
     }
 
+    /// <summary>
+    /// ah2-1163 fixture: stream feat of proj is a lane led by so-1 (<paramref name="soRow"/>: its member row is still recorded), and its
+    /// child proj-feat holds the open mirror row feat on the same branch. <paramref name="childStream"/> is the stream the child's parent names.
+    /// </summary>
+    private void LaneStream(string tree, string childStream = "feat", bool soRow = true, bool laneMark = true, string? mirrorTree = null)
+    {
+        WriteTeam(
+            Stream("feat", "feat", tree, extra: laneMark ? ",\"sub_orchestrator\":\"so-1\"" : string.Empty),
+            soRow ? "[{\"name\":\"so-1\",\"role\":\"sub-orchestrator\",\"route\":\"peer\"}]" : "[]");
+        var manager = Parse(StoredTeam());
+        manager["created"] = "2026-10-29T09:00:00-04:00";
+        _sandbox.PlantTeam(TeamFile, JsonText.Stringify(manager, 0));
+        _sandbox.PlantTeam(
+            Path.Combine(Hier, "teams", "proj-feat.json"),
+            "{\"version\":1,\"team_id\":\"t-proj-feat\",\"transport\":\"tmux\",\"created\":\"2026-10-29T10:00:00-04:00\","
+            + "\"parent\":{\"team\":\"proj\",\"stream\":\"" + childStream + "\",\"team_id\":\"t-proj\"},"
+            + "\"orchestrator\":{\"session_id\":null,\"pid\":" + Environment.ProcessId + ",\"pid_start\":\"" + SelfStart + "\"},"
+            + "\"members\":[],\"workstream\":{\"state\":\"open\"},\"streams\":{" + Stream("feat", "feat", mirrorTree) + "}}");
+    }
+
+    [Fact]
+    public void TheLanesOwnChildMirrorRowDoesNotMakeItsBranchShared()
+    {
+        var (tree, _) = FeatureStream(shipped: true);
+        LaneStream(tree);
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat", "--team", "proj");
+
+        Assert.True(code == 0, stderr);
+        Assert.True(Parse(stdout).Get("archive_skipped") is not { IsText: true } skipped || skipped.AsString() != "branch-shared", stdout);
+        Assert.DoesNotContain(Texts(Parse(stdout).Get("warnings")), w => w.StartsWith("branch-shared", StringComparison.Ordinal));
+    }
+
+    /// <summary>ah2-1170 (Amendment 4): the issue-100 order, the lead dismissed before stream-done, still reads the mirror as this stream.</summary>
+    [Fact]
+    public void TheLanesOwnChildMirrorRowAfterItsLeadIsDismissedDoesNotMakeItsBranchShared()
+    {
+        var (tree, _) = FeatureStream(shipped: true);
+        LaneStream(tree, soRow: false);
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat", "--team", "proj");
+
+        Assert.True(code == 0, stderr);
+        Assert.True(Parse(stdout).Get("archive_skipped") is not { IsText: true } skipped || skipped.AsString() != "branch-shared", stdout);
+        Assert.DoesNotContain(Texts(Parse(stdout).Get("warnings")), w => w.StartsWith("branch-shared", StringComparison.Ordinal));
+    }
+
+    /// <summary>ah2-1170 negatives: a child whose manager row never named a lead, and a mirror recording another worktree, are not this stream.</summary>
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "/elsewhere/tree")]
+    public void NegativeAChildWithoutTheManagersLaneMarkOrWithAnotherWorktreeStillMakesTheBranchShared(bool laneMark, string? mirrorTree)
+    {
+        var (tree, _) = FeatureStream(shipped: true);
+        LaneStream(tree, soRow: false, laneMark: laneMark, mirrorTree: mirrorTree);
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat", "--team", "proj");
+
+        Assert.True(code == 0, stderr);
+        Assert.Equal("branch-shared", Parse(stdout)["archive_skipped"].AsString());
+    }
+
+    [Fact]
+    public void NegativeAnUnrelatedLiveStreamBesideTheLaneMirrorStillMakesTheBranchShared()
+    {
+        var (tree, _) = FeatureStream(shipped: true);
+        LaneStream(tree);
+        WriteTeam(Stream("twin", "feat", null), file: "other");
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat", "--team", "proj");
+
+        Assert.True(code == 0, stderr);
+        Assert.Equal("branch-shared", Parse(stdout)["archive_skipped"].AsString());
+    }
+
+    [Fact]
+    public void NegativeAChildOfAnotherStreamWithARowOfThisNameStillMakesTheBranchShared()
+    {
+        var (tree, _) = FeatureStream(shipped: true);
+        LaneStream(tree, childStream: "other");
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat", "--team", "proj");
+
+        Assert.True(code == 0, stderr);
+        Assert.Equal("branch-shared", Parse(stdout)["archive_skipped"].AsString());
+    }
+
     [Fact]
     public void ReRunningOnADoneStreamRetriesOnlyTheArchive()
     {

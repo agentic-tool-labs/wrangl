@@ -436,19 +436,22 @@ public sealed class MeshRoutesTests
             e => e.Member("from") is { IsText: true } from && from.AsString() == "chief@tm");
     }
 
-    // ah2-745: the chief on leave may send its on-duty deputy any kind; everything else it sends is as before
+    // ah2-745, adr-54 (S2): the chief on leave, owning the team with a deputy on duty, sends as its Orchestrator to any address, any kind
     [Theory]
     [InlineData("chief@tm", true, "dep@tm", "brief", 200)]
     [InlineData("chief@tm", true, "dep@tm", "note", 200)]
     [InlineData("chief@tm", true, "dep@tm", "report", 200)]
-    [InlineData("chief@tm", true, "imp@tm", "brief", 403)] // negative: a member other than its deputy
+    [InlineData("chief@tm", true, "imp@tm", "brief", 200)] // a member other than its deputy
+    [InlineData("chief@tm", true, "so@tm", "brief", 200)] // a lane SO
     [InlineData("chief@tm", false, "dep@tm", "brief", 403)] // negative: no deputy on duty
+    [InlineData("chief@tm", false, "so@tm", "brief", 403)] // negative: no deputy on duty
     [InlineData("gone@tm", true, "dep@tm", "brief", 403)] // negative: a real removed member
-    public async Task TheChiefOnLeaveMaySendItsOnDutyDeputyAnyKind(string from, bool onDuty, string to, string kind, int status)
+    public async Task TheChiefOnLeaveSendsAsTheOrchestratorWhileADeputyIsOnDuty(string from, bool onDuty, string to, string kind, int status)
     {
         var rig = new Rig();
         var team = JsonText.Parse(File.ReadAllText(rig.TeamFile)).AsObject();
         team["members"].AsArray().Add(new JsonObject { ["name"] = "dep", ["role"] = "deputy-chief", ["kind"] = "claude" });
+        team["members"].AsArray().Add(new JsonObject { ["name"] = "so", ["role"] = "sub-orchestrator", ["kind"] = "claude" });
         // the chief stays the team's recorded owner while on leave
         team["orchestrator"] = new JsonObject { ["pid"] = Environment.ProcessId, ["pid_start"] = rig.Fx.OwnStart ?? string.Empty, ["session_id"] = "s-from" };
         if (onDuty)
@@ -461,12 +464,64 @@ public sealed class MeshRoutesTests
         var msgs = rig.Hierarchy + "/msgs";
         Directory.CreateDirectory(msgs);
         var file = $"{msgs}/20260101-000000-cc11--dep--work--request.md";
-        File.WriteAllText(file, "---\nid: 20260101-000000-cc11\ntype: request\nto: dep\nfrom: orchestrator\nslug: work\nteam: tm\ncreated: 2026-01-01T00:00:00+00:00\n---\n\n## [0] tldr\n- x\n");
+        File.WriteAllText(file, $"---\nid: 20260101-000000-cc11\ntype: request\nto: {to.Split('@')[0]}\nfrom: orchestrator\nslug: work\nteam: tm\ncreated: 2026-01-01T00:00:00+00:00\n---\n\n## [0] tldr\n- x\n");
         var body = kind == "note" ? "\"text\":\"x\"" : $"\"ref\":\"{file}\"";
 
         var r = await rig.Call("POST /v1/send", body: $"{{\"to\":\"{to}\",\"kind\":\"{kind}\",{body},{rig.ContextBody}}}");
 
         Assert.Equal((status, status == 403 ? "removed_member" : string.Empty), (r.Status, Code(r.Body)));
+        if (status == 403)
+        {
+            // the chief's refusal says why; a real removed member keeps its text
+            var message = Error(r.Body)["message"].AsString();
+            Assert.Equal(from == "chief@tm", message.Contains("is not the live owner of team tm", StringComparison.Ordinal));
+            Assert.Equal(from != "chief@tm", message.Contains("was removed from its team", StringComparison.Ordinal));
+        }
+    }
+
+    // Amendment 2 (S2): to a lane child team the chief on leave gets orchestrator@tm's cross-team outcome: its lead is reached, a
+    // plain member of the child is outside_team (rule 7), never removed_member
+    [Theory]
+    [InlineData("orchestrator@tm-ws", 200, "")]
+    [InlineData("x@tm-ws", 403, "outside_team")] // negative: rule 7 still applies to the chief's orchestrator party
+    public async Task TheChiefOnLeaveGetsTheOrchestratorsOutcomeToALaneChildAddress(string to, int status, string code)
+    {
+        var rig = new Rig();
+        var team = JsonText.Parse(File.ReadAllText(rig.TeamFile)).AsObject();
+        team["members"].AsArray().Add(new JsonObject { ["name"] = "dep", ["role"] = "deputy-chief", ["kind"] = "claude" });
+        team["orchestrator"] = new JsonObject { ["pid"] = Environment.ProcessId, ["pid_start"] = rig.Fx.OwnStart ?? string.Empty, ["session_id"] = "s-from" };
+        team["duty"] = new JsonObject { ["deputy"] = "dep", ["since"] = "2020-01-01T00:00:00.000Z" };
+        File.WriteAllText(rig.TeamFile, JsonText.Stringify(team, 0));
+        var child = new JsonObject
+        {
+            ["orchestrator"] = new JsonObject { ["pid"] = Environment.ProcessId, ["pid_start"] = rig.Fx.OwnStart ?? string.Empty },
+            ["members"] = new JsonArray { new JsonObject { ["name"] = "x", ["role"] = "implementor", ["kind"] = "claude" } },
+            ["parent"] = new JsonObject { ["team"] = "tm" },
+        };
+        File.WriteAllText(rig.Fx.Roster.TeamPath(rig.Hierarchy, "tm-ws"), JsonText.Stringify(child, 0));
+        rig.Register("s-from", rig.TeamFile, "chief@tm");
+
+        var r = await rig.Call("POST /v1/send", body: $"{{\"to\":\"{to}\",\"kind\":\"note\",\"text\":\"x\",{rig.ContextBody}}}");
+
+        Assert.Equal((status, code), (r.Status, Code(r.Body)));
+    }
+
+    // S2 negative: chief@tm with a deputy on duty but a registration that does not own the team is still refused, with the owner text
+    [Fact]
+    public async Task NegativeTheChiefWhoDoesNotOwnTheTeamIsRefusedAsNotTheLiveOwner()
+    {
+        var rig = new Rig();
+        var team = JsonText.Parse(File.ReadAllText(rig.TeamFile)).AsObject();
+        team["members"].AsArray().Add(new JsonObject { ["name"] = "dep", ["role"] = "deputy-chief", ["kind"] = "claude" });
+        team["orchestrator"] = new JsonObject { ["pid"] = 999999, ["pid_start"] = "x", ["session_id"] = "s-other" };
+        team["duty"] = new JsonObject { ["deputy"] = "dep", ["since"] = "2020-01-01T00:00:00.000Z" };
+        File.WriteAllText(rig.TeamFile, JsonText.Stringify(team, 0));
+        rig.Register("s-from", rig.TeamFile, "chief@tm");
+
+        var r = await rig.Call("POST /v1/send", body: $"{{\"to\":\"imp@tm\",\"kind\":\"note\",\"text\":\"x\",{rig.ContextBody}}}");
+
+        Assert.Equal(403, r.Status);
+        Assert.DoesNotContain("was removed from its team", r.Body.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]

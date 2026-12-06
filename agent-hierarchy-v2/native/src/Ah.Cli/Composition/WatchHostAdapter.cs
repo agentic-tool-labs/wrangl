@@ -83,10 +83,12 @@ internal sealed record WatchHostSeams(IHerdrSeam Herdr, ILadderSeam Ladder, Func
     {
         var mux = new MuxRunner(runner, new MuxGuard(environment, files, appender, ownPid, report));
         var harnesses = new KindHarnesses(RosterModule.CreateMemberRegistry(config, files, environment).KindDefault);
-        var herdr = new Herdr(mux, environment, files);
+        var wsl = Ah.Platform.PlatformModule.CreateWslHost(environment, runner);
+        var core = new HerdrCore(mux, environment, WindowsHerdrApp: () => wsl.HerdrAppExe);
+        var herdr = new Herdr(mux, environment, files, Translator: core);
         var reading = new ScreenReading(herdr, environment, config, screens, harnesses);
         return new WatchHostSeams(
-            new LaunchHerdr(reading, flavour => reading with { Herdr = herdr.ForFlavour(flavour) }, new HerdrCore(mux, environment)),
+            new LaunchHerdr(reading, flavour => reading with { Herdr = herdr.ForFlavour(flavour) }, core),
             ladder ?? new NoLadder(),
             (kind, recognized) => recognized is null ? null : harnesses.PromptHeading(kind, recognized));
     }

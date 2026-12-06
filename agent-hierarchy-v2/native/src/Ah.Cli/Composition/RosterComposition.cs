@@ -350,9 +350,13 @@ internal sealed class RosterComposition(ServiceGraph graph, IClock clock, IAhEnv
         /// <summary><paramref name="id"/> with every character outside <c>[A-Za-z0-9._-]</c>, the mailbox's id charset, as <c>-</c>.</summary>
         internal static string EntryId(string id) => string.Concat(id.Select(static ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '-'));
 
-        public IReadOnlyList<string> SendEvent(string cwd, string hierarchyDir, string id, string eventName, string text, JsonObject data, IReadOnlyList<string> recipients)
+        public IReadOnlyList<string> SendEvent(string cwd, string hierarchyDir, string id, string eventName, string text, JsonObject data, IReadOnlyList<string> recipients) =>
+            SendEventWithRefusals(cwd, hierarchyDir, id, eventName, text, data, recipients).Reached;
+
+        public EventSent SendEventWithRefusals(string cwd, string hierarchyDir, string id, string eventName, string text, JsonObject data, IReadOnlyList<string> recipients)
         {
             var reached = new List<string>();
+            var refused = new List<EventRefusal>();
             var entryId = EntryId(id);
             foreach (var address in recipients.Distinct(StringComparer.Ordinal))
             {
@@ -369,16 +373,18 @@ internal sealed class RosterComposition(ServiceGraph graph, IClock clock, IAhEnv
                     else
                     {
                         errors.Log("event-mail", $"{eventName} {entryId} to {address} refused: {sent.Failure?.Code}: {sent.Failure?.Message}");
+                        refused.Add(new EventRefusal(address, sent.Failure?.Code ?? string.Empty, sent.Failure?.Message ?? string.Empty));
                     }
                 }
                 catch (Exception e) when (e is not OutOfMemoryException)
                 {
                     // an unreachable box is left out of the reply
                     errors.Log("event-mail", $"{eventName} {entryId} to {address} failed: {e.GetType().Name}: {e.Message}");
+                    refused.Add(new EventRefusal(address, "exception", e.Message));
                 }
             }
 
-            return reached;
+            return new EventSent(reached, refused);
         }
     }
 

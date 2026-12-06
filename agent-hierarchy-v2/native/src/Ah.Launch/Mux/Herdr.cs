@@ -44,6 +44,12 @@ public interface IHerdr
     /// <summary>Under core, whether <c>herdr-app status</c> succeeds (the app is up); always true under tui.</summary>
     bool AppPresent();
 
+    /// <summary>The binary run as <c>herdr-app</c>: the bare name, or on WSL Windows Herdr's exe (<see cref="HerdrCore.AppBinary"/>).</summary>
+    string AppBinary => "herdr-app";
+
+    /// <summary>Under core, the machine prefix of herdr-app's ids (<see cref="HerdrCore.LearnIds"/>); none under tui.</summary>
+    AppIds AppIds => new(null, false);
+
     /// <summary>Under core, the terminal carrying spawn nonce <paramref name="nonce"/> (see <see cref="SpawnLookup"/>); none under tui.</summary>
     SpawnLookup SpawnAddress(string nonce);
 
@@ -124,6 +130,10 @@ public sealed record Herdr(IMuxRunner Mux, IAhEnvironment Environment, IFileRead
     }
 
     public bool AppPresent() => !IsCore || Core.AppPresent(EnvTimeout());
+
+    public string AppBinary => Core.AppBinary;
+
+    public AppIds AppIds => IsCore ? Core.LearnIds(EnvTimeout()) : new(null, false);
 
     public SpawnLookup SpawnAddress(string nonce) => IsCore ? Core.SpawnAddress(nonce, EnvTimeout()) : new SpawnLookup(null, null);
 

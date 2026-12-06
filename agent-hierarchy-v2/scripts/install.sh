@@ -622,6 +622,42 @@ fake_toolchain() {
     return 0
 }
 
+# WSL: Linux, with WSL_DISTRO_NAME set or "microsoft" in the kernel release (the same two tests as the native predicate).
+# (A test sets AH_TEST_WSL_KERNEL in place of `uname -s` here only, so the rest of the run keeps this host's toolchain checks.)
+is_wsl() {
+    local kernel
+    if [ "${AH_TEST:-}" = 1 ] && [ -n "${AH_TEST_WSL_KERNEL:-}" ]; then kernel="$AH_TEST_WSL_KERNEL"; else kernel=$(uname -s); fi
+    [ "$kernel" = Linux ] || return 1
+    [ -n "${WSL_DISTRO_NAME:-}" ] && return 0
+    grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null
+}
+
+# The Windows %USERPROFILE% and %LOCALAPPDATA% as Linux paths, into wsl_userprofile and wsl_localappdata; asked of cmd.exe
+# once per run, and only after is_wsl. Any failure (no cmd.exe, timeout or wslpath, a 5 s timeout, %…% unexpanded, wslpath fails) returns 1
+# and the caller does what it does today.
+wsl_win_paths_done=false
+wsl_userprofile=""
+wsl_localappdata=""
+wsl_win_paths() {
+    if $wsl_win_paths_done; then
+        [ -n "$wsl_userprofile" ]
+        return
+    fi
+    wsl_win_paths_done=true
+    local cmd out up la
+    cmd=$(command -v cmd.exe 2>/dev/null) || cmd=/mnt/c/Windows/System32/cmd.exe
+    [ -x "$cmd" ] && command -v timeout >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1 || return 1
+    out=$(timeout 5 "$cmd" /d /c "echo %USERPROFILE%& echo %LOCALAPPDATA%" </dev/null 2>/dev/null | tr -d '\r') || return 1
+    up=$(printf '%s\n' "$out" | sed -n 1p)
+    la=$(printf '%s\n' "$out" | sed -n 2p)
+    [ -n "$up" ] && [ -n "$la" ] || return 1
+    case "$up$la" in *%*) return 1 ;; esac
+    up=$(wslpath -u "$up" 2>/dev/null) && [ -n "$up" ] || return 1
+    la=$(wslpath -u "$la" 2>/dev/null) && [ -n "$la" ] || return 1
+    wsl_userprofile="$up"
+    wsl_localappdata="$la"
+}
+
 # 1. Guard: $HOME must be the passwd home of this user (S4).
 guard_problem=""
 real_home=$(passwd_home) || real_home=""
@@ -1014,7 +1050,11 @@ if $doctor; then
 
         # 9. herdr mod: only one ah installed (a marker), updated by the existing verb from this root after rows 3 and 5.
         case "${HERDR_APP_HOME:-}" in
-            "") herdr_home="$HOME/.config/herdr-app" ;;
+            "") if is_wsl && wsl_win_paths; then
+                    herdr_home="$wsl_userprofile/.config/herdr-app"   # where Windows Herdr reads its mods
+                else
+                    herdr_home="$HOME/.config/herdr-app"
+                fi ;;
             /*) herdr_home="$HERDR_APP_HOME" ;;
             *) herdr_home="" ;;
         esac
@@ -2167,9 +2207,15 @@ else
     fi
 fi
 
-# herdr desktop: one of its terminals sets HC_TERMINAL_ID. Offer to add Wrangl to the app; never do it without a yes.
-if [ -n "${HC_TERMINAL_ID:-}" ]; then
+# herdr desktop: one of its terminals sets HC_TERMINAL_ID, or (WSL) Herdr is installed on Windows. Offer to add Wrangl to the
+# app; never do it without a yes.
+win_herdr_exe=""
+if is_wsl && wsl_win_paths && [ -f "$wsl_localappdata/Programs/herdr-app/herdr-app.exe" ]; then
+    win_herdr_exe="$wsl_localappdata/Programs/herdr-app/herdr-app.exe"
+fi
+if [ -n "${HC_TERMINAL_ID:-}" ] || [ -n "$win_herdr_exe" ]; then
     step "herdr desktop"
+    [ -n "$win_herdr_exe" ] && say "Windows Herdr found: ah will use $win_herdr_exe"
     if ! $apply; then
         would "ask (at a terminal, default no) whether to add Wrangl to the herdr desktop app: ah herdr install"
     elif [ -n "$in_session" ]; then
