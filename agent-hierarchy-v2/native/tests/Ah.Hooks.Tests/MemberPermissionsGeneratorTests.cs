@@ -131,4 +131,20 @@ public sealed class MemberPermissionsGeneratorTests
         Assert.DoesNotContain(Lane("sub-orchestrator", bound with { Base = "B;x" }), r => r.Contains("rebase", StringComparison.Ordinal) || r.Contains("fetch", StringComparison.Ordinal));
         Assert.DoesNotContain(Lane("sub-orchestrator", bound with { Tmp = null }), r => r.Contains("commit", StringComparison.Ordinal) || r.Contains("add -A", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void ABaseThatIsARangeKeepsCommitDropsRebaseAndNamesBaseChars()
+    {
+        static LaneRuleGroups? Groups(string role, LaneGitBinding binding, string? cause = null) =>
+            MemberPermissionsGenerator.Generate(Request(role) with { Lane = binding, LaneCause = cause }).LaneRules;
+
+        var bound = new LaneGitBinding("/T", "/M", "lane-x", "B", PushAllowed: true, LocalOnly: false);
+        Assert.Equal(new LaneRuleGroups(true, true, false, "base-chars"), Groups("sub-orchestrator", bound with { Base = "a..b" }));
+
+        // nearest non-matches: a plain base; a base that is fine but no tmp comes first; another role reports nothing
+        Assert.Equal(new LaneRuleGroups(true, true, true, "none"), Groups("sub-orchestrator", bound with { Base = "a.b" }));
+        Assert.Equal("no-base", Groups("sub-orchestrator", bound with { Base = null })!.Cause);
+        Assert.Equal("no-tmp", Groups("sub-orchestrator", bound with { Base = "a..b", Tmp = null })!.Cause);
+        Assert.Null(Groups("implementor", bound with { Base = "a..b" }));
+    }
 }

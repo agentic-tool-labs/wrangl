@@ -119,6 +119,22 @@ public sealed class MsgFillAcksBriefTests : IDisposable
         Assert.False(_graph.Mailbox.IsAcked(Box, "b-1"));
     }
 
+    [Theory]
+    [InlineData("7", true)]
+    [InlineData("2", false)] // negative: the response skeleton holds [2] too, so it is replaced there
+    [InlineData("8", false)] // negative: a section the request lacks gets no hint
+    public void ASectionFillOfTheResponseHintsWhenOnlyTheRequestHoldsThatSection(string n, bool hinted)
+    {
+        var request = Request(Id);
+        File.AppendAllText(request, "\n## [2] context\n- y\n\n## [7] extra\n- y\n");
+
+        var (exit, _, stderr) = Run("fill", "--id", Id, "--from", "orchestrator", "--req", request, "--section", n, "--body", "\"- z\\n\"");
+
+        Assert.True(exit == 0, stderr);
+        Assert.True(hinted == stderr.Contains($"section [{n}] is in the request; to replace it there add --request (appended to the response instead)", StringComparison.Ordinal), stderr);
+        Assert.Contains("- y\n", File.ReadAllText(request), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void NegativeARefusedFillAcksNothing()
     {

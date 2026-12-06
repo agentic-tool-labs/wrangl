@@ -300,28 +300,32 @@ public sealed partial class RosterOwnerGuardTests
         Assert.Equal(("not-child-team", "member-marker"), Refusal(alive));
     }
 
+    /// <summary>ah2-1222: with no --team a proven lead's carved verb acts on its own child team, as if it had named it.</summary>
     [Theory]
-    [InlineData("spawn-one")]
-    [InlineData("spawn-ad-hoc")]
-    [InlineData("untrack")]
-    [InlineData("dismiss")]
-    [InlineData("disband")]
-    [InlineData("adopt")]
-    [InlineData("progress")]
-    [InlineData("move")]
-    [InlineData("stream-open")]
-    [InlineData("stream-done")]
-    public void ACarvedVerbWithoutATeamFlagAsksForTheChildTeam(string verb)
+    [MemberData(nameof(CarvedOnTheChild))]
+    public void ACarvedVerbWithoutATeamFlagActsOnTheLeadsOwnChildTeam(string verb)
     {
         Manager();
         Child("mo-ws1", "mo", "ws1", Self);
         SubOrchestrator();
 
-        var (code, stdout, stderr) = Run(verb);
+        var (_, stdout, _) = Run(verb);
+
+        Assert.Null(Refusal(stdout).Refused);
+    }
+
+    [Fact]
+    public void NegativeACarvedVerbWithTeamAtDefaultStillAsksForTheChildTeam()
+    {
+        Manager();
+        Child("mo-ws1", "mo", "ws1", Self);
+        SubOrchestrator();
+
+        var (code, stdout, stderr) = Run("spawn-ad-hoc", "--team", "@default");
 
         Assert.Equal(2, code);
         Assert.Equal(("child-team-unnamed", "member-marker"), Refusal(stdout));
-        Assert.Contains($"ah roster {verb}: name the child team with --team; nothing was changed.", stderr, StringComparison.Ordinal);
+        Assert.Contains("ah roster spawn-ad-hoc: name the child team with --team; nothing was changed.", stderr, StringComparison.Ordinal);
     }
 
     [Theory]

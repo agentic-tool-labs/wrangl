@@ -198,7 +198,7 @@ internal static class RosterCli
         }
 
         c.RosterArg = c.Selection is not null && c.Selection.Get("key") is { IsText: true } key ? key.AsString() : rosterFlag;
-        c.TeamArg = ResolveTeamArg(c);
+        c.TeamArg = ResolveTeamArg(c) ?? LaneLeadOwnChild(c);
         c.RepoBasename = c.Services.Config.TeamPrefix(c.Cwd, c.TeamArg);
         ResolveTeamFileScope(c);
         OwnerGuard.Check(c);
@@ -247,6 +247,32 @@ internal static class RosterCli
         }
 
         return team;
+    }
+
+    /// <summary>
+    /// ah2-1222: a proven sub-orchestrator's carved verb (not <c>create</c>) with no <c>--team</c> names its own child team, as if it had
+    /// typed it: the child of the one stream its proven identity leads. The owner checks then run unchanged on that name. Null for any
+    /// other caller, for <c>--team @default</c>, and when there is not exactly one stream or no child team yet.
+    /// </summary>
+    private static string? LaneLeadOwnChild(RosterContext c)
+    {
+        if (c.TeamDefaultExplicit || c.Command == "create" || !RosterModule.IsSubOrchestratorVerb(c.Command))
+        {
+            return null;
+        }
+
+        var proved = c.Proved();
+        var carve = proved.Carve ?? (!proved.Marked && c.Services.OwnerProof is { } proof ? SubOrchestratorCarve.RegisteredSo(c, proof, proved.Nearest) : null);
+
+        // the guard proves the caller again once the team is set, exactly as for a typed --team
+        c.ForgetProof();
+        if (carve is not { Disagreement: null } || SubOrchestratorCarve.DutyDeputyOfOwnTeam(c, carve))
+        {
+            return null;
+        }
+
+        var streams = SubOrchestratorCarve.StreamsOf(SubOrchestratorCarve.ReadTeam(c, carve.Team), carve.Member);
+        return streams.Count == 1 ? c.Services.Roster.FindChildTeam(c.Dir, carve.Team, streams[0]) : null;
     }
 
     internal static void ResolveTeamFileScope(RosterContext c)

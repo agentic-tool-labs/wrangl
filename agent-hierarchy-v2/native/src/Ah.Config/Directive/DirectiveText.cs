@@ -1116,12 +1116,12 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
     {
         var id = MsgPointer.Id(reference) ?? reference;
         var line = $"entry {entry}, from {from}: [hierarchy-msg {MsgPointer.Handle(reference) ?? reference}]; its report is not written yet. "
-            + $"File it with `{msgCommand} fill --id {id} --from {role ?? "<your role>"} --body-file - --cwd <abs cwd>`, then run: `{msgCommand} send {from} --kind report --ref {id} --cwd <abs cwd>`.";
+            + $"File it with `{msgCommand} fill --id {id} --from {role ?? "<your role>"} --body-file - --cwd <abs cwd>`, then run: `{msgCommand} send {MsgPointer.ReportAddress(from)} --kind report --ref {id} --cwd <abs cwd>`.";
         return last ? line + " This is the last reminder for it." : line;
     }
 
     public string StopBriefWrittenLine(string from, string written, string msgCommand) =>
-        $"report written, not sent yet: run `{msgCommand} send {from} --kind report --ref {MsgPointer.Id(written) ?? written} --cwd <abs cwd>`";
+        $"report written, not sent yet: run `{msgCommand} send {MsgPointer.ReportAddress(from)} --kind report --ref {MsgPointer.Id(written) ?? written} --cwd <abs cwd>`";
 
     public string StopReportsOwed(string? recipient, IReadOnlyList<string> lines) =>
         Bullets(recipient is null ? "ah: these reports have not been sent yet:" : $"ah: your report to {recipient} has not been sent yet:", lines);

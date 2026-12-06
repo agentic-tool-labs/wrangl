@@ -72,6 +72,22 @@ public sealed class OwedBriefsTests
         Assert.Empty(rig.Owed());
     }
 
+    /// <summary>ah2-1226 (lane-run2 AM3): a chief's brief is answered in orchestrator@team's box, as its delivery line says; negative: the same report from another member does not count.</summary>
+    [Theory]
+    [InlineData("a@tm", ReportState.Sent)]
+    [InlineData("b@tm", ReportState.WrittenNotSent)]
+    public void AChiefsBriefReportedToOrchestratorReadsSentAndNegativeAnotherMembersReportDoesNot(string reporter, ReportState expected)
+    {
+        var rig = Create();
+        var brief = new OpenBrief("e1", rig.Request, "chief@tm");
+        _ = rig.Fx.Hooks.ReportStateOf(Session, brief, out var path);
+        File.WriteAllText(path!, "DONE\n");
+        var sent = rig.Fx.Mailbox.Send(new JsonObject { ["to"] = "orchestrator@tm", ["from"] = reporter, ["ref"] = path!, ["id"] = "r-a", ["cwd"] = rig.Hierarchy, ["hierarchy_dir"] = rig.Hierarchy });
+        Assert.True(sent.Failure is null, "the report send failed");
+
+        Assert.Equal(expected, rig.Fx.Hooks.ReportStateOf(Session, brief, out _));
+    }
+
     [Fact]
     public void AnEntryThatIsNotABriefOrHasNoRefOwesNothing()
     {

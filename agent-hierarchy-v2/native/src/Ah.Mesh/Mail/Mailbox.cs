@@ -330,6 +330,9 @@ public interface IMailbox
     /// <summary>True when <paramref name="path"/> is a named team file (<c>teams/&lt;name&gt;.json</c>), not the legacy default <c>team.json</c>.</summary>
     bool IsNamedTeamPath(string path);
 
+    /// <summary>Whether the team whose file is <paramref name="teamFile"/> has a deputy on duty whose row is live; false for no duty or a dead deputy.</summary>
+    bool DeputyOnDutyLive(string teamFile, string team);
+
     /// <summary>The team a team file names: its basename without <c>.json</c>.</summary>
     string TeamNameOf(string path);
 
@@ -752,7 +755,7 @@ internal sealed partial class Mailbox(
     // ---------------------------------------------------------------- boxes
 
     /// <summary>Whether the team whose file is <paramref name="teamFile"/> has a deputy on duty whose row is live; false for no duty or a dead deputy.</summary>
-    internal bool DeputyOnDutyLive(string teamFile, string team) => DeputyOnDutySession(teamFile, team) is not null;
+    public bool DeputyOnDutyLive(string teamFile, string team) => DeputyOnDutySession(teamFile, team) is not null;
 
     /// <summary>The session of the deputy on duty for the team whose file is <paramref name="teamFile"/> while its row is live; null for no duty or a dead deputy.</summary>
     private string? DeputyOnDutySession(string teamFile, string team) =>

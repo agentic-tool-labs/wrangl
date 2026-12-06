@@ -288,8 +288,9 @@ public static class RosterModule
         string workRoot,
         string? memberTmp,
         JsonValue? team = null,
-        LaneFacts? facts = null) =>
-        MemberPermissionsInputs.Build(files, home, launchCwd, mainCheckout, pluginRoot, ahPath, member, role, workRoot, memberTmp, team, facts);
+        LaneFacts? facts = null,
+        (string Stream, string Member)? plannedLane = null) =>
+        MemberPermissionsInputs.Build(files, home, launchCwd, mainCheckout, pluginRoot, ahPath, member, role, workRoot, memberTmp, team, facts, plannedLane);
 
     /// <summary>The <c>--team</c> value that names the default team (<c>team.json</c>).</summary>
     public const string DefaultTeamArg = "@default";

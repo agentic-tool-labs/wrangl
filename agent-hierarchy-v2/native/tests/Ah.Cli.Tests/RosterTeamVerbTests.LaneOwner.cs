@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ah.Core.Json;
 
 namespace Ah.Cli.Tests;
 
@@ -86,14 +87,38 @@ public sealed partial class RosterTeamVerbTests
     }
 
     [Fact]
-    public void LaneLeadRow3ASpawnWithNoTeamWhoseOwnedTeamIsTheChildAsksForTheChildTeam()
+    public void LaneLeadRow3ASpawnWithNoTeamFromAProvenLeadLandsInItsChildTeam()
     {
         ArrangeLane(cap: 3);
+
+        // dry run: this fixture has no pane for a real launch; the plan names the member the child team would get
+        var (code, text) = LaneRun([.. LaneSpawnReviewer, "--dry-run"]);
+
+        Assert.True(code == 0, text);
+        Assert.Contains(ChildName + "-reviewer", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("child-team-unnamed", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LaneLeadRow3BNegativeTeamAtDefaultFromAProvenLeadIsNotDefaultedAndStillAsksForTheChildTeam()
+    {
+        ArrangeLane(cap: 3);
+
+        var (code, text) = LaneRun([.. LaneSpawnReviewer, "--team", "@default"]);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("child-team-unnamed", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LaneLeadRow3CNegativeAnUnprovenOwnerWithNoTeamGetsTodaysRefusal()
+    {
+        ArrangeLane(registered: false, cap: 3);
 
         var (code, text) = LaneRun(LaneSpawnReviewer);
 
         Assert.NotEqual(0, code);
-        Assert.Contains("child-team-unnamed", text, StringComparison.Ordinal);
+        Assert.Contains("lane-owner-unproven", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -211,15 +236,15 @@ public sealed partial class RosterTeamVerbTests
     }
 
     [Fact]
-    public void LaneLeadRow12ANonSpawnVerbWithNoTeamIsJudgedAsALaneChildWhoseTeamFileIsTheResolvedOne()
+    public void LaneLeadRow12ANonSpawnVerbWithNoTeamFromAProvenLeadActsOnItsChildTeam()
     {
         ArrangeLane(cap: 3);
 
         var (code, text) = LaneRun("untrack", Impl, "--commit");
 
-        Assert.NotEqual(0, code);
-        Assert.Contains("child-team-unnamed", text, StringComparison.Ordinal);
+        Assert.True(code == 0, text);
         Assert.True(_sandbox.TeamExists(TeamPath(ChildName)));
+        Assert.Empty(JsonText.Parse(_sandbox.TeamText(TeamPath(ChildName))).AsObject()["members"].AsArray());
     }
 
     [Fact]

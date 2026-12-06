@@ -1343,6 +1343,59 @@ public sealed class BranchHygieneTests : IDisposable
         });
     }
 
+    private static string BasedOn(string stream, string baseBranch) => stream.Replace("\"base\":\"main\"", $"\"base\":\"{baseBranch}\"", StringComparison.Ordinal);
+
+    /// <summary>lane-run2 D5 (ah2-1224): the lane's recorded base is a merge target; the cherry check still applies.</summary>
+    [Fact]
+    public void MergedIntoThisLanesBaseHoldingEveryCommitIsAccepted()
+    {
+        var tree = AddWorktree("feat", "feat");
+        var sha = Commit(tree, "feat.txt", "x\n", "feat: one");
+        OriginMain();
+        Git(Project, "branch", "run2", sha);
+        WriteTeam(BasedOn(Stream("feat", "feat", tree), "run2"));
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat", "--merged-into", "run2");
+
+        Assert.True(code == 0, stderr);
+        Assert.Equal("merged-into:run2", Parse(stdout)["verdict"].AsString());
+    }
+
+    [Fact]
+    public void NegativeMergedIntoThisLanesBaseMissingACommitIsIncomplete()
+    {
+        var tree = AddWorktree("feat", "feat");
+        var first = Commit(tree, "a.txt", "a\n", "feat: a");
+        Commit(tree, "b.txt", "b\n", "feat: b");
+        OriginMain();
+        Git(Project, "branch", "run2", first);
+        WriteTeam(BasedOn(Stream("feat", "feat", tree), "run2"));
+
+        AssertUnchanged(() =>
+        {
+            var (_, stdout, stderr) = Roster("stream-done", "feat", "--merged-into", "run2");
+            Assert.Equal("merged-into-incomplete", Refused(stdout, stderr));
+        });
+    }
+
+    /// <summary>Negative of D5: another stream's base is no target of this one; D6: the refusal names what is accepted and --covered.</summary>
+    [Fact]
+    public void NegativeMergedIntoAnotherStreamsBaseIsInvalidAndNamesCovered()
+    {
+        var tree = AddWorktree("feat", "feat");
+        var sha = Commit(tree, "feat.txt", "x\n", "feat: one");
+        OriginMain();
+        Git(Project, "branch", "run2", sha);
+        WriteTeam(Stream("feat", "feat", tree) + "," + BasedOn(Stream("other", null, null), "run2"));
+
+        AssertUnchanged(() =>
+        {
+            var (_, stdout, stderr) = Roster("stream-done", "feat", "--merged-into", "run2");
+            Assert.Equal("merged-into-invalid", Refused(stdout, stderr));
+            Assert.Contains("is neither golden (main) nor the branch of a live stream; if the work landed elsewhere, use --covered", stdout + stderr, StringComparison.Ordinal);
+        });
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]

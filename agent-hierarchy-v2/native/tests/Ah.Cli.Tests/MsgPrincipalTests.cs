@@ -332,6 +332,21 @@ public sealed class MsgPrincipalTests : IDisposable
         Assert.True(kind == "note" == err.Contains("longer text goes in a file", StringComparison.Ordinal), err);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // negative: a note with neither --text nor --ref and no --body gets no --body line
+    public void ANoteSentWithBodyNamesBodyAsNotASendFlagFirst(bool withBody)
+    {
+        AsOrchestrator();
+        string[] send = ["send", "implementor@tm", "--kind", "note", "--session", "o"];
+
+        var (code, err) = Run(withBody ? [.. send, "--body", "hello"] : send);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("note needs --text or --ref <file>", err, StringComparison.Ordinal);
+        Assert.True(withBody == err.Contains("bad_request: --body is not a msg send flag: use --text \"<line>\" or --ref <abs file>; note needs", StringComparison.Ordinal), err);
+    }
+
     private (int Exit, string Err) Run(params string[] args)
     {
         var stdout = new StringWriter();
@@ -465,6 +480,36 @@ public sealed class MsgPrincipalTests : IDisposable
         Assert.Contains("no request 20261117-154321-zzzz", unknownErr, StringComparison.Ordinal);
         Assert.DoesNotContain("mailbox entry", unknownErr, StringComparison.Ordinal);
         Assert.True(byRequest == 0, byRequestErr);
+    }
+
+    [Theory]
+    [InlineData("hello there")]
+    [InlineData(null)] // the box no longer holds the text: no text printed, the line says what the entry is
+    public void ShowOfATextNotesEntryIdPrintsItsTextOrSaysItIsATextNote(string? text)
+    {
+        AsMember();
+        var entry = new JsonObject { ["v"] = 1, ["id"] = "20261117-154321-n0te", ["kind"] = "note", ["from"] = "orchestrator@tm", ["to"] = "tm-implementor@tm", ["created"] = "2026-03-01T12:00:00+00:00", ["route"] = "fallback" };
+        if (text is not null)
+        {
+            entry["text"] = text;
+        }
+
+        Assert.True(_graph.Mailbox.AppendEntry(_graph.Mailbox.BoxDirFor(_teamFile, "tm-implementor"), entry).Ok);
+
+        var (code, err) = Run("show", "20261117-154321-n0te", "--session", "s-impl");
+
+        if (text is not null)
+        {
+            Assert.True(code == 0, err);
+            Assert.Equal("hello there\n", _lastOut);
+        }
+        else
+        {
+            Assert.Equal(1, code);
+            Assert.Contains("20261117-154321-n0te is a mailbox entry (a text note, no file); its text is no longer stored: `ah msg next` showed it once; `ah msg status 20261117-154321-n0te` gives its delivery state only", err, StringComparison.Ordinal);
+            Assert.DoesNotContain("no request", err, StringComparison.Ordinal);
+            Assert.Equal(string.Empty, _lastOut);
+        }
     }
 
     /// <summary>ah2-97 D2: the team its last dismiss left empty still gives its owner <c>orchestrator@tm</c>: <c>new --from orchestrator</c> and <c>ack</c> work.</summary>

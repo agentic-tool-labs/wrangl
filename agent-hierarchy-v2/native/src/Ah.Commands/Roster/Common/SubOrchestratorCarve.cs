@@ -329,7 +329,7 @@ internal static class SubOrchestratorCarve
             walk);
 
     /// <summary>The streams of the manager team whose sub-orchestrator is <paramref name="member"/>.</summary>
-    private static List<string> StreamsOf(JsonValue manager, string member) =>
+    internal static List<string> StreamsOf(JsonValue manager, string member) =>
         manager.Member("streams") is { IsMap: true } streams
             ? streams.AsObject().Keys.Where(k => MemberPlanning.Text(streams.AsObject()[k].Member("sub_orchestrator")) == member).ToList()
             : [];

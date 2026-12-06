@@ -4,6 +4,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.102] - 2026-12-06
+
+Lanes: a lane's git rules now reach a newly spawned lane, and several rough edges from a two-lane run with a deputy on duty are gone.
+
+### Fixed
+- A sub-orchestrator's first launch now carries its lane git rules. In 2.0.100 and 2.0.101 the launch settings were written before the lane recorded its lead, so a newly spawned lane got none; only a resumed one did (ah2-1227).
+- A lane closed with `stream-done` and later reopened is watched again: a lead that dies there is reported. A dissolved or finished lane no longer raises "the sub-orchestrator is dead" when its lead is dismissed on purpose (ah2-1225).
+- A report sent to `orchestrator@<team>` in answer to a brief from `chief@<team>` now reads as sent, so the lane is not nudged for a report it delivered, and the chief cannot withdraw a brief that was already answered (ah2-1226).
+
+### Changed
+- A proven lane lead's owner commands (`spawn-ad-hoc`, `dismiss`, `untrack` and the others) default `--team` to its own lane team. `--team @default` is still refused (ah2-1222).
+- A lane lead dismissing a member is no longer refused for uncommitted work in the lead's own shared lane tree; it gets a note that the work stays with the lane. Anyone else still sees the tree as dirty (ah2-1223).
+- `ah roster stream-done --merged-into` accepts the stream's recorded base as well as the release branch and live stream branches, and its refusal names `--covered` (ah2-1224).
+- A brief from `chief@<team>` names `orchestrator@<team>` as where to report, so the report reaches whoever is deciding: the deputy on duty, or the chief (ah2-1226).
+- A plain cross-session nudge from the chief to the live deputy on duty no longer becomes an open request. A send that names a request is tracked as before (ah2-1229).
+
+### Added
+- `ah roster permissions show <member>` prints a `lane rules:` line for a lane lead: which of commit, branch update and rebase it has, or the cause when it has none (ah2-1227).
+- The team summary carries `needs_you_parts`: what the "needs you" count is made of (ah2-1228).
+- Hints: `ah msg fill --section` when only the request holds that section; `ah msg send --kind note --body`; `ah msg show` on a text note's entry id prints the note or says what it was (ah2-1229).
+
 ## [2.0.101] - 2026-12-06
 
 Work that is on a branch but not on the release branch can no longer read as done or sit untracked.

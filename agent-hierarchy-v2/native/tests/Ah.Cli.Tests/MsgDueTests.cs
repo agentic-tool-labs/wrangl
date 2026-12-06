@@ -118,9 +118,31 @@ public sealed class MsgDueTests : IDisposable
 
         var compact = Parse(Run(Input(), ["--json"], daemonOff: true).Out)["prompt"].AsString();
 
-        Assert.Contains("  Reply when done: ah roster stream-report --state done first, then ah msg fill --id 20261117-154321-14ze --from <your role> --body-file -, then ah msg send orchestrator@tm --kind report --ref 20261117-154321-14ze", compact, StringComparison.Ordinal);
+        Assert.Contains("  Reply when done: ah roster stream-report --state done --summary \"<one line>\" first, then ah msg fill --id 20261117-154321-14ze --from <your role> --body-file -, then ah msg send orchestrator@tm --kind report --ref 20261117-154321-14ze", compact, StringComparison.Ordinal);
         Assert.Contains("  Reply when done: ah msg fill --id 20261117-154322-15ze --from <your role> --body-file -, then ah msg send orchestrator@tm --kind report --ref 20261117-154322-15ze", compact, StringComparison.Ordinal);
-        Assert.DoesNotContain("stream-report --state done first, then ah msg fill --id 20261117-154322-15ze", compact, StringComparison.Ordinal);
+        Assert.DoesNotContain("stream-report --state done --summary \"<one line>\" first, then ah msg fill --id 20261117-154322-15ze", compact, StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-1226 (D8): a chief's brief names orchestrator@&lt;team&gt; as the report target; negatives: an orchestrator's brief and a chief-lookalike sender keep their own address.</summary>
+    [Fact]
+    public void AChiefsBriefReplyLineNamesOrchestratorAndNegativeOtherSendersAreUnchanged()
+    {
+        Seed();
+        const string chief = "/nowhere/.claude/ah2/msgs/20261117-154323-16ze--implementor--from-chief--request.md";
+        const string orch = "/nowhere/.claude/ah2/msgs/20261117-154324-17ze--implementor--from-orch--request.md";
+        const string near = "/nowhere/.claude/ah2/msgs/20261117-154325-18ze--implementor--from-near--request.md";
+        var writer = PlantWriter();
+        TestPlant.Mail(writer, Box, JsonText.Parse("{\"id\":\"e-chief\",\"kind\":\"brief\",\"from\":\"chief@ah2\",\"ref\":\"" + chief + "\",\"route\":\"pull\"}"), _sandbox.Root);
+        TestPlant.Mail(writer, Box, JsonText.Parse("{\"id\":\"e-orch\",\"kind\":\"brief\",\"from\":\"orchestrator@ah2\",\"ref\":\"" + orch + "\",\"route\":\"pull\"}"), _sandbox.Root);
+        TestPlant.Mail(writer, Box, JsonText.Parse("{\"id\":\"e-near\",\"kind\":\"brief\",\"from\":\"deputy-chief@ah2\",\"ref\":\"" + near + "\",\"route\":\"pull\"}"), _sandbox.Root);
+
+        var compact = Parse(Run(Input(), ["--json"], daemonOff: true).Out)["prompt"].AsString();
+
+        Assert.Contains("- brief from chief@ah2: ", compact, StringComparison.Ordinal);
+        Assert.Contains("then ah msg send orchestrator@ah2 --kind report --ref 20261117-154323-16ze", compact, StringComparison.Ordinal);
+        Assert.DoesNotContain("ah msg send chief@ah2", compact, StringComparison.Ordinal);
+        Assert.Contains("then ah msg send orchestrator@ah2 --kind report --ref 20261117-154324-17ze", compact, StringComparison.Ordinal);
+        Assert.Contains("then ah msg send deputy-chief@ah2 --kind report --ref 20261117-154325-18ze", compact, StringComparison.Ordinal);
     }
 
     private IStateWriter PlantWriter()
