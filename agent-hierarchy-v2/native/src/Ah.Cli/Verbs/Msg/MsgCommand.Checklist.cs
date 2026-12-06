@@ -485,13 +485,14 @@ internal sealed partial class MsgCommand
         }
     }
 
-    /// <summary>The Orchestrator closed a request: a <c>done</c> close marks the linked item done with <paramref name="note"/>; superseded or abandoned leaves it waiting on the Orchestrator, with the reason in its note.</summary>
-    private void ChecklistClosed(string requestId, JsonValue? fm, string reason, string? note)
+    /// <summary>A request was closed: a <c>done</c> close marks the linked item done with <paramref name="note"/>; superseded or abandoned leaves it waiting on the Orchestrator, with the reason in its note.
+    /// <paramref name="closer"/> is the recorded sender's own address when it closed the request, null for an Orchestrator seat.</summary>
+    private void ChecklistClosed(string requestId, JsonValue? fm, string reason, string? note, string? closer)
     {
         try
         {
             var (pool, team) = ChecklistScope(fm);
-            var by = HierarchyModule.OrchestratorAddress(team);
+            var by = closer ?? HierarchyModule.OrchestratorAddress(team);
             var item = FrontText(fm?.Member("item"));
             var problem = reason == "done"
                 ? HierarchyModule.ChecklistOnDone(Hier.Progress, pool, team, requestId, item, note ?? string.Empty, by, SessionId, ProgressNow())

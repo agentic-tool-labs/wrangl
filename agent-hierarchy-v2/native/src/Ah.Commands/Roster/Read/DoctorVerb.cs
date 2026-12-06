@@ -367,7 +367,8 @@ internal static partial class DoctorVerb
             && c.Services.Launch is { } launch
             && launch.Herdr.Flavour == Ah.Core.Mux.HerdrFlavour.Core)
         {
-            Add("herdr-app", () => !launch.Herdr.AppPresent() ? new Check("warn", launch.Launcher.NoAppWarning())
+            // herdr-machines §3.3: with no app, members are placed by hc labels
+            Add("herdr-app", () => !launch.Herdr.AppPresent() ? new Check("warn", "herdr-app runs only where the Herdr window runs; from this machine ah places members by hc labels (new tabs and splits; no tab names, focus or moves)")
                 : launch.Herdr.AppIds switch
                 {
                     // Amendment 1, A4

@@ -903,4 +903,214 @@ public sealed partial class RosterTeamVerbTests
 
         Assert.True(Minted(plan), CleanReasons(plan));
     }
+
+    /// <summary>
+    /// lane-run3 §4 (ah2-1247): one live implementor of stream s1 of team proj, whose row records branch <c>lane-s1</c>, base
+    /// <paramref name="baseName"/> (default <c>base-x</c>) and base sha the first commit. <paramref name="work"/> adds one commit on lane-s1;
+    /// <paramref name="landed"/> <c>--no-ff</c>-merges lane-s1 into base-x; <paramref name="unmerged"/> adds a lane commit after the merge.
+    /// Nothing is pushed. <paramref name="detach"/> checks the tree out at base-x's tip. The release answer names the tree's HEAD.
+    /// </summary>
+    private void ArrangeLandedStream(
+        string streamState = "open", bool work = true, bool landed = true, bool unmerged = false, bool detach = false, string? baseName = null)
+    {
+        var baseSha = ArrangeCleanRepo(pushedTo: null);
+        RealGit("checkout", "-q", "-B", "lane-s1");
+        if (work)
+        {
+            File.WriteAllText(Path.Combine(Project, "c.txt"), "c");
+            RealGit("add", "c.txt");
+            RealGit("commit", "-q", "-m", "lane work");
+        }
+
+        RealGit("branch", "-f", "base-x", baseSha);
+        if (landed && work)
+        {
+            var merge = RealGit("commit-tree", "lane-s1^{tree}", "-p", "base-x", "-p", "lane-s1", "-m", "merge lane-s1");
+            RealGit("update-ref", "refs/heads/base-x", merge);
+        }
+
+        if (unmerged)
+        {
+            File.WriteAllText(Path.Combine(Project, "d.txt"), "d");
+            RealGit("add", "d.txt");
+            RealGit("commit", "-q", "-m", "late lane work");
+        }
+
+        if (detach)
+        {
+            RealGit("checkout", "-q", "--detach", "base-x");
+        }
+
+        var row = $"{{\"state\":\"{streamState}\",\"branch\":\"lane-s1\",\"base\":\"{baseName ?? "base-x"}\",\"base_sha\":\"{baseSha}\"}}";
+        WriteTeam(
+            "proj",
+            LiveTeamJson("tmux", CleanMember(Impl, "%1", "s1")).Replace("\"session_id\":null", $"\"session_id\":\"{OrchSession}\"", StringComparison.Ordinal).TrimEnd('}')
+            + ",\"streams\":{\"s1\":" + row + "}}");
+        PeerUp(Impl, "%1");
+        AskRelease("20261016-010000-aaaa");
+        Answer("20261016-010000-aaaa", StatusSection(ReadyLine(RealGit("rev-parse", "HEAD"))));
+        CleanAnchor();
+    }
+
+    /// <summary>The lane child team proj-s1 of stream s1, with one member row when <paramref name="withMember"/>.</summary>
+    private void LaneChildOfS1(bool withMember) =>
+        WriteTeam("proj-s1", LiveTeamJson("tmux", withMember ? Member("implementor", "proj-s1-impl", "%9") : string.Empty).TrimEnd('}') + ",\"parent\":{\"team\":\"proj\",\"stream\":\"s1\"}}");
+
+    [Fact]
+    public void B1247AnOpenStreamWhoseBranchLandedInItsBaseIsCleanAndABareDismissClosesIt()
+    {
+        ArrangeLandedStream();
+        LaneChildOfS1(withMember: false);
+
+        var (_, plan, _) = PlanOne();
+        Assert.True(Minted(plan), CleanReasons(plan));
+
+        var (code, stdout, stderr) = Roster(["dismiss", Impl, "--team", "proj"]);
+        Assert.True(code == 0, stdout + stderr);
+        Assert.True(Killed("%1"));
+    }
+
+    [Fact]
+    public void B1247NegativeAnOpenStreamWithNoWorkIsStillNotDone()
+    {
+        ArrangeLandedStream(work: false);
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains($"{Impl}: stream s1 is not done", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void B1247NegativeAnUnmergedLaneCommitIsNotDoneAndTheRefusalNamesStreamDoneMergedInto()
+    {
+        ArrangeLandedStream(unmerged: true);
+
+        var run = Roster(["dismiss", Impl, "--team", "proj"]);
+
+        _ = AssertRefusedNotCleanWithToken(run, Impl, "proj", "%1");
+        var message = JsonText.Parse(run.Stdout).Member("message")!.Value.AsString();
+        Assert.Contains("stream s1 is not done", message, StringComparison.Ordinal);
+        Assert.Contains("or, once its branch is merged into base-x, run stream-done s1 --merged-into base-x first", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void B1247NegativeASquashMergedBranchIsNotLanded()
+    {
+        ArrangeLandedStream(landed: false);
+        var squash = RealGit("commit-tree", "lane-s1^{tree}", "-p", "base-x", "-m", "squash lane-s1");
+        RealGit("update-ref", "refs/heads/base-x", squash);
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains("stream s1 is not done", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void B1247NegativeADirtyTreeOfALandedStreamIsDirty()
+    {
+        ArrangeLandedStream();
+        File.WriteAllText(Path.Combine(Project, "a.txt"), "changed");
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains($"{Impl}: release dirty", CleanReasons(plan), StringComparison.Ordinal);
+        Assert.DoesNotContain("is not done", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void B1247NegativeATreeNotAtTheLaneBranchIsNotDone()
+    {
+        ArrangeLandedStream(detach: true);
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains("stream s1 is not done", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void B1247NegativeALaneChildTeamWithMemberRowsIsNotDone()
+    {
+        ArrangeLandedStream();
+        LaneChildOfS1(withMember: true);
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains("stream s1 is not done", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void B1247NegativeAQueuedRequestStillHoldsALandedMember()
+    {
+        ArrangeLandedStream();
+        var id = "20261016-030000-eeee";
+        var path = MsgPath(id, "implementor", "brief", "request");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        _ = Ah.TestKit.TestMsgStore.Plant(_sandbox.AhHome, path, $"---\nid: {id}\ntype: request\nto: implementor\nfrom: orchestrator\nslug: brief\nparent: null\nreason: null\neta: null\nto_name: {Impl}\nfrom_name: null\nteam: proj\ncreated: 2026-10-16T01:00:00-04:00\n---\n\n## [0] tldr\nWork.\n");
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains($"{Impl}: release open-request (request {id}", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void B1247ADoneStreamThatLandedWithNoOriginCopyIsClean()
+    {
+        ArrangeLandedStream(streamState: "done");
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.True(Minted(plan), CleanReasons(plan));
+    }
+
+    [Fact]
+    public void B1247NegativeADoneStreamNotLandedAndNotOnOriginIsStillUnshipped()
+    {
+        ArrangeLandedStream(streamState: "done", landed: false);
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains($"{Impl}: unshipped commits (2 not on origin)", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    /// <summary>AM4.1: the member's tree is a standalone clone whose own base-x holds the merge; the team's repository is the project.</summary>
+    [Fact]
+    public void B1247NegativeAStandaloneCloneWhoseOwnBaseHoldsTheWorkIsNotLanded()
+    {
+        ArrangeLandedStream();
+        var clone = Path.Combine(_sandbox.Root, "clone");
+        RealGit("clone", "-q", Project, clone);
+        RealGit("-C", clone, "branch", "base-x", "origin/base-x");
+
+        // the project's first branch (the release the gate falls back to) as a local branch of the clone too, as a full clone would hold it
+        var first = RealGit("for-each-ref", "--format=%(refname:short)", "refs/heads/").Split('\n').First(b => b.Trim() is not ("lane-s1" or "base-x")).Trim();
+        RealGit("-C", clone, "branch", first, "origin/" + first);
+        var team = _sandbox.TeamText(TeamPath("proj"));
+        var own = $"\"expected_root\":\"{Project}\"";
+        var at = team.IndexOf(own, StringComparison.Ordinal);
+        WriteTeam("proj", team[..at] + $"\"expected_root\":{JsonText.Stringify(JsonValue.FromString(clone), 0)}" + team[(at + own.Length)..]);
+
+        var run = Roster(["dismiss", Impl, "--team", "proj"]);
+
+        _ = AssertRefusedNotCleanWithToken(run, Impl, "proj", "%1");
+        var message = JsonText.Parse(run.Stdout).Member("message")!.Value.AsString();
+        Assert.True(message.Contains("stream s1 is not done", StringComparison.Ordinal), message);
+    }
+
+    [Fact]
+    public void B1247NegativeABaseThatIsNoLocalBranchLeavesTheRuleOut()
+    {
+        ArrangeLandedStream(baseName: "origin/base-x");
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains("stream s1 is not done", CleanReasons(plan), StringComparison.Ordinal);
+    }
 }

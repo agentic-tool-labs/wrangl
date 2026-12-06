@@ -218,6 +218,8 @@ public sealed class BranchHygieneTests : IDisposable
 
     private static JsonObject Parse(string text) => JsonText.Parse(Encoding.UTF8.GetBytes(text)).AsObject();
 
+    private static string At(JsonObject o, string key, string member) => o[key].Member(member)!.Value.AsString();
+
     private static string Git(string dir, params string[] args)
     {
         var result = PlatformModule.CreateProcessRunner().Run(new ProcessRequest(
@@ -1495,16 +1497,203 @@ public sealed class BranchHygieneTests : IDisposable
     }
 
     [Fact]
-    public void AnArchiveRefAtAnotherShaIsRefusedAndChangesNothing()
+    public void AnArchiveRefAtAnotherShaTakesTheNextSlotAndIsLeftAlone()
+    {
+        var (_, sha) = FeatureStream(shipped: true);
+        var other = Git(Project, "rev-parse", "refs/heads/main~1");
+        Git(Project, "update-ref", $"refs/archive/{Today}/feat", other);
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Equal($"refs/archive/{Today}/feat.2", Parse(stdout)["archived_ref"].AsString());
+        Assert.Equal(sha, Git(Project, "rev-parse", $"refs/archive/{Today}/feat.2"));
+        Assert.Equal(other, Git(Project, "rev-parse", $"refs/archive/{Today}/feat"));
+        Assert.False(HasRef("refs/heads/feat"));
+    }
+
+    [Fact]
+    public void ADryRunNamesTheSlotTheRealRunWrites()
     {
         FeatureStream(shipped: true);
         Git(Project, "update-ref", $"refs/archive/{Today}/feat", "refs/heads/main~1");
 
         AssertUnchanged(() =>
         {
-            var (_, stdout, stderr) = Roster("stream-done", "feat");
-            Assert.Equal("archive-ref-exists", Refused(stdout, stderr));
+            var (code, stdout, stderr) = Roster("stream-done", "feat", "--dry-run");
+            Assert.True(code == 0, stdout + stderr);
+            Assert.Equal($"refs/archive/{Today}/feat.2", At(Parse(stdout), "would_archive", "ref"));
         });
+    }
+
+    [Fact]
+    public void ASlotAlreadyAtTheHeadIsReusedAndNoNewSlotIsWritten()
+    {
+        var (_, sha) = FeatureStream(shipped: true);
+        Git(Project, "update-ref", $"refs/archive/{Today}/feat", "refs/heads/main~1");
+        Git(Project, "update-ref", $"refs/archive/{Today}/feat.2", sha);
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Equal($"refs/archive/{Today}/feat.2", Parse(stdout)["archived_ref"].AsString());
+        Assert.False(HasRef($"refs/archive/{Today}/feat.3"));
+        Assert.False(HasRef("refs/heads/feat"));
+    }
+
+    [Fact]
+    public void TwoSlotsAtOtherCommitsGiveTheThird()
+    {
+        var (_, sha) = FeatureStream(shipped: true);
+        var x = Git(Project, "rev-parse", "refs/heads/main~1");
+        var y = Git(Project, "rev-parse", "refs/heads/main");
+        Git(Project, "update-ref", $"refs/archive/{Today}/feat", x);
+        Git(Project, "update-ref", $"refs/archive/{Today}/feat.2", y);
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Equal($"refs/archive/{Today}/feat.3", Parse(stdout)["archived_ref"].AsString());
+        Assert.Equal(sha, Git(Project, "rev-parse", $"refs/archive/{Today}/feat.3"));
+        Assert.Equal(x, Git(Project, "rev-parse", $"refs/archive/{Today}/feat"));
+        Assert.Equal(y, Git(Project, "rev-parse", $"refs/archive/{Today}/feat.2"));
+    }
+
+    // ---------------------------------------------------------------- stream-open on a done stream's name (lane-run3 §2)
+
+    /// <summary>
+    /// A done stream <c>feat</c> recorded on base main whose branch and work tree are gone (archived), and a branch <c>other</c> one commit
+    /// ahead of main. Returns other's tip.
+    /// </summary>
+    private string DoneArchivedStream()
+    {
+        var tree = Path.Combine(Project, ".claude", "worktrees", "feat");
+        WriteTeam(Stream("feat", "feat", tree, state: "done", extra: $",\"verdict\":\"merged-into:main\",\"archived_ref\":\"refs/archive/{Today}/feat\""));
+        Git(Project, "branch", "other");
+        var other = AddWorktree("other-tree", "other-side", "other");
+        var tip = Commit(other, "other.txt", "other\n", "other: one more");
+        Git(Project, "branch", "-f", "other", tip);
+        Git(Project, "worktree", "remove", other);
+        return tip;
+    }
+
+    [Fact]
+    public void StreamOpenOfADoneArchivedStreamWithAnotherBaseStartsFresh()
+    {
+        var tip = DoneArchivedStream();
+
+        var (code, stdout, stderr) = Roster("stream-open", "feat", "--base", "other");
+
+        Assert.True(code == 0, stdout + stderr);
+        var result = Parse(stdout);
+        Assert.True(result["fresh"].AsBool());
+        Assert.True(result["existed"].AsBool());
+        Assert.False(result["reopened"].AsBool());
+        Assert.Equal("other", At(result, "stream", "base"));
+        Assert.Equal(tip, Git(Project, "rev-parse", "refs/heads/feat"));
+        Assert.Contains(Texts(result.Get("warnings")), w => w == $"stream feat was done (merged-into:main, refs/archive/{Today}/feat); started fresh from --base other");
+        var row = StreamRecord("feat");
+        Assert.Equal("open", row["state"].AsString());
+        Assert.Equal(tip, row["base_sha"].AsString());
+        Assert.Null(row.Get("verdict"));
+        Assert.Null(row.Get("archived_ref"));
+        Assert.NotEqual("2026-10-29T10:00:00-04:00", row["opened"].AsString());
+    }
+
+    [Fact]
+    public void ADryRunOfAFreshStartCutsFromTheNewBaseAndWritesNothing()
+    {
+        DoneArchivedStream();
+
+        AssertUnchanged(() =>
+        {
+            var (code, stdout, stderr) = Roster("stream-open", "feat", "--base", "other", "--dry-run");
+            Assert.True(code == 0, stdout + stderr);
+            var result = Parse(stdout);
+            Assert.True(result["fresh"].AsBool());
+            Assert.Equal("other", At(result, "stream", "base"));
+            var argv = result["would_run"].Member("git")!.Value.AsArray()[0].AsArray();
+            Assert.Equal("other", argv[argv.Count - 1].AsString());
+        });
+    }
+
+    [Fact]
+    public void StreamOpenOfADoneArchivedStreamWithoutBaseReopensOnTheRecordedBase()
+    {
+        DoneArchivedStream();
+        var main = Git(Project, "rev-parse", "refs/heads/main");
+
+        var (code, stdout, stderr) = Roster("stream-open", "feat");
+
+        Assert.True(code == 0, stdout + stderr);
+        var result = Parse(stdout);
+        Assert.Null(result.Get("fresh"));
+        Assert.True(result["reopened"].AsBool());
+        Assert.Equal("main", At(result, "stream", "base"));
+        Assert.Equal(main, Git(Project, "rev-parse", "refs/heads/feat"));
+        Assert.Equal("merged-into:main", StreamRecord("feat")["verdict"].AsString());
+    }
+
+    [Fact]
+    public void StreamOpenOfADoneArchivedStreamWithItsRecordedBaseReopens()
+    {
+        DoneArchivedStream();
+
+        var (code, stdout, stderr) = Roster("stream-open", "feat", "--base", "main");
+
+        Assert.True(code == 0, stdout + stderr);
+        var result = Parse(stdout);
+        Assert.Null(result.Get("fresh"));
+        Assert.True(result["reopened"].AsBool());
+        Assert.Equal("main", At(result, "stream", "base"));
+    }
+
+    [Fact]
+    public void StreamOpenOfADoneStreamWhoseBranchStillExistsReopensAndSaysTheBaseIsIgnored()
+    {
+        DoneArchivedStream();
+        Git(Project, "branch", "feat", "main");
+
+        var (code, stdout, stderr) = Roster("stream-open", "feat", "--base", "other");
+
+        Assert.True(code == 0, stdout + stderr);
+        var result = Parse(stdout);
+        Assert.Null(result.Get("fresh"));
+        Assert.True(result["reopened"].AsBool());
+        Assert.Equal("main", At(result, "stream", "base"));
+        Assert.Contains(Texts(result.Get("warnings")), w => w.StartsWith("--base other ignored", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void StreamOpenOfADoneStreamWhoseWorkTreeIsStillOnDiskIsNotFresh()
+    {
+        DoneArchivedStream();
+        var kept = Path.Combine(Project, "kept-tree");
+        Directory.CreateDirectory(kept);
+        WriteTeam(Stream("feat", "feat", kept, state: "done"));
+
+        var (code, stdout, stderr) = Roster("stream-open", "feat", "--base", "other", "--dry-run");
+
+        Assert.True(code == 0, stdout + stderr);
+        var result = Parse(stdout);
+        Assert.Null(result.Get("fresh"));
+        Assert.Equal("main", At(result, "stream", "base"));
+    }
+
+    [Fact]
+    public void StreamOpenOfAnOpenStreamWithAnotherBaseKeepsTheRow()
+    {
+        var (tree, _) = FeatureStream(shipped: false);
+        Git(Project, "branch", "other");
+
+        var (code, stdout, stderr) = Roster("stream-open", "feat", "--base", "other");
+
+        Assert.True(code == 0, stdout + stderr);
+        var result = Parse(stdout);
+        Assert.Null(result.Get("fresh"));
+        Assert.False(result["reopened"].AsBool());
+        Assert.Equal("main", At(result, "stream", "base"));
+        Assert.Equal(tree, At(result, "stream", "worktree"));
     }
 
     [Fact]

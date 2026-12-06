@@ -453,14 +453,16 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             lines.Add($"mismatches: {string.Join(", ", mismatches)}");
         }
 
+        var conflict = drift.Failure is null && drift.Conflict is { } x ? (x ? "conflicts" : "no conflicts") : "conflicts unknown";
         var key = UnshippedQuestion.EpisodeKey(repo, ask.Branch, ask.Tip);
         var question = new UnshippedQuestion(
             key,
-            $"Unshipped: {ask.Branch} ({ask.Unshipped.Count} commits, {(ids.Count > 0 ? string.Join(", ", ids) : "no item")})",
-            string.Join("\n", lines),
+            ids.Count > 0 ? ids[0] : "unshipped",
+            $"Merge, keep held, or abandon {ask.Branch}? {ask.Unshipped.Count} commit(s) not on {goldenRef}; behind {(drift.Failure is null ? drift.Behind.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown")}, {conflict}; {(ids.Count > 0 ? "held by " + string.Join(", ", ids) : "held by no item")}.",
             ["Merge it", "Keep it held (say why)", "Abandon it (archive)", $"Attach to item {(ids.Count > 0 ? ids[0] : "<id>")}"],
             "Keep it held (say why)",
-            cls);
+            cls,
+            string.Join("\n", lines));
         if (Park(home, ids, question))
         {
             episodes.Put(episodeKey, new JsonObject { ["key"] = key, ["tip"] = ask.Tip });
@@ -592,8 +594,8 @@ public enum UnshippedWriteKind
     Park,
 }
 
-/// <summary>A Needs-you question of the unshipped check: dedupe key, header, text, option labels, default label and class.</summary>
-public sealed record UnshippedQuestion(string Key, string Header, string Text, IReadOnlyList<string> Options, string Default, string Class)
+/// <summary>A Needs-you question of the unshipped check: dedupe key, header, text, option labels, default label, class, and the optional detail text drawn under the question (qa-full-text §3.2).</summary>
+public sealed record UnshippedQuestion(string Key, string Header, string Text, IReadOnlyList<string> Options, string Default, string Class, string? Detail = null)
 {
     /// <summary>The key of a branch episode (Amendment 3 G8): <paramref name="repo"/> is the git common dir (A12.3); a tip move is a new episode (Q4).</summary>
     public static string EpisodeKey(string repo, string branch, string tip) => $"unshipped:{repo}:{branch}:{Tip7(tip)}";

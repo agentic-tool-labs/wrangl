@@ -90,18 +90,189 @@ public sealed class QuestionsLaneTests
         Assert.Equal("s:i00", body.Member("items")!.Value.AsArray()[0].Member("key")!.Value.AsString());
     }
 
-    [Fact]
-    public void ItemsStayInsideTheSliceBudget()
+    // A parked q<k> question as the parked-question lane hands it to the fold (a waiting decision whose source is ParkedLane.Source).
+    private static JsonValue Asked(string id, string time, string question, int labels = 2, int labelLength = 3)
     {
-        var label = new string('é', 32);
-        var options = string.Join(',', Enumerable.Range(0, 4).Select(i => $"\"{label}{i}\""));
-        var items = Enumerable.Range(0, QuestionsLane.ItemCap).Select(i => WaitingItem($"i{i:00}", $"2026-11-02T11:00:{i:00}Z", new string('é', 300), options)).ToArray();
+        var options = new JsonArray();
+        for (var i = 0; i < labels; i++)
+        {
+            options.Add(new string((char)('a' + i), labelLength));
+        }
 
-        var fold = QuestionsLane.Fold(JsonValue.Null, Dir, Waiting(items));
+        return JsonValue.FromObject(new JsonObject { ["id"] = id, ["source"] = ParkedLane.Source, ["question"] = question, ["options"] = options, ["time"] = time });
+    }
 
-        Assert.True(JsonText.ToUtf8(JsonValue.FromObject(fold.Body), 0).Length <= QuestionsLane.SliceBudget);
-        Assert.True(fold.Body["truncated"].AsBool());
-        Assert.Equal(QuestionsLane.ItemCap, fold.Body["waiting_total"].AsNumber());
+    private static string[] Keys(JsonObject body) =>
+        [.. body["open"].AsArray().Select(static r => r.Member("id")!.Value.AsString()), .. body["items"].AsArray().Select(static r => r.Member("key")!.Value.AsString())];
+
+    [Fact]
+    public void ALongQuestionAndLongLabelsArriveUncutWithTheItemsAndNothingWaits()
+    {
+        var question = new string('q', 300);
+        var asked = Enumerable.Range(0, 3).Select(i => Asked($"q{i}", $"2026-11-02T10:0{i}:00Z", question, labels: 4, labelLength: 75)).ToArray();
+        var items = new[] { WaitingItem("i0", "2026-11-02T11:00:00Z", new string('n', 300)), WaitingItem("i1", "2026-11-02T11:01:00Z", new string('n', 300)) };
+
+        var body = QuestionsLane.Fold(JsonValue.Null, Dir, new(asked, items)).Body;
+
+        Assert.Equal(["q0", "q1", "q2", "s:i0", "s:i1"], Keys(body));
+        Assert.All(body["open"].AsArray(), r => Assert.Equal(question, r.Member("text")!.Value.AsString()));
+        Assert.All(body["open"].AsArray(), r => Assert.All(r.Member("options")!.Value.AsArray(), o => Assert.Equal(75, o.Member("label")!.Value.AsString().Length)));
+        Assert.False(body["truncated"].AsBool());
+        Assert.Equal(Dir, body["dir"].AsString());
+    }
+
+    [Fact]
+    public void TheCeilingsCutOnlyPastTheirBytesAndARowAtTheCeilingIsWhole()
+    {
+        JsonValue Open(JsonValue asked) => QuestionsLane.Fold(JsonValue.Null, Dir, new([asked], [])).Body["open"].AsArray()[0];
+
+        var past = Open(Asked("q1", "2026-11-02T10:00:00Z", new string('x', 10240), labels: 1, labelLength: 600));
+        // negative: exactly at each ceiling is not cut
+        var at = Open(Asked("q2", "2026-11-02T10:00:00Z", new string('y', QuestionsLane.OpenTextBytes), labels: 1, labelLength: QuestionsLane.LabelBytes));
+
+        Assert.Equal(new string('x', 4096) + "…", past.Member("text")!.Value.AsString());
+        Assert.Equal(new string('a', 512) + "…", past.Member("options")!.Value.AsArray()[0].Member("label")!.Value.AsString());
+        Assert.Equal(new string('y', 4096), at.Member("text")!.Value.AsString());
+        Assert.Equal(new string('a', 512), at.Member("options")!.Value.AsArray()[0].Member("label")!.Value.AsString());
+    }
+
+    [Fact]
+    public void OverflowLeavesWholeRowsWaitingInTheMergedOrderAndTheCountsStayTrue()
+    {
+        // open questions at the even minutes, items at the odd ones: the merged order interleaves them
+        var asked = Enumerable.Range(0, 10).Select(i => Asked($"q{i}", $"2026-11-02T11:{2 * i:00}:00Z", new string('q', 1100) + i)).ToArray();
+        var items = Enumerable.Range(0, 20).Select(i => WaitingItem($"i{i:00}", $"2026-11-02T11:{(2 * i) + 1:00}:00Z", new string('n', 300))).ToArray();
+        var merged = Enumerable.Range(0, 40).Where(m => m % 2 == 1 || m / 2 < 10).Select(m => m % 2 == 0 ? $"q{m / 2}" : $"s:i{(m - 1) / 2:00}").ToList();
+
+        var body = QuestionsLane.Fold(JsonValue.Null, Dir, new(asked, items)).Body;
+
+        var shown = Keys(body);
+        Assert.InRange(shown.Length, 1, 29);
+        Assert.Equal(merged.Take(shown.Length).Order(StringComparer.Ordinal), shown.Order(StringComparer.Ordinal));
+        Assert.All(body["open"].AsArray(), r => Assert.Equal(1101, r.Member("text")!.Value.AsString().Length));
+        Assert.True(body["truncated"].AsBool());
+        Assert.Equal(10, body["open_total"].AsNumber());
+        Assert.Equal(30, body["waiting_total"].AsNumber());
+        Assert.True(JsonText.ToUtf8(JsonValue.FromObject(body), 0).Length <= QuestionsLane.SliceBudget);
+    }
+
+    [Fact]
+    public void ARowThatCannotFitAloneIsShortenedAndServedAndTheRowAfterItIsStillConsidered()
+    {
+        // quotes serialize to two bytes each: at its ceilings this row is about 16 KB of JSON, past the budget on its own
+        static JsonValue Escaped(string id, char text, char detail)
+        {
+            var options = new JsonArray();
+            for (var i = 0; i < 4; i++)
+            {
+                options.Add(new string('"', QuestionsLane.LabelBytes));
+            }
+
+            return JsonValue.FromObject(new JsonObject
+            {
+                ["id"] = id, ["source"] = ParkedLane.Source, ["time"] = "2026-11-02T10:00:00Z", ["options"] = options,
+                ["question"] = new string(text, QuestionsLane.OpenTextBytes), ["detail"] = new string(detail, QuestionsLane.ReplyHeadBytes),
+            });
+        }
+
+        var next = Asked("q2", "2026-11-02T11:00:00Z", "Next?");
+        JsonObject Fold(JsonValue first) => QuestionsLane.Fold(JsonValue.Null, Dir, new([first, next], [])).Body;
+
+        var allQuotes = Fold(Escaped("q1", '"', '"'));
+        // the detail alone is what breaks it: dropping it is enough, the text stays whole and the next row fits beside it
+        var plainLabels = new JsonArray();
+        for (var i = 0; i < 4; i++)
+        {
+            plainLabels.Add(new string('a', QuestionsLane.LabelBytes));
+        }
+
+        var detailOnly = Fold(JsonValue.FromObject(new JsonObject
+        {
+            ["id"] = "q1", ["source"] = ParkedLane.Source, ["time"] = "2026-11-02T10:00:00Z", ["options"] = plainLabels,
+            ["question"] = new string('a', QuestionsLane.OpenTextBytes), ["detail"] = new string('"', 3 * QuestionsLane.ReplyHeadBytes),
+        }));
+
+        var shown = allQuotes["open"].AsArray()[0];
+        Assert.Equal("q1", shown.Member("id")!.Value.AsString());
+        Assert.Null(shown.Member("detail"));
+        Assert.EndsWith("…", shown.Member("text")!.Value.AsString(), StringComparison.Ordinal);
+        Assert.Equal(2, allQuotes["open_total"].AsNumber());
+        // the row after it is still considered: shown when it fits beside the shortened one, else counted as waiting
+        Assert.Equal(Keys(allQuotes).Length < 2, allQuotes["truncated"].AsBool());
+        Assert.True(JsonText.ToUtf8(JsonValue.FromObject(allQuotes), 0).Length <= Budget);
+
+        Assert.Equal(["q1", "q2"], Keys(detailOnly));
+        Assert.Null(detailOnly["open"].AsArray()[0].Member("detail"));
+        Assert.Equal(new string('a', QuestionsLane.OpenTextBytes), detailOnly["open"].AsArray()[0].Member("text")!.Value.AsString());
+        Assert.True(JsonText.ToUtf8(JsonValue.FromObject(detailOnly), 0).Length <= Budget);
+    }
+
+    [Fact]
+    public void TheOlderRowIsShownWhicheverKindItIsAndTheOtherWaits()
+    {
+        // the budget holds one of the two
+        var open = Asked("q1", "2026-11-02T11:00:00Z", new string('q', 1500));
+        JsonObject Body(string since) => QuestionsLane.Fold(JsonValue.Null, Dir, new([open], [WaitingItem("big", since, new string('n', 9000))])).Body;
+
+        var itemOlder = Body("2026-11-02T10:00:00Z");
+        // negative: the open row older, so it is the one shown
+        var openOlder = Body("2026-11-02T12:00:00Z");
+
+        Assert.Equal(["s:big"], Keys(itemOlder));
+        Assert.Empty(itemOlder["open"].AsArray());
+        Assert.Equal(1, itemOlder["open_total"].AsNumber());
+        Assert.True(itemOlder["truncated"].AsBool());
+        Assert.Equal(["q1"], Keys(openOlder));
+        Assert.True(openOlder["truncated"].AsBool());
+    }
+
+    [Fact]
+    public void AParkedQuestionPastTheOldCutArrivesWholeThroughTheParkedLane()
+    {
+        JsonValue Open(string question)
+        {
+            var line = $$"""{"kind":"parked","id":"q1","at":"2026-06-01T10:00:00Z","team":"t1","question":{"question":"{{question}}","header":"Ship","options":[{"label":"{{new string('l', 75)}}"}]},"default":"none"}""";
+            var rows = ParkedLane.Rows(Ah.Hierarchy.ParkedQuestions.Fold(line));
+            return QuestionsLane.Fold(JsonValue.Null, Dir, new([.. rows], [])).Body["open"].AsArray()[0];
+        }
+
+        var whole = Open(new string('w', 1000));
+        // negative: past the ceiling the parked lane cuts it, once
+        var past = Open(new string('w', 5000));
+
+        Assert.Equal(new string('w', 1000), whole.Member("text")!.Value.AsString());
+        Assert.Equal(new string('l', 75), whole.Member("options")!.Value.AsArray()[0].Member("label")!.Value.AsString());
+        Assert.Equal(new string('w', 4096) + "…", past.Member("text")!.Value.AsString());
+    }
+
+    [Fact]
+    public void AParkedQuestionsDetailInItsQuestionObjectReachesTheOpenRowCutAndATopLevelOneDoesNot()
+    {
+        JsonValue Open(string line) =>
+            QuestionsLane.Fold(JsonValue.Null, Dir, new([.. ParkedLane.Rows(Ah.Hierarchy.ParkedQuestions.Fold(line))], [])).Body["open"].AsArray()[0];
+
+        var detail = new string('d', 3000);
+        var inside = Open($$"""{"kind":"parked","id":"q1","at":"2026-06-01T10:00:00Z","team":"t1","question":{"question":"Merge?","header":"h","options":[],"detail":"{{detail}}"},"default":"none"}""");
+        // negative: a detail beside the question object, not in it, is not read
+        var beside = Open($$"""{"kind":"parked","id":"q1","at":"2026-06-01T10:00:00Z","team":"t1","question":{"question":"Merge?","header":"h","options":[]},"detail":"{{detail}}","default":"none"}""");
+
+        Assert.Equal(new string('d', QuestionsLane.ReplyHeadBytes) + "…", inside.Member("detail")!.Value.AsString());
+        Assert.Null(beside.Member("detail"));
+    }
+
+    [Fact]
+    public async Task ADetailIsServedOnTheOpenRowWithinItsCutAndWholeInTheListAndAbsentWhenNone()
+    {
+        var detail = new string('d', 3000);
+        var (lane, _) = Held(Run(Parked("d1", "2026-10-30T10:00:00Z", extra: ",\"detail\":\"" + detail + "\""), Parked("d2", "2026-10-30T10:01:00Z")));
+
+        var open = Body(lane).Member("open")!.Value.AsArray();
+        var rows = (await Page(lane, "list:questions:" + Suffix)).Rows;
+
+        Assert.Equal(new string('d', QuestionsLane.ReplyHeadBytes) + "…", open[0].Member("detail")!.Value.AsString());
+        Assert.Null(open[1].Member("detail"));
+        Assert.Equal(detail, rows.Single(static r => r.Member("id")!.Value.AsString() == "d1").Member("detail")!.Value.AsString());
+        Assert.Null(rows.Single(static r => r.Member("id")!.Value.AsString() == "d2").Member("detail"));
     }
 
     [Fact]
@@ -465,8 +636,8 @@ public sealed class QuestionsLaneTests
 
         string Json(JsonValue v) => Encoding.UTF8.GetString(JsonText.ToUtf8(v, 0));
         var open = fold.Body["open"].AsArray();
-        Assert.Equal("""{"id":"d1","at":1793354400000,"text":"Q?","options":[{"label":"Spawn the architect per …"},{"label":"Wait"}],"recommended":[0],"default":"Spawn the architect per stream"}""", Json(open[0]));
-        Assert.Equal("""{"id":"d2","at":1793354460000,"text":"Q?","options":[{"label":"Spawn the architect per …"},{"label":"Wait"}],"default":"Spawn the architect per stream"}""", Json(open[1]));
+        Assert.Equal("""{"id":"d1","at":1793354400000,"text":"Q?","options":[{"label":"Spawn the architect per stream"},{"label":"Wait"}],"recommended":[0],"default":"Spawn the architect per stream"}""", Json(open[0]));
+        Assert.Equal("""{"id":"d2","at":1793354460000,"text":"Q?","options":[{"label":"Spawn the architect per stream"},{"label":"Wait"}],"default":"Spawn the architect per stream"}""", Json(open[1]));
 
         var items = fold.Body["items"].AsArray();
         Assert.Equal("""["Spawn the architect per stream","Wait","B",7]""", Json(items[0].Member("options")!.Value));
@@ -535,7 +706,7 @@ public sealed class QuestionsLaneTests
     [Fact]
     public async Task LongTextIsCutInTheSliceAndKeptWholeInTheList()
     {
-        var text = new string('x', 2048);
+        var text = new string('x', 5000);
         var (lane, _) = Held(Capped(1, 1, text, "\"" + new string('z', 61) + "\"", options: 7));
 
         var body = Body(lane);
@@ -543,11 +714,12 @@ public sealed class QuestionsLaneTests
         var recent = body.Member("recent")!.Value.AsArray()[0];
         var rows = (await Page(lane, "list:questions:" + Suffix)).Rows;
 
-        Assert.Equal(new string('x', 200) + "…", open.Member("text")!.Value.AsString());
+        Assert.Equal(new string('x', QuestionsLane.OpenTextBytes) + "…", open.Member("text")!.Value.AsString());
         var labels = open.Member("options")!.Value.AsArray();
         Assert.Equal(4, labels.Count);
         Assert.Equal(7, open.Member("options_total")!.Value.AsNumber());
-        Assert.Equal(new string('b', 24) + "…", labels[0].Member("label")!.Value.AsString());
+        // a 200-byte label is under its ceiling: whole
+        Assert.Equal(new string('b', 200), labels[0].Member("label")!.Value.AsString());
         Assert.Equal(new string('x', 100) + "…", recent.Member("text")!.Value.AsString());
         Assert.Equal(new string('z', 48) + "…", recent.Member("answer")!.Value.AsString());
         Assert.All(rows, r => Assert.Equal(text, r.Member("text")!.Value.AsString()));
@@ -567,11 +739,11 @@ public sealed class QuestionsLaneTests
     [Fact]
     public void TheCutCountsUtf8BytesAndKeepsWholeCharacters()
     {
-        Assert.Equal(new string('x', 200), QuestionsLane.Cut(new string('x', 200), QuestionsLane.OpenTextBytes));
-        Assert.Equal(new string('x', 200) + "…", QuestionsLane.Cut(new string('x', 201), QuestionsLane.OpenTextBytes));
-        Assert.Equal(new string('é', 100), QuestionsLane.Cut(new string('é', 100), QuestionsLane.OpenTextBytes));
-        Assert.Equal(new string('é', 100) + "…", QuestionsLane.Cut(new string('é', 101), QuestionsLane.OpenTextBytes));
-        Assert.Equal("a" + new string('é', 99) + "…", QuestionsLane.Cut("a" + new string('é', 100), QuestionsLane.OpenTextBytes));
+        Assert.Equal(new string('x', 200), QuestionsLane.Cut(new string('x', 200), 200));
+        Assert.Equal(new string('x', 200) + "…", QuestionsLane.Cut(new string('x', 201), 200));
+        Assert.Equal(new string('é', 100), QuestionsLane.Cut(new string('é', 100), 200));
+        Assert.Equal(new string('é', 100) + "…", QuestionsLane.Cut(new string('é', 101), 200));
+        Assert.Equal("a" + new string('é', 99) + "…", QuestionsLane.Cut("a" + new string('é', 100), 200));
         Assert.Equal("😀…", QuestionsLane.Cut("😀😀", 5));
     }
 
@@ -671,49 +843,64 @@ public sealed class QuestionsLaneTests
     }
 
     [Fact]
-    public void TheWorstCaseAtTheCapsFitsTheBudget()
+    public void TheWorstSingleRowFitsWithTheDirAndTheWorstCaseAtTheCapsStaysInTheBudget()
     {
-        // every parked line multi, and the slice's dir; the dir is not cut, so a long one eats the headroom (about 350 bytes here)
-        var bytes = JsonText.ToUtf8(JsonValue.FromObject(QuestionsLane.Fold(WorstCase(), Dir).Body), 0).Length;
+        // one parked line with every field far past its ceiling, a detail too, seven options, multi
+        var wide = new string('é', 5000);
+        var options = string.Join(",", Enumerable.Repeat("\"" + wide + "\"", 7));
+        var line = $$"""{"id":"d1","time":"2026-10-30T10:00:00Z","run":"run-1","kind":"parked","item":"{{wide}}","source":"{{wide}}","question":"{{wide}}","detail":"{{wide}}","options":[{{options}}],"default":"{{wide}}","caller":"{{wide}}","class":"{{wide}}","multi":true}""";
 
-        Assert.True(bytes <= Budget, $"{bytes} bytes");
+        var single = QuestionsLane.Fold(Run(line), Dir).Body;
+        var worst = QuestionsLane.Fold(WorstCase(), Dir).Body;
+
+        Assert.Equal(["d1"], Keys(single));
+        Assert.Equal(Dir, single["dir"].AsString());
+        Assert.True(JsonText.ToUtf8(JsonValue.FromObject(single), 0).Length <= Budget);
+        Assert.NotEmpty(worst["open"].AsArray());
+        Assert.True(worst["truncated"].AsBool());
+        Assert.True(JsonText.ToUtf8(JsonValue.FromObject(worst), 0).Length <= Budget);
     }
 
     [Fact]
-    public void NegativeAReplyPreviewNeverCostsAWaitingItemOrTheDir()
+    public void ReplyPreviewsThenTheDirThenTheOldestRecentRowsGiveWayBeforeAnyWaitingRow()
     {
-        // ten replied threads at the caps beside the worst-case run and twenty waiting items: the previews are what goes
+        // ten replied threads and a long dir beside a growing list of waiting items: each stage of the order is met somewhere in the sweep
         var t0 = DateTimeOffset.Parse("2026-11-02T09:00:00Z", System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
         var wide = new string('é', 2000);
-        List<JsonValue> Log(bool replied)
+        var log = new List<JsonValue>();
+        for (var i = 0; i < 10; i++)
         {
-            var log = new List<JsonValue>();
-            for (var i = 0; i < 10; i++)
-            {
-                log.Add(JsonText.Parse(QaLine("prompt", "p" + i, t0 + (i * 1000), ",\"text\":\"" + wide + "\"")));
-                if (replied)
-                {
-                    log.Add(JsonText.Parse(QaLine("reply", "r" + i, t0 + (i * 1000) + 500, ",\"text\":\"" + wide + "\",\"prompt_id\":\"p" + i + "\",\"trigger\":\"typed\"")));
-                }
-            }
-
-            return log;
+            log.Add(JsonText.Parse(QaLine("prompt", "p" + i, t0 + (i * 1000), ",\"text\":\"" + wide + "\"")));
+            log.Add(JsonText.Parse(QaLine("reply", "r" + i, t0 + (i * 1000) + 500, ",\"text\":\"" + wide + "\",\"prompt_id\":\"p" + i + "\",\"trigger\":\"typed\"")));
         }
 
-        var items = Enumerable.Range(0, 20).Select(i => WaitingItem("w" + i, "2026-11-02T11:00:00Z", new string('n', 300), "\"Ship it\",\"Hold\"")).ToArray();
-        JsonObject Body(bool replied) => QuestionsLane.Fold(WorstCase(), Dir, Waiting(items), Ah.Hierarchy.HierarchyModule.QaThreads([.. Log(replied)])).Body;
+        var longDir = "/" + new string('p', 1023);
+        var newestFirst = Ids(JsonValue.FromObject(QuestionsLane.Fold(JsonValue.Null, Dir, null, Ah.Hierarchy.HierarchyModule.QaThreads([.. log])).Body), "recent");
+        var stages = new HashSet<string>(StringComparer.Ordinal);
+        // notes past the writer's 300 too, so twenty items alone overflow
+        foreach (var note in new[] { 100, 200, 300, 600 })
+        {
+            for (var n = 0; n <= QuestionsLane.ItemCap; n++)
+            {
+                var items = Enumerable.Range(0, n).Select(i => WaitingItem($"w{i:00}", $"2026-11-02T11:00:{i:00}Z", new string('n', note), "\"Ship it\",\"Hold\"")).ToArray();
+                var body = QuestionsLane.Fold(JsonValue.Null, longDir, Waiting(items), Ah.Hierarchy.HierarchyModule.QaThreads([.. log])).Body;
+                var recent = Ids(JsonValue.FromObject(body), "recent");
+                var previews = body["recent"].AsArray().Any(static r => r.Member("reply") is not null);
+                var hasDir = body.ContainsKey("dir");
+                var itemsShown = body["items"].AsArray().Count;
 
-        var with = Body(true);
+                Assert.True(JsonText.ToUtf8(JsonValue.FromObject(body), 0).Length <= Budget);
+                Assert.Equal(newestFirst.Take(recent.Length), recent);
+                Assert.True(!previews || (hasDir && recent.Length == 10 && itemsShown == n));
+                Assert.True(hasDir || !previews);
+                Assert.True(recent.Length == 10 || (!hasDir && !previews));
+                Assert.True(itemsShown == n || recent.Length == 0);
+                Assert.Equal(itemsShown < n || recent.Length < 10, body["truncated"].AsBool());
+                _ = stages.Add(previews ? "previews" : hasDir ? "dir" : recent.Length == 10 ? "all recent" : itemsShown == n ? "fewer recent" : "fewer items");
+            }
+        }
 
-        // the rule: while any waiting item is left out, no recent row keeps a preview (a replied row's reply_at and count stay)
-        Assert.True(with["items"].AsArray().Count < items.Length);
-        Assert.DoesNotContain(with["recent"].AsArray(), static r => r.Member("reply") is not null);
-        Assert.Contains(with["recent"].AsArray(), static r => r.Member("reply_at") is not null);
-        Assert.True(JsonText.ToUtf8(JsonValue.FromObject(with), 0).Length <= Budget);
-
-        // with room to spare the preview stays
-        var roomy = QuestionsLane.Fold(JsonValue.Null, Dir, Waiting(items[0]), Ah.Hierarchy.HierarchyModule.QaThreads([.. Log(true)])).Body;
-        Assert.Contains(roomy["recent"].AsArray(), static r => r.Member("reply") is not null);
+        Assert.Equal(["all recent", "dir", "fewer items", "fewer recent", "previews"], stages.Order(StringComparer.Ordinal));
     }
 
     [Fact]

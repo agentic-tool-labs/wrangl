@@ -35,7 +35,25 @@ public sealed partial class RosterTeamVerbTests
         Assert.True(meta.Member("lane_rules")!.Value.Member("commit")!.Value.AsBool(), meta.ToString());
         var (showCode, shown, showErr) = Roster("permissions", "show", "proj-so-s1", "--team", "proj");
         Assert.True(showCode == 0, shown + showErr);
-        Assert.Matches(@"\nlane rules: commit yes, push (yes|no), rebase (yes|no) \([a-z-]+\)\n$", shown);
+        Assert.Matches(@"\nlane rules: commit yes, push (yes|no), rebase (yes|no)( \([a-z-]+\))?\n$", shown);
+        Assert.DoesNotContain("(none)", shown, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("none", "\nlane rules: commit yes, push yes, rebase yes\n")]
+    [InlineData("no-remote", "\nlane rules: commit yes, push no, rebase yes (no-remote)\n")]
+    public void ShowNamesTheLaneRulesCauseOnlyWhenThereIsOne(string cause, string line)
+    {
+        var (code, stdout, stderr, _) = SpawnIntoStreamS1("sub-orchestrator");
+        Assert.True(code == 0, stdout + stderr);
+        var push = cause == "none" ? "true" : "false";
+        File.WriteAllText(Path.Combine(Hierarchy, "launch", "proj-so-s1.meta.json"),
+            $"{{\"surface_version\":1,\"lane_rules\":{{\"commit\":true,\"push\":{push},\"rebase\":true,\"cause\":\"{cause}\"}}}}\n");
+
+        var (showCode, shown, showErr) = Roster("permissions", "show", "proj-so-s1", "--team", "proj");
+
+        Assert.True(showCode == 0, shown + showErr);
+        Assert.EndsWith(line, shown, StringComparison.Ordinal);
     }
 
     [Fact]

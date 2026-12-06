@@ -714,6 +714,12 @@ internal sealed class ParkedLane(Func<string, IReadOnlyList<Ah.Hierarchy.ParkedQ
                 ["asked_for"] = q.AskedFor is null ? JsonValue.Null : q.AskedFor,
                 ["time"] = q.At,
             };
+            // qa-full-text AM1.3: the detail lives in the question object; passed whole, the questions slice cuts it and the list serves it whole
+            if (q.Question.Member("detail") is { IsText: true } detail && detail.AsString().Length > 0)
+            {
+                row["detail"] = detail.AsString();
+            }
+
             if (q.Question.Member("multiSelect") is { IsBool: true } multi && multi.AsBool())
             {
                 row["multi"] = true;

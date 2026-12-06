@@ -10,7 +10,8 @@ const OPEN = [
     ["Reports still wake", "Wait for unlock", "Only urgent ones wake"], "Reports still wake"],
   ["d9", 41, "architect", "backlog-waves", "The backlog uses now / next / later. Keep those three names in the new tab, or add a fourth \"someday\" wave for parked ideas?",
     ["Keep three", "Add someday"], "Keep three", false, [1]],
-  ["d12", 12, null, null, "Which suites should the merge train run before it lands a branch on main?", ["Core only", "Core and web", "Core, web and E4", "Core, web, E4 and the shell suites", "Everything QA runs", "Nothing: trust the reviewer"], "Core, web, E4 and the shell suites"],
+  ["d12", 12, null, null, "Which suites should the merge train run before it lands a branch on main?", ["Core only", "Core and web", "Core, web and E4", "Core, web, E4 and the shell suites", "Everything QA runs", "Nothing: trust the reviewer"], "Core, web, E4 and the shell suites",
+    false, null, "core: 19,089 tests, about 6 min\nweb: 1,399 tests, about 40 s\nE4: about 15 min, needs the perf slot\nshell suites: about 4 min\nQA's full set: about 40 min, one machine-wide slot\nlast red on main: 2026-11-30, a web test (flaky clock)"],
   ["d14", 6, "orchestrator", "nightly", "Which suites should the nightly run cover? Pick every one that applies.", ["Core", "Web", "E4", "Shell suites"], null, true],
 ];
 
@@ -28,8 +29,15 @@ const DECIDED = [
 ];
 
 const item = (key) => (key ? { header: key } : null);
-// The slice's caps as D1 rules them, in UTF-8 bytes with the cut ending in "…": open ≤ 10 (oldest first) with text 200 and at most
-// 4 option labels of 24 (options_total when there are more), header/asker/source/default 40; recent ≤ 10 with text 100, answer 48.
+// The slice's caps as the lane rules them (qa-full-text §2), in UTF-8 bytes with the cut ending in "…": open ≤ 10 with text and
+// detail under ceilings (4096, 2048) and at most 4 option labels under 512 (options_total when there are more), header/asker/source/
+// default 40; recent ≤ 10 with text 100, answer 48. A ceiling only stops one pathological row; the budget is met by whole rows.
+export const SLICE_BUDGET = 10240;
+export const OPEN_TEXT_BYTES = 4096;
+export const LABEL_BYTES = 512;
+export const DETAIL_BYTES = 2048;
+const RANK = { blocker: 0, soon: 1, eventually: 2 };
+const rankOf = (cls) => RANK[cls] ?? RANK.soon;
 const bytes = (s) => Buffer.byteLength(s, "utf8");
 export function cut(s, max) {
   if (bytes(s) <= max) {
@@ -45,26 +53,47 @@ const capped = (o, key, max) => (o[key] ? { [key]: cut(o[key], max) } : null);
 
 // `asked` keeps the first that many open questions (a scenario with fewer decisions waiting); the default is all of them.
 // `items` are the checklist items waiting on the user (ah-ui-answer §2), drawn with the same form; waiting_total counts both.
+// The waiting rows (open up to 10, items up to 20) share one budget in the order the Inbox reads them: class rank, then oldest first.
+// Bytes are given up first by the recent rows, oldest first, then by the waiting rows from the end of that order; a row is never cut
+// to fit (the mock serves no reply previews and no dir, the lane's first two to go).
 export function questionsBody(now, asked = OPEN.length, items = []) {
   const open = OPEN.slice(0, asked);
-  return {
-    ...(items.length ? { items, waiting_total: open.length + items.length } : null),
-    run: RUN,
-    open: [...open].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id, ago, asker, key, text, options, def, multi, recommended]) => ({
-      id, at: now - ago * MIN, ...capped({ asker }, "asker", 40), source: "ah msg decision add", ...capped(item(key) ?? {}, "header", 40), text: cut(text, 200),
-      options: options.slice(0, 4).map((label) => ({ label: cut(label, 24) })), ...(options.length > 4 ? { options_total: options.length } : null), ...capped({ default: def }, "default", 40),
-      ...(multi ? { multi: true } : null), ...(recommended ? { recommended } : null),
-    })),
-    recent: ANSWERED.slice(0, 10).map(([id, , ago, , text, , answer, by]) => ({ id, text: cut(text, 100), answer: cut(answer, 48), by, at: now - ago * MIN })),
-    open_total: open.length,
-    truncated: open.length > 10 || ANSWERED.length > 10,
+  const openRows = [...open].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id, ago, asker, key, text, options, def, multi, recommended, detail]) => ({
+    id, at: now - ago * MIN, ...capped({ asker }, "asker", 40), source: "ah msg decision add", ...capped(item(key) ?? {}, "header", 40), text: cut(text, OPEN_TEXT_BYTES),
+    options: options.slice(0, 4).map((label) => ({ label: cut(label, LABEL_BYTES) })), ...(options.length > 4 ? { options_total: options.length } : null), ...capped({ default: def }, "default", 40),
+    ...(multi ? { multi: true } : null), ...(recommended ? { recommended } : null), ...(detail ? { detail: cut(detail, DETAIL_BYTES) } : null),
+  }));
+  const waiting = [...openRows.map((row) => ({ open: true, row, at: row.at })), ...items.slice(0, 20).map((row) => ({ open: false, row, at: Date.parse(row.since ?? "") || Infinity }))]
+    .sort((a, b) => rankOf(a.row.class) - rankOf(b.row.class) || a.at - b.at);
+  let recent = ANSWERED.slice(0, 10).map(([id, , ago, , text, , answer, by]) => ({ id, text: cut(text, 100), answer: cut(answer, 48), by, at: now - ago * MIN }));
+  let fit = waiting.length;
+  const body = () => {
+    const shown = waiting.slice(0, fit);
+    const o = shown.filter((w) => w.open).map((w) => w.row);
+    const it = shown.filter((w) => !w.open).map((w) => w.row);
+    return {
+      ...(items.length ? { items: it, waiting_total: open.length + items.length } : null),
+      run: RUN,
+      open: o,
+      recent,
+      open_total: open.length,
+      truncated: o.length < open.length || it.length < items.length || recent.length < ANSWERED.length,
+    };
   };
+  const over = () => bytes(JSON.stringify(body())) > SLICE_BUDGET;
+  while (over() && recent.length > 0) {
+    recent = recent.slice(0, -1);
+  }
+  while (over() && fit > 0) {
+    fit -= 1;
+  }
+  return body();
 }
 
 // Newest first, over the open run: every question put to the user (open or answered, a surrogate's answer included) and
 // every decision the team took on its own.
 export function questionRows(now, open = OPEN.length) {
-  const asked = OPEN.slice(0, open).map(([id, ago, , key, text, options, , , recommended]) => ({ id, dir: "to_you", at: now - ago * MIN, ...item(key), text, options, ...(recommended ? { recommended } : null), run: RUN }));
+  const asked = OPEN.slice(0, open).map(([id, ago, , key, text, options, , , recommended, detail]) => ({ id, dir: "to_you", at: now - ago * MIN, ...item(key), text, options, ...(recommended ? { recommended } : null), ...(detail ? { detail } : null), run: RUN }));
   const answered = ANSWERED.map(([id, asked, ago, key, text, options, answer, by, cls]) => ({
     id, dir: "to_you", at: now - asked * MIN, ...item(key), text, options, answer, by, answered_at: now - ago * MIN, run: RUN, ...(cls ? { class: cls } : null),
   }));

@@ -40,10 +40,93 @@ public sealed partial class RosterTeamVerbTests
         Assert.True(code == 0, stdout + stderr);
         Assert.Single(Warnings(stdout), w => w == NoAppLine);
         Assert.Contains("ah roster: warning — " + NoAppLine, stderr, StringComparison.Ordinal);
+        Assert.Empty(LabelCalls());
         var doc = JsonText.Parse(stdout);
         Assert.False(doc.Member("partial")!.Value.AsBool());
         Assert.All(doc.Member("members")!.Value.AsArray().Where(m => m.Member("route")?.AsString() == "peer"),
             m => Assert.NotEqual("failed", m.Member("launch_status")?.AsString()));
+    }
+
+    private const string LabelledLine = "herdr core: herdr-app did not answer here, so members were labelled into this tab; the Herdr window shows them when it lists this machine (no tab names, focus or moves from this machine)";
+
+    /// <summary>
+    /// herdr-machines L-S2: <see cref="SpawnTwo"/> with the caller <c>t1</c> carrying <paramref name="callerLabels"/>; each hidden member gets its
+    /// own address (<c>t7</c>, <c>t8</c>), and <c>hc label</c> on <paramref name="failLabelOn"/> exits 1.
+    /// </summary>
+    private (int Code, string Stdout, string Stderr) SpawnTwoFrom(string callerLabels, string? failLabelOn = null)
+    {
+        WriteGlobalRosterMembers("""[{"role":"implementor","model":"opus"},{"role":"reviewer","model":"opus"}]""");
+        _sandbox.Executable("bin/hc");
+        _extraEnv["PATH"] = _sandbox.Bin;
+        _extraEnv["HC_TERMINAL_ID"] = "t1";
+        var next = 6;
+        _runner.Exit = argv => argv.Contains("herdr-app") || argv.Contains("tmux") || (failLabelOn is not null && argv.Contains("label") && argv.Contains(failLabelOn)) ? 1 : 0;
+        _runner.Output = argv =>
+            argv.Contains("ls") ? "{\"hidden_finished\":0,\"terminals\":[]}"
+            : argv.Contains("run") ? $"{{\"address\":\"t{Interlocked.Increment(ref next)}\",\"state\":\"live\"}}"
+            : argv.Contains("get") && argv.Contains("t1") ? $"{{\"address\":\"t1\",\"state\":\"live\",\"labels\":{callerLabels}}}"
+            : argv.Contains("get") ? """{"error":{"code":"agent_not_found"}}"""
+            : "{}";
+        return Roster("create", "--spawn", "--transport", "herdr", "--roster-level", "global", "--orchestrator-pid", Self);
+    }
+
+    private List<string[]> LabelCalls() => _runner.Calls.Where(argv => argv.Length > 1 && argv[0] == "hc" && argv[1] == "label").ToList();
+
+    [Fact]
+    public void AHiddenSpawnFromACallerWithASpaceAndTabLabelsEachMemberIntoThatTab()
+    {
+        var (code, stdout, stderr) = SpawnTwoFrom("""{"herdr.space":"sp1","herdr.tab":"tb1"}""");
+
+        Assert.True(code == 0, stdout + stderr);
+        var calls = LabelCalls();
+        Assert.Equal(2, calls.Count);
+        Assert.Equal(["t7", "t8"], calls.Select(c => c[2]).Order(StringComparer.Ordinal));
+        Assert.All(calls, c => Assert.Equal(["herdr.space=sp1", "herdr.tab=tb1"], c[3..]));
+        Assert.Single(Warnings(stdout), w => w == LabelledLine);
+        Assert.DoesNotContain(NoAppLine, stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFailingLabelLeavesTheMemberLaunchedAndNamesOnlyTheLabelledOnes()
+    {
+        var (code, stdout, stderr) = SpawnTwoFrom("""{"herdr.space":"sp1","herdr.tab":"tb1"}""", failLabelOn: "t8");
+
+        Assert.True(code == 0, stdout + stderr);
+        var doc = JsonText.Parse(stdout);
+        var peers = doc.Member("members")!.Value.AsArray().Where(m => m.Member("route")?.AsString() == "peer").ToList();
+        Assert.All(peers, m => Assert.NotEqual("failed", m.Member("launch_status")?.AsString()));
+        var labelledName = peers.Single(m => m.Member("transport_id")?.AsString() == "t7").Member("name")!.Value.AsString();
+        Assert.Single(Warnings(stdout), w => w == NoAppLine + "; labelled: " + labelledName);
+    }
+
+    [Fact]
+    public void ACallerWithASpaceButNoTabGetsNoLabelsAndTodaysLine()
+    {
+        var (code, stdout, stderr) = SpawnTwoFrom("""{"herdr.space":"sp1"}""");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Empty(LabelCalls());
+        Assert.Single(Warnings(stdout), w => w == NoAppLine);
+    }
+
+    [Fact]
+    public void ACallerTabFromAnotherFrameGetsNoLabelsAndTodaysLine()
+    {
+        var (code, stdout, stderr) = SpawnTwoFrom("""{"herdr.space":"sp1","herdr.tab":"wsl/tb1"}""");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Empty(LabelCalls());
+        Assert.Single(Warnings(stdout), w => w == NoAppLine);
+    }
+
+    [Fact]
+    public void ACallerSpaceFromAnotherFrameWithABareTabGetsNoLabelsAndTodaysLine()
+    {
+        var (code, stdout, stderr) = SpawnTwoFrom("""{"herdr.space":"wsl/sp1","herdr.tab":"tb1"}""");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Empty(LabelCalls());
+        Assert.Single(Warnings(stdout), w => w == NoAppLine);
     }
 
     [Fact]

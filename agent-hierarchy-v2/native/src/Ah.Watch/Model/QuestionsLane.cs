@@ -22,12 +22,13 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
 
     public const int RecentCap = 10;
 
-    // The cuts are UTF-8 bytes, because the slice's budget is bytes (QuestionsLaneTests holds the worst case under 10240).
-    public const int OpenTextBytes = 200;
+    // The cuts are UTF-8 bytes, because the slice's budget is bytes. OpenTextBytes and LabelBytes are ceilings, not cuts (spec qa-full-text §2.1):
+    // they only stop one pathological row from passing the budget alone; a question that does not fit waits whole (§2.2).
+    public const int OpenTextBytes = 4096;
 
     public const int RecentTextBytes = 100;
 
-    public const int LabelBytes = 24;
+    public const int LabelBytes = 512;
 
     public const int OptionCap = 4;
 
@@ -38,7 +39,7 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
     /// <summary>How much of each question-log reply a list row carries; <c>cut</c> marks a row with a longer one.</summary>
     public const int ReplyHeadBytes = 2048;
 
-    /// <summary>The slice body's byte budget; the cuts above keep the rows within it, and <c>dir</c> is dropped when it would not fit.</summary>
+    /// <summary>The slice body's byte budget; whole rows are fitted into it (reply previews, then <c>dir</c>, then recent rows go before any waiting row).</summary>
     public const int SliceBudget = 10240;
 
     private const string Head = LaneName + ":";
@@ -234,7 +235,8 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
             body["dir"] = dir;
         }
 
-        var openRows = new JsonArray();
+        // the waiting rows of both kinds, each with what the merged order reads: class, then age (ms, 0 unknown)
+        var waitingRows = new List<(JsonValue Row, bool Open, string? Class, long At)>();
         foreach (var p in open.Take(OpenCap))
         {
             var o = new JsonObject { ["id"] = LaneParts.Text(p.Row, "id")! };
@@ -244,6 +246,7 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
             SetCut(o, "source", LaneParts.Text(p.Row, "source"), FieldBytes);
             SetCut(o, "header", LaneParts.Text(p.Row, "item") ?? LaneParts.Text(p.Row, "header"), FieldBytes);
             o["text"] = Cut(LaneParts.Text(p.Row, "question") ?? "", OpenTextBytes);
+            SetCut(o, "detail", LaneParts.Text(p.Row, "detail"), ReplyHeadBytes);
             var labels = Labels(p.Row).ToList();
             var options = new JsonArray();
             var recommended = new JsonArray();
@@ -277,7 +280,7 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
                 o["terminal_only"] = true;
             }
 
-            openRows.Add(o);
+            waitingRows.Add((JsonValue.FromObject(o), true, LaneParts.Text(p.Row, "class"), p.At));
         }
 
         var recent = new List<(long At, JsonObject Row)>();
@@ -316,52 +319,83 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
             return rows;
         }
 
-        var recentRows = RecentRows();
+        // One merged order, the one the Inbox draws (spec qa-full-text §2.2): class rank, then oldest first, an unknown time last; the sort is
+        // stable, so on a tie an open row stays before an item, as the client's own stable sort keeps them. The items' cap is taken in the same order (AM2.3).
+        static List<T> InWaitingOrder<T>(IEnumerable<T> rows, Func<T, string?> cls, Func<T, long> at) =>
+            [.. rows.OrderBy(w => Ah.Hierarchy.HierarchyModule.ChecklistClassRank(cls(w))).ThenBy(w => at(w) == 0 ? 1 : 0).ThenBy(at)];
+        var waitingItems = InWaitingOrder(waiting?.Items ?? [], static i => LaneParts.Text(i, "class"), static i => LaneParts.Ms(LaneParts.Text(i, "since")));
+        waitingRows.AddRange(waitingItems.Take(ItemCap).Select(i => (ItemRow(i, workId), false, LaneParts.Text(i, "class"), LaneParts.Ms(LaneParts.Text(i, "since")))));
+        var merged = InWaitingOrder(waitingRows, static w => w.Class, static w => w.At);
 
-        body["open"] = openRows;
-        body["recent"] = recentRows;
-        body["open_total"] = open.Count;
-        body["truncated"] = open.Count > OpenCap || answered.Count + qaShown.Count > RecentCap;
-        body["waiting_total"] = waiting?.Count ?? open.Count;
-        body["items"] = new JsonArray();
-
-        // the oldest first, so the next row appears when one clears; budget left for dir, which is dropped only as today
-        var itemRows = new JsonArray();
-        var waitingItems = (waiting?.Items ?? []).OrderBy(static i => Ah.Hierarchy.HierarchyModule.ChecklistClassRank(LaneParts.Text(i, "class")))
-            .ThenBy(static i => LaneParts.Text(i, "since") ?? string.Empty, StringComparer.Ordinal).ToList();
-        var wanted = waitingItems.Take(ItemCap).Select(i => ItemRow(i, workId)).ToList();
-        var used = JsonText.ToUtf8(JsonValue.FromObject(body), 0).Length;
-        // The reply previews are the first thing to go: a waiting item, or the dir, is never dropped to keep one.
-        if (used + wanted.Sum(static w => JsonText.ToUtf8(w, 0).Length + 1) > SliceBudget && shownRecent.Any(static shown => shown.ContainsKey("reply")))
+        // AM2.2: a row that cannot fit even alone in an otherwise empty slice is shortened until it does, never skipped
+        var skeleton = new JsonObject();
+        if (runId is not null)
         {
-            foreach (var shown in shownRecent)
+            skeleton["run"] = runId;
+        }
+
+        skeleton["open"] = new JsonArray();
+        skeleton["recent"] = new JsonArray();
+        skeleton["open_total"] = open.Count;
+        skeleton["truncated"] = false;
+        skeleton["waiting_total"] = waiting?.Count ?? open.Count;
+        skeleton["items"] = new JsonArray();
+        var room = SliceBudget - JsonText.ToUtf8(JsonValue.FromObject(skeleton), 0).Length;
+        foreach (var w in merged)
+        {
+            ShortenToFit(w.Row.AsObject(), room);
+        }
+
+        var fitted = merged.Count;
+        void Fill()
+        {
+            var openRows = new JsonArray();
+            var itemRows = new JsonArray();
+            foreach (var w in merged.Take(fitted))
             {
-                _ = shown.Remove("reply");
+                (w.Open ? openRows : itemRows).Add(w.Row);
             }
 
+            body["open"] = openRows;
             body["recent"] = RecentRows();
-            used = JsonText.ToUtf8(JsonValue.FromObject(body), 0).Length;
+            body["open_total"] = open.Count;
+            body["truncated"] = openRows.Count < open.Count || itemRows.Count < waitingItems.Count || shownRecent.Count < answered.Count + qaShown.Count;
+            body["waiting_total"] = waiting?.Count ?? open.Count;
+            body["items"] = itemRows;
         }
 
-        foreach (var row in wanted)
+        bool Over() => JsonText.ToUtf8(JsonValue.FromObject(body), 0).Length > SliceBudget;
+
+        // Whole rows only: what gives up bytes, first to last, is the reply previews, then dir (left out, never cut), then the recent rows from
+        // the oldest, then the waiting rows from the end of the merged order. A waiting row is never dropped to keep history, and shortened only
+        // when it could not fit alone (above). Every size here is the serialized one, the bytes the budget counts (AM2.1).
+        Fill();
+        if (Over() && shownRecent.Any(static r => r.ContainsKey("reply")))
         {
-            var bytes = JsonText.ToUtf8(row, 0).Length + 1;
-            if (used + bytes > SliceBudget)
+            foreach (var recentRow in shownRecent)
             {
-                break;
+                _ = recentRow.Remove("reply");
             }
 
-            used += bytes;
-            itemRows.Add(row);
+            Fill();
         }
 
-        body["items"] = itemRows;
-        body["truncated"] = body["truncated"].AsBool() || itemRows.Count < waitingItems.Count;
-
-        // dir is not cut: when it would take the slice past its budget it is left out, never shortened
-        if (body.ContainsKey("dir") && JsonText.ToUtf8(JsonValue.FromObject(body), 0).Length > SliceBudget)
+        if (Over() && body.ContainsKey("dir"))
         {
             _ = body.Remove("dir");
+        }
+
+        while (Over() && shownRecent.Count > 0)
+        {
+            shownRecent.RemoveAt(shownRecent.Count - 1);
+            Fill();
+        }
+
+        // ponytail: one re-serialization per dropped row, at most OpenCap + ItemCap + RecentCap of a 10 KB body
+        while (Over() && fitted > 0)
+        {
+            fitted--;
+            Fill();
         }
 
         var list = new List<(long At, int Position, JsonValue Row)>();
@@ -408,6 +442,43 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
         var keyed = list.OrderByDescending(static l => l.At).ThenByDescending(static l => l.Position)
             .Select(static l => new KeyedRow([l.At.ToString(CultureInfo.InvariantCulture), l.Position.ToString(CultureInfo.InvariantCulture)], l.Row)).ToList();
         return new Folded(body, keyed, malformed);
+    }
+
+    /// <summary>
+    /// Shortens a waiting row until it serializes within <paramref name="room"/> bytes (spec qa-full-text AM2.2): its <c>detail</c> is dropped,
+    /// then its <c>text</c> is cut, then its labels, each cut ending in "…". A row already within room is left as it is.
+    /// </summary>
+    private static void ShortenToFit(JsonObject row, int room)
+    {
+        int Over() => JsonText.ToUtf8(JsonValue.FromObject(row), 0).Length - room;
+        if (Over() <= 0)
+        {
+            return;
+        }
+
+        _ = row.Remove("detail");
+        var text = LaneParts.Text(row, "text") ?? "";
+        // a raw byte cut removes at least as many serialized bytes, so each pass cuts at least what is over
+        for (var limit = Encoding.UTF8.GetByteCount(text); Over() > 0 && limit > 0;)
+        {
+            limit = Math.Max(0, limit - Over());
+            row["text"] = Cut(text, limit);
+        }
+
+        var options = row.ContainsKey("options") ? row["options"].AsArray().ToList() : [];
+        static string? LabelOf(JsonValue o) => o.IsText ? o.AsString() : o.IsMap ? LaneParts.Text(o, "label") : null;
+        var labelled = options.Count(static o => LabelOf(o) is not null);
+        for (var limit = options.Select(LabelOf).OfType<string>().Select(Encoding.UTF8.GetByteCount).DefaultIfEmpty(0).Max(); Over() > 0 && limit > 0;)
+        {
+            limit = Math.Max(0, limit - Math.Max(1, (Over() + labelled - 1) / labelled));
+            var cut = new JsonArray();
+            foreach (var o in options)
+            {
+                cut.Add(LabelOf(o) is not { } label ? o : o.IsText ? Cut(label, limit) : JsonValue.FromObject(new JsonObject { ["label"] = Cut(label, limit) }));
+            }
+
+            row["options"] = cut;
+        }
     }
 
     /// <summary>
@@ -525,6 +596,7 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
         SetMs(o, "at", at);
         SetText(o, "header", LaneParts.Text(row, "item") ?? LaneParts.Text(row, "header"));
         o["text"] = LaneParts.Text(row, "question") ?? "";
+        SetText(o, "detail", LaneParts.Text(row, "detail"));
         var options = new JsonArray();
         var recommended = new JsonArray();
         foreach (var label in Labels(row))

@@ -426,6 +426,9 @@ internal static class DismissVerb
         }
 
         closable = release.Closable;
+
+        // lane-run3 §8.1 (ah2-1252): the shared-tree note reaches the warnings a lead reads
+        warnings.AddRange(release.Verdicts.Where(static v => v.Closable && v.Shared is not null).Select(static v => $"note: {v.Member}: {v.Shared}"));
         TeardownSupport.GateClose(
             c, "dismiss", closable,
             new CleanClose.Subject(dir, team, [CleanClose.MemberOf(name, healedTarget, release)]));

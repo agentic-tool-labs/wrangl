@@ -133,27 +133,53 @@ internal static class BranchHygiene
     internal static string? RefSha(RosterContext c, string root, string fullRef) =>
         ReleaseGate.Git(c, root, "rev-parse", "--verify", "--quiet", fullRef) is { Ok: true } r && r.Stdout.Trim() is { Length: > 0 } sha ? sha : null;
 
+    /// <summary>How many archive slots one branch has per day (lane-run3 §3.1); a branch archived more often in one day is a bug.</summary>
+    internal const int ArchiveSlots = 99;
+
     /// <summary>
-    /// Moves <paramref name="branch"/> at <paramref name="sha"/> to its archive ref and deletes the head, only while the head still names
-    /// <paramref name="sha"/>. Null on success, else what failed. An archive ref already at <paramref name="sha"/> is a no-op.
+    /// The archive ref for <paramref name="branch"/> at <paramref name="sha"/> (lane-run3 §3.1): the first of <see cref="ArchiveRef"/>,
+    /// then <c>.2</c>, <c>.3</c>, … that is absent or already names <paramref name="sha"/>. A slot at another commit is skipped, never
+    /// moved. Null when every slot names another commit.
     /// </summary>
-    internal static string? MoveToArchive(RosterContext c, string root, string branch, string sha, string archiveRef)
+    internal static string? ArchiveSlot(RosterContext c, string root, string branch, string sha)
     {
-        if (RefSha(c, root, archiveRef) is not { } existing)
+        var first = ArchiveRef(c, branch);
+        for (var n = 1; n <= ArchiveSlots; n++)
+        {
+            var slot = n == 1 ? first : $"{first}.{n}";
+            if (RefSha(c, root, slot) is not { } existing || existing == sha)
+            {
+                return slot;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Moves <paramref name="branch"/> at <paramref name="sha"/> to its archive slot (<see cref="ArchiveSlot"/>) and deletes the head, only
+    /// while the head still names <paramref name="sha"/>. The slot is created only while absent; one already at <paramref name="sha"/> is
+    /// reused. Returns the slot (null when none was free) and, when a step failed, what failed.
+    /// </summary>
+    internal static (string? Ref, string? Failure) MoveToArchive(RosterContext c, string root, string branch, string sha)
+    {
+        if (ArchiveSlot(c, root, branch, sha) is not { } archiveRef)
+        {
+            var last = $"{ArchiveRef(c, branch)}.{ArchiveSlots}";
+            return (null, $"archive-ref-exists {last} at {RefSha(c, root, last)}");
+        }
+
+        if (RefSha(c, root, archiveRef) is null)
         {
             var created = ReleaseGate.Git(c, root, "update-ref", "-m", "ah branch archive", archiveRef, sha, string.Empty);
             if (!created.Ok)
             {
-                return $"git update-ref {archiveRef} failed: {created.Detail}";
+                return (archiveRef, $"git update-ref {archiveRef} failed: {created.Detail}");
             }
-        }
-        else if (existing != sha)
-        {
-            return $"archive-ref-exists {archiveRef} at {existing}";
         }
 
         var deleted = ReleaseGate.Git(c, root, "update-ref", "-d", "refs/heads/" + branch, sha);
-        return deleted.Ok ? null : $"git update-ref -d refs/heads/{branch} failed: {deleted.Detail}";
+        return (archiveRef, deleted.Ok ? null : $"git update-ref -d refs/heads/{branch} failed: {deleted.Detail}");
     }
 
     /// <summary><c>git status --porcelain</c> paths of a work tree (ignored files never count), at most <paramref name="max"/>; null when git fails.</summary>

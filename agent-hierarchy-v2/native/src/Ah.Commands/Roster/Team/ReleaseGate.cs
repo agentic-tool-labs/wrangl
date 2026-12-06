@@ -14,8 +14,11 @@ internal static partial class ReleaseGate
 {
     internal const string IgnoreFlag = "ignore-release";
 
-    /// <summary>One member's status. <paramref name="Closable"/> is false for a member working now or an unreadable store; <paramref name="Warn"/> marks a close with something to check.</summary>
-    internal sealed record Verdict(string Member, string Status, string Detail, bool Closable, bool Live = true, bool Warn = false, string? Tree = null)
+    /// <summary>
+    /// One member's status. <paramref name="Closable"/> is false for a member working now or an unreadable store; <paramref name="Warn"/> marks a close with something to check;
+    /// <paramref name="Shared"/> is the shared-tree note when the member's dirt stays with the caller's lane (lane-run3 §8.1).
+    /// </summary>
+    internal sealed record Verdict(string Member, string Status, string Detail, bool Closable, bool Live = true, bool Warn = false, string? Tree = null, string? Shared = null)
     {
         internal string Text => Detail.Length == 0 ? Status : $"{Status} ({Detail})";
 
@@ -283,13 +286,14 @@ internal static partial class ReleaseGate
             notes.Add(ahead);
         }
 
+        // lane-run3 §8.1 (ah2-1252): a verdict carrying the shared-tree note is marked Warn, so the note reaches release.warnings; still ready and closable
         if (notes.Count == 0)
         {
-            return new Verdict(name, "ready", shared ?? "idle-clean", true);
+            return shared is null ? new Verdict(name, "ready", "idle-clean", true) : new Verdict(name, "ready", shared, true, Warn: true, Shared: shared);
         }
 
         var noted = Noted(name, notes);
-        return shared is null ? noted : noted with { Detail = $"{noted.Detail}; {shared}" };
+        return shared is null ? noted : noted with { Detail = $"{noted.Detail}; {shared}", Shared = shared };
     }
 
     private static string SharedTreeNote(string tree) => $"shared tree: uncommitted work stays with the lane ({tree})";
@@ -487,7 +491,7 @@ internal static partial class ReleaseGate
         var unshipped = ahead is { } note ? "; " + note.Detail : string.Empty;
         return state.Dirty
             ? new Verdict(name, "not-running-dirty", "the session is not running and its work tree has uncommitted changes" + unshipped, true, Warn: true)
-            : new Verdict(name, "not-running", (shared ? SharedTreeNote(tree) : "work tree clean") + unshipped, true, Warn: ahead is not null);
+            : new Verdict(name, "not-running", (shared ? SharedTreeNote(tree) : "work tree clean") + unshipped, true, Warn: ahead is not null, Shared: shared ? SharedTreeNote(tree) : null);
     }
 
     /// <summary>Whether the session is running. A liveness that cannot be decided counts as running, the side that asks for an answer.</summary>

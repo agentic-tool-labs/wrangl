@@ -167,6 +167,8 @@ export const openRow = (q) => ({
   options: (q.options ?? []).map((o, i) => ({ label: typeof o === "string" ? o : o.label, rec: (q.recommended ?? []).includes(i) })), def: q.default ?? null, multi: q.multi === true,
   // capped rows: the options not sent, and whether the text was cut; both are whole in the Q&A list
   more: Math.max(0, (q.options_total ?? 0) - (q.options ?? []).length), cut: (q.text ?? "").endsWith("…"), cls: classOf(q.class),
+  // the question's supporting lines (the unshipped check's commit list, qa-full-text §3.2), drawn folded under it; absent on most
+  detail: typeof q.detail === "string" && q.detail.trim() !== "" ? q.detail : null,
   ...(q.terminal_only === true ? { terminal_only: true } : {}),
 });
 // A checklist item waiting on the user, drawn with the same form: its key answers it, and `since` proves the question is still the one read.

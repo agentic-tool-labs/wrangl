@@ -640,6 +640,137 @@ public sealed class MsgPrincipalTests : IDisposable
             $"---\nid: {id}\ntype: request\nto: implementor\nfrom: orchestrator\nslug: t1\nparent: null\nreason: null\neta: small\nto_name: {toName}\nfrom_name: null\nteam: {team}\ncreated: 2026-10-16T12:00:00+00:00\n---\n\n## [0] tldr\n- x\n");
     }
 
+    /// <summary>A request file of team tm recorded <c>from: <paramref name="from"/></c> and, when given, <c>from_session</c>.</summary>
+    private void PlantSentRequest(string id, string from, string? fromSession = null)
+    {
+        var msgs = Path.Combine(_sandbox.Root, "hier", "msgs");
+        Directory.CreateDirectory(msgs);
+        File.WriteAllText(
+            Path.Combine(msgs, $"{id}--implementor--t1--request.md"),
+            $"---\nid: {id}\ntype: request\nto: implementor\nfrom: {from}\nslug: t1\nparent: null\nreason: null\neta: small\nto_name: tm-implementor\nfrom_name: null\nteam: tm\ncreated: 2026-10-16T12:00:00+00:00\n"
+            + (fromSession is null ? string.Empty : $"from_session: {fromSession}\n") + "---\n\n## [0] tldr\n- x\n");
+    }
+
+    /// <summary>ah2-1249 §9.5: deputy on duty; the chief closes its own <c>from: chief</c> request; a member may not.</summary>
+    [Fact]
+    public void TheChiefClosesItsOwnFromChiefRequestWhileADeputyIsOnDutyAndNegativeAMemberIsRefused()
+    {
+        PlantDeputyTeam(onDuty: true);
+        PlantSentRequest("20261016-120000-cc01", "chief");
+        PlantSentRequest("20261016-120000-cc02", "chief");
+        AsMember();
+        var (member, memberErr) = Run("close", "20261016-120000-cc02", "--reason", "abandoned", "--session", "s-impl");
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", _teamFile, "chief@tm");
+
+        var (chief, chiefErr) = Run("close", "20261016-120000-cc01", "--reason", "abandoned", "--session", "o");
+
+        Assert.True(chief == 0, chiefErr);
+        Assert.Contains("closed 20261016-120000-cc01", _lastOut, StringComparison.Ordinal);
+        // AM2.1: the close records the chief's own address, never the deputy's seat
+        Assert.Contains("chief@tm (session o)", ResponseText("20261016-120000-cc01"), StringComparison.Ordinal);
+        Assert.DoesNotContain("orchestrator@tm", ResponseText("20261016-120000-cc01"), StringComparison.Ordinal);
+        Assert.Equal(2, member);
+        Assert.Contains("not_your_session", memberErr, StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-1249 §9.5: the session recorded as <c>from_session</c> closes its request; another session is refused.</summary>
+    [Fact]
+    public void TheRecordedWriterSessionClosesItsRequestAndNegativeAnotherSessionIsRefused()
+    {
+        PlantDeputyTeam(onDuty: true);
+        PlantSentRequest("20261016-120000-cc03", "implementor", fromSession: "s-impl");
+        PlantSentRequest("20261016-120000-cc04", "implementor", fromSession: "s-other");
+        AsMember();
+
+        var (mine, mineErr) = Run("close", "20261016-120000-cc03", "--reason", "abandoned", "--session", "s-impl");
+        var (theirs, theirsErr) = Run("close", "20261016-120000-cc04", "--reason", "abandoned", "--session", "s-impl");
+
+        Assert.True(mine == 0, mineErr);
+        Assert.Contains("tm-implementor@tm (session s-impl)", ResponseText("20261016-120000-cc03"), StringComparison.Ordinal);
+        Assert.DoesNotContain("orchestrator@tm", ResponseText("20261016-120000-cc03"), StringComparison.Ordinal);
+        Assert.Equal(2, theirs);
+        Assert.Contains("not_your_session", theirsErr, StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-1249 §9.5: a legacy <c>from: orchestrator</c> request is not opened to the chief while a deputy is on duty; the refusal names the way out.</summary>
+    [Fact]
+    public void NegativeTheChiefCannotCloseALegacyFromOrchestratorRequestOnDutyAndTheRefusalNamesTheDeputy()
+    {
+        PlantDeputyTeam(onDuty: true);
+        PlantSentRequest("20261016-120000-cc05", "orchestrator");
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", _teamFile, "chief@tm");
+
+        var (code, err) = Run("close", "20261016-120000-cc05", "--reason", "abandoned", "--session", "o");
+
+        Assert.Equal(2, code);
+        Assert.Contains("not_your_session", err, StringComparison.Ordinal);
+        Assert.Contains("the Orchestrator on duty (orchestrator@tm) can close it, or run it after duty off", err, StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-1249 AM2.3: with no deputy on duty the refusal of a legacy <c>from: orchestrator</c> request names no duty.</summary>
+    [Fact]
+    public void NegativeWithNoDeputyOnDutyTheLegacyRefusalHasNoDutyHint()
+    {
+        PlantDeputyTeam(onDuty: false);
+        PlantSentRequest("20261016-120000-cc06", "orchestrator");
+        AsMember();
+
+        var (code, err) = Run("close", "20261016-120000-cc06", "--reason", "abandoned", "--session", "s-impl");
+
+        Assert.Equal(2, code);
+        Assert.Contains("not_your_session", err, StringComparison.Ordinal);
+        Assert.Contains("or the session that wrote it can close it", err, StringComparison.Ordinal);
+        Assert.DoesNotContain("duty off", err, StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-1249 §9.5 row 2: the deputy on duty closes a <c>from: chief</c> request as the team's Orchestrator, recorded as <c>orchestrator@tm</c>.</summary>
+    [Fact]
+    public void TheDeputyOnDutyClosesAFromChiefRequestAsTheOrchestrator()
+    {
+        PlantDeputyTeam(onDuty: true);
+        PlantSentRequest("20261016-120000-cc07", "chief");
+
+        var (code, err) = Run("close", "20261016-120000-cc07", "--reason", "abandoned", "--session", "s-dep");
+
+        Assert.True(code == 0, err);
+        Assert.Contains("orchestrator@tm (session s-dep)", ResponseText("20261016-120000-cc07"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// ah2-1249 §6.1 negative: a request written with no session id (no <c>fromSession</c>, or an empty one) records no <c>from_session</c>.
+    /// At the writer: <c>msg new</c> refuses a request from a caller with no session, so the CLI cannot reach this case.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void NegativeARequestWrittenWithNoSessionRecordsNoFromSession(string? session)
+    {
+        var options = new JsonObject { ["type"] = "request", ["to"] = "implementor", ["from"] = "orchestrator", ["slug"] = "s", ["team"] = "tm" };
+        if (session is not null)
+        {
+            options["fromSession"] = session;
+        }
+
+        var made = _sandbox.Mirrored(() => _graph.Hierarchy.Messages.CreateMessage(Path.Combine(_sandbox.Root, "hier"), options));
+
+        var text = File.ReadAllText(made.Member("path")!.Value.AsString());
+        Assert.Contains("\nfrom: orchestrator\n", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("from_session", text, StringComparison.Ordinal);
+    }
+
+    private string ResponseText(string id) => File.ReadAllText(Directory.GetFiles(_sandbox.Root, $"{id}*--response.md", SearchOption.AllDirectories).Single());
+
+    /// <summary>ah2-1249: <c>msg new</c> records the writer's session on a request.</summary>
+    [Fact]
+    public void ANewRequestRecordsTheWritersSession()
+    {
+        OpenExchange();
+
+        var request = Directory.GetFiles(_sandbox.Root, $"{ExchangeId}*--request.md", SearchOption.AllDirectories).Single();
+
+        Assert.Contains("\nfrom_session: o\n", File.ReadAllText(request), StringComparison.Ordinal);
+    }
+
     /// <summary>ah2-1161 A2.2: a request in another team's pool addressed by name to the caller is listed; one to another name stays hidden.</summary>
     [Fact]
     public void ARequestAddressedToMyMemberNameInAnotherTeamIsListedAndNegativeAnotherNameStaysHidden()

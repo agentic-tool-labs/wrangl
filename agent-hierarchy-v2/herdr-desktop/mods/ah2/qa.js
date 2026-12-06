@@ -287,8 +287,9 @@ export function card(v, t, tm, c, noDesc = false, extra = null) {
   const meta = [tm.label ?? tm.name, c.kind === "item" ? `item${who ? ` · ${who}` : ""}` : who, c.multi ? "pick any" : ""].filter(Boolean);
   const label = `${classLabel(c.cls)}. ${head ? `${head}: ` : ""}${c.text}. Asked by ${who || "unknown"}${c.age ? `, ${c.age} ago` : ""}`;
 
+  // a long label wraps inside its chip (at most the row wide) and the chip grows; a short one is 24 high as before (qa-full-text §4)
   const chip = (i, text, on, rec) => Button.new(`qa-chip-${c.key}-${i}`).selected(on).disabled(busy)
-    .h(24).px(8).gap(4).flex().items_center().rounded(6).cursor_pointer().text_size(11.5)
+    .min_h(24).max_w_full().px(8).py(2).gap(4).flex().items_center().rounded(6).cursor_pointer().text_size(11.5)
     .border(1).border_color(t.border).bg(on ? t.selected : t.surface).text_color(t.foreground)
     .when(busy, (el) => el.opacity(0.6))
     .when(!busy, (el) => el.hover((s) => s.border_color(t.muted)))
@@ -296,8 +297,8 @@ export function card(v, t, tm, c, noDesc = false, extra = null) {
     .accessibility_label(`${text}${rec ? ", recommended" : ""}, ${on ? "selected" : "not selected"}`)
     .on_mouse_down("left", stop)
     .on_click((_e, cx) => (i === "other" ? pickOther(v, c, cx, true) : pickChip(v, c, i, cx)))
-    .when(on, (el) => el.child(div().text_size(10).text_color(t.accent).child("✓")))
-    .child(text)
+    .when(on, (el) => el.child(div().flex_none().text_size(10).text_color(t.accent).child("✓")))
+    .child(div().min_w(0).child(text))
     .when(rec, (el) => el.child(div().ml(2).text_size(10).text_color(t.muted).child("recommended")));
 
   const inp = v.inputs.get(c.key);
@@ -368,6 +369,7 @@ export function card(v, t, tm, c, noDesc = false, extra = null) {
     .accessibility_label(label)
     .child(top)
     .child(div().mb(8).text_color(t.foreground).child(sel(`qa-q-${c.key}`, c.text)))
+    .when(!noDesc && Boolean(c.q.detail), (el) => el.child(description(v, t, c, [{ kind: "para", text: c.q.detail }])))
     .when(!noDesc && Boolean(c.desc), (el) => el.child(description(v, t, c)))
     .child(h_flex().flex_wrap().gap(6).items_center()
       .children(c.options.map((o, i) => chip(i, o, cs.pick.picked.includes(i), c.recommended.includes(i))))
@@ -380,9 +382,9 @@ export function card(v, t, tm, c, noDesc = false, extra = null) {
 
 // A waiting item's description under its note, folded to about four lines with More. The text is drawn plain (marks dropped) and
 // selectable; each `code` span of a shown block (a path, a command) is also a chip under it that copies it whole in one click.
-function description(v, t, c) {
+// A question's `detail` (plain lines, qa-full-text §3.2) is drawn the same way as one paragraph; a card has one or the other.
+function description(v, t, c, all = descriptionBlocks(c.desc)) {
   const open = v.descOpen.has(c.key);
-  const all = descriptionBlocks(c.desc);
   const fold = descFold(all);
   const plain = (text) => inlineParts(text).map((p) => p.text).join("");
   const rows = (b) => (b.kind === "list" || b.kind === "olist" ? b.items : [b.text]);

@@ -51,6 +51,12 @@ non-trivial changes yourself. Never call the generic `advisor` tool.
   handback): rename it to its timestamp, then `<ah> msg send chief@<team> --kind note
   --text "BRIEF <n>: …" --ref <file>`. Never `--kind brief`, never SendMessage;
   do not follow a `fallback` delivery line for a brief. Off duty, no briefs.
+- **Waiting before a check.** Never a foreground `sleep` (Claude Code refuses
+  it) and never end a turn to "wait": run the wait as a background command
+  (`sleep <s>` with `run_in_background`, whose exit wakes you) or a Monitor
+  until-loop (load it with ToolSearch first if it is deferred), then do the
+  check and file the report. A turn that ends with the request unanswered must
+  have such a wake armed.
 - Chain of command: you answer to the chief. Off duty the chief is your only
   conduit and you never reach the user.
 - **Off duty**, you are an ordinary member of the team: you run no owner verbs,

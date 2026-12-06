@@ -16,8 +16,8 @@ internal static class UnshippedPark
     /// <summary>The <c>source</c> stamp of every question parked here.</summary>
     internal const string Source = "ah:unshipped";
 
-    /// <summary>One question: its dedupe key, header, text, option labels, default label and class (<c>blocker</c>, <c>soon</c> or <c>eventually</c>).</summary>
-    internal sealed record Notice(string Key, string Header, string Question, IReadOnlyList<string> Options, string Default, string Class);
+    /// <summary>One question: its dedupe key, header, text, option labels, default label, class (<c>blocker</c>, <c>soon</c> or <c>eventually</c>) and optional detail text.</summary>
+    internal sealed record Notice(string Key, string Header, string Question, IReadOnlyList<string> Options, string Default, string Class, string? Detail = null);
 
     /// <summary>The key of a branch episode: a tip move is a new episode (Q4).</summary>
     internal static string EpisodeKey(string repo, string branch, string tip) => Ah.Watch.UnshippedQuestion.EpisodeKey(repo, branch, tip);
@@ -143,6 +143,11 @@ internal static class UnshippedPark
         }
 
         var question = new JsonObject { ["question"] = notice.Question, ["header"] = notice.Header, ["multiSelect"] = false, ["options"] = options };
+        if (notice.Detail is { } detail)
+        {
+            question["detail"] = detail;
+        }
+
         var line = ParkedQuestions.ParkedLine(id, Timestamps.ToIsoString(g.Io.Clock.UtcNow), team ?? string.Empty, null, null, 0, question, Source, notice.Default);
         if (team is not null)
         {

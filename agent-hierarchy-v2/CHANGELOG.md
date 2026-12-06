@@ -4,6 +4,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.103] - 2026-12-06
+
+Needs-you questions are readable in full, members get panes on machines where the Herdr app does not answer, and a third two-lane run's rough edges are gone.
+
+### Fixed
+- Needs-you questions and their options reach the web UI and the Herdr mod whole. The daemon no longer cuts an option to 24 bytes and a question to 200; when there are too many to fit, whole rows wait (answered rows first) and the counts stay true. A question too large to fit alone is shortened and still shown, never hidden (ah2-1257).
+- The periodic unshipped check asks a one-line question ("Merge, keep held, or abandon <branch>?") and puts the commit list in a detail fold under it (ah2-1257).
+- `ah roster stream-open` on the name of a done, archived stream with a different `--base` starts a fresh stream from that base; before, it kept the old base and re-cut the work tree at the old tip (ah2-1246).
+- `ah roster stream-done` archives into a numbered slot (`<branch>.2`, `.3`, …) when the day's archive ref already names another commit, where it used to refuse `archive-ref-exists` (ah2-1250).
+- With the Herdr window closed, or on a machine where `herdr-app` does not answer, a spawn is no longer refused: the tab and each member's terminal are placed by labels through the local Herdr core and appear when the window lists them (ah2-1231, ah2-1255).
+- At narrow widths the Inbox stacks its cards above "Recently answered"; a card was squeezed to one letter per line (ah2-1257).
+
+### Changed
+- A lane lead whose work is committed, whose tree is clean and whose every commit is on the stream's base in the team's own repository is clean for `dismiss`: no `--close --confirm`. A refusal for an unmerged branch names `stream-done --merged-into` (ah2-1247).
+- The note that uncommitted work stays with the lane is in the warnings `dismiss` prints (ah2-1252).
+- The session that sent a request may close it while a deputy is on duty, and the close records the caller's own address (ah2-1249).
+- `stream-done` no longer warns about a tab that went with its lead's dismissal, or counts as In progress an item whose request was answered (ah2-1248).
+- `ah roster permissions show` prints a cause after `lane rules:` only when there is one (ah2-1253).
+- The deputy and sub-orchestrator instructions say how to wait before a check without ending the turn (ah2-1251).
+- The "Large team" banner says what it means: live updates of work-tree and exchange panels pause until the view changes.
+
 ## [2.0.102] - 2026-12-06
 
 Lanes: a lane's git rules now reach a newly spawned lane, and several rough edges from a two-lane run with a deputy on duty are gone.

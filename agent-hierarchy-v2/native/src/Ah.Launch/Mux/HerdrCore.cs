@@ -1064,10 +1064,10 @@ public sealed record HerdrCore(
         {
             if (AppStatus() is not { } status)
             {
-                return Refuse(Unsupported("tab create") + " without herdr-app");
+                return TabCreateByLabels(workspace, cwd);
             }
 
-            var space = workspace ?? (CallerTerminal() is { } own && Get(own).Doc is { } ownDoc ? Label(ownDoc, "herdr.space") : null);
+            var space = workspace ?? CallerSpace();
             if (space is null)
             {
                 return Refuse("tab create: the caller's herdr space is unknown under herdr core");
@@ -1098,6 +1098,50 @@ public sealed record HerdrCore(
                     _ = App(["do", "tab.select", "--id", oldTab.AsString()]);
                 }
             }
+        }
+
+        private string? CallerSpace() => CallerTerminal() is { } own && Get(own).Doc is { } ownDoc ? Label(ownDoc, "herdr.space") : null;
+
+        /// <summary>
+        /// herdr-app did not answer: start the tab's first terminal through this machine's core, labelled into the space so the Herdr
+        /// window adopts it as a new tab at its next listing (herdr-machines §3.1). A space with <c>/</c> is another frame's id and
+        /// cannot be a local label: today's refusal. The tab name is not applied and focus is not changed.
+        /// </summary>
+        private MuxResult TabCreateByLabels(string? workspace, string? cwd)
+        {
+            var space = workspace ?? CallerSpace();
+            if (space is not { Length: > 0 } || space.Contains('/'))
+            {
+                return Refuse(Unsupported("tab create") + " without herdr-app");
+            }
+
+            var tab = core.Mint("tb");
+            var run = new List<string> { "run", "--bg", "--json", "--no-parent" };
+            if (cwd is { Length: > 0 })
+            {
+                run.AddRange(["--cwd", cwd]);
+            }
+
+            run.AddRange(["--label", $"herdr.space={space}", "--label", $"herdr.tab={tab}", "--label", "herdr.seen=0"]);
+            var started = Hc(run);
+            if (!started.Ok)
+            {
+                return started;
+            }
+
+            if (Json(started)?.Member("address") is not { IsText: true } root)
+            {
+                return Refuse("hc run produced unexpected shape (missing .address)");
+            }
+
+            return Answer(new JsonObject
+            {
+                ["result"] = new JsonObject
+                {
+                    ["tab"] = new JsonObject { ["tab_id"] = tab, ["workspace_id"] = space },
+                    ["root_pane"] = new JsonObject { ["pane_id"] = root },
+                },
+            });
         }
 
         private static MuxResult TabCreated(JsonValue? reply)
