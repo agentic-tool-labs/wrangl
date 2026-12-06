@@ -457,7 +457,8 @@ internal static partial class PermissionDeniedAlarm
         try
         {
             var pluginRoot = s.Environment.Plugin?.Root;
-            var root = s.Roster.ReadTeamRecord(dir, address.Team).Member("members") is { IsArray: true } members
+            var team = s.Roster.ReadTeamRecord(dir, address.Team);
+            var root = team.Member("members") is { IsArray: true } members
                 ? members.AsArray().Where(m => m.Member("name") is { IsText: true } n && n.AsString() == address.Name)
                     .Select(static m => m.Member("expected_root") is { IsText: true } r ? r.AsString() : null).FirstOrDefault()
                 : null;
@@ -476,14 +477,31 @@ internal static partial class PermissionDeniedAlarm
                 address.Name,
                 role,
                 root,
-                null);
-            var answer = HooksModule.QueryMemberRule(request, command);
-            return answer.Rule is { } rule ? $"rule that would allow it: {rule}" : $"no sound rule: {answer.Why}";
+                null,
+                team);
+            return RuleLine(HooksModule.QueryMemberRule(request, command), request.Lane is not null, address.Name, command);
         }
         catch (Exception e) when (e is not (OperationCanceledException or StoreUnavailableException))
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// The rule line for <paramref name="answer"/>. ah2-1177: a lane-bound sub-orchestrator's lane git rules need branch facts this hook
+    /// does not read, so its line says so and never claims "no sound rule" for a git command.
+    /// </summary>
+    internal static string RuleLine(MemberRuleAnswer answer, bool laneBound, string member, string command)
+    {
+        if (!laneBound)
+        {
+            return answer.Rule is { } rule ? $"rule that would allow it: {rule}" : $"no sound rule: {answer.Why}";
+        }
+
+        var lane = $"lane git rules are not evaluated here; `ah roster permissions show {member}` prints the rules this session launched with";
+        return answer.Rule is { } hit ? $"rule that would allow it: {hit}; {lane}"
+            : command.TrimStart().StartsWith("git ", StringComparison.Ordinal) ? lane
+            : $"no sound rule: {answer.Why}; {lane}";
     }
 
     /// <summary>The cause of the denial by the same function <c>permissions diagnose</c> prints, or null when it cannot be computed.</summary>

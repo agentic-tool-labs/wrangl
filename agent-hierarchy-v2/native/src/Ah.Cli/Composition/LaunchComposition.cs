@@ -81,7 +81,14 @@ internal static class LaunchComposition
             new ModelTiers(graph.Config),
             graph.HierarchyPolicy)
         {
-            LaunchSettings = new MemberLaunchSettingsComposition(environment, files, graph.Io.Writer, graph.Config, graph.Roster, clock).Prepare,
+            LaunchSettings = new MemberLaunchSettingsComposition(environment, files, graph.Io.Writer, graph.Config, graph.Roster, clock, (mainCheckout, launchCwd, team) =>
+            {
+                var golden = HierarchyModule.ReleaseRef(graph.Runner, mainCheckout);
+                return new LaneFacts(
+                    golden.State == GoldenRefState.Valid ? HierarchyModule.ReleaseBranchPart(graph.Runner, mainCheckout, golden.Ref!) : null,
+                    golden.State == GoldenRefState.Invalid,
+                    RulesReads.LocalOnlyState(graph, environment.AhHome, launchCwd, team, graph.OpenReader));
+            }).Prepare,
         };
         // the launcher quotes the roster command into the shapes it builds, which needs the plugin's location: built on first use
         var launcher = new Lazy<IMemberLauncher>(

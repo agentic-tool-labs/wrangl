@@ -73,6 +73,10 @@ internal static class TeamVerbs
     internal static int ScratchSweepCommand(string[] rest, TextWriter stdout, TextWriter stderr) =>
         RosterCli.Execute(rest, stdout, stderr, ScratchSweepVerb.Run);
 
+    [Verb("roster:branch-sweep")]
+    internal static int BranchSweepCommand(string[] rest, TextWriter stdout, TextWriter stderr) =>
+        RosterCli.Execute(rest, stdout, stderr, BranchSweepVerb.Run);
+
     [Verb("roster:stream-open")]
     internal static int StreamOpen(string[] rest, TextWriter stdout, TextWriter stderr) =>
         RosterCli.Execute(rest, stdout, stderr, StreamVerbs.Open);

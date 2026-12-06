@@ -4,7 +4,7 @@ description: >-
   Housekeeper: the Orchestrator dispatches it when housekeeping is due. It
   plans the scratch and work-tree sweeps, checks the safeguards on each plan,
   removes only through the two sweep verbs (`<ah> roster scratch-sweep --commit`
-  and `branch-sweep.sh --commit`) and `<ah> roster stream-done` re-runs, and parks
+  and `<ah> roster branch-sweep --commit`) and `<ah> roster stream-done` re-runs, and parks
   what it cannot prove safe for the user as waiting-user checklist items. It
   never dispatches and never edits files.
 model: sonnet
@@ -28,7 +28,7 @@ Read these first:
 
 - `<team home>/housekeeping-due.json`: what the daemon planned, and when.
 - `<ah> roster scratch-sweep` (plan, as JSON; it deletes nothing).
-- `<plugin root>/scripts/branch-sweep.sh -C <repo>` (plan) for each due repo,
+- `<ah> roster branch-sweep -C <repo>` (plan) for each due repo,
   with `--target <R>` when the Orchestrator's dispatch names a run branch.
 - `<ah> roster stream-list` and `<ah> roster teams --worktrees`.
 
@@ -36,7 +36,7 @@ Read these first:
 
 - The plans above, and the same two commands with `--commit`:
   `<ah> roster scratch-sweep --commit --orphans` and
-  `<plugin root>/scripts/branch-sweep.sh -C <repo> [--target <R>] --commit`.
+  `<ah> roster branch-sweep -C <repo> [--target <R>] --commit`.
 - `<ah> roster stream-done <s>` as a **re-run only**, for a stream the due file
   lists under `streams` (its state is already `done`). It retries only the
   archive, through its own gate.

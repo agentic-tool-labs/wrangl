@@ -85,4 +85,50 @@ public sealed class MemberPermissionsGeneratorTests
         Assert.Equal("Bash(git:*)", MemberPermissionsGenerator.RuleFor(Request(), "git checkout -b x").Rule);
         Assert.Null(MemberPermissionsGenerator.RuleFor(Request(), "curl https://example.com").Rule);
     }
+
+    [Fact]
+    public void ASubOrchestratorGetsExactlyItsLaneRulesAndNoOtherRoleDoes()
+    {
+        static List<string> Lane(string role, LaneGitBinding binding) =>
+            MemberPermissionsGenerator.LaneRules(Request(role) with { Lane = binding }).ToList();
+
+        var bound = new LaneGitBinding("/T", "/M", "lane-x", "B", PushAllowed: true, LocalOnly: false);
+        Assert.Equal(
+            [
+                "Bash(git -C /T add -A)",
+                "Bash(git -C /T commit -F /M/lane-commit.txt)",
+                "Bash(git push origin lane-x)",
+                "Bash(git push --set-upstream origin lane-x)",
+                "Bash(git -C /T fetch origin B)",
+                "Bash(git -C /T rebase origin/B)",
+                "Bash(git -C /T rebase --continue)",
+                "Bash(git -C /T rebase --abort)",
+                "Bash(git push --force-with-lease --force-if-includes origin lane-x:refs/heads/lane-x)",
+            ],
+            Lane("sub-orchestrator", bound));
+        var allow = MemberPermissionsGenerator.Generate(Request("sub-orchestrator") with { Lane = bound }).Permissions["allow"].AsArray().Select(a => a.AsString()).ToList();
+        Assert.All(Lane("sub-orchestrator", bound), rule => Assert.Contains(rule, allow));
+        Assert.All(Lane("sub-orchestrator", bound), rule => Assert.DoesNotContain('*', rule));
+
+        // nearest non-matches: another role with the same binding; a branch git would accept but a rule cannot carry; no push
+        Assert.Empty(Lane("implementor", bound));
+        Assert.Empty(Lane("sub-orchestrator", bound with { Branch = "lane x" }));
+        Assert.Empty(Lane("sub-orchestrator", bound with { Tree = "/T*" }));
+        // A4.1: a value git would read as an option, or a symbolic ref
+        Assert.Empty(Lane("sub-orchestrator", bound with { Branch = "--all" }));
+        Assert.Empty(Lane("sub-orchestrator", bound with { Branch = "HEAD" }));
+        Assert.DoesNotContain(Lane("sub-orchestrator", bound with { Base = "HEAD" }), r => r.Contains("rebase", StringComparison.Ordinal) || r.Contains("fetch", StringComparison.Ordinal));
+        Assert.Equal(9, Lane("sub-orchestrator", bound with { Branch = "lane-x.2" }).Count);
+        Assert.Equal(
+            ["Bash(git -C /T add -A)", "Bash(git -C /T commit -F /M/lane-commit.txt)"],
+            Lane("sub-orchestrator", bound with { PushAllowed = false }));
+        Assert.Equal(
+            [
+                "Bash(git -C /T add -A)", "Bash(git -C /T commit -F /M/lane-commit.txt)",
+                "Bash(git -C /T rebase B)", "Bash(git -C /T rebase --continue)", "Bash(git -C /T rebase --abort)",
+            ],
+            Lane("sub-orchestrator", bound with { PushAllowed = false, LocalOnly = true }));
+        Assert.DoesNotContain(Lane("sub-orchestrator", bound with { Base = "B;x" }), r => r.Contains("rebase", StringComparison.Ordinal) || r.Contains("fetch", StringComparison.Ordinal));
+        Assert.DoesNotContain(Lane("sub-orchestrator", bound with { Tmp = null }), r => r.Contains("commit", StringComparison.Ordinal) || r.Contains("add -A", StringComparison.Ordinal));
+    }
 }

@@ -1,0 +1,94 @@
+using Ah.Abstractions;
+
+namespace Ah.Hierarchy;
+
+/// <summary>Whether golden resolved, and to what.</summary>
+public enum GoldenRefState
+{
+    Unresolved,
+    Valid,
+    Invalid,
+}
+
+/// <summary>Golden: <c>Ref</c> is the ref it resolved to (or the invalid configured value), null when unresolved.</summary>
+public sealed record GoldenRef(GoldenRefState State, string? Ref);
+
+/// <summary>
+/// The one reader of golden, the release ref (moved from <c>BranchHygiene</c>, ah2-1177 Amendment 3): <c>stream-done</c> and a lane's
+/// launch rules read it here.
+/// </summary>
+public static partial class HierarchyModule
+{
+    /// <summary>The git config key that overrides golden.</summary>
+    public const string ReleaseRefKey = "ah.releaseRef";
+
+    /// <summary>
+    /// Golden, by the first rule that yields a commit: <c>git config ah.releaseRef</c> (set but unresolvable is invalid, no
+    /// fallthrough), then <c>origin/HEAD</c>'s target, then <c>origin/main</c>, <c>origin/master</c>, then local <c>main</c>,
+    /// <c>master</c>. Never fetches and never asks the remote.
+    /// </summary>
+    public static GoldenRef ReleaseRef(IProcessRunner runner, string root)
+    {
+        if (ConfiguredReleaseRef(runner, root) is { } configured)
+        {
+            return configured;
+        }
+
+        var candidates = new List<string>();
+        if (TreeGit(runner, root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD") is { Ok: true } head && head.Stdout.Trim() is { Length: > 0 } target)
+        {
+            candidates.Add(target);
+        }
+
+        candidates.AddRange(["refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"]);
+        foreach (var candidate in candidates)
+        {
+            if (RefResolves(runner, root, candidate))
+            {
+                return new GoldenRef(GoldenRefState.Valid, ShortRef(candidate));
+            }
+        }
+
+        return new GoldenRef(GoldenRefState.Unresolved, null);
+    }
+
+    /// <summary>Rule 1 alone: the <c>ah.releaseRef</c> override, valid or invalid, or null when it is not set.</summary>
+    public static GoldenRef? ConfiguredReleaseRef(IProcessRunner runner, string root)
+    {
+        var configured = TreeGit(runner, root, "config", "--get", ReleaseRefKey);
+        return configured.Ok && configured.Stdout.Trim() is { Length: > 0 } value
+            ? new GoldenRef(RefResolves(runner, root, value) ? GoldenRefState.Valid : GoldenRefState.Invalid, value)
+            : null;
+    }
+
+    /// <summary>Golden's local name: <c>main</c> for <c>origin/main</c> or <c>refs/heads/main</c>.</summary>
+    public static string ReleaseBranchPart(IProcessRunner runner, string root, string releaseRef)
+    {
+        ArgumentNullException.ThrowIfNull(releaseRef);
+        if (releaseRef.StartsWith("refs/heads/", StringComparison.Ordinal))
+        {
+            return releaseRef["refs/heads/".Length..];
+        }
+
+        if (releaseRef.StartsWith("refs/remotes/", StringComparison.Ordinal))
+        {
+            var rest = releaseRef["refs/remotes/".Length..];
+            var cut = rest.IndexOf('/', StringComparison.Ordinal);
+            return cut > 0 ? rest[(cut + 1)..] : rest;
+        }
+
+        var slash = releaseRef.IndexOf('/', StringComparison.Ordinal);
+        return slash > 0 && TreeGit(runner, root, "rev-parse", "--verify", "--quiet", "refs/remotes/" + releaseRef).Ok
+            ? releaseRef[(slash + 1)..]
+            : releaseRef;
+    }
+
+    /// <summary><c>origin/main</c> for <c>refs/remotes/origin/main</c>, <c>main</c> for <c>refs/heads/main</c>.</summary>
+    private static string ShortRef(string fullRef) =>
+        fullRef.StartsWith("refs/remotes/", StringComparison.Ordinal) ? fullRef["refs/remotes/".Length..]
+        : fullRef.StartsWith("refs/heads/", StringComparison.Ordinal) ? fullRef["refs/heads/".Length..]
+        : fullRef;
+
+    private static bool RefResolves(IProcessRunner runner, string root, string value) =>
+        !value.StartsWith('-') && TreeGit(runner, root, "rev-parse", "--verify", "--quiet", value + "^{commit}").Ok;
+}

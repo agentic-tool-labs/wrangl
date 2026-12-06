@@ -61,7 +61,10 @@ test("Q&A shows in the column or as the open Desk window's tab; a closed window'
 test("stored settings read back whole: odd or missing fields take their defaults", () => {
   const s = settingsOf({ tab: "agents-list", strip: { desk: false, feed: false }, hidden: ["d/x", 3], lanes: "sideways", interval: 7, notify: "yes", docked: ["graph", "files", "qa"] });
   // an old per-view `docked` list is not read: the whole Desk sits in the column until moved (atp-1728)
-  assert.deepEqual(s, { tab: "agents-list", strip: { desk: false }, hidden: ["d/x"], lanes: "nested", motion: "full", interval: 0, notify: false, autoUpdate: false, autoQa: false, placement: "column", ahOn: "auto", pinned: [], order: [] });
+  assert.deepEqual(s, { tab: "agents-list", strip: { desk: false }, hidden: ["d/x"], lanes: "nested", motion: "full", interval: 0, notify: false, autoUpdate: false, autoQa: true, placement: "column", ahOn: "auto", pinned: [], order: [] });
+  assert.equal(settingsOf(null).autoQa, true, "nothing stored: Q&A auto-update is on (ah2-1176)");
+  assert.equal(settingsOf({ autoQa: false }).autoQa, false, "a stored off stays off");
+  assert.equal(settingsOf({ autoQa: true }).autoQa, true, "a stored on stays on");
   assert.equal(settingsOf({ placement: "window" }).placement, "window");
   assert.equal(settingsOf({ placement: "floating" }).placement, "column", "an odd placement is the column");
   assert.equal(settingsOf({ ahOn: "machine:wsl" }).ahOn, "machine:wsl");

@@ -57,7 +57,7 @@ Every command is `<ah> roster … --cwd <repo root>`:
    `git branch <b> refs/archive/<d>/<b> && git update-ref -d refs/archive/<d>/<b>`.
    If golden looks wrong (e.g. origin/HEAD names an old default), suggest
    `git remote set-head origin -a` or `git config ah.releaseRef <ref>` to the user.
-   After a merge or ship to golden, run `scripts/branch-sweep.sh` (it lists), show the
+   After a merge or ship to golden, run `<ah> roster branch-sweep` (it lists), show the
    list, then run it with `--commit` (it pushes nothing). In a hold summary, report each held stream's
    `git cherry <golden> <branch> | grep -c '^+'` when non-zero; a hold archives nothing.
    `herdr tab close` kills every pane in the tab, so a

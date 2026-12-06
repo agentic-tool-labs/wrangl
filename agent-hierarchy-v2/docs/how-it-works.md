@@ -105,8 +105,10 @@ A trivial edit skips the chain.
 A big job can have several parallel lines of work. A **lane** is one of them: its own branch, its own work tree,
 and its own **Sub-Orchestrator**, which acts as a manager for that line. The Sub-Orchestrator staffs its own small
 team (up to the member and stream limits the Orchestrator sets), hands out work, and reports back to the
-Orchestrator when a piece is done. It does not push or merge. It returns the branch, the commit and the test and
-review results, and the top Orchestrator merges. Members of a lane can message their lane lead directly.
+Orchestrator when a piece is done. It commits on its own lane branch, and it updates that branch on the remote (a push,
+and after a rebase a forced update in the safe lease form); it never touches the integration or release branch. If
+the permission check refuses its commit or push, the lane hands the work back instead. It reports the branch, the commit,
+what it pushed and the test and review results, and the top Orchestrator merges. Members of a lane can message their lane lead directly.
 A Sub-Orchestrator never asks you anything directly. For a simple pick inside its lane, such as which of four candidates
 to keep, it can park the question on your Needs-you list and keep working. You answer when you choose, and the answer
 goes to the lane lead with a copy to the top Orchestrator, which is also told when the question is parked. Bigger
@@ -215,8 +217,10 @@ Members run with launch rules: an allow list that includes `Bash(*)`, so a membe
 asking. The rules are on by default; `ah allow off` switches them off and `ah allow on` brings them back. Other limits:
 
 - A member's brief names its work tree and branch and ends with "commit on this branch, do not push"; that is an
-  instruction, and no gate enforces it. Pushing and merging belong to the Orchestrator, and a Sub-Orchestrator leaves
-  the merge to the top Orchestrator.
+  instruction, and no gate enforces it. Pushing and merging belong to the Orchestrator. The exception is a
+  Sub-Orchestrator: it commits on, pushes and may rebase its own lane branch, and leaves every merge, pull request, tag
+  and the integration and release branches to the top Orchestrator. The lane tries these commands; if the permission
+  check refuses one, it hands the work back and the top Orchestrator lands it.
 - Only the Orchestrator may ask you questions. Routine operational questions it settles itself. A question that is
   yours waits on its work item while the rest of the work goes on (in a `/wrangl:pipeline` run it is parked), and the
   Orchestrator stops to ask only when nothing else can move or waiting would do harm.

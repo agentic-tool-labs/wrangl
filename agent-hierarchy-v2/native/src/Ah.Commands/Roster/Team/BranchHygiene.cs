@@ -35,7 +35,7 @@ internal static class StreamListVerb
 /// </summary>
 internal static class BranchHygiene
 {
-    internal const string ReleaseKey = "ah.releaseRef";
+    internal const string ReleaseKey = Ah.Hierarchy.HierarchyModule.ReleaseRefKey;
 
     internal enum RefState
     {
@@ -55,48 +55,20 @@ internal static class BranchHygiene
     /// fallthrough), then <c>origin/HEAD</c>'s target, then <c>origin/main</c>, <c>origin/master</c>, then local <c>main</c>,
     /// <c>master</c>. Never fetches and never asks the remote.
     /// </summary>
-    internal static ReleaseRef Release(RosterContext c, string root)
-    {
-        if (Configured(c, root) is { } configured)
-        {
-            return configured;
-        }
-
-        var candidates = new List<string>();
-        if (ReleaseGate.Git(c, root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD") is { Ok: true } head && head.Stdout.Trim() is { Length: > 0 } target)
-        {
-            candidates.Add(target);
-        }
-
-        candidates.AddRange(["refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"]);
-        foreach (var candidate in candidates)
-        {
-            if (Resolves(c, root, candidate))
-            {
-                return new ReleaseRef(RefState.Valid, Short(candidate));
-            }
-        }
-
-        return new ReleaseRef(RefState.Unresolved, null);
-    }
+    internal static ReleaseRef Release(RosterContext c, string root) => Of(Ah.Hierarchy.HierarchyModule.ReleaseRef(c.Services.Launch!.Processes, root));
 
     /// <summary>Rule 1 alone: the <c>ah.releaseRef</c> override, valid or invalid, or null when it is not set.</summary>
-    internal static ReleaseRef? Configured(RosterContext c, string root)
-    {
-        var configured = ReleaseGate.Git(c, root, "config", "--get", ReleaseKey);
-        return configured.Ok && configured.Stdout.Trim() is { Length: > 0 } value
-            ? new ReleaseRef(Resolves(c, root, value) ? RefState.Valid : RefState.Invalid, value)
-            : null;
-    }
+    internal static ReleaseRef? Configured(RosterContext c, string root) =>
+        Ah.Hierarchy.HierarchyModule.ConfiguredReleaseRef(c.Services.Launch!.Processes, root) is { } configured ? Of(configured) : null;
 
-    /// <summary><c>origin/main</c> for <c>refs/remotes/origin/main</c>, <c>main</c> for <c>refs/heads/main</c>.</summary>
-    private static string Short(string fullRef) =>
-        fullRef.StartsWith("refs/remotes/", StringComparison.Ordinal) ? fullRef["refs/remotes/".Length..]
-        : fullRef.StartsWith("refs/heads/", StringComparison.Ordinal) ? fullRef["refs/heads/".Length..]
-        : fullRef;
-
-    private static bool Resolves(RosterContext c, string root, string value) =>
-        !value.StartsWith('-') && ReleaseGate.Git(c, root, "rev-parse", "--verify", "--quiet", value + "^{commit}").Ok;
+    private static ReleaseRef Of(Ah.Hierarchy.GoldenRef golden) => new(
+        golden.State switch
+        {
+            Ah.Hierarchy.GoldenRefState.Valid => RefState.Valid,
+            Ah.Hierarchy.GoldenRefState.Invalid => RefState.Invalid,
+            _ => RefState.Unresolved,
+        },
+        golden.Ref);
 
     internal static RosterFailure RefuseInvalid(RosterContext c, string verb, ReleaseRef release)
     {
@@ -105,25 +77,8 @@ internal static class BranchHygiene
     }
 
     /// <summary>Golden's local name (§2): <c>main</c> for <c>origin/main</c> or <c>refs/heads/main</c>.</summary>
-    internal static string BranchPart(RosterContext c, string root, string releaseRef)
-    {
-        if (releaseRef.StartsWith("refs/heads/", StringComparison.Ordinal))
-        {
-            return releaseRef["refs/heads/".Length..];
-        }
-
-        if (releaseRef.StartsWith("refs/remotes/", StringComparison.Ordinal))
-        {
-            var rest = releaseRef["refs/remotes/".Length..];
-            var cut = rest.IndexOf('/', StringComparison.Ordinal);
-            return cut > 0 ? rest[(cut + 1)..] : rest;
-        }
-
-        var slash = releaseRef.IndexOf('/', StringComparison.Ordinal);
-        return slash > 0 && ReleaseGate.Git(c, root, "rev-parse", "--verify", "--quiet", "refs/remotes/" + releaseRef).Ok
-            ? releaseRef[(slash + 1)..]
-            : releaseRef;
-    }
+    internal static string BranchPart(RosterContext c, string root, string releaseRef) =>
+        Ah.Hierarchy.HierarchyModule.ReleaseBranchPart(c.Services.Launch!.Processes, root, releaseRef);
 
     /// <summary>The commit <c>refs/heads/&lt;branch&gt;</c> names, or null when there is no such branch.</summary>
     internal static string? HeadOf(RosterContext c, string root, string branch) => Ah.Hierarchy.HierarchyModule.GitHeadOf(c.Services.Launch!.Processes, root, branch);

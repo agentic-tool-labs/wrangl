@@ -12,7 +12,7 @@ public sealed class WorktreeWatchTests
         var watch = new WorktreeWatch(episodes, () => at);
 
         Assert.Null(watch.Sample("/r", 29));
-        Assert.Equal("/r: 30 work trees. Run Tidy C: branch-sweep.sh -C /r --target <integration branch>.", watch.Sample("/r", 30));
+        Assert.Equal("/r: 30 work trees. Run Tidy C: ah roster branch-sweep -C /r --target <integration branch>.", watch.Sample("/r", 30));
         Assert.Null(watch.Sample("/r", 31));
         Assert.Null(new WorktreeWatch(episodes, () => at).Sample("/r", 31)); // a daemon restart does not tell it again
         Assert.Null(watch.Sample("/r", 20)); // still the same episode

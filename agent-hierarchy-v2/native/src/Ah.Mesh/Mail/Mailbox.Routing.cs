@@ -245,9 +245,24 @@ internal sealed partial class Mailbox
         var teams = VisibleTeams(context);
         return name =>
         {
-            var t = teams.FirstOrDefault(x => x.Team == name);
+            var t = WithoutEmptyImplicitDuplicates(teams.Where(x => x.Team == name).ToList()).FirstOrDefault();
             return t is null ? null : new MeshTeam(t.Data, RosterModule.TeamFileHome(t.Path));
         };
+    }
+
+    /// <summary>
+    /// adr-81 (adr-33 applied to resolution): of the visible files sharing one team name, the one that is not an empty implicit team
+    /// when exactly one is not; else <paramref name="same"/> unchanged. Never drops a file with members, a non-implicit file or a lone file.
+    /// </summary>
+    private static List<VisibleTeam> WithoutEmptyImplicitDuplicates(List<VisibleTeam> same)
+    {
+        if (same.Count < 2)
+        {
+            return same;
+        }
+
+        var kept = same.Where(t => !RosterModule.IsEmptyImplicitTeam(t.Data)).ToList();
+        return kept.Count == 1 ? kept : same;
     }
 
     private static IEnumerable<JsonObject> Members(JsonValue data) =>
@@ -331,12 +346,12 @@ internal sealed partial class Mailbox
         List<VisibleTeam> hits;
         if (parts.Length == 2)
         {
-            var named = teams.Where(t => t.Team == parts[1]).ToList();
+            var named = WithoutEmptyImplicitDuplicates(teams.Where(t => t.Team == parts[1]).ToList());
             if (named.Count > 1)
             {
                 throw new MailboxError(
                     "ambiguous_address",
-                    $"team {parts[1]} has {named.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} team files: {string.Join(", ", named.Select(t => t.Path))}",
+                    $"team {parts[1]} has {named.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} team files: {string.Join(", ", named.Select(t => $"{t.Path} ({Members(t.Data).Count().ToString(System.Globalization.CultureInfo.InvariantCulture)} members; remedy: ah roster untrack --all --cwd {RosterModule.TeamFileHome(t.Path)} --commit)"))}",
                     named.Select(t => t.Path).ToList());
             }
 
@@ -348,7 +363,7 @@ internal sealed partial class Mailbox
         }
         else
         {
-            hits = teams.Where(t => t.Live && Defines(t, parts[0])).ToList();
+            hits = teams.Where(t => t.Live && Defines(t, parts[0])).GroupBy(t => t.Team).SelectMany(g => WithoutEmptyImplicitDuplicates(g.ToList())).ToList();
             if (hits.Count > 1)
             {
                 var addresses = hits.Select(t => $"{parts[0]}@{t.Team}").ToList();
