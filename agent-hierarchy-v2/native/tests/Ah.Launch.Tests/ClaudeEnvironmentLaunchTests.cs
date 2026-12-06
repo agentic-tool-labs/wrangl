@@ -462,6 +462,67 @@ public sealed class ClaudeEnvironmentLaunchTests
         return string.Join('\u0001', argv.Skip(argv.IndexOf("--") + 1));
     }
 
+    /// <summary>herdr-machines L-S2: a hidden launch with no <c>HC_TERMINAL_ID</c> (ahd: core from the team's flavour) labels nothing and says today's line.</summary>
+    [Fact]
+    public void AHiddenLaunchWithNoCallerTerminalLabelsNothingAndSaysTodaysLine()
+    {
+        var rig = Rig(env =>
+        {
+            env.Remove("HERDR_ENV");
+            env.Remove("HERDR_PANE_ID");
+        });
+        var hc = rig.Sandbox.Root + "/bin/hc";
+        File.WriteAllText(hc, "#!/bin/sh\n");
+        File.SetUnixFileMode(hc, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        rig.Mux.Override = request => request.Argv switch
+        {
+            ["herdr-app", ..] => FakeMux.Exit(1),
+            ["hc", "ls", ..] => FakeMux.Out("{\"hidden_finished\":0,\"terminals\":[]}"),
+            ["hc", "run", ..] => FakeMux.Out("{\"address\":\"t7\",\"agent\":\"claude\",\"state\":\"live\"}"),
+            ["hc", ..] => FakeMux.Out("{}"),
+            _ => null,
+        };
+        var launcher = rig.Launcher with { Herdr = rig.Herdr.ForFlavour(Ah.Core.Mux.HerdrFlavour.Core) };
+
+        var batch = launcher.LayoutAndLaunch(rig.Cwd, [Shaped(rig, null, "herdr")], "herdr", "split", rig.Cwd, "spawn-one", rig.Context, new LayoutOptions(DeferRegistration: true));
+
+        Assert.True(rig.Mux.Requests.Any(r => r.Argv is ["hc", "run", ..]), batch.Fail + string.Join(" ", rig.Mux.Calls));
+        Assert.DoesNotContain(rig.Mux.Requests, r => r.Argv is ["hc", "label", ..]);
+        Assert.Equal(MemberLauncher.NoAppText(wsl: false), batch.Warning);
+    }
+
+    /// <summary>herdr-machines L-S2: a label call that throws is a failed label; the member stays launched and today's line is said.</summary>
+    [Fact]
+    public void AThrowingLabelLeavesTheMemberLaunched()
+    {
+        var rig = Rig(env =>
+        {
+            env.Remove("HERDR_ENV");
+            env.Remove("HERDR_PANE_ID");
+            env["HC_TERMINAL_ID"] = "t1";
+        });
+        var hc = rig.Sandbox.Root + "/bin/hc";
+        File.WriteAllText(hc, "#!/bin/sh\n");
+        File.SetUnixFileMode(hc, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        rig.Mux.Override = request => request.Argv switch
+        {
+            ["herdr-app", ..] => FakeMux.Exit(1),
+            ["hc", "label", ..] => throw new InvalidOperationException("hc label timed out"),
+            ["hc", "get", "t1", ..] => FakeMux.Out("{\"address\":\"t1\",\"state\":\"live\",\"labels\":{\"herdr.space\":\"sp1\",\"herdr.tab\":\"tb1\"}}"),
+            ["hc", "ls", ..] => FakeMux.Out("{\"hidden_finished\":0,\"terminals\":[]}"),
+            ["hc", "run", ..] => FakeMux.Out("{\"address\":\"t7\",\"agent\":\"claude\",\"state\":\"live\"}"),
+            ["hc", ..] => FakeMux.Out("{}"),
+            _ => null,
+        };
+
+        var batch = rig.Launcher.LayoutAndLaunch(rig.Cwd, [Shaped(rig, null, "herdr")], "herdr", "split", rig.Cwd, "spawn-one", rig.Context);
+
+        Assert.Contains(rig.Mux.Requests, r => r.Argv is ["hc", "label", ..]);
+        var member = Assert.Single(batch.Members);
+        Assert.NotEqual("failed", member.Get("launch_status") is { IsText: true } s ? s.AsString() : null);
+        Assert.Equal(MemberLauncher.NoAppText(wsl: false), batch.Warning);
+    }
+
     [Fact]
     public void TheCoreHiddenTerminalRunsEnvWithThePathAsOneArgument()
     {

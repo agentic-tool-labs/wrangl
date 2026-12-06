@@ -430,7 +430,7 @@ export class App extends Live {
       ${s.loading && !s.ended ? html`<div class="loading-bar" role="progressbar" aria-label="Loading"></div>` : null}
       ${mock ? html`<div class="mock-banner" role="note">MOCK DATA — fixtures served by web/mock, not your team</div>` : null}
       <${LooksAlert} />
-      ${s.large ? html`<p class="notice" role="status">Large team: some live details refresh on open.</p>` : null}
+      ${s.large ? html`<p class="notice" role="status">Live updates of work trees and message threads are paused: this team follows too many to fit. They refresh when you change view.</p>` : null}
       ${s.fault ? html`<p class="notice" role="alert">A part of the page failed: ${s.fault}</p>` : null}
       ${s.error?.startsWith("subscription too large") ? html`<p class="notice" role="alert">${s.error}</p>` : null}
       <${Header} store=${store} onView=${this.onView} paused=${paused} onPause=${this.onPause} />

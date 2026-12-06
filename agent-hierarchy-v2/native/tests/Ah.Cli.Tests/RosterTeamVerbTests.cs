@@ -2382,6 +2382,60 @@ public sealed partial class RosterTeamVerbTests : IDisposable
         Assert.False(string.IsNullOrEmpty(record.Member("closed")!.Value.AsString()));
     }
 
+    /// <summary>
+    /// lane-run3 §5.2: items two and three of stream feature-1 are In progress, dispatched by requests …-aaaa and …-bbbb whose <c>item</c>
+    /// names them. An item whose request has a response is reported work and is not counted; one whose request is still open is.
+    /// </summary>
+    [Theory]
+    [InlineData(0, "2 item(s) In progress")]
+    [InlineData(1, "1 item(s) In progress")]
+    [InlineData(2, null)]
+    public void StreamDoneCountsOnlyInProgressItemsNoAnsweredRequestNames(int answered, string? expected)
+    {
+        OpenStream();
+        string[] ids = ["20261016-020000-aaaa", "20261016-020000-bbbb"];
+        string[] items = ["two", "three"];
+        var seeded = false;
+        _seedGraph = graph =>
+        {
+            if (seeded)
+            {
+                return;
+            }
+
+            seeded = true;
+            Assert.Null(graph.Hierarchy.Progress.RecordChecklist(Hierarchy, "proj", "feature-1", "orchestrator@proj", [new PlanInput("two", "add", "two"), new PlanInput("three", "add", "three")]).Refused);
+            for (var i = 0; i < 2; i++)
+            {
+                Assert.Null(HierarchyModule.ChecklistOnDispatch(graph.Hierarchy.Progress, Hierarchy, "proj", "feature-1/" + items[i], "proj-implementor", ids[i], "orchestrator@proj", null));
+            }
+        };
+        for (var i = 0; i < 2; i++)
+        {
+            var request = MsgPath(ids[i], "implementor", "work", "request");
+            Directory.CreateDirectory(Path.GetDirectoryName(request)!);
+            _ = Ah.TestKit.TestMsgStore.Plant(_sandbox.AhHome, request, $"---\nid: {ids[i]}\ntype: request\nto: implementor\nfrom: orchestrator\nslug: work\nparent: null\nreason: null\neta: null\nto_name: proj-implementor\nfrom_name: null\nteam: proj\nitem: feature-1/{items[i]}\ncreated: 2026-10-16T02:00:00-04:00\n---\n\n## [0] tldr\nWork.\n");
+            if (i < answered)
+            {
+                _ = Answer(ids[i], "## [0] tldr\n- done\n", slug: "work");
+            }
+        }
+
+        var (code, stdout, stderr) = Roster("stream-done", "feature-1", "--team", "proj");
+
+        Assert.True(code == 0, stdout + stderr);
+        var warnings = JsonText.Parse(stdout).Member("warnings") is { IsArray: true } w ? w.AsArray().Select(x => x.AsString()).ToList() : [];
+        var listed = warnings.Where(x => x.Contains("In progress", StringComparison.Ordinal)).ToList();
+        if (expected is null)
+        {
+            Assert.Empty(listed);
+        }
+        else
+        {
+            Assert.Contains(listed, x => x.Contains(expected, StringComparison.Ordinal));
+        }
+    }
+
     [Fact]
     public void StreamDoneOfATeamWithProgressOffWarnsOfNothingAndLeavesTheChecklistAlone()
     {

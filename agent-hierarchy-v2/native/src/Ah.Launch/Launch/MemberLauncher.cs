@@ -375,12 +375,31 @@ public sealed record MemberLauncher(
 
         var panePreexisted = transport == "herdr" && options?.Anchor is { Root: { Length: > 0 } };
 
+        // herdr-machines §3.2: with no app, each hidden member is labelled into the caller's own space and tab (QM1 a), read once
+        var place = hidden ? CallerPlace() : null;
+        var labelled = new bool[peers.Count];
+
         void LaunchOne(int i)
         {
             _panePreexisted.Value = panePreexisted;
             try
             {
                 var member = LaunchMember(peers[i], transport, context);
+                if (place is var (space, tab)
+                    && (member.Get("transport_id") is { IsText: true } id ? id : peers[i].Get("transport_id")) is { IsText: true } address
+                    && address.AsString().Length > 0)
+                {
+                    // a label never changes the launch's outcome: a throw is a failed label
+                    try
+                    {
+                        labelled[i] = new HerdrCore(Mux, Environment).Label(address.AsString(), ["herdr.space=" + space, "herdr.tab=" + tab], LabelTimeoutMs).Ok;
+                    }
+                    catch (Exception err) when (err is not OutOfMemoryException)
+                    {
+                        labelled[i] = false;
+                    }
+                }
+
                 settled[i] = options?.DeferRegistration == true ? member : ConfirmRegistration(member, transport, context);
             }
             catch (Exception err) when (err is not OutOfMemoryException)
@@ -439,7 +458,53 @@ public sealed record MemberLauncher(
             }
         }
 
-        return new LayoutAndLaunchResult(aligned, null, null, hidden ? NoAppWarning() : null);
+        return new LayoutAndLaunchResult(aligned, null, null, hidden ? HiddenWarning(peers, labelled) : null);
+    }
+
+    /// <summary>The line said when every hidden member was labelled into the caller's tab (herdr-machines §3.2).</summary>
+    internal const string LabelledText = "herdr core: herdr-app did not answer here, so members were labelled into this tab; the Herdr window shows them when it lists this machine (no tab names, focus or moves from this machine)";
+
+    /// <summary>How long one <c>hc label</c> of a hidden member may take.</summary>
+    private const double LabelTimeoutMs = 10000;
+
+    /// <summary>The hidden launch's line: <see cref="LabelledText"/> when every member was labelled, today's no-app line when none was, else that line naming the labelled ones.</summary>
+    private string HiddenWarning(List<JsonObject> peers, bool[] labelled)
+    {
+        if (labelled.All(l => l))
+        {
+            return LabelledText;
+        }
+
+        var names = peers.Where((_, i) => labelled[i]).Select(m => JsConvert.ToJsString(m.Get("name"))).ToList();
+        return names.Count == 0 ? NoAppWarning() : NoAppWarning() + "; labelled: " + string.Join(", ", names);
+    }
+
+    /// <summary>
+    /// The caller's own <c>herdr.space</c> and <c>herdr.tab</c> labels (its <c>HC_TERMINAL_ID</c> terminal), or null when either is absent,
+    /// empty or holds a <c>/</c> (another machine's frame), or the caller cannot be read.
+    /// </summary>
+    private (string Space, string Tab)? CallerPlace()
+    {
+        if (Environment.GetVariable("HC_TERMINAL_ID") is not { Length: > 0 } own)
+        {
+            return null;
+        }
+
+        HerdrRaw got;
+        try
+        {
+            got = Herdr.InvokeAllowFailure(["pane", "get", own]);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+
+        static string? Usable(JsonValue? v) => v is { IsText: true } t && t.AsString() is { Length: > 0 } s && !s.Contains('/', StringComparison.Ordinal) ? s : null;
+        return got.Ok && JsonText.TryParse(Utf8Text.Encode(got.Stdout), out var doc) && doc.Member("result")?.Member("pane") is { } row
+            && Usable(row.Member("workspace_id")) is { } space && Usable(row.Member("tab_id")) is { } tab
+            ? (space, tab)
+            : null;
     }
 
     public JsonObject LaunchMember(JsonObject member, string transport, LaunchContext context)

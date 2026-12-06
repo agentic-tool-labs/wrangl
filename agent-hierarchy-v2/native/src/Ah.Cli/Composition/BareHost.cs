@@ -658,7 +658,7 @@ internal sealed class BareHost(ServiceGraph g, StallHost stall, Func<IReadOnlyLi
     private UnshippedApplied ParkUnshipped(UnshippedWrite w)
     {
         var q = w.Question!;
-        var (id, created, error) = Verbs.UnshippedPark.Park(g, w.Dir, w.Team.Length == 0 ? null : w.Team, new Verbs.UnshippedPark.Notice(q.Key, q.Header, q.Text, q.Options, q.Default, q.Class));
+        var (id, created, error) = Verbs.UnshippedPark.Park(g, w.Dir, w.Team.Length == 0 ? null : w.Team, new Verbs.UnshippedPark.Notice(q.Key, q.Header, q.Text, q.Options, q.Default, q.Class, q.Detail));
         return new UnshippedApplied(w, id ?? throw new InvalidOperationException(error ?? "the question was not parked"), null, created);
     }
 

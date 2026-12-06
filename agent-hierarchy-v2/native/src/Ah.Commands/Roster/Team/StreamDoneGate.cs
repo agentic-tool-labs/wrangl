@@ -361,10 +361,11 @@ internal static class StreamDoneGate
             return (null, "branch-checked-out", warnings);
         }
 
-        var archiveRef = BranchHygiene.ArchiveRef(c, branch);
-        if (BranchHygiene.RefSha(c, root, archiveRef) is { } existing && existing != head)
+        // lane-run3 §3: the first free slot; refused only when every slot of the day names another commit
+        if (BranchHygiene.ArchiveSlot(c, root, branch, head) is not { } archiveRef)
         {
-            throw Refuse(c, "archive-ref-exists", $"{archiveRef} already names {existing}, not {head}", new JsonObject { ["ref"] = archiveRef });
+            var last = $"{BranchHygiene.ArchiveRef(c, branch)}.{BranchHygiene.ArchiveSlots}";
+            throw Refuse(c, "archive-ref-exists", $"{last} already names {BranchHygiene.RefSha(c, root, last)}, not {head}", new JsonObject { ["ref"] = last });
         }
 
         if (tree is not null && WorktreeGuard(c, tree, head) is { } guard)
@@ -453,13 +454,14 @@ internal static class StreamDoneGate
             }
         }
 
-        if (BranchHygiene.MoveToArchive(c, plan.Root, plan.Branch, plan.Sha, plan.Ref) is { } failed)
+        var (archived, failed) = BranchHygiene.MoveToArchive(c, plan.Root, plan.Branch, plan.Sha);
+        if (failed is not null)
         {
             warnings.Add($"archive incomplete: {failed}");
-            return BranchHygiene.RefSha(c, plan.Root, plan.Ref) == plan.Sha ? plan.Ref : null;
+            return archived is not null && BranchHygiene.RefSha(c, plan.Root, archived) == plan.Sha ? archived : null;
         }
 
-        return plan.Ref;
+        return archived;
     }
 
     /// <summary>The verdict fields written onto the stream record (step 5).</summary>

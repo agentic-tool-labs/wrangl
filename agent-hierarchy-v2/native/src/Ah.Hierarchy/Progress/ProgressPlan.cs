@@ -89,6 +89,9 @@ public sealed record PlanItem(
 
     /// <summary>The record of the item's latest <c>unship</c> row (doc and row key <c>unshipped</c>); it stays after the item leaves <c>unshipped</c>. Null before any.</summary>
     public UnshipRecord? Unshipped { get; init; }
+
+    /// <summary>Whether the rendered checklist lists the item under <c>### In progress</c> (the items a stream checklist's In-progress count counts).</summary>
+    public bool ListedInProgress => ProgressFormat.InProgressStates.Contains(State, StringComparer.Ordinal);
 }
 
 /// <summary>
@@ -792,6 +795,9 @@ internal static partial class ProgressFormat
 
     // ---------------------------------------------------------------- the Checklist block
 
+    /// <summary>The states rendered under <c>### In progress</c>.</summary>
+    internal static readonly string[] InProgressStates = [PlanInProgress, PlanBlocked, PlanWaitingUser, PlanWaitingOrch, PlanReported, PlanInReview, PlanApproved, PlanStates.Unshipped];
+
     /// <summary>
     /// The text of the Checklist block for <paramref name="plan"/>: the heading and the three lists in today's checkbox line form,
     /// each item in the order it was added, dropped items left out, and a blank line after the last list.
@@ -811,7 +817,7 @@ internal static partial class ProgressFormat
         }
 
         Section("Done", [PlanDone], static i => $"- [x] {i.Title}{(i.Commits.Count > 0 ? $" ({string.Join(", ", i.Commits)})" : string.Empty)}{(i.DoneAt is null ? string.Empty : $" (done {i.DoneAt})")}");
-        Section("In progress", [PlanInProgress, PlanBlocked, PlanWaitingUser, PlanWaitingOrch, PlanReported, PlanInReview, PlanApproved, PlanStates.Unshipped], static i => $"- [ ] {i.Title}{(i.Answer is null ? string.Empty : $" (answered: {i.Answer.ReplaceLineEndings(" ")})")}");
+        Section("In progress", InProgressStates, static i => $"- [ ] {i.Title}{(i.Answer is null ? string.Empty : $" (answered: {i.Answer.ReplaceLineEndings(" ")})")}");
         Section("Not started", [PlanNotStarted, PlanNext], static i => $"- [ ] {i.Title}");
         return sb.ToString();
     }

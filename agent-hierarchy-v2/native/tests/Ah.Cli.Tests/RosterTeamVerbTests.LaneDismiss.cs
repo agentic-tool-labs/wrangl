@@ -220,6 +220,33 @@ public sealed partial class RosterTeamVerbTests
         Assert.True(Killed("%1"));
         Assert.Contains($"shared tree: uncommitted work stays with the lane ({Project})", stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("\"status\":\"dirty\"", stdout, StringComparison.Ordinal);
+
+        // lane-run3 §8.1 (ah2-1252): the note reaches the top-level warnings and release.warnings; the verdict stays ready
+        var json = JsonText.Parse(stdout);
+        Assert.Contains($"note: {Impl}: shared tree: uncommitted work stays with the lane ({Project})", TopWarnings(json));
+        var release = json.Member("release")!.Value;
+        Assert.Contains(release.Member("warnings")!.Value.AsArray(), w => FieldOf(w, "member") == Impl && FieldOf(w, "status") == "ready");
+    }
+
+    private static string FieldOf(JsonValue v, string key) => v.Member(key) is { IsText: true } t ? t.AsString() : string.Empty;
+
+    private static List<string> TopWarnings(JsonValue json) =>
+        json.Member("warnings") is { IsArray: true } w ? w.AsArray().Select(static x => x.AsString()).ToList() : [];
+
+    /// <summary>Negative of ah2-1252: an idle-clean member sharing the lane tree gets no shared-tree warning.</summary>
+    [Fact]
+    public void NegativeALaneLeadsDismissOfAnIdleCleanMemberSharingItsLaneTreeAddsNoSharedTreeWarning()
+    {
+        ArrangeLaneMember();
+        LaneTreeIs(Project);
+        _porcelain = string.Empty;
+        AsSubOrchestrator();
+
+        var (code, stdout, stderr) = Roster("dismiss", Impl, "--team", ChildName);
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.DoesNotContain(TopWarnings(JsonText.Parse(stdout)), w => w.Contains("shared tree", StringComparison.Ordinal));
+        Assert.DoesNotContain("shared tree", stdout, StringComparison.Ordinal);
     }
 
     /// <summary>Negative of D4: a member whose own work tree is not the lane tree is held dirty as before.</summary>

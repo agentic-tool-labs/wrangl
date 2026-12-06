@@ -216,6 +216,11 @@ internal sealed partial class HierLib : IHierarchyMessages
             lines.Add($"from_leads: {leadsOf.AsString()}");
         }
 
+        if (fields.Get("from_session") is { IsText: true } fromSession && fromSession.AsString().Length > 0)
+        {
+            lines.Add($"from_session: {fromSession.AsString()}");
+        }
+
         if (fields.Get("withdrawn") is { IsTruthy: true })
         {
             lines.Add("withdrawn: true");
@@ -505,6 +510,11 @@ internal sealed partial class HierLib : IHierarchyMessages
             if (options.Get("fromLeads") is { IsText: true } leads && leads.AsString().Length > 0)
             {
                 fields["from_leads"] = leads;
+            }
+
+            if (options.Get("fromSession") is { IsText: true } session && session.AsString().Length > 0)
+            {
+                fields["from_session"] = session;
             }
 
             if (title is not null)

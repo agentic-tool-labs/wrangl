@@ -410,6 +410,28 @@ public sealed partial class RosterTeamVerbTests
         Assert.Contains(live.Tabs, t => t.Id == "tS");
     }
 
+    /// <summary>lane-run3 §5.1: herdr closes a stream's tab with its last pane, so with every member dismissed a gone tab is no warning.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StreamDoneWarnsOfAGoneTabOnlyWhileAMemberRemains(bool memberLeft)
+    {
+        var herdr = WithStreamTab("open");
+        if (!memberLeft)
+        {
+            WriteTeam(
+                "proj",
+                LiveTeamJson("herdr", string.Empty).TrimEnd('}') + ",\"streams\":{\"s1\":{\"state\":\"open\",\"tab_id\":\"tS\",\"opened\":\"2026-01-01T00:00:00.000Z\"}}}");
+        }
+
+        herdr.Tabs.RemoveAll(t => t.Id == "tS");
+
+        var result = StreamDoneS1();
+
+        var warnings = result.Get("warnings") is { IsArray: true } w ? w.AsArray().Select(static x => x.AsString()).ToList() : [];
+        Assert.Equal(memberLeft, warnings.Contains("stream s1: its tab tS is gone"));
+    }
+
     [Fact]
     public void StreamStatusSaysHowManyMemberPanesADoneStreamTabHoldsAndWhetherItIsClosable()
     {

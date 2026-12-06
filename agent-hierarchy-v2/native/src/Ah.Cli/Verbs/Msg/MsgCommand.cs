@@ -567,6 +567,12 @@ internal sealed partial class MsgCommand
             options["fromLeads"] = leads.Count == 0 ? "-" : string.Join(',', leads); // "-" (leads none) is no team name: those start with a letter
         }
 
+        // ah2-1249: a request records the session that wrote it, so that session may close it (msg close)
+        if (type == "request" && SessionId is { Length: > 0 } writer)
+        {
+            options["fromSession"] = writer;
+        }
+
         if (noteId is not null)
         {
             var sender = NoteSender(noteId);

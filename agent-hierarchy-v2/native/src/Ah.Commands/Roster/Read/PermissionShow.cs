@@ -59,7 +59,8 @@ internal static class PermissionShow
                 && lane.Member("cause") is { IsText: true } cause)
             {
                 static string YesNo(JsonValue? v) => v is { IsBool: true } b && b.AsBool() ? "yes" : "no";
-                return $"lane rules: commit {YesNo(lane.Member("commit"))}, push {YesNo(lane.Member("push"))}, rebase {YesNo(lane.Member("rebase"))} ({cause.AsString()})";
+                var why = cause.AsString() == "none" ? "" : $" ({cause.AsString()})";
+                return $"lane rules: commit {YesNo(lane.Member("commit"))}, push {YesNo(lane.Member("push"))}, rebase {YesNo(lane.Member("rebase"))}{why}";
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonParseException)

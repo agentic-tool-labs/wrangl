@@ -86,6 +86,54 @@ test("capped open rows: options beyond the four sent and a cut text are flagged 
   assert.equal(whole.cut, false);
 });
 
+test("an open row's detail is read when it has text, and is null when absent or blank (qa-full-text §3.2)", () => {
+  const rows = attentionOf({ run: "r", open: [{ id: "d1", at: 1, text: "Merge?", detail: "abc123 one\ndef456 two" }, { id: "d2", at: 2, text: "Q", detail: "  " }, { id: "d3", at: 3, text: "Q" }], open_total: 3 }).open;
+  assert.deepEqual(rows.map((q) => q.detail), ["abc123 one\ndef456 two", null, null]);
+});
+
+test("mock fold: long questions and labels arrive whole; past the budget whole rows wait in the merged order, recent rows going first", async () => {
+  const { questionsBody, cut, SLICE_BUDGET, LABEL_BYTES, OPEN_TEXT_BYTES } = await import("../../web/mock/questions.mjs");
+  const size = (b) => Buffer.byteLength(JSON.stringify(b), "utf8");
+  const now = Date.parse("2026-12-06T12:00:00Z");
+  assert.equal(cut("x".repeat(300), OPEN_TEXT_BYTES), "x".repeat(300), "a 300-character question is not cut");
+  assert.equal(cut("y".repeat(75), LABEL_BYTES), "y".repeat(75), "a 75-character label is not cut");
+  assert.equal(Buffer.byteLength(cut("z".repeat(600), LABEL_BYTES)), LABEL_BYTES, "a label past the ceiling is cut to it");
+  assert.ok(cut("z".repeat(600), LABEL_BYTES).endsWith("…"));
+  const fits = questionsBody(now);
+  assert.equal(fits.truncated, false);
+  assert.equal(fits.open.length, 4);
+  assert.equal(fits.recent.length, 3);
+  assert.match(fits.open.find((q) => q.id === "d12").detail, /^core: 19,089 tests/);
+  // twenty items older than every open question, each about 1.1 KB: they come first in the merged order and fill the budget
+  const items = Array.from({ length: 20 }, (_, i) => ({ key: `s:i${i}`, item: `i${i}`, stream: "s", title: `Item ${i}`, text: `${i} ${"q".repeat(300)}`,
+    options: Array.from({ length: 4 }, (_, n) => `${n} ${"o".repeat(73)}`), since: new Date(now - (500 - i) * 60_000).toISOString(), owner: "x" }));
+  const full = questionsBody(now, undefined, items);
+  assert.ok(size(full) <= SLICE_BUDGET, `${size(full)} bytes`);
+  assert.equal(full.recent.length, 0, "the recent rows go before any waiting question");
+  assert.ok(full.items.length > 0 && full.items.length < 20);
+  assert.deepEqual(full.items, items.slice(0, full.items.length), "a prefix of the merged order, each row whole");
+  assert.deepEqual(full.open, [], "the open rows are later in the merged order: they wait");
+  assert.equal(full.open_total, 4);
+  assert.equal(full.waiting_total, 24);
+  assert.equal(full.truncated, true);
+  // a blocker item jumps the class order: it is fitted before the older soon items
+  const blocker = { ...items[19], key: "s:b", class: "blocker" };
+  assert.equal(questionsBody(now, undefined, [...items.slice(0, 19), blocker]).items[0].key, "s:b");
+});
+
+test("Attention: a card with a detail draws it folded under its question; a card without one draws none", async () => {
+  const m = await mount({ view: "inbox", ui: { view: "inbox", inboxTab: "attention", team: TEAM } });
+  await until(() => find(m.root, "li.qa-card").length === 4, "the open questions");
+  const cards = find(m.root, "li.qa-card");
+  const d12 = cards.find((c) => text(find(c, "span.qa-id")[0]) === "d12");
+  const fold = find(d12, "div.qa-desc");
+  assert.equal(fold.length, 1);
+  assert.equal(fold[0].getAttribute("id"), "qx-d12");
+  assert.match(fold[0].getAttribute("class"), /\bfolded\b/);
+  assert.match(text(fold[0]), /core: 19,089 tests[\s\S]*last red on main/);
+  assert.deepEqual(cards.filter((c) => c !== d12).map((c) => find(c, "div.qa-desc").length), [0, 0, 0]);
+});
+
 const ROWS = [
   { id: "q9", dir: "to_you", at: 9, header: "alarms", text: "Should reports wake?", options: ["Wake", "Wait"], run: "run" },
   { id: "q8", dir: "to_you", at: 8, text: "Keep Plans?", options: ["Keep Plans"], answer: "Keep Plans", by: "surrogate", answered_at: 8, run: "run", class: "D4" },

@@ -796,7 +796,7 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 .desc .copy{height:22px;padding:0 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--foreground);font:11px "Geist Mono",ui-monospace,monospace;text-align:left}
 .desc .copy.blk{height:auto;padding:6px 8px;font-size:11.5px;white-space:pre}.desc .dmore{align-self:flex-start}
 .opts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.chip{height:24px;padding:0 8px;display:flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--foreground);font:11.5px Geist,ui-sans-serif,system-ui,sans-serif}.chip.sel{background:linear-gradient(var(--selected),var(--selected)),var(--surface)}.chip:disabled{opacity:.6}.chip .ck{font-size:10px;color:var(--accent)}.rec{margin-left:2px;font-size:10px;color:var(--muted)}
+.chip{min-height:24px;max-width:100%;padding:2px 8px;display:flex;align-items:center;gap:4px;text-align:left;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--foreground);font:11.5px Geist,ui-sans-serif,system-ui,sans-serif}.chip.sel{background:linear-gradient(var(--selected),var(--selected)),var(--surface)}.chip:disabled{opacity:.6}.chip .ck{font-size:10px;color:var(--accent)}.rec{margin-left:2px;font-size:10px;color:var(--muted)}
 .inp{margin-top:6px;height:28px;padding:0 8px;display:flex;align-items:center;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:12px}.ph{color:var(--muted)}
 .more{margin-top:6px;font-size:11px;color:var(--muted)}
 .msg{margin-top:8px;display:flex;gap:4px;font-size:11.5px}.msg b{font-weight:400;color:var(--blocked)}

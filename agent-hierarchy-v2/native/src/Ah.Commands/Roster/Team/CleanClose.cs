@@ -169,9 +169,15 @@ internal static partial class CleanClose
 
         // ah2-755: in a lane's child team only the manager closes the stream, so a member is clean once its work is on the lane branch
         var laneBranch = LaneBranchOf(c, subject.Team);
-        if (stream.Length > 0 && streamState != "done" && laneBranch is null)
+
+        // lane-run3 §4 (ah2-1247): a stream of this team whose branch has landed in its recorded base is done for this check;
+        // AM4.2: read only where the answer is used, at most once
+        bool? landedRead = null;
+        bool IsLanded() => landedRead ??= laneBranch is null && stream.Length > 0 && tree is not null && reading is { Failure: null, Head: { Length: > 0 } head }
+            && Landed(c, subject, stream, tree, head);
+        if (stream.Length > 0 && streamState != "done" && laneBranch is null && !IsLanded())
         {
-            return ($"stream {stream} is not done", entry);
+            return ($"stream {stream} is not done{MergedIntoClause(c, subject.Team, stream)}", entry);
         }
 
         if (tree is null)
@@ -194,6 +200,11 @@ internal static partial class CleanClose
             return (OffLaneBranch(c, tree, laneBranch, LaneTreeOf(c, subject.Team)), entry);
         }
 
+        if (IsLanded())
+        {
+            return (null, entry);
+        }
+
         var unshipped = Ah.Hierarchy.HierarchyModule.Unshipped(c.Services.Launch!.Processes, tree);
         if (unshipped is { Kind: Ah.Hierarchy.UnshippedKind.Commits } commits
             && c.Services.LocalOnly(c.Cwd, MemberPlanning.Text(subject.Team.Member("team")) ?? c.TeamFile))
@@ -204,6 +215,57 @@ internal static partial class CleanClose
         }
 
         return (unshipped?.Text, entry);
+    }
+
+    /// <summary>
+    /// lane-run3 §4.1 (ah2-1247): whether stream <paramref name="ws"/> of the subject's team has landed: its row records a branch, a base that
+    /// is a local branch and a base sha; <paramref name="head"/> (the member tree's HEAD) is the branch's commit and not the base sha; every
+    /// branch commit is reachable from the base (a squash merge is not); and the lane's child team, if any, has no member rows.
+    /// </summary>
+    private static bool Landed(RosterContext c, Subject subject, string ws, string tree, string head)
+    {
+        var row = c.Services.Launch!.Streams.StreamsOf(subject.Team).Get(ws);
+        if (MemberPlanning.Text(row?.Member("branch")) is not { Length: > 0 } branch
+            || MemberPlanning.Text(row?.Member("base")) is not { Length: > 0 } baseName
+            || MemberPlanning.Text(row?.Member("base_sha")) is not { Length: > 0 } baseSha
+            || ReleaseGate.Git(c, tree, "rev-parse", "--verify", "--quiet", "refs/heads/" + baseName) is not { Ok: true }
+            || ReleaseGate.Git(c, tree, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch) is not { Ok: true } tip
+            || tip.Stdout.Trim() != head || head == baseSha)
+        {
+            return false;
+        }
+
+        // AM4.1: only in the team's repository (the tree shares the git common dir of the team's main checkout); a standalone clone never lands
+        var main = MemberPlanning.Text(subject.Team.Member("expected_root")) is { Length: > 0 } root ? root : c.Cwd;
+        if (CommonDir(c, tree) is not { } mine || CommonDir(c, main) is not { } theirs || mine != theirs)
+        {
+            return false;
+        }
+
+        var count = ReleaseGate.Git(c, tree, "rev-list", "--count", "refs/heads/" + branch, "--not", "refs/heads/" + baseName);
+        if (!count.Ok || count.Stdout.Trim() != "0")
+        {
+            return false;
+        }
+
+        var team = MemberPlanning.Text(subject.Team.Member("team")) ?? c.TeamFile ?? string.Empty;
+        return c.Services.Roster.FindChildTeam(subject.Dir, team, ws) is not { } child
+            || DismissVerb.Members(c.Services.Roster.ReadTeamRecord(subject.Dir, child)).Count == 0;
+    }
+
+    /// <summary>The real absolute path of <paramref name="tree"/>'s git common dir, or null when git cannot tell.</summary>
+    private static string? CommonDir(RosterContext c, string tree) =>
+        ReleaseGate.Git(c, tree, "rev-parse", "--git-common-dir") is { Ok: true } r && r.Stdout.Trim() is { Length: > 0 } dir
+            ? c.Services.Hierarchy.Messages.RealCwd(Path.GetFullPath(Path.Combine(tree, dir)))
+            : null;
+
+    /// <summary>lane-run3 §4.4: for a stream that records a branch and a base, the clause naming stream-done as the way out once the branch is merged.</summary>
+    private static string MergedIntoClause(RosterContext c, JsonValue team, string ws)
+    {
+        var row = c.Services.Launch!.Streams.StreamsOf(team).Get(ws);
+        return MemberPlanning.Text(row?.Member("branch")) is { Length: > 0 } && MemberPlanning.Text(row?.Member("base")) is { Length: > 0 } x
+            ? $"; or, once its branch is merged into {x}, run stream-done {ws} --merged-into {x} first"
+            : string.Empty;
     }
 
     /// <summary>The entry key that carries a local-only member's unshipped-commits note into <see cref="Reading.Notes"/> and the token's digest.</summary>

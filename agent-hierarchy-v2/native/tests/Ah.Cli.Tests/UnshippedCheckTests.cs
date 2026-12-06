@@ -166,6 +166,23 @@ public sealed class UnshippedCheckTests : IDisposable
         Assert.StartsWith("unshipped:", Key(asked), StringComparison.Ordinal);
         Assert.Contains(":feat:", Key(asked), StringComparison.Ordinal);
         Assert.Equal("soon", Class(asked));
+        // qa-full-text §3.1: one line, the holding item's id as header
+        var header = asked.Member("question")!.Value.Member("header")!.Value.AsString();
+        var text = asked.Member("question")!.Value.Member("question")!.Value.AsString();
+        Assert.Matches(@"^[a-z0-9]+-[0-9]+$", header);
+        Assert.DoesNotContain('\n', text);
+        Assert.StartsWith("Merge, keep held, or abandon feat? 1 commit(s) not on ", text, StringComparison.Ordinal);
+        // main holds "golden work" and the cherry-pick: behind 2
+        Assert.Contains("; behind 2, ", text, StringComparison.Ordinal);
+        Assert.EndsWith($"; held by {header}.", text, StringComparison.Ordinal);
+        // §3.2 through the host path (BareHost.ParkUnshipped): the commit list and why/left/drift lines are the line's detail
+        // AM1.3: inside the question object, never top-level
+        Assert.Null(asked.Member("detail"));
+        var detail = asked.Member("question")!.Value.Member("detail")!.Value.AsString().Split('\n');
+        Assert.EndsWith(" feat work", detail[0], StringComparison.Ordinal);
+        Assert.StartsWith("why: ", detail[1], StringComparison.Ordinal);
+        Assert.StartsWith("left: ", detail[2], StringComparison.Ordinal);
+        Assert.StartsWith("drift: behind 2", detail[3], StringComparison.Ordinal);
 
         Pass();
 
@@ -430,6 +447,19 @@ public sealed class UnshippedCheckTests : IDisposable
         Assert.Equal((first.Id, false), (second.Id, second.New));
         Assert.NotEqual(first.Id, moved.Id);
         Assert.Equal(2, Parked().Count);
+    }
+
+    [Fact]
+    public void AParkedDetailIsWrittenOnTheLineAndNegativeANoticeWithoutOneWritesNoDetail()
+    {
+        var notice = new UnshippedPark.Notice(UnshippedPark.EpisodeKey("/r", "feat", new string('a', 40)), "ah2-12", "Merge, keep held, or abandon feat?", ["Merge it"], "Merge it", "soon", "abc1234 one\nwhy: x");
+
+        Assert.NotNull(UnshippedPark.Park(_graph, _dir, "tm", notice).Id);
+        Assert.NotNull(UnshippedPark.Park(_graph, _dir, "tm", notice with { Key = UnshippedPark.AbandonKey("w-1", new string('b', 40)), Detail = null }).Id);
+
+        var lines = Parked();
+        Assert.Equal("abc1234 one\nwhy: x", Assert.Single(lines, static l => Key(l).StartsWith("unshipped:", StringComparison.Ordinal)).Member("question")!.Value.Member("detail")!.Value.AsString());
+        Assert.Null(Assert.Single(lines, static l => Key(l).StartsWith("abandon:", StringComparison.Ordinal)).Member("question")!.Value.Member("detail"));
     }
 
     [Fact]

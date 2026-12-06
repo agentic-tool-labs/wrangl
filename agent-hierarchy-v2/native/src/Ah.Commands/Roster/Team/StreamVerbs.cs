@@ -523,6 +523,27 @@ internal static class StreamVerbs
         }
     }
 
+    /// <summary>
+    /// lane-run3 §2.1: whether <c>stream-open</c> starts a fresh stream in place of the recorded row <paramref name="prior"/>. All of: the row
+    /// is done; <c>--base</c> was typed (<paramref name="typedBase"/>, before the lane rules rewrite it) and differs from the recorded base;
+    /// the recorded branch no longer exists; and the recorded work tree is gone from disk. A branch that still exists may hold the only
+    /// copy of its commits, so that row is reopened as before.
+    /// </summary>
+    private static bool FreshStart(RosterContext c, JsonValue prior, string? typedBase)
+    {
+        if (MemberPlanning.Text(prior.Member("state")) != "done"
+            || typedBase is not { Length: > 0 }
+            || typedBase == MemberPlanning.Text(prior.Member("base"))
+            || MemberPlanning.Text(prior.Member("branch")) is not { Length: > 0 } branch
+            || (MemberPlanning.Text(prior.Member("worktree")) is { Length: > 0 } tree && c.Services.Files.Exists(tree))
+            || c.Services.Config.CheckoutRoot(c.Cwd) is not { Length: > 0 } root)
+        {
+            return false;
+        }
+
+        return !Git(c, ["-C", root, "rev-parse", "--verify", "--quiet", $"refs/heads/{branch}"]).Ok;
+    }
+
     internal static int Open(RosterContext c)
     {
         if (c.Services.Launch is null)
@@ -568,8 +589,10 @@ internal static class StreamVerbs
         var rootCwd = team.Member("expected_root") is { IsTruthy: true, IsText: true } er ? er.AsString() : services.Hierarchy.Messages.RealCwd(c.Cwd);
         var streams = launch.Streams.StreamsOf(team);
         var priorValue = streams.Get(name);
-        var existed = priorValue is { IsTruthy: true };
+        var hadRow = priorValue is { IsTruthy: true };
         var prior = priorValue ?? JsonValue.Null;
+        var freshFrom = hadRow && FreshStart(c, prior, baseFlag) ? baseFlag : null;
+        var existed = hadRow && freshFrom is null;
         var reopened = existed && MemberPlanning.Text(prior.Member("state")) == "done";
         var wantWorktree = existed ? prior.Member("worktree") is { IsNull: false } : !c.Opts.IsTrue("no-worktree");
         var branch = existed ? MemberPlanning.Text(prior.Member("branch")) ?? string.Empty : branchFlag is { Length: > 0 } bf ? bf : name;
@@ -583,6 +606,13 @@ internal static class StreamVerbs
         var needsDefaultBase = !existed && baseFlag is not { Length: > 0 };
         var baseRef = existed ? MemberPlanning.Text(prior.Member("base")) ?? string.Empty : baseFlag is { Length: > 0 } bs ? bs : string.Empty;
         var warnings = new List<string>();
+        if (freshFrom is not null)
+        {
+            var verdict = MemberPlanning.Text(prior.Member("verdict")) is { Length: > 0 } v ? v : "no verdict";
+            var archived = MemberPlanning.Text(prior.Member("archived_ref")) is { Length: > 0 } a ? a : "not archived";
+            warnings.Add($"stream {name} was done ({verdict}, {archived}); started fresh from --base {freshFrom}");
+        }
+
         if (existed)
         {
             void Kept(string flag, string what, JsonValue? value) =>
@@ -741,6 +771,11 @@ internal static class StreamVerbs
                 ["would_run"] = wouldRun,
                 ["transport"] = transport,
             };
+            if (freshFrom is not null)
+            {
+                dry["fresh"] = true;
+            }
+
             if (transport != "herdr")
             {
                 dry["degraded"] = "no-tabs";
@@ -879,7 +914,7 @@ internal static class StreamVerbs
         var result = new JsonObject
         {
             ["opened"] = true,
-            ["existed"] = existed,
+            ["existed"] = hadRow,
             ["reopened"] = reopened,
             ["stream"] = StreamSupport.StreamView(name, record),
             ["label"] = label,
@@ -887,6 +922,11 @@ internal static class StreamVerbs
             ["branch_created"] = wt?.Argv is not null && wt.BranchCreated,
             ["transport"] = transport,
         };
+        if (freshFrom is not null)
+        {
+            result["fresh"] = true;
+        }
+
         if (transport != "herdr")
         {
             result["degraded"] = "no-tabs";
@@ -994,9 +1034,10 @@ internal static class StreamVerbs
             try
             {
                 var closed = services.Hierarchy.Progress.MarkDone(c.ProgressPool, c.ProgressTeam, name);
-                if (closed.InProgress > 0)
+                var inProgress = closed.InProgress > 0 ? closed.InProgress - AnsweredInProgress(c, dir, name) : 0;
+                if (inProgress > 0)
                 {
-                    warnings.Add($"stream {name}: its checklist still lists {closed.InProgress} item(s) In progress ({Ah.Core.Text.NodePath.Join(c.ProgressPool, "progress", c.ProgressTeam, name + ".md")})");
+                    warnings.Add($"stream {name}: its checklist still lists {inProgress} item(s) In progress ({Ah.Core.Text.NodePath.Join(c.ProgressPool, "progress", c.ProgressTeam, name + ".md")})");
                 }
 
                 if (!closed.Changed && closed.Reason is { } why && why.StartsWith("the checklist ", StringComparison.Ordinal) && why != "the checklist has no State: line")
@@ -1027,12 +1068,18 @@ internal static class StreamVerbs
             DropAbandoned(c, name, MemberPlanning.Text(record, "branch"), gate, warnings);
         }
 
+        var memberNames = rules.StreamMembers(team, name).Select(m => MemberPlanning.JsConvertText(m.Member("name"))).ToList();
         if (transport == "herdr" && record.Get("tab_id") is { IsTruthy: true } && !dryRun)
         {
-            StreamSupport.RenderStream(c, dir, written, name, StreamSupport.HerdrSnapshot(c, warnings, wantAgents: false), warnings);
+            // lane-run3 §5.1: with every member dismissed, herdr closed the tab with its last pane; that loss is not news
+            var rendering = new List<string>();
+            var rendered = StreamSupport.RenderStream(c, dir, written, name, StreamSupport.HerdrSnapshot(c, warnings, wantAgents: false), rendering);
+            if (rendered.TabLive != false || memberNames.Count > 0)
+            {
+                warnings.AddRange(rendering);
+            }
         }
 
-        var memberNames = rules.StreamMembers(team, name).Select(m => MemberPlanning.JsConvertText(m.Member("name"))).ToList();
         var memberSet = new HashSet<string>(memberNames, StringComparer.Ordinal);
         var open = new JsonArray();
         foreach (var e in StreamSupport.TeamOpenExchanges(c, dir))
@@ -1130,6 +1177,46 @@ internal static class StreamVerbs
 
         c.Out(result);
         return 0;
+    }
+
+    /// <summary>
+    /// lane-run3 §5.2: how many of stream <paramref name="stream"/>'s items listed In progress an answered request names (its <c>item</c>
+    /// resolves to the item, and it has a response of any part). Those are reported work, not a loose end. 0 when the checklist or the
+    /// exchanges cannot be read.
+    /// </summary>
+    private static int AnsweredInProgress(RosterContext c, string dir, string stream)
+    {
+        try
+        {
+            var entries = HierarchyModule.ChecklistEntries(c.Services.Hierarchy.Progress, c.ProgressPool, c.ProgressTeam);
+            var open = entries.Where(e => e.Stream == stream && e.Item.ListedInProgress).Select(e => e.Item.Item).ToHashSet(StringComparer.Ordinal);
+            if (open.Count == 0)
+            {
+                return 0;
+            }
+
+            var answered = new HashSet<string>(StringComparer.Ordinal);
+            var core = c.Services.Hierarchy.Core;
+            foreach (var e in ReleaseGate.ExchangesFor(c, dir, null, []))
+            {
+                if (e.Get("response") is not { IsMap: true } || e.Get("request") is not { IsMap: true } request || request.Member("path") is not { IsText: true } path)
+                {
+                    continue;
+                }
+
+                if (MemberPlanning.Text(core.ReadMsgFile(path.AsString()).Member("fm")?.Member("item")) is { Length: > 0 } itemId
+                    && HierarchyModule.ChecklistResolve(entries, itemId, out var entry) is null && entry is { } named && named.Stream == stream && open.Contains(named.Item.Item))
+                {
+                    answered.Add(named.Item.Item);
+                }
+            }
+
+            return answered.Count;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            return 0;
+        }
     }
 
     /// <summary>

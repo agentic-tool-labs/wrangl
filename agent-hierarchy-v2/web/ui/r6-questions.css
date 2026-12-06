@@ -10,6 +10,8 @@
 .r6 .qa-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .r6 .qa-main { flex: 1 1 auto; min-width: 0; padding: 12px 16px 16px; overflow: auto; container-type: inline-size; }
 .r6 .qa-side { flex: 0 0 320px; box-sizing: border-box; padding: 12px 16px; border-left: 1px solid var(--line); overflow: auto; background: var(--panel-bg); }
+/* narrow: the cards keep the width and Recently answered follows them, one scroll (ah2-1258) */
+@media (max-width: 760px) { .r6 .qa-body { flex-direction: column; overflow: auto; } .r6 .qa-main, .r6 .qa-side { flex: none; overflow: visible; } .r6 .qa-side { border-left: 0; border-top: 1px solid var(--line); } }
 .r6 .qa-title { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--ink-strong); font-size: var(--text-15); font-weight: 600; }
 .r6 .qa-count, .r6 .tab .qa-badge { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: var(--radius); background: var(--pill-blocked-bg); color: var(--pill-blocked); font-size: var(--text-11); font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
 .r6 .tab .qa-badge { margin-left: 6px; line-height: 16px; }

@@ -25,14 +25,13 @@ public sealed partial class RosterDoctorVerbTests
     }
 
     [Fact]
-    public void UnderCoreASilentAppWarnsWithTheSpawnLine()
+    public void UnderCoreASilentAppWarnsThatMembersArePlacedByLabels()
     {
         var row = Assert.Single(HerdrAppRows(CoreTerminal, answers: false));
 
         Assert.Equal("warn", row.Member("status")!.Value.AsString());
-        Assert.Equal(Ah.Launch.MemberLauncher.NoAppText(wsl: false), row.Member("detail")!.Value.AsString());
+        Assert.Equal("herdr-app runs only where the Herdr window runs; from this machine ah places members by hc labels (new tabs and splits; no tab names, focus or moves)", row.Member("detail")!.Value.AsString());
     }
-
     [Fact]
     public void PrefixedIdsWithNoneLearntWarn()
     {

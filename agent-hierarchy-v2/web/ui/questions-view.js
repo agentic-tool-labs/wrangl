@@ -194,22 +194,10 @@ export class AnswerForm extends Component {
   }
 }
 
-// A waiting item's description under its note, from the item's item-desc: slice (leased while the card is mounted): folded to four lines
-// with More when it runs longer, so the card carries the whole question. Nothing is drawn while it loads or when there is none.
-// The fold is measured once per text, after it draws; the button shows only when the folded box clips.
-// The item's attachments, when the body carries them, follow as a list (a link only for http(s)).
-class CardDescription extends Live {
+// A card's longer text under its question, folded to four lines with More when it runs longer, so the card carries the whole question.
+// The fold is measured after each draw; the button shows only when the folded box clips.
+class Fold extends Component {
   state = { open: false, over: false };
-
-  leaseIds(_, { id }) {
-    return [id];
-  }
-
-  select(snap, { id }) {
-    const body = snap.slices.get(id)?.body;
-    const text = body?.description;
-    return { text: typeof text === "string" && text.trim() !== "" ? text : null, attachments: body?.attachments?.length ? body.attachments : null };
-  }
 
   measure() {
     const el = this.box;
@@ -220,22 +208,38 @@ class CardDescription extends Live {
   }
 
   componentDidMount() {
-    super.componentDidMount();
     this.measure();
   }
 
   componentDidUpdate() {
-    super.componentDidUpdate();
     this.measure();
   }
 
+  render({ id, children }, { open, over }) {
+    return html`<div class="qa-desc-wrap">
+      <div id=${id} class=${open ? "qa-desc" : "qa-desc folded"} ref=${(el) => (this.box = el)}>${children}</div>
+      ${over || open ? html`<button type="button" class="tab qa-desc-more" aria-expanded=${open ? "true" : "false"} aria-controls=${id} onClick=${() => this.setState({ open: !open })}>${open ? "Less" : "More"}</button>` : null}
+    </div>`;
+  }
+}
+
+// A waiting item's description under its note, from the item's item-desc: slice (leased while the card is mounted), in a Fold.
+// Nothing is drawn while it loads or when there is none.
+// The item's attachments, when the body carries them, follow as a list (a link only for http(s)).
+class CardDescription extends Live {
+  leaseIds(_, { id }) {
+    return [id];
+  }
+
+  select(snap, { id }) {
+    const body = snap.slices.get(id)?.body;
+    const text = body?.description;
+    return { text: typeof text === "string" && text.trim() !== "" ? text : null, attachments: body?.attachments?.length ? body.attachments : null };
+  }
+
   draw({ uid }, { text, attachments }) {
-    const { open, over } = this.state;
     const list = attachments ? html`<ul class="kb-list wi-attach qa-attach" aria-label="Attachments">${attachments.map((a) => html`<${Attachment} key=${a.ref} a=${a} />`)}</ul>` : null;
-    return text === null ? list : html`<div class="qa-desc-wrap">
-      <div id=${`qd-${uid}`} class=${open ? "qa-desc" : "qa-desc folded"} ref=${(el) => (this.box = el)}>${descriptionBlocks(text).map((b) => html`<${Block} b=${b} />`)}</div>
-      ${over || open ? html`<button type="button" class="tab qa-desc-more" aria-expanded=${open ? "true" : "false"} aria-controls=${`qd-${uid}`} onClick=${() => this.setState({ open: !open })}>${open ? "Less" : "More"}</button>` : null}
-    </div>${list}`;
+    return text === null ? list : html`<${Fold} id=${`qd-${uid}`}>${descriptionBlocks(text).map((b) => html`<${Block} b=${b} />`)}</${Fold}>${list}`;
   }
 }
 
@@ -253,6 +257,7 @@ class OpenQuestion extends Component {
   <article aria-labelledby=${`qh-${q.id}`}>
     <p class="qa-meta"><span class=${`qa-class qa-class-${q.cls}`}>${classLabel(q.cls)}</span>${q.kind === "item" ? null : html`<span class="qa-id mono">${q.id}</span>`}<span>${team}</span>${q.asker ? (({ label, title }) => html`<span title=${title}>asked by ${label}</span>`)(askerLabel(store?.state?.slices, teamId.slice("team:".length).replace(/\/[^/]*$/, ""), teamName(teamId), q.asker) ?? { label: q.asker, title: undefined }) : null}${q.item && q.item !== q.text ? html`<span class=${q.kind === "item" ? undefined : "mono"} title="Plan item">${q.item}</span>` : null}<span class="qa-age"><${Age} text=${since(q.at)} /></span></p>
     <h3 id=${`qh-${q.id}`} class="qa-header">${q.text}</h3>
+    ${q.detail ? html`<${Fold} id=${`qx-${q.id}`}><p class="mono">${q.detail}</p></${Fold}>` : null}
     ${log ? html`<${CardDescription} store=${store} uid=${q.id} id=${log} />` : null}
     <${AnswerForm} q=${q} team=${team} teamId=${teamId} run=${run} onFull=${onFull} onHold=${onHold} onRelease=${onRelease} onPhase=${this.phase} labelledBy=${`qh-${q.id}`} />
   </article>

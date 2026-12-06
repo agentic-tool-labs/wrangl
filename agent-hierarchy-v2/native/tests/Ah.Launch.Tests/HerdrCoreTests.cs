@@ -1163,6 +1163,7 @@ public sealed partial class HerdrCoreTests
         Assert.Contains($"herdr-app do tab.select --id {Tab}", argvs);
         Assert.Equal("herdr-app do tab.close --id tb25424cc8fccd622c2f5b9ec98b0a1912", argvs[^1]);
         Assert.DoesNotContain(argvs, a => a.Contains("confirmed", StringComparison.Ordinal));
+        Assert.DoesNotContain(argvs, a => a.StartsWith("hc run", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1183,8 +1184,133 @@ public sealed partial class HerdrCoreTests
 
         var error = Assert.Throws<InvalidOperationException>(() => Core(fake).Invoke(["tab", "create", "--label", "s1", "--cwd", "/wt"]));
 
-        Assert.Contains("`tab create` is not supported under herdr core", error.Message, StringComparison.Ordinal);
-        Assert.Single(fake.Calls);
+        Assert.Contains("`tab create` is not supported under herdr core without herdr-app", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(fake.Calls, c => c.Args[0] == "run");
+    }
+
+    // --- tab create by labels when herdr-app does not answer (herdr-machines §3.1, L-S1) ------------------------------------------
+
+    private static readonly string Minted = "tb" + new string('a', 32);
+
+    private static Fake NoApp(string callerLabels = "{\"herdr.space\":\"" + Space + "\",\"herdr.tab\":\"" + Tab + "\"}", MuxResult? run = null) => new((bin, args) => (bin, args[0]) switch
+    {
+        ("herdr-app", _) => Fail,
+        ("hc", "get") => Out(Get(args[1], labels: callerLabels)),
+        ("hc", "run") => run ?? Out("{\"address\":\"t5\"}"),
+        _ => Fail,
+    });
+
+    [Fact]
+    public void WithoutTheAppATabIsALabelledTerminalInTheCallersSpace()
+    {
+        var fake = NoApp();
+
+        var made = Core(fake).Invoke(["tab", "create", "--label", "s1", "--cwd", "/wt", "--no-focus"]).Member("result")!.Value;
+
+        Assert.Equal(
+            ["hc", "run", "--bg", "--json", "--no-parent", "--cwd", "/wt", "--label", $"herdr.space={Space}", "--label", $"herdr.tab={Minted}", "--label", "herdr.seen=0"],
+            fake.Argv(^1));
+        Assert.Equal(Minted, made.Member("tab")!.Value.Member("tab_id")!.Value.AsString());
+        Assert.Equal(Space, made.Member("tab")!.Value.Member("workspace_id")!.Value.AsString());
+        Assert.Equal("t5", made.Member("root_pane")!.Value.Member("pane_id")!.Value.AsString());
+        Assert.Equal(["tab", "root_pane"], made.AsObject().Keys);
+        Assert.Equal(["tab_id", "workspace_id"], made.Member("tab")!.Value.AsObject().Keys);
+        Assert.DoesNotContain(fake.Calls, c => c.Bin == "herdr-app" && c.Args[0] == "do");
+    }
+
+    [Fact]
+    public void WithoutTheAppAGivenWorkspaceIsTheSpaceAndNoCwdIsPassed()
+    {
+        var fake = NoApp();
+
+        Core(fake).Invoke(["tab", "create", "--workspace", "sp1", "--label", "s1"]);
+
+        Assert.Equal(["hc", "run", "--bg", "--json", "--no-parent", "--label", "herdr.space=sp1", "--label", $"herdr.tab={Minted}", "--label", "herdr.seen=0"], fake.Argv(^1));
+        Assert.DoesNotContain(fake.Calls, c => c.Args[0] == "get");
+    }
+
+    [Fact]
+    public void WithoutTheAppTheMintedTabIdIsRandomTbHex()
+    {
+        var fake = NoApp();
+        var e = Env(("PATH", Path));
+        var core = new Herdr(fake, e, new NoFiles(), HerdrFlavour.Core, new HerdrCore(fake, e, () => DateTimeOffset.UnixEpoch, _ => { }));
+
+        var first = core.Invoke(["tab", "create", "--label", "s1"]).Member("result")!.Value.Member("tab")!.Value.Member("tab_id")!.Value.AsString();
+        var second = core.Invoke(["tab", "create", "--label", "s1"]).Member("result")!.Value.Member("tab")!.Value.Member("tab_id")!.Value.AsString();
+
+        Assert.Matches("^tb[0-9a-f]{32}$", first);
+        Assert.Matches("^tb[0-9a-f]{32}$", second);
+        Assert.NotEqual(first, second);
+        Assert.Equal($"herdr.tab={second}", fake.Argv(^1)[^3]);
+    }
+
+    [Theory]
+    [InlineData("wsl/sp853e986c7c4d35d9eab014a6e4a8c546")]
+    [InlineData("")]
+    public void WithoutTheAppAnOtherFrameOrEmptyWorkspaceKeepsTodaysRefusal(string workspace)
+    {
+        var fake = NoApp();
+
+        var error = Assert.Throws<InvalidOperationException>(() => Core(fake).Invoke(["tab", "create", "--workspace", workspace, "--label", "s1"]));
+
+        Assert.Contains("`tab create` is not supported under herdr core without herdr-app", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(fake.Calls, c => c.Args[0] == "run");
+    }
+
+    [Fact]
+    public void WithoutTheAppACallerSpaceFromAnotherFrameKeepsTodaysRefusal()
+    {
+        var fake = NoApp(callerLabels: "{\"herdr.space\":\"wsl/" + Space + "\"}");
+
+        var error = Assert.Throws<InvalidOperationException>(() => Core(fake).Invoke(["tab", "create", "--label", "s1"]));
+
+        Assert.Contains("`tab create` is not supported under herdr core without herdr-app", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(fake.Calls, c => c.Args[0] == "run");
+    }
+
+    [Fact]
+    public void WithoutTheAppAndNoCallerTerminalTodaysRefusalStands()
+    {
+        var fake = NoApp();
+        var env = new FakeEnvironment(new Dictionary<string, string> { ["PATH"] = Path });
+
+        var error = Assert.Throws<InvalidOperationException>(() => Core(fake, env).Invoke(["tab", "create", "--label", "s1"]));
+
+        Assert.Contains("`tab create` is not supported under herdr core without herdr-app", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(fake.Calls, c => c.Bin == "hc");
+    }
+
+    [Fact]
+    public void WithoutTheAppACallerWithNoSpaceLabelTodaysRefusalStands()
+    {
+        var fake = NoApp(callerLabels: "{\"ah.name\":\"alpha\"}");
+
+        var error = Assert.Throws<InvalidOperationException>(() => Core(fake).Invoke(["tab", "create", "--label", "s1"]));
+
+        Assert.Contains("`tab create` is not supported under herdr core without herdr-app", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(fake.Calls, c => c.Args[0] == "run");
+    }
+
+    [Fact]
+    public void WithoutTheAppAFailedHcRunIsThatFailure()
+    {
+        var fake = NoApp(run: new MuxResult(false, string.Empty, "no core", 1, false, "Command failed: no core"));
+
+        var error = Assert.Throws<InvalidOperationException>(() => Core(fake).Invoke(["tab", "create", "--label", "s1"]));
+
+        Assert.Contains("no core", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("not supported", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WithoutTheAppAnHcRunWithNoAddressIsRefusedByShape()
+    {
+        var fake = NoApp(run: Out("{\"ok\":true}"));
+
+        var error = Assert.Throws<InvalidOperationException>(() => Core(fake).Invoke(["tab", "create", "--label", "s1"]));
+
+        Assert.Contains("hc run produced unexpected shape (missing .address)", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
