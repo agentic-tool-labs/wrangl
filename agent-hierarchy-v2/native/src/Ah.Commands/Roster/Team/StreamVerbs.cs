@@ -1,6 +1,7 @@
 using System.Text;
 using Ah.Abstractions;
 using Ah.Core.Json;
+using Ah.Hierarchy;
 using Ah.Hierarchy.StateCalls;
 
 namespace Ah.Commands;
@@ -1021,6 +1022,11 @@ internal static class StreamVerbs
             }
         }
 
+        if (!alreadyDone && !dryRun && gate.Verdict is "abandoned" or "covered")
+        {
+            DropAbandoned(c, name, MemberPlanning.Text(record, "branch"), gate, warnings);
+        }
+
         if (transport == "herdr" && record.Get("tab_id") is { IsTruthy: true } && !dryRun)
         {
             StreamSupport.RenderStream(c, dir, written, name, StreamSupport.HerdrSnapshot(c, warnings, wantAgents: false), warnings);
@@ -1125,4 +1131,47 @@ internal static class StreamVerbs
         c.Out(result);
         return 0;
     }
+
+    /// <summary>
+    /// ah2-1194 E5 (spec unshipped-tracking A3.3 row 14): a stream closed with <c>--abandon</c> or <c>--covered</c> drops each of its open
+    /// checklist items with the abandonment record (the reason, the decider, the branch and the tip the gate judged). A write
+    /// that fails, or an item the user decides, is a warning; stream-done itself never fails on it. Backlog items naming the branch are
+    /// left to the unshipped watch.
+    /// </summary>
+    private static void DropAbandoned(RosterContext c, string stream, string? branch, StreamDoneGate.Plan gate, List<string> warnings)
+    {
+        if (branch is not { Length: > 0 } || gate.HeadSha is not { } tip || gate.Reason is not { } why)
+        {
+            return;
+        }
+
+        var member = c.EnvText(Ah.Mesh.MeshModule.MemberMarkerEnv);
+        var by = member is not null ? $"{member}@{c.ProgressTeam}" : HierarchyModule.OrchestratorAddress(c.ProgressTeam);
+        var decidedBy = AbandonDecider(member);
+        var progress = c.Services.Hierarchy.Progress;
+        try
+        {
+            foreach (var entry in HierarchyModule.ChecklistEntries(progress, c.ProgressPool, c.ProgressTeam).Where(e => e.Stream == stream && e.Item.State is not ("done" or "dropped")).ToList())
+            {
+                var item = entry.Item.Item;
+                var input = new PlanInput(item, "drop", Note: $"stream {stream} done, {gate.Verdict}: {why}") { Abandon = new AbandonRecord(why, decidedBy, null, branch, tip) };
+                if (progress.RecordChecklist(c.ProgressPool, c.ProgressTeam, stream, by, [input]).Refused is { } refused)
+                {
+                    warnings.Add($"stream {stream}: checklist item {item} was not dropped: {refused}");
+                }
+                else if (entry.Item.Unshipped?.Decider == "user")
+                {
+                    // Amendment 3 G6 (3): recorded, never refused; the Needs-you notice is the park function's (S5), out of reach here
+                    warnings.Add($"stream {stream}: {item} is decided by the user and was abandoned by {by}: {why}");
+                }
+            }
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            warnings.Add($"stream {stream}: its open checklist items were not dropped: {error.Message}");
+        }
+    }
+
+    /// <summary>Amendments 15, 19: a member marker decides as <c>team:&lt;member name&gt;</c>; no marker is <c>team:orchestrator</c>.</summary>
+    internal static string AbandonDecider(string? member) => "team:" + (member ?? "orchestrator");
 }

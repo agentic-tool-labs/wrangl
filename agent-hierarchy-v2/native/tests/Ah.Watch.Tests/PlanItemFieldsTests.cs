@@ -31,6 +31,11 @@ public sealed class PlanItemFieldsTests
     [InlineData("done", true, null, "done")]
     [InlineData("done", false, null, null)]
     [InlineData("dropped", true, null, null)]
+    // ah2-1194 S9: the state decides before the work value, whatever the holder
+    [InlineData("unshipped", false, "working", "unshipped")]
+    [InlineData("unshipped", false, "no_one", "unshipped")]
+    [InlineData("unshipped", false, "stale", "unshipped")]
+    [InlineData("unshipped", true, null, "unshipped")]
     public void AnItemsColumnComesFromItsWork(string state, bool seen, string? work, string? column) =>
         Assert.Equal(column, PlanItemsLane.ColumnOf(state, seen, work));
 
@@ -57,8 +62,9 @@ public sealed class PlanItemFieldsTests
     [InlineData("in_review", 4)]
     [InlineData("testing", 5)]
     [InlineData("approved", 6)]
-    [InlineData("next", 7)]
-    [InlineData("not_started", 7)]
+    [InlineData("unshipped", 7)]
+    [InlineData("next", 8)]
+    [InlineData("not_started", 8)]
     [InlineData("done", null)]
     [InlineData("dropped", null)]
     public void AnItemsChecklistRankIsForOpenItemsOnly(string state, int? rank) => Assert.Equal(rank, PlanItemsLane.ChecklistRank(state));

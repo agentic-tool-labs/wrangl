@@ -4,6 +4,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.101] - 2026-12-06
+
+Work that is on a branch but not on the release branch can no longer read as done or sit untracked.
+
+### Added
+- A new item state, `unshipped`: work exists on a branch, it is not on the release branch, and it is not finished. Its record carries the branch, its tip, the commits not yet shipped, why it stopped, what is left and who decides (ah2-1194).
+- Marking an item done, dropping it or moving it back is never refused, but when its work is not on the release branch it is written as `unshipped` with a warning. This holds for backlog items and checklist rows. "Shipped" is checked against git: by ancestry, by patch, by content, and a merge commit is judged by its own content. When git cannot answer, the item reads `unshipped` with `unverified: <reason>`, never done (ah2-1194).
+- `ah work unshipped [--branch|--item] [--json]` lists unshipped work and how far a held branch has drifted from the release branch. `ah work hold` sets the state by hand. `ah work drop --abandon` records a decision to abandon, with who decided; it removes nothing (ah2-1194).
+- A periodic check, every 30 minutes and at each sweep, looks at every branch and work tree of the repository. A branch with unshipped commits that no item holds gets an item and one Needs-you question; a done item with later commits is reopened as `unshipped`; an unshipped item whose work has reached the release branch is cleared. A team's abandonment of work only the user may decide on raises a Keep or Restore question (ah2-1194).
+- `unshipped` has its own Board column, checklist rank, sitrep group and status word in the terminal, the web UI and the Herdr mod. It counts as open work, never as done or blocked (ah2-1194).
+- A process the Herdr app starts may take the UI bridge's service lease, so the Desk goes live from Herdr on macOS and Linux without `ahd ui start`. Other callers are refused as before (ah2-1133).
+- Docs: "Windows with WSL2 and Herdr desktop (beta)" in getting-started, and "Unshipped work" in the CLI reference (ah2-1135, ah2-1194).
+
+### Changed
+- `ah roster stream-done --abandon|--covered` drops the stream's open checklist items, those finished only on that stream included, with an abandonment record. A dismiss by the user of a member with unshipped commits mails them to the Orchestrator. The end of a pipeline run reports orphaned branches (ah2-1194).
+- At a ship, an `unshipped` checklist item clears only when every commit in its record is an ancestor of the shipped commit, its record is complete and its branch has not moved (ah2-1194).
+- The Backlog-Groomer marks an item done only on a commit reachable from the release branch. Neither it nor the Housekeeper abandons, drops or removes unshipped work (ah2-1194).
+- An ordinary `ah work done` takes about 90 ms where it took about 25 ms, for the check's git calls. Creating an item is unchanged.
+
 ## [2.0.100] - 2026-12-05
 
 A lane manages the git work of its own branch, and housekeeping can sweep work trees again.

@@ -864,7 +864,7 @@ internal sealed class DaemonServices
                     (key, problem) => ReleaseWatch.LogChanges(_releaseRefusals, text => _log($"release-watch {text}; retrying each tick"))($"{dir} {key}", problem),
                     (row, sha) =>
                     {
-                        if (Ah.Cli.Verbs.BacklogVerb.CloseShipped(g, _environment.AhHome, pool, row, sha) is { } failed)
+                        if (Ah.Cli.Verbs.BacklogVerb.CloseShipped(g, _environment.AhHome, pool, row, sha, text => _log($"release-watch {dir} {row}: {text}")) is { } failed)
                         {
                             _log($"release-watch {dir} {row}: {failed}");
                         }

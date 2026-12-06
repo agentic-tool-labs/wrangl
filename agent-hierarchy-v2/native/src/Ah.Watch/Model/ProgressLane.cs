@@ -292,7 +292,7 @@ internal sealed class ProgressLane(IViewStateReader reader, Func<IPlanFold> newF
     /// <summary>Whether the lane has yet to read the team's plan: the folders are not listed yet, or the team's is and has not been read. A zero from such a team says nothing.</summary>
     public bool PlanPending(string dir, string folder) => _listed is not { } listed || (listed.Contains(KeyOf(dir, folder)) && !_read.Contains(KeyOf(dir, folder)));
 
-    internal static readonly string[] CountStateNames = ["done", "in_progress", "reported", "in_review", "approved", "next", "blocked", "waiting_user", "waiting_orch", "not_started", "dropped"];
+    internal static readonly string[] CountStateNames = ["done", "in_progress", "reported", "in_review", "approved", "next", "blocked", "waiting_user", "waiting_orch", "not_started", "dropped", "unshipped"];
 
     /// <summary>The name the teams lane gives the team whose progress folder is <paramref name="folder"/>: the default scope's folder is <c>_default</c>.</summary>
     internal static string TeamNameOf(string folder) => folder == "_default" ? TeamLane.DefaultName : folder;
@@ -376,7 +376,7 @@ internal sealed class ProgressLane(IViewStateReader reader, Func<IPlanFold> newF
                 {
                     var title = HierarchyModule.ChecklistTitle(item.Title);
                     listed.Add((stream + ":" + item.Item, title, item.State, item.Holder, item));
-                    if (item.State is "in_progress" or "waiting_user" or "blocked")
+                    if (item.State is "in_progress" or "waiting_user" or "blocked" or "unshipped")
                     {
                         // what the team summary classifies; never served as it stands
                         workItems.Add(new JsonObject
@@ -763,7 +763,7 @@ internal sealed class PlanSummaryComposer() : ProgressComposer(ProgressLane.Plan
             : N("blocked") > 0 ? "blocked"
             : N("waiting_user") > 0 ? "waiting"
             : stream.Member("review_open") is { IsBool: true } review && review.AsBool() ? "review"
-            : N("in_progress") > 0 || N("waiting_orch") > 0 || N("done") > 0 ? "in_progress"
+            : N("in_progress") > 0 || N("waiting_orch") > 0 || N("unshipped") > 0 || N("done") > 0 ? "in_progress"
             : "not_started";
     }
 

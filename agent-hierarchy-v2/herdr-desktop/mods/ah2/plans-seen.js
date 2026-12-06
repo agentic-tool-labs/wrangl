@@ -7,7 +7,7 @@ const SEEN_KEY = "ah.plans.seen";
 export const SEEN_CAP = 200_000;
 
 // An item's state is stored as one letter, its key without the stream prefix.
-const CODE = { done: "d", in_progress: "p", not_started: "n", next: "x", blocked: "b", waiting_user: "w", waiting_orch: "o", dropped: "r" };
+const CODE = { done: "d", in_progress: "p", not_started: "n", next: "x", blocked: "b", waiting_user: "w", waiting_orch: "o", dropped: "r", unshipped: "u" };
 const STATE = Object.fromEntries(Object.entries(CODE).map(([state, code]) => [code, state]));
 export const stateOf = (code) => STATE[code] ?? code;
 

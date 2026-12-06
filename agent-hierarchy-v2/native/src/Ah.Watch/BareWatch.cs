@@ -194,13 +194,34 @@ public interface IBareHost
     /// with a 120 s timeout; on a missing script, a timeout or a non-zero exit, the error instead, also logged in one line.
     /// </summary>
     (string? Output, string? Error) SweepPlan(string repo) => (null, "no plan runner");
+
+    /// <summary>
+    /// Applies an unshipped pass's writes in order (spec unshipped-tracking A3.2): items through the backlog issuer or the checklist store, parks
+    /// through the one park function. One result per write; a failed write is reported in its result and the rest still go.
+    /// </summary>
+    IReadOnlyList<UnshippedApplied> ApplyUnshipped(IReadOnlyList<UnshippedWrite> writes) => [.. writes.Select(static w => new UnshippedApplied(w, null, "no unshipped writer"))];
+
+    /// <summary>What the unshipped pass reads of <paramref name="dir"/> (Amendment 11 A11.1), answered keys from <paramref name="team"/>'s park store; null when the state cannot be read. Read-only.</summary>
+    UnshippedFacts? UnshippedFacts(string dir, string? team) => null;
+
+    /// <summary>The runner the unshipped pass classifies with (A11.8); null when this host runs no git, and the pass does nothing.</summary>
+    IProcessRunner? UnshippedGit => null;
+
+    /// <summary>The branch hints of an item for the one candidate list (A12.2, A17.2): its stream's branch, its first ref's request slug, its logged commits.</summary>
+    Ah.Hierarchy.ShipBranchHints? UnshippedHints(string dir, Ah.Hierarchy.WorkRow row, Ah.Hierarchy.PlanItem plan) => null;
+
+    /// <summary>The hierarchy dir of the work tree <paramref name="tree"/> (A18); null when it cannot be told.</summary>
+    string? UnshippedHierarchyDir(string tree) => null;
+
+    /// <summary><paramref name="path"/> with its symlinks resolved; the path itself when it cannot be.</summary>
+    string UnshippedRealPath(string path) => path;
 }
 
 /// <summary>
 /// The daemon job that finds a member whose Claude was started without ah's flags (a terminal multiplexer restoring its panes) and
 /// marks the row so the member reads Live (bare). It acts only by writing the mark, one journal row and one event per change.
 /// </summary>
-internal sealed partial class BareWatch(IBareHost host, TimeSpan period, Func<DateTimeOffset> now, Action<string>? stamp = null, Func<Action, Task>? run = null, ILoadWatch? load = null, WorktreeWatch? worktrees = null)
+internal sealed partial class BareWatch(IBareHost host, TimeSpan period, Func<DateTimeOffset> now, Action<string>? stamp = null, Func<Action, Task>? run = null, ILoadWatch? load = null, WorktreeWatch? worktrees = null, UnshippedCheck? unshipped = null)
 {
     public const string JobName = "bare-watch";
 
@@ -287,6 +308,7 @@ internal sealed partial class BareWatch(IBareHost host, TimeSpan period, Func<Da
         _sweepTeams = host.Teams();
         SampleLoad(_sweepTeams);
         SampleWorktrees(_sweepTeams);
+        CheckUnshipped(_sweepTeams);
         _sweepRows = new Dictionary<string, IReadOnlyList<BareRow>>(StringComparer.Ordinal);
         foreach (var team in _sweepTeams)
         {
@@ -458,6 +480,15 @@ internal sealed partial class BareWatch(IBareHost host, TimeSpan period, Func<Da
                     host.Mail(new WatchMail(to, team.HierarchyDir, team.Cwd, WorktreeWatch.AlarmKind, text, new JsonObject { ["repo"] = repo, ["count"] = linked }, team.OrchestratorSession));
                 }
             }
+        }
+    }
+
+    /// <summary>Runs the unshipped check (spec unshipped-tracking §6) when its 30 minutes are up; the pass journals its own failure and the sweep goes on.</summary>
+    private void CheckUnshipped(IReadOnlyList<StallTeam> teams)
+    {
+        if (unshipped is not null && unshipped.Due())
+        {
+            unshipped.Pass(teams);
         }
     }
 

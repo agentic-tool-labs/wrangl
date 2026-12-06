@@ -160,7 +160,7 @@ internal static partial class Work
 
     public const int MaxBodyBytes = 8 * 1024;
 
-    private static readonly HashSet<string> StateEvents = new(StringComparer.Ordinal) { "start", "next", "review", "report", "approve", "testing", "done", "drop", "reopen","block", "wait-user", "unblock", "wait-orch" };
+    private static readonly HashSet<string> StateEvents = new(StringComparer.Ordinal) { "start", "next", "review", "report", "approve", "testing", "done", "drop", "reopen","block", "wait-user", "unblock", "wait-orch", "unship" };
 
     private static readonly HashSet<string> Envelope = new(StringComparer.Ordinal) { "v", "ts", "team", "stream", "item", "event", "by", "session", "cause" };
 
@@ -357,6 +357,11 @@ internal static partial class Work
     /// <summary>Whether any item of the directory already has a coding entry for this sha.</summary>
     public static bool CommitLogged(Func<string, object?[], IReadOnlyList<object?[]>> query, string dirKey, string sha) =>
         query("SELECT 1 FROM work_log WHERE hier_dir = ?1 AND type = 'coding' AND body = ?2 LIMIT 1", [dirKey, sha]).Count > 0;
+
+    /// <summary>The commits <c>work_log</c> recorded (type <c>coding</c>) for the item placed at <paramref name="team"/>/<paramref name="stream"/>/<paramref name="item"/>.</summary>
+    public static IReadOnlyList<string> LoggedCommits(Func<string, object?[], IReadOnlyList<object?[]>> query, string dirKey, string team, string stream, string item) =>
+        [.. query("SELECT l.body FROM work_log l JOIN work_items w ON w.hier_dir = l.hier_dir AND w.n = l.n WHERE l.hier_dir = ?1 AND w.team = ?2 AND w.stream = ?3 AND w.item = ?4 AND l.type = 'coding' AND l.body IS NOT NULL ORDER BY l.id", [dirKey, team, stream, item])
+            .Select(static r => (string)r[0]!)];
 
     /// <summary>Every blocked-by link of the repo.</summary>
     public static IReadOnlyList<WorkLink> Links(Func<string, object?[], IReadOnlyList<object?[]>> query, string dirKey) =>

@@ -166,8 +166,17 @@ EOF
   fi
 fi
 
-# '+' commits of <rev> against golden; a failed git call counts as unshipped (fail closed, prints "fail")
+# the unshipped commits of <rev> against golden; a failed git call counts as unshipped (fail closed, prints "fail").
+# ah present and no --target: ah's one classifier (`ah work unshipped`, spec unshipped-tracking §3), whose count leaves out
+# duplicates by content. Otherwise, or when ah fails, prints no count or reports a failure: the git cherry count below, which
+# never classes a squash or twin duplicate as shipped, so the two can only disagree in the safe direction.
 unshipped() {
+  if [ -z "$TARGET" ] && command -v ah >/dev/null 2>&1 && u_repo=$(cd "$REPO" && pwd) \
+    && u_json=$(ah work unshipped --branch "$1" --json --cwd "$u_repo" 2>/dev/null </dev/null) \
+    && printf '%s\n' "$u_json" | grep -q '"failure": *null'; then
+    u_n=$(printf '%s\n' "$u_json" | sed -n 's/.*"unshipped_count": *\([0-9][0-9]*\).*/\1/p' | head -1)
+    if [ -n "$u_n" ]; then echo "$u_n"; return; fi
+  fi
   if ! u_cherry=$(G cherry "$GOLDEN" "$1" 2>/dev/null); then echo fail; return; fi
   # after a catch-up merge of golden into the branch, golden's copies are reachable from the branch and git cherry no longer
   # compares against them: re-check each '+' commit against golden from that commit itself

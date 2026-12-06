@@ -4,7 +4,7 @@
 
 const KEY = "ah.sitrep.seen";
 export const TEAM_CAP = 50;
-const COLUMNS = [["waiting_on_you", "w"], ["completed", "c"], ["in_progress", "p"], ["blocked", "b"], ["not_moving", "m"], ["stale", "s"], ["up_next", "n"]];
+const COLUMNS = [["waiting_on_you", "w"], ["completed", "c"], ["in_progress", "p"], ["unshipped", "u"], ["blocked", "b"], ["not_moving", "m"], ["stale", "s"], ["up_next", "n"]];
 
 const storageOf = () => {
   try {

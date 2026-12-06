@@ -739,6 +739,25 @@ public sealed class QueueEventsTests
         Assert.Empty(Tick(12, idle, userRow));
         Assert.Empty(Tick(40, idle, userRow));
         Assert.Empty(remindAt);
+
+        // ah2-1194 S9: an unshipped row waits on a merge or the user, so it is not outstanding either
+        told.Clear();
+        remindAt.Clear();
+        idleAt.Clear();
+        var unshippedRow = Item("h", state: "unshipped", holder: "impl-1");
+        Assert.Equal("idle-capacity", Assert.Single(Tick(11, idle, unshippedRow)).Name);
+        Assert.Empty(Tick(12, idle, unshippedRow));
+        Assert.Empty(Tick(40, idle, unshippedRow));
+        Assert.Empty(remindAt);
+    }
+
+    [Fact]
+    public void IdleMembersWhoseOnlyOpenItemIsUnshippedRaiseNoAlarmAndNegativeAQueuedOneStalls()
+    {
+        IReadOnlyList<WatchEvent> Tick(string state) => QueueEvents.Evaluate("s1", Ms(40), [Team(Member("impl-1"))], [], _ => [Item("h", state: state, role: "implementor")], _ => false,
+            new HashSet<string>(StringComparer.Ordinal), out _, readyBacklog: _ => [], idleCapacityAt: new Dictionary<string, (double At, string Signature)>(StringComparer.Ordinal), remindAt: new Dictionary<string, double>(StringComparer.Ordinal));
+        Assert.Empty(Tick("unshipped"));
+        Assert.NotEmpty(Tick("next"));
     }
 
     [Fact]

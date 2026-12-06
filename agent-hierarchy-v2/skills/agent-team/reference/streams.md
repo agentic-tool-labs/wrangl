@@ -51,7 +51,16 @@ Every command is `<ah> roster … --cwd <repo root>`:
 6. `stream-done <name>` at wrap-up puts ✓ on the tab. It closes no member pane. It
    refuses `unshipped-commits` when the branch has commits not in golden (by patch-id):
    land the work, or pick `--covered <reason>`, `--merged-into <branch>` or
-   `--abandon <reason>` because it is true, never just to get past the refusal. Once
+   `--abandon <reason>` because it is true, never just to get past the refusal.
+   `--covered` and `--abandon` also drop the stream's open checklist items with an
+   abandonment record (the reason, the branch and its tip, and `decided_by`:
+   `team:<member name>` for a member (a lane lead or a deputy on duty included),
+   `team:orchestrator` for the chief Orchestrator; never the user).
+   For work only the user may decide on, the next periodic check asks the user
+   Keep or Restore.
+   Never `--abandon` work the user asked you to hold: say so in your report and
+   leave the stream open. Work that is not on golden is "unshipped", whatever its
+   items say; the done state means on golden (see `ah work unshipped`). Once
    every member of the stream is dismissed, re-run `stream-done` to remove the clean
    worktree and move the branch to `refs/archive/<date>/<branch>`. Restore one with
    `git branch <b> refs/archive/<d>/<b> && git update-ref -d refs/archive/<d>/<b>`.

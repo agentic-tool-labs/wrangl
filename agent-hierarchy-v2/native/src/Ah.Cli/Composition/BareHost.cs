@@ -500,6 +500,184 @@ internal sealed class BareHost(ServiceGraph g, StallHost stall, Func<IReadOnlyLi
         return (Utf8Text.Decode(result!.Stdout.Span), null);
     }
 
+    public IProcessRunner? UnshippedGit => g.Runner;
+
+    public string? UnshippedHierarchyDir(string tree)
+    {
+        try
+        {
+            return g.Config.HierarchyDir(tree);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    public string UnshippedRealPath(string path)
+    {
+        try
+        {
+            return g.Io.Files.RealPath(path.TrimEnd('/'));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
+        {
+            return path.TrimEnd('/');
+        }
+    }
+
+    // A12.2, as `ah work` builds them: one helper (ah2-1218)
+    public ShipBranchHints UnshippedHints(string dir, WorkRow row, PlanItem plan) =>
+        Verbs.ShipHints.Of(g, g.Environment.AhHome, dir, row, plan, (candidate, message) => stall.Log($"unshipped hints {row.Item}: {candidate} lookup failed: {message}"));
+
+    public UnshippedFacts? UnshippedFacts(string dir, string? team)
+    {
+        if (g.OpenReader(g.Environment.AhHome).Reader is not { } reader)
+        {
+            return null;
+        }
+
+        using (reader)
+        {
+            var items = HierarchyModule.WorkItems(reader.Query, g.Hierarchy.Progress, dir);
+            var commits = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (var row in reader.Query("SELECT body, n FROM work_log WHERE hier_dir = ?1 AND type = 'coding' AND body IS NOT NULL ORDER BY id", [HierarchyModule.WorkDirKey(dir)]))
+            {
+                if (row[0] is string sha && row[1] is long n)
+                {
+                    commits[sha.Trim()] = n;
+                }
+            }
+
+            // A11.2: an abandonment is read from its drop row; the fold does not carry it
+            var abandoned = new List<UnshippedAbandon>();
+            foreach (var v in items.Where(static v => v.Plan?.State == "dropped"))
+            {
+                IEnumerable<JsonValue> rows = v.Row.IsBacklog
+                    ? HierarchyModule.BacklogHistory(reader.Query, dir, v.Row.Item)
+                    : (g.Hierarchy.Progress.PlanLogText(dir, v.Row.Team, v.Row.Stream) ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(static l => JsonText.TryParse(System.Text.Encoding.UTF8.GetBytes(l), out var j) ? j : JsonValue.Null)
+                        .Where(j => j.Member("item") is { IsText: true } i && i.AsString() == v.Row.Item);
+                if (rows.LastOrDefault(static r => r.Member("event") is { IsText: true } e && e.AsString() == "drop") is { } drop
+                    && drop.Member("abandon") is { IsMap: true } abandon
+                    && abandon.Member("branch") is { IsText: true } branch && abandon.Member("tip") is { IsText: true } tip)
+                {
+                    static string T(JsonValue o, string k) => o.Member(k) is { IsText: true } t ? t.AsString() : string.Empty;
+                    abandoned.Add(new UnshippedAbandon(v.Row.N, T(abandon, "decided_by"), T(abandon, "why"), branch.AsString(), tip.AsString()));
+                }
+            }
+
+            var (parked, answered) = Verbs.UnshippedPark.Keys(g, dir, team);
+            return new UnshippedFacts(HierarchyModule.WorkPrefix(reader.Query, dir) ?? "w", items, commits, abandoned, answered, parked);
+        }
+    }
+
+    public IReadOnlyList<UnshippedApplied> ApplyUnshipped(IReadOnlyList<UnshippedWrite> writes)
+    {
+        var applied = new List<UnshippedApplied>();
+        foreach (var w in writes)
+        {
+            try
+            {
+                applied.Add(w.Kind == UnshippedWriteKind.Park ? ParkUnshipped(w) : new UnshippedApplied(w, ApplyUnshipped(w), null));
+            }
+            catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
+            {
+                stall.Log($"unshipped {w.Kind} {w.Item ?? w.Question?.Key} in {w.Dir}: {e.Message}");
+                applied.Add(new UnshippedApplied(w, null, e.Message));
+            }
+        }
+
+        return applied;
+    }
+
+    /// <summary>One write of <see cref="ApplyUnshipped(IReadOnlyList{UnshippedWrite})"/>: the item or question id it wrote; throws when it was refused.</summary>
+    private string? ApplyUnshipped(UnshippedWrite w)
+    {
+        const string By = "orchestrator";
+        string Backlog(JsonObject args)
+        {
+            args["dir"] = w.Dir;
+            args["by"] = By;
+            var result = Verbs.BacklogWrite.Invoke(g.Writer, g.Hierarchy.Messages.PoolContext(w.Dir), args, g.Runner, g.Environment.AhHome);
+            if (!result.Ok)
+            {
+                throw new InvalidOperationException(result.Error ?? result.ErrorCode ?? "the backlog write failed");
+            }
+
+            // A6.3: a daemon path has no stderr; the substitution's warning goes to the log
+            if (Verbs.BacklogWrite.Warning(result) is { } warning)
+            {
+                stall.Log($"unshipped {w.Kind} in {w.Dir}: {warning}");
+            }
+
+            return JsonText.Parse(result.ResultJson.Span).Member("item") is { IsText: true } item ? item.AsString() : w.Item ?? string.Empty;
+        }
+
+        void Checklist(PlanInput input)
+        {
+            if (g.Hierarchy.Progress.RecordChecklist(w.Dir, w.Team, w.Stream, $"{By}@{w.Team}", [input]).Refused is { } refused)
+            {
+                throw new InvalidOperationException(refused);
+            }
+        }
+
+        JsonObject Commits()
+        {
+            var list = new JsonArray();
+            foreach (var sha in w.Commits ?? [])
+            {
+                list.Add(sha);
+            }
+
+            return new JsonObject { ["item"] = w.Item!, ["done"] = true, ["done_note"] = "unshipped check: every commit is on the integration branch", ["commits"] = list };
+        }
+
+        switch (w.Kind)
+        {
+            case UnshippedWriteKind.AddItem:
+                var added = Backlog(new JsonObject { ["add"] = w.Title!, ["kind"] = "task" });
+                _ = Backlog(new JsonObject { ["item"] = added, ["unship"] = HierarchyModule.UnshipJson(w.Record!) });
+                return WorkIdOf(w.Dir, added);
+            case UnshippedWriteKind.Unship when w.IsBacklog:
+                return Backlog(new JsonObject { ["item"] = w.Item!, ["unship"] = HierarchyModule.UnshipJson(w.Record!) });
+            case UnshippedWriteKind.Unship:
+                Checklist(new PlanInput(w.Item!, "unship") { Unshipped = w.Record });
+                return w.Item;
+            case UnshippedWriteKind.Clear when w.IsBacklog:
+                return Backlog(Commits());
+            case UnshippedWriteKind.Clear:
+                Checklist(new PlanInput(w.Item!, "done", Commits: w.Commits, Note: "unshipped check: every commit is on the integration branch"));
+                return w.Item;
+            default:
+                throw new InvalidOperationException($"unshipped write {w.Kind} has no applier here");
+        }
+    }
+
+    /// <summary>A park write: the question id, and whether this park wrote it (false when its key was already parked).</summary>
+    private UnshippedApplied ParkUnshipped(UnshippedWrite w)
+    {
+        var q = w.Question!;
+        var (id, created, error) = Verbs.UnshippedPark.Park(g, w.Dir, w.Team.Length == 0 ? null : w.Team, new Verbs.UnshippedPark.Notice(q.Key, q.Header, q.Text, q.Options, q.Default, q.Class));
+        return new UnshippedApplied(w, id ?? throw new InvalidOperationException(error ?? "the question was not parked"), null, created);
+    }
+
+    /// <summary>The work id (<c>&lt;prefix&gt;-N</c>) of the backlog row <paramref name="item"/>; the row key itself when it cannot be read.</summary>
+    private string WorkIdOf(string dir, string item)
+    {
+        if (g.OpenReader(g.Environment.AhHome).Reader is not { } reader)
+        {
+            return item;
+        }
+
+        using (reader)
+        {
+            return HierarchyModule.WorkResolve(reader.Query, dir, item, null).Row is { } row
+                ? HierarchyModule.WorkId(HierarchyModule.WorkPrefix(reader.Query, dir) ?? "w", row.N)
+                : item;
+        }
+    }
+
     public bool Verified(StallTeam team, BareRow row, int oldPid, string sessionId)
     {
         if (g.Roster.ReadTeamRecord(team.HierarchyDir, team.Name) is not { IsMap: true } record || record.AsObject().Get("members") is not { IsArray: true } list)

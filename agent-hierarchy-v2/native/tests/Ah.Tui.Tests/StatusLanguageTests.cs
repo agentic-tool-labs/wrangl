@@ -61,6 +61,18 @@ public sealed class StatusLanguageTests
     [Fact]
     public void DoneTakesTheOkTone() => Assert.Equal("ok", StatusLanguage.Get("done").Tone);
 
+    // ah2-1194 A13: an unshipped item reads as its own open status, never done
+    [Fact]
+    public void UnshippedReadsUnshippedNotDone() => Assert.Equal("unshipped", StatusLanguage.Of("unshipped").Key);
+
+    // ah2-1194 A13: an unshipped item shows the word unshipped; negative: a held team still reads Held
+    [Fact]
+    public void UnshippedShowsTheWordUnshippedAndNegativeAHeldTeamStillReadsHeld()
+    {
+        Assert.Equal(("unshipped", "‖", "idle", 6), (StatusLanguage.Of("unshipped").Word, StatusLanguage.Of("unshipped").Glyph, StatusLanguage.Of("unshipped").Tone, StatusLanguage.Of("unshipped").Rank));
+        Assert.Equal("Held", StatusLanguage.Get("held").Word);
+    }
+
     [Fact]
     public void NegativeAFixtureWithDoneIdleDiffers()
     {

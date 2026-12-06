@@ -136,6 +136,15 @@ internal sealed class PlanFold : IPlanFold
                     ? new PlanCause(doneEvent, ProgressFormat.PlanText(doneCause, "ref") ?? string.Empty, ProgressFormat.PlanText(doneCause, "at") ?? string.Empty)
                     : null,
             },
+            // the record replaces the last one; commits and note carry over when the row names none, as a done's do
+            "unship" => Move(current, PlanStates.Unshipped) with
+            {
+                DoneAt = null,
+                Commits = row.Member("commits") is { IsArray: true } held ? [.. held.AsArray().Where(static c => c.IsText).Select(static c => c.AsString())] : current.Commits,
+                Branch = ProgressFormat.UnshipOf(row.Member("unshipped")) is { Branch.Length: > 0 } onBranch ? onBranch.Branch : current.Branch,
+                Note = ProgressFormat.PlanText(row, "note") ?? current.Note,
+                Unshipped = ProgressFormat.UnshipOf(row.Member("unshipped")),
+            },
             "drop" => Move(current, PlanStates.Dropped) with { Note = ProgressFormat.PlanText(row, "note") ?? current.Note, Answer = ProgressFormat.PlanText(row, "answer") ?? current.Answer },
             "reopen" => Move(current, PlanStates.InProgress) with { DoneAt = null },
             "next" => Move(current, PlanStates.Next),
@@ -236,7 +245,7 @@ internal sealed class PlanFold : IPlanFold
             "retitle" when next.Title != current.Title => new PlanChange(ts, seq, item, "retitle", current.Title, next.Title, by),
             "rank" when next.Rank != current.Rank => new PlanChange(ts, seq, item, "priority", Number(current.Rank), Number(next.Rank), by),
             "drop" when next.State != current.State => new PlanChange(ts, seq, item, "dropped", current.State, next.State, by),
-            "start" or "done" or "reopen" or "next" or "review" or "report" or "approve" or "testing" or "block" or "wait-user" or "wait-orch" or "unblock" when next.State != current.State =>
+            "start" or "done" or "reopen" or "next" or "review" or "report" or "approve" or "testing" or "block" or "wait-user" or "wait-orch" or "unblock" or "unship" when next.State != current.State =>
                 new PlanChange(ts, seq, item, "state", current.State, next.State, by),
             _ => null,
         };
@@ -250,7 +259,7 @@ internal sealed class PlanFold : IPlanFold
     internal const string ManualCause = "manual";
 
     /// <summary>The events that set an item's state; an Orchestrator row of one of these whose cause is <see cref="ManualCause"/> is an override.</summary>
-    internal static readonly HashSet<string> StateEvents = new(["start", "done", "drop", "reopen", "testing","next", "block", "wait-user", "wait-orch", "unblock", "review", "report", "approve"], StringComparer.Ordinal);
+    internal static readonly HashSet<string> StateEvents = new(["start", "done", "drop", "reopen", "testing","next", "block", "wait-user", "wait-orch", "unblock", "review", "report", "approve", "unship"], StringComparer.Ordinal);
 
     /// <summary>The start of every Orchestrator address (<see cref="HierarchyModule.OrchestratorAddress"/>).</summary>
     private const string OrchestratorPrefix = "orchestrator@";

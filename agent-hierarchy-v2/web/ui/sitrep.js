@@ -68,6 +68,8 @@ export function detailOf(row, col, label, source, dir) {
     rows: [
       ["Region", label],
       ["State", state ? STATE_LABEL[state] ?? state : null],
+      // an unshipped item's branch is where its work is (ah2-1194)
+      ["Branch", state === "unshipped" ? row.branch : null, "mono"],
       ["Work", row.work === "with_lead" ? "Report in" : row.work === "no_one" ? "No one on it" : null],
       ...when.filter(Boolean),
       ["Waiting for", col === "n" || col === "o" ? row.role : null],

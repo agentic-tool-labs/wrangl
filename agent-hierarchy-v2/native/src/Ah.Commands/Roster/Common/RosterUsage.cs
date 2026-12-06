@@ -238,7 +238,8 @@ validation and reads/writes only, so validation lives in one place.
                       The Orchestrator's durable list of what is outstanding: every plan item of the team's streams plus
                       loose ends in the reserved stream _run. Check it first on every wake. --state takes a display word
                       (queued, dispatched, waiting-orch, blocked, waiting-user, dropped) or a stored name (in_progress,
-                      waiting_orch, waiting_user, next, reported, in_review, approved). --trail lists every row of an item with its
+                      waiting_orch, waiting_user, next, reported, in_review, approved). An unshipped item is shown (show
+                      --state unshipped) but its state is never set here: ah work hold sets it. --trail lists every row of an item with its
                       cause and prints the command that undoes the last automatic move.
   ah roster timing [--item <id|slug> | --batch <sha>] [--plain] [--team <T>] [--cwd <path>]
                       Read-only: per work item and per ship, how long each stage took (spec, build, review, rework, orch,

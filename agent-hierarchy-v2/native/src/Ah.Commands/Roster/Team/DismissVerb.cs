@@ -1,4 +1,5 @@
 using Ah.Core.Json;
+using Ah.Hierarchy;
 
 namespace Ah.Commands;
 
@@ -190,7 +191,13 @@ internal static class DismissVerb
             // ah2-1104, adr-76: only the user is not refused: say why it is not clean, then close. A lead gets the refusal and the plan token.
             c.Stderr.WriteLine($"dismiss: {name} is not clean ({string.Join("; ", clean.Failures)}); closing it because the caller is the user");
             warnings.AddRange(clean.Failures.Select(static f => $"not clean: {f}"));
-            return Close(c, dir, name, read, team, target, warnings, sources);
+            var closed = Close(c, dir, name, read, team, target, warnings, sources);
+            if (closed == 0)
+            {
+                MailUnshipped(c, dir, name, target);
+            }
+
+            return closed;
         }
 
         // ah2-1117: as NothingMayClose does, a member the release check holds is named with --ignore-release, so next closes it in one more call
@@ -207,6 +214,74 @@ internal static class DismissVerb
                 ["message"] = message,
             },
             message);
+    }
+
+    /// <summary>
+    /// ah2-1194 E4 (spec unshipped-tracking §5, A3.3 row 13): after the user closes a member that was not clean, the HEAD of its work tree
+    /// is classified at once, and its commits not on golden (T1–T4 count as on it), or the reason git could not tell, are mailed to the
+    /// team's Orchestrator. The watch pass decides who holds them and writes; this writes no rows and never fails the dismiss.
+    /// </summary>
+    private static void MailUnshipped(RosterContext c, string dir, string name, JsonValue target)
+    {
+        if (MemberPlanning.Text(target.Member("worktree")) is not { Length: > 0 } tree)
+        {
+            return;
+        }
+
+        if (c.Services.Launch?.Processes is not { } runner)
+        {
+            c.Stderr.WriteLine($"dismiss: {name} closed; its work tree was not checked for unshipped commits (no process runner)");
+            return;
+        }
+
+        var head = HierarchyModule.TreeGit(runner, tree, "rev-parse", "--verify", "HEAD");
+        if (!head.Ok || head.Stdout.Trim() is not { Length: > 0 } tip)
+        {
+            c.Stderr.WriteLine($"dismiss: {name} closed; its work tree {tree} could not be read for unshipped commits ({head.Detail.Trim()}); the unshipped watch checks its branches");
+            return;
+        }
+
+        var onBranch = HierarchyModule.TreeGit(runner, tree, "symbolic-ref", "--short", "-q", "HEAD");
+        var branch = onBranch.Ok && onBranch.Stdout.Trim() is { Length: > 0 } b ? b : "detached:" + tree;
+        var golden = HierarchyModule.ReleaseRef(runner, tree);
+        var classified = golden.State == GoldenRefState.Valid ? HierarchyModule.ClassifyBranch(runner, tree, golden.Ref!, tip, HierarchyModule.ShipBudget) : null;
+        var failure = classified is null ? (golden.State == GoldenRefState.Invalid ? "release-ref-invalid" : "golden-unresolved") : classified.Failure;
+        var unshipped = classified?.Commits.Where(static x => !HierarchyModule.ShipCovered(x.Tier)).ToList() ?? [];
+        if (failure is null && unshipped.Count == 0)
+        {
+            return;
+        }
+
+        var shas = new JsonArray();
+        shas.AddRange(unshipped.Take(50).Select(static x => (JsonValue)x.Sha));
+        var data = new JsonObject
+        {
+            ["member"] = name,
+            ["worktree"] = tree,
+            ["branch"] = branch,
+            ["tip"] = tip,
+            ["unshipped"] = shas,
+            ["unshipped_count"] = unshipped.Count,
+            ["unverified"] = failure is null ? JsonValue.Null : failure,
+        };
+        var told = failure is null ? $"{unshipped.Count} commit(s) not on {golden.Ref}" : $"not classified ({failure})";
+        var to = HierarchyModule.OrchestratorAddress(c.ProgressTeam);
+        IReadOnlyList<string> reached = [];
+        try
+        {
+            reached = c.Services.EventMail?.SendEvent(
+                c.Cwd, dir, $"unshipped-orphans:{name}:{tip[..Math.Min(7, tip.Length)]}", "unshipped-orphans",
+                $"ah: unshipped orphans after dismiss of {name}: {branch} at {tip[..Math.Min(7, tip.Length)]}, {told}", data, [to]) ?? [];
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // an alert only: the watch's next pass finds the branch on its own
+        }
+
+        if (!reached.Contains(to))
+        {
+            c.Stderr.WriteLine($"dismiss: {name} closed; {to} not told that {branch} has unshipped commits ({told}); the unshipped watch finds it");
+        }
     }
 
     /// <summary>

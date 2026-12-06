@@ -3,7 +3,7 @@
 
 import { isQuiet, memberLabel } from "./select.js";
 
-export const COUNT_KEYS = ["done", "in_progress", "reported", "in_review", "approved", "not_started", "next", "blocked", "waiting_user", "waiting_orch", "dropped"];
+export const COUNT_KEYS = ["done", "in_progress", "reported", "in_review", "approved", "testing", "unshipped", "not_started", "next", "blocked", "waiting_user", "waiting_orch", "dropped"];
 export const GROUPS = [
   ["team", "Team"],
   ["stream", "Stream"],
@@ -68,8 +68,8 @@ export function streamOf(raw, plan, team, teamStatus = "live") {
 
 // An item's state in words, and as a chip: its words always, its colour only as a second cue. An in-progress item of a stream in
 // review reads "in review".
-export const STATE_LABEL = { in_progress: "in progress", not_started: "not started", next: "next", blocked: "blocked", waiting_user: "waiting on you", waiting_orch: "waiting on Orchestrator", reported: "reported, waiting on the Orchestrator", in_review: "in review", approved: "approved", testing: "testing", done: "done", dropped: "dropped" };
-export const CHIP_CLS = { in_progress: "st-in_progress", waiting_orch: "st-in_progress", reported: "st-in_progress", in_review: "st-review", approved: "st-review", testing: "st-review", blocked: "st-blocked", waiting_user: "st-blocked", done: "st-done" };
+export const STATE_LABEL = { in_progress: "in progress", not_started: "not started", next: "next", blocked: "blocked", waiting_user: "waiting on you", waiting_orch: "waiting on Orchestrator", reported: "reported, waiting on the Orchestrator", in_review: "in review", approved: "approved", testing: "testing", unshipped: "unshipped", done: "done", dropped: "dropped" };
+export const CHIP_CLS = { in_progress: "st-in_progress", waiting_orch: "st-in_progress", reported: "st-in_progress", in_review: "st-review", approved: "st-review", testing: "st-review", unshipped: "st-unshipped", blocked: "st-blocked", waiting_user: "st-blocked", done: "st-done" };
 export const chipOf = (state, column) => (column === "review" ? { cls: "st-review", text: "in review" } : { cls: CHIP_CLS[state] ?? "", text: STATE_LABEL[state] ?? state });
 
 export const STATUS_LABEL = { blocked: "Blocked", waiting: "Waiting on you", review: "In review", in_progress: "In progress", not_started: "Not started", done: "Done" };
@@ -209,6 +209,7 @@ export const COLUMNS = [
   ["review", "In review"],
   ["waiting", "Waiting on you"],
   ["stuck", "Stuck"],
+  ["unshipped", "Unshipped"],
   ["done", "Done today"],
 ];
 export const LANES = [
@@ -380,6 +381,7 @@ export const CHECKLIST_STATES = [
   { state: "in_review", label: "in review", glyph: "◑", attn: false },
   { state: "testing", label: "testing", glyph: "◒", attn: false },
   { state: "approved", label: "approved", glyph: "✓", attn: false },
+  { state: "unshipped", label: "unshipped", glyph: "‖", attn: false },
   { state: "next", label: "queued", glyph: "○", attn: false },
   { state: "not_started", label: "queued", glyph: "○", attn: false },
 ];

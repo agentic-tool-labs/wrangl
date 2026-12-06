@@ -1,0 +1,456 @@
+using Ah.Abstractions;
+using Ah.Cli.Composition;
+using Ah.Cli.Verbs;
+using Ah.Core.Json;
+using Ah.Hierarchy;
+using Ah.Platform;
+using Ah.StateDb;
+using Ah.TestKit;
+using Ah.Watch;
+
+namespace Ah.Cli.Tests;
+
+/// <summary>
+/// ah2-1194 S5 (spec unshipped-tracking §6, A3.2, A10.2, A11): the periodic check through the production <see cref="BareHost"/> against a
+/// temp home's state database and a real git checkout.
+/// </summary>
+[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+public sealed class UnshippedCheckTests : IDisposable
+{
+    private readonly Sandbox _sandbox = new();
+    private readonly ServiceGraph _graph;
+    private readonly CliContext _context;
+    private readonly string _dir;
+    private readonly string _cwd;
+    private readonly BareHost _host;
+    private readonly IAlarmEpisodes _episodes;
+    private readonly StallTeam _team;
+    private string? _episodeText;
+
+    public UnshippedCheckTests()
+    {
+        var cwd = _cwd = Path.Combine(_sandbox.Root, "repo");
+        _dir = Path.Combine(cwd, ".claude", "ah2");
+        Directory.CreateDirectory(_dir);
+        using (var open = StateDbModule.Open(_sandbox.AhHome, mayCreate: true))
+        {
+            Assert.Equal(StateDbAvailability.Ready, open.Status.Availability);
+        }
+
+        var variables = new Dictionary<string, string?> { ["AH_TEST"] = "1", ["AH_HOME"] = _sandbox.AhHome, ["HOME"] = _sandbox.Home, ["WRANGL_HIERARCHY_DIR"] = _dir, ["WRANGL_TEAM_FILE"] = Path.Combine(_dir, "teams", "tm.json") };
+        var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, variables, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
+        _graph = ServiceGraph.Build(PlatformModule.CreateIo(null), env, PlatformModule.CreateProcessRunner(), new FakeDaemonClient { Reply = _ => new DaemonReply(0, default, "down") }, false);
+        _context = new CliContext(env, new RecordingExec(), new FakeRunner(), "ah", _sandbox.Executable("install/ah"), _sandbox.Home, 501, null, new Lazy<ServiceGraph>(_graph));
+        _host = new BareHost(_graph, new StallHost(_graph, _sandbox.AhHome, () => true, () => null));
+        _episodes = WatchModule.CreateAlarmEpisodes(() => _episodeText, t => _episodeText = t, () => DateTimeOffset.UtcNow);
+        _team = new StallTeam("tm", _dir, _cwd, "orchestrator@tm", "sess");
+    }
+
+    public void Dispose() => _sandbox.Dispose();
+
+    private string Git(params string[] argv)
+    {
+        var r = PlatformModule.CreateProcessRunner().Run(new ProcessRequest(
+            ["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-C", _cwd, .. argv],
+            Environment: new Dictionary<string, string?> { ["GIT_CONFIG_GLOBAL"] = "/dev/null", ["GIT_CONFIG_SYSTEM"] = "/dev/null" },
+            Timeout: TimeSpan.FromSeconds(30)));
+        Assert.True(r.ExitCode == 0, $"git {string.Join(' ', argv)}: {System.Text.Encoding.UTF8.GetString(r.Stderr.Span)}");
+        return System.Text.Encoding.UTF8.GetString(r.Stdout.Span).Trim();
+    }
+
+    private string Commit(string file, string text, string subject)
+    {
+        File.WriteAllText(Path.Combine(_cwd, file), text);
+        Git("add", file);
+        Git("commit", "-q", "-m", subject);
+        return Git("rev-parse", "HEAD");
+    }
+
+    /// <summary>main with <c>a.txt</c>; <c>feat</c> changes its first line; main then changes its last line.</summary>
+    private void Repo()
+    {
+        Git("init", "-q", "-b", "main");
+        File.WriteAllText(Path.Combine(_cwd, ".gitignore"), ".claude/\n");
+        Commit("a.txt", "one\ntwo\nthree\n", "base");
+        Git("checkout", "-q", "-b", "feat");
+        Commit("a.txt", "ONE\ntwo\nthree\n", "feat work");
+        Git("checkout", "-q", "main");
+        Commit("a.txt", "one\ntwo\nTHREE\n", "golden work");
+    }
+
+    /// <summary>A branch off main with one commit of <paramref name="subject"/> on a new file; main is checked out again after.</summary>
+    private string Branch(string name, string subject)
+    {
+        Git("checkout", "-q", "-b", name, "main");
+        var sha = Commit(name + ".txt", name + "\n", subject);
+        Git("checkout", "-q", "main");
+        return sha;
+    }
+
+    private void Pass() => WatchModule.CheckUnshipped(_host, _episodes, () => DateTimeOffset.UtcNow, [_team]);
+
+    /// <summary>A host as the daemon has it: no WRANGL_HIERARCHY_DIR override, so each work tree's hierarchy dir is derived from the tree.</summary>
+    private BareHost DaemonHost()
+    {
+        var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, new Dictionary<string, string?> { ["AH_TEST"] = "1", ["AH_HOME"] = _sandbox.AhHome, ["HOME"] = _sandbox.Home }, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
+        var daemon = ServiceGraph.Build(PlatformModule.CreateIo(null), env, PlatformModule.CreateProcessRunner(), new FakeDaemonClient { Reply = _ => new DaemonReply(0, default, "down") }, false);
+        return new BareHost(daemon, new StallHost(daemon, _sandbox.AhHome, () => true, () => null));
+    }
+
+    /// <summary>A linked work tree with its hierarchy dir, and a team there.</summary>
+    private (string Tree, string Dir, StallTeam Team) Linked()
+    {
+        var tree = Path.Combine(_sandbox.Root, "linked");
+        Git("worktree", "add", "-q", tree, "-b", "linked-branch");
+        var treeDir = Path.Combine(tree, ".claude", "ah2");
+        Directory.CreateDirectory(treeDir);
+        return (tree, treeDir, new StallTeam("tm2", treeDir, tree, "orchestrator@tm2", "sess2"));
+    }
+
+    private (int Code, string Out, string Err) Work(params string[] args)
+    {
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        var code = WorkVerb.Run(_context, [.. args, "--cwd", _cwd], stdout, stderr);
+        return (code, stdout.ToString(), stderr.ToString());
+    }
+
+    private string Add(string title, params string[] more)
+    {
+        var added = Work(["add", title, .. more]);
+        Assert.True(added.Code == 0, added.Err);
+        return added.Out.Trim();
+    }
+
+    private IReadOnlyList<WorkItemView> Items()
+    {
+        using var reader = StateDbModule.OpenReader(_sandbox.AhHome).Reader!;
+        return HierarchyModule.WorkItems(reader.Query, _graph.Hierarchy.Progress, _dir);
+    }
+
+    private PlanItem Item(string id)
+    {
+        using var reader = StateDbModule.OpenReader(_sandbox.AhHome).Reader!;
+        var prefix = HierarchyModule.WorkPrefix(reader.Query, _dir) ?? "w";
+        return HierarchyModule.WorkItems(reader.Query, _graph.Hierarchy.Progress, _dir).Single(v => HierarchyModule.WorkId(prefix, v.Row.N) == id).Plan!;
+    }
+
+    /// <summary>The parked lines of the team's store.</summary>
+    private List<JsonValue> Parked()
+    {
+        var home = _graph.Hierarchy.Messages.TeamHome(_dir, null, "tm") is { Length: > 0 } h ? h : _dir;
+        Assert.True(_graph.Io.Files.ReadAskLog(ParkedQuestions.PathIn(home)).TryLines(out var lines));
+        return [.. lines.Select(static l => JsonText.Parse(l)).Where(static r => r.Member("kind")?.AsString() == "parked")];
+    }
+
+    private static string Key(JsonValue line) => line.Member("unshipped_key") is { IsText: true } k ? k.AsString() : string.Empty;
+
+    private static string Class(JsonValue line) => line.Member("class")!.Value.AsString();
+
+    [Fact]
+    public void S5aAnOrphanBranchGetsOneItemAndOneQuestionAndASecondPassWithNothingMovedWritesNothing()
+    {
+        Repo();
+        // negative: a branch whose commit golden holds under another id (T2) is no orphan
+        var picked = Branch("dup", "dup work");
+        Git("cherry-pick", picked);
+
+        Pass();
+
+        var items = Items();
+        var orphan = Assert.Single(items);
+        Assert.Equal("unshipped", orphan.Plan!.State);
+        Assert.Equal("Unshipped branch feat: 1 commits, no item", orphan.Plan.Title);
+        Assert.Equal(("feat", "found-by-check", "user"), (orphan.Plan.Unshipped!.Branch, orphan.Plan.Unshipped.Why, orphan.Plan.Unshipped.Decider));
+        var asked = Assert.Single(Parked());
+        Assert.StartsWith("unshipped:", Key(asked), StringComparison.Ordinal);
+        Assert.Contains(":feat:", Key(asked), StringComparison.Ordinal);
+        Assert.Equal("soon", Class(asked));
+
+        Pass();
+
+        Assert.Single(Items());
+        Assert.Single(Parked());
+        Assert.Equal("unshipped", Assert.Single(Items()).Plan!.State);
+    }
+
+    [Fact]
+    public void S5bACommitNamingADoneItemMovesItToUnshippedAndNegativeAnUnknownIdMakesANewItem()
+    {
+        Repo();
+        Git("branch", "-D", "feat");
+        var id = Add("Thing");
+        var done = Work("done", id, "--note", "finished");
+        Assert.True(done.Code == 0, done.Err);
+        Assert.Equal("done", Item(id).State);
+        Branch("late", $"follow-up for {id}");
+        Branch("stray", $"work for {id[..id.LastIndexOf('-')]}-999");
+
+        Pass();
+
+        var item = Item(id);
+        Assert.Equal("unshipped", item.State);
+        Assert.Equal(("late", "steps-after-close"), (item.Unshipped!.Branch, item.Unshipped.Why));
+        var stray = Assert.Single(Items(), v => v.Plan?.Title.Contains("stray", StringComparison.Ordinal) == true);
+        Assert.Equal("found-by-check", stray.Plan!.Unshipped!.Why);
+        Assert.Equal(2, Parked().Count);
+        Assert.All(Parked(), p => Assert.Equal("soon", Class(p)));
+    }
+
+    [Fact]
+    public void S5bNegativeACommitNamingAnOpenItemIsHeldByItWithNoWrite()
+    {
+        Repo();
+        Git("branch", "-D", "feat");
+        var id = Add("Open thing");
+        Branch("mine", $"step for {id}");
+
+        Pass();
+
+        Assert.Single(Items());
+        Assert.NotEqual("unshipped", Item(id).State);
+        Assert.Empty(Parked());
+    }
+
+    [Fact]
+    public void S5cASecurityItemReopenedByLateCommitsIsAskedAsABlocker()
+    {
+        Repo();
+        Git("branch", "-D", "feat");
+        var id = Add("Fix the hole", "--theme", "security");
+        Assert.Equal(0, Work("done", id, "--note", "fixed").Code);
+        Branch("hole-late", $"more for {id}");
+
+        Pass();
+
+        Assert.Equal("unshipped", Item(id).State);
+        Assert.Equal("blocker", Class(Assert.Single(Parked())));
+    }
+
+    [Fact]
+    public void A102AnUnshippedItemWhoseBranchReachedGoldenIsClearedAndNegativeATwinOnlyItemStaysUnshipped()
+    {
+        Repo();
+        var merged = Add("Merged");
+        Assert.Equal(0, Work("hold", merged, "--branch", "feat", "--why", "awaiting-merge", "--left", "the merge").Code);
+        var twin = Add("Twin");
+        Git("checkout", "-q", "-b", "twinwork", "main");
+        Commit("b.txt", "b\n", "twin work");
+        Git("checkout", "-q", "main");
+        Assert.Equal(0, Work("hold", twin, "--branch", "twinwork", "--why", "awaiting-merge", "--left", "the merge").Code);
+        Git("merge", "-q", "--no-ff", "-m", "merge feat", "feat");
+        // golden gets a twin of twinwork's commit: same subject, author and file, other content (T4 only)
+        Commit("b.txt", "B\n", "twin work");
+
+        Pass();
+
+        Assert.Equal("done", Item(merged).State);
+        Assert.Equal("unshipped", Item(twin).State);
+        Assert.Equal(2, Items().Count);
+    }
+
+    [Fact]
+    public void A123TwoHierarchyDirsOfOneRepositoryMakeOneItemAndOneQuestionInTheMainCheckoutOnly()
+    {
+        Repo();
+        var tree = Path.Combine(_sandbox.Root, "linked");
+        Git("worktree", "add", "-q", tree, "-b", "linked-branch");
+        var treeDir = Path.Combine(tree, ".claude", "ah2");
+        Directory.CreateDirectory(treeDir);
+        var linked = new StallTeam("tm2", treeDir, tree, "orchestrator@tm2", "sess2");
+
+        // the linked tree's team first: the main checkout still takes the writes
+        WatchModule.CheckUnshipped(_host, _episodes, () => DateTimeOffset.UtcNow, [linked, _team]);
+
+        Assert.Equal("found-by-check", Assert.Single(Items()).Plan!.Unshipped!.Why);
+        Assert.Single(Parked());
+        using (var reader = StateDbModule.OpenReader(_sandbox.AhHome).Reader!)
+        {
+            Assert.Empty(HierarchyModule.WorkItems(reader.Query, _graph.Hierarchy.Progress, treeDir));
+        }
+
+        var treeHome = _graph.Hierarchy.Messages.TeamHome(treeDir, null, "tm2") is { Length: > 0 } h ? h : treeDir;
+        Assert.False(_graph.Io.Files.ReadAskLog(ParkedQuestions.PathIn(treeHome)).TryLines(out var lines) && lines.Any(l => l.Contains("unshipped_key", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void AQuestionParkedInATeamlessLinkedDirIsSeenAndNegativeOneParkedNowhereIsAsked()
+    {
+        Repo();
+        var tip = Git("rev-parse", "feat");
+        var (_, treeDir, _) = Linked();
+        var seen = Add("Seen");
+        var asked = Add("Asked");
+        foreach (var id in new[] { seen, asked })
+        {
+            Assert.Equal(0, Work("hold", id, "--branch", "feat", "--why", "awaiting-user", "--left", "x", "--decider", "user").Code);
+        }
+
+        foreach (var row in new[] { "b1", "b2" })
+        {
+            var abandon = HierarchyModule.AbandonJson(new AbandonRecord("stale", "team:o", null, "feat", tip));
+            Assert.True(BacklogWrite.Invoke(_graph.Writer, _graph.Hierarchy.Messages.PoolContext(_dir), new JsonObject { ["dir"] = _dir, ["by"] = "o", ["item"] = row, ["drop"] = "gone", ["abandon"] = abandon }).Ok);
+        }
+
+        // asked earlier in the linked tree's dir, which has no team
+        var q = Ah.Watch.UnshippedQuestion.Abandoned(seen, "team:o", "stale", "feat", tip);
+        Assert.NotNull(UnshippedPark.Park(_graph, treeDir, null, new UnshippedPark.Notice(q.Key, q.Header, q.Text, q.Options, q.Default, q.Class)).Id);
+
+        WatchModule.CheckUnshipped(DaemonHost(), _episodes, () => DateTimeOffset.UtcNow, [_team]);
+
+        Assert.Equal([UnshippedPark.AbandonKey(asked, tip)], Parked().Select(Key).Where(static k => k.StartsWith("abandon:", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void AMainTeamNamedThroughASymlinkIsStillTheMainCheckoutAndNegativeTheLinkedTeamIsNot()
+    {
+        Repo();
+        var (_, _, linked) = Linked();
+        var alias = Path.Combine(_sandbox.Root, "alias");
+        Directory.CreateSymbolicLink(alias, _cwd);
+        var main = new StallTeam("tm", Path.Combine(alias, ".claude", "ah2") + "/", alias, "orchestrator@tm", "sess");
+
+        // the linked team first: the main checkout, spelled through the link, still takes the item and the question, asked for its team
+        WatchModule.CheckUnshipped(DaemonHost(), _episodes, () => DateTimeOffset.UtcNow, [linked, main]);
+
+        Assert.Single(Items());
+        Assert.Equal("orchestrator@tm", Assert.Single(Parked()).Member("asked_for")!.Value.AsString());
+        Assert.False(_graph.Io.Files.ReadAskLog(ParkedQuestions.PathIn(linked.HierarchyDir)).TryLines(out var lines) && lines.Any(static l => l.Contains("unshipped_key", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void A18AMainCheckoutWithNoTeamHoldsTheQuestionsAndNegativeTheVerbsParkIsNotAskedAgain()
+    {
+        Repo();
+        var tip = Git("rev-parse", "feat");
+        var tree = Path.Combine(_sandbox.Root, "linked");
+        Git("worktree", "add", "-q", tree, "-b", "linked-branch");
+        var treeDir = Path.Combine(tree, ".claude", "ah2");
+        Directory.CreateDirectory(treeDir);
+        var linked = new StallTeam("tm2", treeDir, tree, "orchestrator@tm2", "sess2");
+        var byVerb = Add("By the verb");
+        var byStream = Add("By stream-done");
+        foreach (var id in new[] { byVerb, byStream })
+        {
+            Assert.Equal(0, Work("hold", id, "--branch", "feat", "--why", "awaiting-user", "--left", "x", "--decider", "user").Code);
+        }
+
+        // the verb parks in the main checkout's dir for no team; stream-done writes the record only
+        Assert.Equal(0, Work("drop", byVerb, "--note", "gone", "--abandon", "stale", "--decided-by", "team").Code);
+        var abandon = HierarchyModule.AbandonJson(new AbandonRecord("stale", "team:o", null, "feat", tip));
+        Assert.True(BacklogWrite.Invoke(_graph.Writer, _graph.Hierarchy.Messages.PoolContext(_dir), new JsonObject { ["dir"] = _dir, ["by"] = "o", ["item"] = "b2", ["drop"] = "gone", ["abandon"] = abandon }).Ok);
+        Assert.Single(Parked());
+
+        // the only team is in the linked tree: the main dir is still read and still asked in
+        WatchModule.CheckUnshipped(DaemonHost(), _episodes, () => DateTimeOffset.UtcNow, [linked]);
+
+        var keys = Parked().Select(Key).Where(static k => k.StartsWith("abandon:", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal([UnshippedPark.AbandonKey(byVerb, tip), UnshippedPark.AbandonKey(byStream, tip)], keys);
+        Assert.False(_graph.Io.Files.ReadAskLog(ParkedQuestions.PathIn(treeDir)).TryLines(out var lines) && lines.Any(static l => l.Contains("abandon:", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void A145ATeamAbandonOfUserDecidedWorkIsAskedOnceByThePassAndNegativeTeamDecidedWorkIsNot()
+    {
+        Repo();
+        var tip = Git("rev-parse", "feat");
+        var user = Add("User's");
+        var team = Add("Team's");
+        Assert.Equal(0, Work("hold", user, "--branch", "feat", "--why", "awaiting-user", "--left", "x", "--decider", "user").Code);
+        Assert.Equal(0, Work("hold", team, "--branch", "feat", "--why", "paused", "--left", "x", "--decider", "team").Code);
+        // written as stream-done --abandon writes it: the record only, no park
+        foreach (var (id, row) in new[] { (user, "b1"), (team, "b2") })
+        {
+            var abandon = HierarchyModule.AbandonJson(new AbandonRecord("stale", "team:o", null, "feat", tip));
+            Assert.True(BacklogWrite.Invoke(_graph.Writer, _graph.Hierarchy.Messages.PoolContext(_dir), new JsonObject { ["dir"] = _dir, ["by"] = "o", ["item"] = row, ["drop"] = "gone", ["abandon"] = abandon }).Ok, id);
+        }
+
+        Assert.Empty(Parked());
+
+        Pass();
+        Pass();
+
+        var notice = Assert.Single(Parked());
+        Assert.Equal(UnshippedPark.AbandonKey(user, tip), Key(notice));
+    }
+
+    [Fact]
+    public void ABranchGitKeepsFailingOnIsNamedInTheRepositoryQuestionAfterTheLimitAndNegativeNotBefore()
+    {
+        Repo();
+        var lost = Branch("broken", "first");
+        Git("checkout", "-q", "broken");
+        Commit("broken2.txt", "x\n", "second");
+        Git("checkout", "-q", "main");
+        // the tip resolves, its parent does not: every walk of the branch fails
+        File.Delete(Path.Combine(_cwd, ".git", "objects", lost[..2], lost[2..]));
+
+        for (var i = 0; i < UnshippedLimit; i++)
+        {
+            Pass();
+        }
+
+        static bool Unverified(JsonValue l) => Key(l).Contains(":unverified:", StringComparison.Ordinal);
+        Assert.DoesNotContain(Parked(), Unverified);
+
+        Pass();
+
+        var question = Assert.Single(Parked(), Unverified);
+        Assert.Contains("branch broken", question.Member("question")!.Value.Member("question")!.Value.AsString(), StringComparison.Ordinal);
+
+        // A17.1: the same names ask nothing more; a second branch that starts failing reopens the question
+        Pass();
+        Assert.Single(Parked(), Unverified);
+        var lost2 = Branch("broken2", "first");
+        Git("checkout", "-q", "broken2");
+        Commit("broken3.txt", "y\n", "second");
+        Git("checkout", "-q", "main");
+        File.Delete(Path.Combine(_cwd, ".git", "objects", lost2[..2], lost2[2..]));
+        for (var i = 0; i <= UnshippedLimit; i++)
+        {
+            Pass();
+        }
+
+        Assert.Equal(2, Parked().Count(Unverified));
+    }
+
+    /// <summary>How many passes may fail before the question (<c>UnshippedCheck.UnverifiedPasses</c>, internal to Ah.Watch).</summary>
+    private const int UnshippedLimit = 2;
+
+    [Fact]
+    public void S5dASecondParkForTheSameBranchAndTipWritesNothing()
+    {
+        var notice = new UnshippedPark.Notice(UnshippedPark.EpisodeKey("/r", "feat", new string('a', 40)), "Unshipped: feat", "body", ["Merge it", "Keep it held (say why)"], "Keep it held (say why)", "soon");
+
+        var first = UnshippedPark.Park(_graph, _dir, "tm", notice);
+        var second = UnshippedPark.Park(_graph, _dir, "tm", notice);
+        var moved = UnshippedPark.Park(_graph, _dir, "tm", notice with { Key = UnshippedPark.EpisodeKey("/r", "feat", new string('b', 40)) });
+
+        Assert.True(first.New);
+        Assert.Equal((first.Id, false), (second.Id, second.New));
+        Assert.NotEqual(first.Id, moved.Id);
+        Assert.Equal(2, Parked().Count);
+    }
+
+    [Fact]
+    public void AnAgentsAbandonOfAUserDecidedItemParksANoticeAndNegativeATeamDecidedOneDoesNot()
+    {
+        Repo();
+        var user = Add("User's");
+        var team = Add("Team's");
+        Assert.Equal(0, Work("hold", user, "--branch", "feat", "--why", "awaiting-user", "--left", "x", "--decider", "user").Code);
+        Assert.Equal(0, Work("hold", team, "--branch", "feat", "--why", "paused", "--left", "x", "--decider", "team").Code);
+
+        var dropped = Work("drop", user, "--note", "gone", "--abandon", "stale", "--decided-by", "team");
+        Assert.True(dropped.Code == 0, dropped.Err);
+        Assert.Contains("asked the user as q", dropped.Err, StringComparison.Ordinal);
+        Assert.Equal(0, Work("drop", team, "--note", "gone", "--abandon", "stale", "--decided-by", "team").Code);
+
+        var notice = Assert.Single(Parked());
+        Assert.StartsWith($"abandon:{user}:", Key(notice), StringComparison.Ordinal);
+
+        // A17.3: the pass reads the store the verb parked in, so it does not ask again
+        Pass();
+        Assert.Single(Parked(), static l => Key(l).StartsWith("abandon:", StringComparison.Ordinal));
+    }
+}

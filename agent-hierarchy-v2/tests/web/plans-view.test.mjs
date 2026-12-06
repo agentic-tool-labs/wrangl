@@ -165,7 +165,7 @@ test("All teams: the ship plan lists its streams under a team header, each row l
   assert.deepEqual(find(m.root, "b.pl-title").map(text), ["ship"]);
   assert.match(text(find(m.root, "div.pl-head")[0]), /live · 8 members/);
   assert.match(text(find(m.root, "div.pl-head")[0]), /main · ah\/ui-perf/);
-  assert.match(text(find(m.root, "div.pl-head")[0]), /7 \/ 21/, "items done / total from the team summary");
+  assert.match(text(find(m.root, "div.pl-head")[0]), /7 \/ 22/, "items done / total from the team summary");
   assert.match(text(find(m.root, "div.pl-head")[0]), /4 waiting on you/, "the open questions; a blocked member is in needs_you, not here");
   assert.deepEqual(labels(m).map((l) => l.split(", ").slice(0, 2).join(", ")), ["ah/ui-r6, ship · main · ah/ui-r6", "docs-2.5, ship · main · ah/docs"]);
   assert.equal(rows(m).length, 2, "the done stream is hidden");
@@ -182,7 +182,7 @@ test("a row shows its owner, progress chip, branch and age; a stream in review s
   const ui = rows(m)[0];
   assert.match(text(ui), /ah\/ui-r6/);
   assert.match(text(ui), /implementor-1/);
-  assert.match(text(ui), /blocked · 3\/13/, "done of total, the dropped item not counted");
+  assert.match(text(ui), /blocked · 3\/14/, "done of total, the dropped item not counted");
   const docs = rows(m)[1];
   assert.match(text(docs), /in review · 1\/4/);
   assert.equal(find(ui, "span.pl-owner")[0].getAttribute("data-role"), "implementor");
@@ -236,7 +236,7 @@ test("a plan body with every optional field spelled out draws the same page as o
   const version = m.store.state.slices.get(id).version;
   for (const s of body.streams) {
     s.goal ??= "";
-    s.counts = Object.fromEntries(["done", "in_progress", "not_started", "next", "blocked", "waiting_user", "waiting_orch", "dropped"].map((k) => [k, s.counts?.[k] ?? 0]));
+    s.counts = Object.fromEntries(["done", "in_progress", "not_started", "next", "blocked", "waiting_user", "waiting_orch", "dropped", "unshipped"].map((k) => [k, s.counts?.[k] ?? 0]));
     s.blockers ??= 0;
     s.warnings ??= 0;
     s.truncated ??= false;
@@ -598,8 +598,8 @@ test("the arrow keys and L outside Plans are not ours", async () => {
   assert.equal(key("L"), false);
 });
 
-test("the columns are Next, In progress, In review, Waiting on you, Stuck and Done today", () => {
-  assert.deepEqual(COLUMNS.map(([, label]) => label), ["Next", "In progress", "In review", "Waiting on you", "Stuck", "Done today"]);
+test("the columns are Next, In progress, In review, Waiting on you, Stuck, Unshipped and Done today", () => {
+  assert.deepEqual(COLUMNS.map(([, label]) => label), ["Next", "In progress", "In review", "Waiting on you", "Stuck", "Unshipped", "Done today"]);
 });
 
 // ---- stale and ended in the list
@@ -1039,7 +1039,7 @@ test("closing the view writes the look and the held items' states; a stream neve
   const look = JSON.parse(fake.data["ah.plans.look"]);
   assert.ok(look[SCOPE] >= started, "the look is now");
   const seen = JSON.parse(fake.data["ah.plans.seen"])[SCOPE];
-  assert.equal(Object.keys(seen["ah/ui-r6"].i).length, 14, "ui-r6's items were held");
+  assert.equal(Object.keys(seen["ah/ui-r6"].i).length, 15, "ui-r6's items were held");
   assert.equal(seen["ah/ui-r6"].i.r6a, "p");
   assert.ok(seen["docs-2.5"].a > before.a, "docs-2.5's items are held by the List too, so its snapshot is now");
 });
@@ -1133,7 +1133,7 @@ test("the Changes filter lists only changed streams and, in the detail, only cha
   await until(() => find(m.root, "ul.pl-items").length === 1, "the items");
   assert.equal(find(m.root, "ul.pl-items")[0].all("li").length, 1, "only the moved item");
   click(m, "Show all items");
-  await until(() => find(m.root, "ul.pl-items")[0].all("li").length === 14, "all items");
+  await until(() => find(m.root, "ul.pl-items")[0].all("li").length === 15, "all items");
   click(m, "Changed since last visit");
   await until(() => rows(m).length === 2, "the filter off");
 });
@@ -1303,13 +1303,23 @@ test("the List names the run's own checklist Team to-dos, never _run", async () 
 
 test("Blocked only keeps blocked, waiting-on-you and waiting-on-Orchestrator items; in progress and the rest go; the decision card stays", () => {
   const t = liveTeam("t", [{ stream: "s", owner: "o", counts: { blocked: 1 } }], { needs: 1, waitingOnYou: 1 });
-  const items = ["blocked", "waiting_user", "waiting_orch", "in_progress", "next", "not_started"].map((state, i) => ({ key: `s:${i}`, title: state, state }));
+  const items = ["blocked", "waiting_user", "waiting_orch", "in_progress", "next", "not_started", "unshipped"].map((state, i) => ({ key: `s:${i}`, title: state, state }));
   const shown = (blockedOnly) => boardOf([t], { itemsOf: () => items, lanes: "none", dayStart: 0, blockedOnly }).lanes.flatMap((l) => Object.values(l.cells).flat()).map((c) => c.title).sort();
   assert.deepEqual(BLOCKED_STATES, ["blocked", "waiting_user", "waiting_orch"]);
   const b = boardOf([t], { itemsOf: () => items, lanes: "none", dayStart: 0, blockedOnly: true });
-  assert.deepEqual(b.counts, { next: 0, progress: 1, review: 0, waiting: 2, stuck: 1, done: 0 }, "the column header counts what the board shows");
-  assert.deepEqual(shown(true), ["Waiting on you · 1", "blocked", "waiting_orch", "waiting_user"]);
-  assert.equal(shown(false).length, 7);
+  assert.deepEqual(b.counts, { next: 0, progress: 1, review: 0, waiting: 2, stuck: 1, unshipped: 0, done: 0 }, "the column header counts what the board shows");
+  assert.deepEqual(shown(true), ["Waiting on you · 1", "blocked", "waiting_orch", "waiting_user"], "an unshipped item is not blocked");
+  assert.equal(shown(false).length, 8);
+});
+
+test("an unshipped item (ah2-1194) is on the Board in its own Unshipped column, whatever its holder, open and never done or stuck", () => {
+  const t = liveTeam("t", [{ stream: "s", owner: "o", counts: { unshipped: 1 } }]);
+  const items = [{ key: "s:u", title: "u", state: "unshipped", holder: "implementor-1" }];
+  const b = boardOf([t], { itemsOf: () => items, lanes: "none", dayStart: 0 });
+  assert.deepEqual(b.counts, { next: 0, progress: 0, review: 0, waiting: 0, stuck: 0, unshipped: 1, done: 0 });
+  assert.deepEqual(model.chipOf("unshipped", "unshipped"), { cls: "st-unshipped", text: "unshipped" });
+  const s = servedStream({ stream: "s", counts: { unshipped: 1, done: 3 } });
+  assert.deepEqual([s.status, s.total, s.counts.unshipped], ["in_progress", 4, 1], "the stream counts it as open and never reads done");
 });
 
 test("a card carries its item id and its age from state_since; with no state_since it has no age", () => {

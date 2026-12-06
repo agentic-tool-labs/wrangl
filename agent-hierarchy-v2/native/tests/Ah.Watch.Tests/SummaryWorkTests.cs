@@ -63,6 +63,17 @@ public sealed class SummaryWorkTests
         Assert.Equal(2, Work(records, Live(["busy"])).Stuck);
     }
 
+    /// <summary>ah2-1194 A9.2: adding an unshipped work item, held by an idle member and old, changes no waiting, working, stuck or unfinished count; negative: an in-progress item in its place is stuck.</summary>
+    [Fact]
+    public void AnUnshippedWorkItemChangesNoCountAndNegativeAnInProgressOneIsStuck()
+    {
+        var old = Now - (2 * (long)HierarchyModule.ChecklistStaleMs);
+        var before = Work(With([Dated("b", "blocked", old)]), Live([]));
+        var after = Work(With([Dated("b", "blocked", old), Dated("h", "unshipped", Now)]), Live([]));
+        Assert.Equal((before.Waiting, before.Working, before.Stuck, before.Unfinished, before.Rows.Count), (after.Waiting, after.Working, after.Stuck, after.Unfinished, after.Rows.Count));
+        Assert.Equal(before.Stuck + 1, Work(With([Dated("b", "blocked", old), Dated("h", "in_progress", Now)]), Live([])).Stuck);
+    }
+
     [Fact]
     public void UnfinishedIsInReviewApprovedWaitingOnTheOrchestratorOrBlocked()
     {

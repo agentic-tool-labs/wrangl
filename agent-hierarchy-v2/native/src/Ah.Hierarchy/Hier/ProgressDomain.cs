@@ -435,9 +435,25 @@ internal sealed partial class HierLib
         var text = existing ?? string.Empty;
         var fold = PlanFoldOf(path, text);
         var added = new List<string>();
+        var warnings = new List<string>();
         var count = 0;
-        foreach (var row in rows)
+        var checks = args.Member("ship_check");
+        foreach (var given in rows)
         {
+            // ah2-1194 §4.5: a done, drop or next that would leave unshipped work is written as unship (pure; git ran before the op).
+            // ship_check maps each item to its check; an import is replayed as written
+            var row = given;
+            if (!import && given.IsMap)
+            {
+                var item = ProgressFormat.PlanText(given, "item");
+                var (substituted, warning) = ShipSubstitution.Apply(given.AsObject(), fold.State.Items.FirstOrDefault(i => i.Item == item), item is null ? null : checks?.Member(item));
+                row = substituted;
+                if (warning is not null)
+                {
+                    warnings.Add(warning);
+                }
+            }
+
             var refusal = ProgressFormat.RefusePlanRow(row, fold.State, import || bareDone);
             if (refusal is not null)
             {
@@ -461,7 +477,14 @@ internal sealed partial class HierLib
         }
 
         _planFolds[path] = (text + string.Concat(added.Select(static b => b + "\n")), fold);
-        return new JsonObject { ["appended"] = count };
+        var result = new JsonObject { ["appended"] = count };
+        if (warnings.Count > 0)
+        {
+            result["substituted"] = true;
+            result["warning"] = ShipSubstitution.ResultWarning(warnings);
+        }
+
+        return result;
     }
 
     private IProgressLogSource ProgressLogsOrFail => _progressLogs ?? throw new InvalidOperationException("the progress logs need the state database, and there is none");

@@ -22,10 +22,10 @@ const HEAD = 40;
 // The breadth of an empty column: a strip wide enough to name its state.
 const EMPTY = 0.08;
 // A tile's stripe: the state's mark, so the colour is only a second cue after the status pill.
-const MARK = { done: "ok", in_progress: "working", waiting_orch: "working", blocked: "blocked", waiting_user: "blocked", dropped: "gone" };
+const MARK = { done: "ok", in_progress: "working", waiting_orch: "working", blocked: "blocked", waiting_user: "blocked", dropped: "gone", unshipped: "idle" };
 // The states a column stands for: a tile in one of them needs no pill.
-const COL_STATES = { next: ["not_started", "next"], progress: ["in_progress"], review: ["reported", "in_review", "approved", "waiting_orch"], waiting: ["waiting_user"], done: ["done"] };
-const COL_MARK = { next: "idle", progress: "working", review: "working", waiting: "blocked", stuck: "blocked", done: "ok" };
+const COL_STATES = { next: ["not_started", "next"], progress: ["in_progress"], review: ["reported", "in_review", "approved", "waiting_orch"], waiting: ["waiting_user"], unshipped: ["unshipped"], done: ["done"] };
+const COL_MARK = { next: "idle", progress: "working", review: "working", waiting: "blocked", stuck: "blocked", unshipped: "idle", done: "ok" };
 const SEEN_SUFFIX = ", changed since your last look";
 const NO_BOARD = { cells: {}, caps: {}, stale: [], count: 0 };
 
@@ -36,7 +36,7 @@ const entOf = (id) => (typeof id === "string" && id.includes("#") ? id.slice(id.
 const teamOf = (c) => `${c.dirId}/${c.team}`;
 
 // A container's state from its leaves: done when every leaf is done or dropped, blocked when any is, working when any is under way.
-function rollState(leaves) {
+export function rollState(leaves) {
   const st = leaves.map((l) => l.data.state).filter(Boolean);
   if (st.length === 0) {
     return "not_started";
@@ -47,7 +47,8 @@ function rollState(leaves) {
   if (st.some((s) => s === "blocked" || s === "waiting_user")) {
     return "blocked";
   }
-  return st.some((s) => s === "in_progress" || s === "waiting_orch" || s === "done") ? "in_progress" : "not_started";
+  // an unshipped leaf rolls up as in_progress (ah2-1194 A7.1): never done, never not started
+  return st.some((s) => s === "in_progress" || s === "waiting_orch" || s === "unshipped" || s === "done") ? "in_progress" : "not_started";
 }
 
 const markText = (m) => (m?.kind === "moved" ? `${STATE_LABEL[m.from] ?? m.from} → ${STATE_LABEL[m.to] ?? m.to}` : m?.kind === "new" ? "new" : m?.kind === "done" ? "done since" : "changed");

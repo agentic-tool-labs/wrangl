@@ -170,7 +170,7 @@ internal static class QueueEvents
                     return;
                 }
 
-                var outstanding = allEntries.Any(static e => e.Item.State is not ("done" or "dropped" or "waiting_user"))
+                var outstanding = allEntries.Any(static e => e.Item.State is not ("done" or "dropped" or "waiting_user" or "unshipped"))
                     || members.Any(static m => m.OpenDispatch || m.BlockedOnJob)
                     || memberFacts.Any(static m => m.Activity == "working");
                 List<string> rows = !outstanding ? [] : holding.Where(h => told.Contains(h.Key))

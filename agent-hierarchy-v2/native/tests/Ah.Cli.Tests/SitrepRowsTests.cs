@@ -120,6 +120,31 @@ public sealed class SitrepRowsTests
         Assert.False(stale["s:old-blocked"]);
     }
 
+    /// <summary>ah2-1194 A9.3: an unshipped item, however old and whoever holds it, is in its own group with its branch, never not-moving, stale or blocked; negative: an in-progress item of the same age is not.</summary>
+    [Fact]
+    public void AnUnshippedItemIsInTheUnshippedGroupWithItsBranchAndNegativeAnInProgressItemIsNot()
+    {
+        var record = new UnshipRecord("ah/fix-x", new string('a', 40), ["abc"], 1, "awaiting-merge", "merge it", "user", null, null);
+        var items = new SitrepRows.Item[]
+        {
+            new("mgr", null, "s", Plan("held", "unshipped", since: Iso(0)) with { Unshipped = record }),
+            new("mgr", null, "s", Plan("busy", "in_progress", since: Iso(0))),
+        };
+        var body = Compose(items, nowMs: Ms(3 * 24 * 60), live: AllWorking);
+
+        var row = Assert.Single(body.Member("unshipped")!.Value.AsArray());
+        Assert.Equal("s:held", row.Member("key")!.Value.AsString());
+        Assert.Equal("ah/fix-x", row.Member("branch")!.Value.AsString());
+        Assert.Equal(1, body.Member("unshipped_total")!.Value.AsNumber());
+        foreach (var list in new[] { "not_moving", "stale", "blocked", "in_progress", "waiting_on_you", "completed" })
+        {
+            Assert.DoesNotContain("s:held", Keys(body, list));
+        }
+
+        Assert.Contains("s:busy", Keys(body, "stale"));
+        Assert.Null(body.Member("in_progress")!.Value.AsArray().Concat(body.Member("stale")!.Value.AsArray()).Single(static r => r.Member("key")!.Value.AsString() == "s:busy").Member("branch"));
+    }
+
     [Fact]
     public void ARowMarkedTestingIsInProgress()
     {
@@ -150,7 +175,7 @@ public sealed class SitrepRowsTests
         var body = Compose([Done("a", 1)]);
         var regions = body.Member("regions")!.Value.AsArray();
 
-        Assert.Equal(["completed", "in_progress", "up_next", "waiting_on_you", "blocked", "not_moving", "stale", "up_next_old"], regions.Select(static r => r.Member("list")!.Value.AsString()));
+        Assert.Equal(["completed", "in_progress", "unshipped", "up_next", "waiting_on_you", "blocked", "not_moving", "stale", "up_next_old"], regions.Select(static r => r.Member("list")!.Value.AsString()));
         Assert.Equal(["not_moving", "stale", "up_next_old"], regions.Where(static r => r.Member("folded")!.Value.AsBool()).Select(static r => r.Member("list")!.Value.AsString()));
         Assert.Equal(["completed", "in_progress", "up_next"], regions.Where(static r => !r.Member("optional")!.Value.AsBool()).Select(static r => r.Member("list")!.Value.AsString()));
         foreach (var r in regions)

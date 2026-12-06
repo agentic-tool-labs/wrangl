@@ -159,9 +159,34 @@ internal sealed partial class HierLib
             rows.Add(done);
         }
 
+        if (OpArgs.Text(args, "drop") is null && args.Member("abandon") is { IsNull: false })
+        {
+            // the abandonment record would be lost unseen (review 1wvr F1)
+            throw new InvalidOperationException("abandon goes only with drop");
+        }
+
         if (OpArgs.Text(args, "drop") is { } dropNote)
         {
-            rows.Add(BacklogEvent("drop", ("note", dropNote)));
+            var drop = BacklogEvent("drop", ("note", dropNote));
+            if (args.Member("abandon") is { IsNull: false } abandon)
+            {
+                drop["abandon"] = abandon;
+            }
+
+            rows.Add(drop);
+        }
+
+        // ah2-1194 Amendment 3 G5: `ah work hold` sends the §4.2 record; RefusePlanRow checks it
+        if (args.Member("unship") is { IsNull: false } record)
+        {
+            var unship = new JsonObject { ["event"] = "unship", ["unshipped"] = record };
+            if (args.Member("commits") is { IsArray: true } held && held.AsArray().Count > 0)
+            {
+                unship["commits"] = held;
+            }
+
+            // a `note` arg is written as its own note row above
+            rows.Add(unship);
         }
 
         if (OpArgs.Text(args, "block") is { } blockNote)
@@ -197,9 +222,16 @@ internal sealed partial class HierLib
         }
 
         var written = new List<JsonObject>();
+        var warnings = new List<string>();
         foreach (var row in rows)
         {
-            var stamped = Stamp(row);
+            // ah2-1194 §4.5: a done or drop that would leave unshipped work is written as unship (pure; git ran before the op)
+            var (stamped, warning) = ShipSubstitution.Apply(Stamp(row), Backlog.First(fold.State), args.Member("ship_check"));
+            if (warning is not null)
+            {
+                warnings.Add(warning);
+            }
+
             // b496: work done outside the repo has no commit to name; a done with a note and no commits is taken as is
             var noteOnlyDone = OpArgs.Text(stamped, "event") == "done"
                 && OpArgs.Text(stamped, "note") is { Length: > 0 }
@@ -271,6 +303,12 @@ internal sealed partial class HierLib
         }
 
         var result = new JsonObject { ["item"] = item, ["written"] = written.Count };
+        if (warnings.Count > 0)
+        {
+            result["substituted"] = written.Any(static r => OpArgs.Text(r, "event") == "unship");
+            result["warning"] = ShipSubstitution.ResultWarning(warnings);
+        }
+
         if (existing && OpArgs.Text(args, "add") is not null)
         {
             result["existing"] = true;

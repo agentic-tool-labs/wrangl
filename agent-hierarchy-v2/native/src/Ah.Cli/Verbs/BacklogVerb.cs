@@ -10,7 +10,7 @@ using Ah.Watch;
 namespace Ah.Cli.Verbs;
 
 /// <summary>What <c>ah backlog</c> needs: the writer and its context, the state database, the project's hierarchy directory, the origin remote and who is writing.</summary>
-internal sealed record BacklogDeps(IStateWriter Writer, RequestContext Context, string AhHome, string Dir, string? OriginUrl, string By, Func<string, string?>? WorkAlias = null, Func<IReadOnlyList<PlanItem>>? DirItems = null, Func<string, IReadOnlyList<string>>? CloseChildren = null, Func<string, IReadOnlyList<string>, string?>? CloseParent = null);
+internal sealed record BacklogDeps(IStateWriter Writer, RequestContext Context, string AhHome, string Dir, string? OriginUrl, string By, Func<string, string?>? WorkAlias = null, Func<IReadOnlyList<PlanItem>>? DirItems = null, Func<string, IReadOnlyList<string>>? CloseChildren = null, Func<string, IReadOnlyList<string>, string?>? CloseParent = null, IProcessRunner? Runner = null, Func<string, string?>? RequestSlug = null);
 
 /// <summary>
 /// <c>ah backlog list|show|next|add|set|claim|done|drop|import|export|groomed</c>: the project's backlog, the one plan stream kept in the
@@ -56,7 +56,7 @@ internal static class BacklogVerb
     {
         var dir = DirOf(g, cwd);
         var args = new JsonObject { ["dir"] = dir, ["by"] = "orchestrator", ["item"] = id, [remove ? "unref" : "ref"] = reference };
-        var result = g.Writer.Invoke("progress", HierarchyModule.BacklogWriteOp, JsonText.ToUtf8(args, 0), g.Hierarchy.Messages.PoolContext(dir), new StateCallOptions(OperationId: Guid.NewGuid().ToString("N")));
+        var result = BacklogWrite.Invoke(g.Writer, g.Hierarchy.Messages.PoolContext(dir), args);
         return result.Ok ? null : result.Error ?? result.ErrorCode ?? "the write failed";
     }
 
@@ -64,15 +64,15 @@ internal static class BacklogVerb
     /// A ship closed the last open item under backlog row <paramref name="id"/>: an open row closes with <paramref name="sha"/>; a closed or unknown one,
     /// or one with an open backlog sub-item (ah2-168), is left alone. The failure, or null.
     /// </summary>
-    internal static string? CloseShipped(ServiceGraph g, string ahHome, string dir, string id, string sha) =>
-        CloseDone(g, ahHome, dir, id, [sha], $"shipped {(sha.Length > 7 ? sha[..7] : sha)}", subItemsHold: true);
+    internal static string? CloseShipped(ServiceGraph g, string ahHome, string dir, string id, string sha, Action<string>? warn = null) =>
+        CloseDone(g, ahHome, dir, id, [sha], $"shipped {(sha.Length > 7 ? sha[..7] : sha)}", subItemsHold: true, warn: warn);
 
     /// <summary>
     /// Closes open backlog row <paramref name="id"/> with <paramref name="commits"/> and <paramref name="note"/>; a closed or unknown row, a project or a goal is left alone,
     /// and with <paramref name="subItemsHold"/> (board-truth Amendment 2) so is a row with an open backlog sub-item. The failure, or null.
     /// With <paramref name="closeParent"/>, a close then closes the row's parent when it was its last open sub-item (<see cref="CloseParentOf"/>); that close's failure is not this one's.
     /// </summary>
-    internal static string? CloseDone(ServiceGraph g, string ahHome, string dir, string id, IReadOnlyList<string> commits, string note, bool subItemsHold = false, bool closeParent = true)
+    internal static string? CloseDone(ServiceGraph g, string ahHome, string dir, string id, IReadOnlyList<string> commits, string note, bool subItemsHold = false, bool closeParent = true, Action<string>? warn = null)
     {
         if (StateDbModule.OpenReader(ahHome).Reader is not { } reader)
         {
@@ -101,15 +101,21 @@ internal static class BacklogVerb
             args["commits"] = list;
         }
 
-        var result = g.Writer.Invoke("progress", HierarchyModule.BacklogWriteOp, JsonText.ToUtf8(args, 0), g.Hierarchy.Messages.PoolContext(dir), new StateCallOptions(OperationId: Guid.NewGuid().ToString("N")));
+        var result = BacklogWrite.Invoke(g.Writer, g.Hierarchy.Messages.PoolContext(dir), args, g.Runner, ahHome, requestSlug: BacklogWrite.RequestSlug(g.Hierarchy, dir));
         if (!result.Ok)
         {
             return result.Error ?? result.ErrorCode ?? "the write failed";
         }
 
+        // A6.3: a substitution always leaves a warning somewhere; with no sink given, the process's stderr
+        if (BacklogWrite.Warning(result) is { } warning)
+        {
+            (warn ?? Console.Error.WriteLine)("ah: warning — " + warning);
+        }
+
         if (closeParent)
         {
-            _ = CloseParentOf(g, ahHome, dir, id, commits);
+            _ = CloseParentOf(g, ahHome, dir, id, commits, warn);
         }
 
         return null;
@@ -119,7 +125,7 @@ internal static class BacklogVerb
     /// Backlog row <paramref name="id"/> was just closed done or dropped (ah2-168 Amendment 1): its parent closes with <paramref name="commits"/> when it is no container,
     /// is open, has no open sub-item left and no open checklist row of its own (<see cref="HierarchyModule.ChecklistParentFinished"/>). The failure, or null.
     /// </summary>
-    internal static string? CloseParentOf(ServiceGraph g, string ahHome, string dir, string id, IReadOnlyList<string> commits)
+    internal static string? CloseParentOf(ServiceGraph g, string ahHome, string dir, string id, IReadOnlyList<string> commits, Action<string>? warn = null)
     {
         if (StateDbModule.OpenReader(ahHome).Reader is not { } reader)
         {
@@ -151,7 +157,7 @@ internal static class BacklogVerb
         }
 
         // ponytail: one level; the parent closing does not close its own parent. Let closeParent walk up when a chain of epics must close in one call.
-        return CloseDone(g, ahHome, dir, parent, commits, $"closed with its last sub-item {id}", subItemsHold: true, closeParent: false);
+        return CloseDone(g, ahHome, dir, parent, commits, $"closed with its last sub-item {id}", subItemsHold: true, closeParent: false, warn: warn);
     }
 
     /// <summary>
@@ -210,7 +216,7 @@ internal static class BacklogVerb
             return [.. results.SelectMany(static r => r.Items.Select(static i => "closed checklist item " + i)), .. left.Count > 0 ? [$"{parent} is done; left open under it: {string.Join(", ", left)}"] : Array.Empty<string>()];
         }
         return Run(new BacklogDeps(g.Writer, g.Hierarchy.Messages.PoolContext(dir), context.Env.AhHome, dir, origin, by, Alias, () => Composition.SitrepRows.DirItems(g, dir), CloseChildren,
-            (id, commits) => CloseParentOf(g, context.Env.AhHome, dir, id, commits)), args, stdout, stderr);
+            (id, commits) => CloseParentOf(g, context.Env.AhHome, dir, id, commits, stderr.WriteLine), g.Runner, BacklogWrite.RequestSlug(g.Hierarchy, dir)), args, stdout, stderr);
     }
 
     /// <summary>The origin remote's URL of the repository <paramref name="dir"/> is in; null when there is none.</summary>
@@ -793,7 +799,7 @@ internal static class BacklogVerb
         {
             args["dir"] = d.Dir;
             args["by"] = d.By;
-            var result = d.Writer.Invoke("progress", HierarchyModule.BacklogWriteOp, JsonText.ToUtf8(args, 0), d.Context, new StateCallOptions(OperationId: Guid.NewGuid().ToString("N")));
+            var result = BacklogWrite.Invoke(d.Writer, d.Context, args, d.Runner, d.AhHome, stderr, d.RequestSlug);
             if (!result.Ok)
             {
                 throw new BacklogFailure(result.Error ?? result.ErrorCode ?? "the write failed", result.ErrorCode == HierarchyModule.BacklogConflictCode ? 3 : 2);

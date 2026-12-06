@@ -257,6 +257,23 @@ out=$(sweep -C "$r" --commit)
 ln -sf "$(PATH=/usr/bin:/bin command -v id)" "$NOAH/id"
 check "probe owned by another uid kept" '[ -d "$T/ahprobe.mine" ] && echo "$out" | grep -q "^probe kept $T/ahprobe.mine other-owner"'
 
+# ---- ah2-1194: ah's classifier gives the count when it answers (spec unshipped-tracking §3); otherwise the git cherry count
+VERBBIN="$SCAN/verbbin"; mkdir -p "$VERBBIN"
+for f in "$NOAH"/*; do ln -sf "$(readlink "$f")" "$VERBBIN/${f##*/}"; done
+printf '#!/bin/sh\nif [ "$1 $2" = "work unshipped" ]; then [ -f "$FAKE_VERB" ] || exit 1; cat "$FAKE_VERB"; exit 0; fi\nexec "%s" "$@"\n' "$AHBIN/ah" > "$VERBBIN/ah"; chmod +x "$VERBBIN/ah"
+sweep_verb() { PATH="$VERBBIN" AH_BRANCH_SWEEP_TMP="$SCAN/tmp-$n" FAKE_LISTING="$SCAN/listing-$n" FAKE_TEAMS="$SCAN/teams-$n" FAKE_ARGS="$SCAN/args-$n" FAKE_VERB="$SCAN/verb-$n" sh "$SWEEP" "$@"; }
+repo; old_branch "$r" squashed; commit_on "$r" squashed sq1; : > "$SCAN/listing-$n"
+printf '{"golden":"main","heads":[{"branch":"refs/heads/squashed","unshipped_count":0,"failure":null}]}\n' > "$SCAN/verb-$n"
+check "verb: a duplicate by content (ah counts 0) may be archived" 'sweep_verb -C "$r" | grep -q "^branch would-archive squashed "'
+printf '{"golden":"main","heads":[{"branch":"refs/heads/squashed","unshipped_count":0,"failure":"budget"}]}\n' > "$SCAN/verb-$n"
+check "verb: a failed classification falls back to git cherry" 'sweep_verb -C "$r" | grep -q "^branch kept squashed unshipped 1"'
+printf '{"golden":"main","heads":[]}\n' > "$SCAN/verb-$n"
+check "verb: an answer with no count falls back to git cherry" 'sweep_verb -C "$r" | grep -q "^branch kept squashed unshipped 1"'
+rm -f "$SCAN/verb-$n"
+check "verb: ah exiting non-zero falls back to git cherry" 'sweep_verb -C "$r" | grep -q "^branch kept squashed unshipped 1"'
+printf '{"golden":"main","heads":[{"branch":"refs/heads/squashed","unshipped_count":0,"failure":null}]}\n' > "$SCAN/verb-$n"
+check "verb: --target uses git cherry, not ah" 'sweep_verb -C "$r" --target main | grep -q "^branch kept squashed unshipped 1"'
+
 # ---- usage
 sweep --bogus >/dev/null 2>&1; rc=$?
 check "unknown argument is a usage error" '[ "$rc" -eq 2 ]'

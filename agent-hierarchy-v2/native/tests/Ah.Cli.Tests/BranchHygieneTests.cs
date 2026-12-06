@@ -708,6 +708,88 @@ public sealed class BranchHygieneTests : IDisposable
         Assert.False(HasRef("refs/heads/feat"));
     }
 
+    // ---------------------------------------------------------------- ah2-1194 E5: the stream's open items carry the abandonment
+
+    private PlanItem ChecklistItem(string stream, string title) =>
+        StoreGraph().Hierarchy.Progress.ReadPlan(Hier, "proj", stream)!.Items.Single(i => i.Title == title);
+
+    private JsonValue[] PlanRows(string stream) =>
+        [.. TestProgressLogs.ReadFile(_sandbox.AhHome, Path.Combine(Hier, "progress", "proj", stream + ".plan.jsonl"))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(static l => JsonText.Parse(Encoding.UTF8.GetBytes(l)))];
+
+    [Theory]
+    [InlineData("--abandon", "abandoned")]
+    [InlineData("--covered", "covered")]
+    public void AnAbandonedOrCoveredStreamDropsItsOpenChecklistItemsWithTheAbandonmentRecord(string flag, string verdict)
+    {
+        var (_, sha) = FeatureStream(shipped: false);
+        Assert.Equal(0, Roster("checklist", "add", "Open work", "--stream", "feat").Code);
+        // A20.1: a done whose commit is only on the stream's branch reads unshipped (S3) and is abandoned with the stream
+        Assert.Equal(0, Roster("checklist", "add", "Finished work", "--stream", "feat").Code);
+        Assert.Equal(0, Roster("checklist", "done", ChecklistItem("feat", "Finished work").Item, "--commit", sha, "--note", "on feat").Code);
+        Assert.Equal("unshipped", ChecklistItem("feat", "Finished work").State);
+        // a done whose commit is on golden (its recorded branch sits at main) stays done
+        Git(Project, "branch", "landed", "main");
+        var mainSha = Git(Project, "rev-parse", "main");
+        Assert.Equal(0, Roster("checklist", "add", "Landed work", "--stream", "feat").Code);
+        Assert.Null(StoreGraph().Hierarchy.Progress.RecordChecklist(Hier, "proj", "feat", "o@proj", [new PlanInput(ChecklistItem("feat", "Landed work").Item, "review", Commits: [mainSha], Branch: "landed")]).Refused);
+        Assert.Equal(0, Roster("checklist", "done", ChecklistItem("feat", "Landed work").Item, "--note", "landed").Code);
+        Assert.Equal("done", ChecklistItem("feat", "Landed work").State);
+        Assert.Equal(0, Roster("checklist", "add", "Other stream", "--stream", "other").Code);
+        // the open item is held for the user, so the drop must warn (G6 (3))
+        var held = new UnshipRecord("feat", sha, [sha], 1, "paused", "rework", "user", null, null);
+        Assert.Null(StoreGraph().Hierarchy.Progress.RecordChecklist(Hier, "proj", "feat", "o@proj", [new PlanInput(ChecklistItem("feat", "Open work").Item, "unship") { Unshipped = held }]).Refused);
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat", flag, "superseded by v2");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Equal(verdict, Parse(stdout)["verdict"].AsString());
+        var finished = ChecklistItem("feat", "Finished work");
+        Assert.Equal("dropped", finished.State);
+        Assert.Contains(PlanRows("feat"), r => r.Member("item")?.AsString() == finished.Item && r.Member("event")?.AsString() == "drop" && r.Member("abandon") is { IsNull: false });
+        var open = ChecklistItem("feat", "Open work");
+        Assert.Equal("dropped", open.State);
+        var drop = PlanRows("feat").Last(r => r.Member("item")?.AsString() == open.Item && r.Member("event")?.AsString() == "drop");
+        var abandon = drop.Member("abandon")!.Value;
+        Assert.Equal("superseded by v2", abandon.Member("why")!.Value.AsString());
+        // Amendment 19: no member marker is the Orchestrator, never the user
+        Assert.Equal("team:orchestrator", abandon.Member("decided_by")!.Value.AsString());
+        Assert.Contains($"{open.Item} is decided by the user and was abandoned by", stdout, StringComparison.Ordinal);
+        Assert.Equal("feat", abandon.Member("branch")!.Value.AsString());
+        Assert.Equal(sha, abandon.Member("tip")!.Value.AsString());
+        // negative: an item done on golden stays done and gains no drop; another stream's open item is untouched
+        var landed = ChecklistItem("feat", "Landed work");
+        Assert.Equal("done", landed.State);
+        Assert.DoesNotContain(PlanRows("feat"), r => r.Member("item")?.AsString() == landed.Item && r.Member("event")?.AsString() == "drop");
+        Assert.NotEqual("dropped", ChecklistItem("other", "Other stream").State);
+    }
+
+    [Fact]
+    public void NegativeAShippedStreamDoneLeavesItsOpenChecklistItemsAsTheyWere()
+    {
+        FeatureStream(shipped: true);
+        Assert.Equal(0, Roster("checklist", "add", "Open work", "--stream", "feat").Code);
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat", "--abandon", "nothing left");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Equal("shipped", Parse(stdout)["verdict"].AsString());
+        Assert.NotEqual("dropped", ChecklistItem("feat", "Open work").State);
+        Assert.DoesNotContain(PlanRows("feat"), static r => r.Member("abandon") is { IsNull: false });
+    }
+
+    [Fact]
+    public void NegativeADryRunAbandonDropsNothing()
+    {
+        FeatureStream(shipped: false);
+        Assert.Equal(0, Roster("checklist", "add", "Open work", "--stream", "feat").Code);
+
+        var (code, stdout, stderr) = Roster("stream-done", "feat", "--abandon", "superseded", "--dry-run");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.NotEqual("dropped", ChecklistItem("feat", "Open work").State);
+    }
+
     [Fact]
     public void WithGoldenUnresolvedMergedIntoAGoldenLikeNameThatIsNoLiveStreamIsInvalid()
     {

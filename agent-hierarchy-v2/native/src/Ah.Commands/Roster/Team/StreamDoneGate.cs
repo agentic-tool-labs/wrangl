@@ -45,49 +45,15 @@ internal static class StreamDoneGate
 
     /// <summary>
     /// The <c>+</c> lines of <c>git cherry -v</c>: the non-merge commits in <c>target..branch</c> whose patch-id has no match in
-    /// <paramref name="target"/>. Patch-id, never sha (D1): a cherry-picked ship reads 0, also after a catch-up merge.
+    /// <paramref name="target"/>. Patch-id, never sha (D1): a cherry-picked ship reads 0, also after a catch-up merge. The body is
+    /// <see cref="Ah.Hierarchy.HierarchyModule.CherryPlus"/> (ah2-1194: one classifier).
     /// </summary>
     internal static Unshipped Count(RosterContext c, string root, string target, string branch)
     {
-        if (target.StartsWith('-') || branch.StartsWith('-'))
-        {
-            return new Unshipped(0, [], $"refusing a ref that starts with '-': {(target.StartsWith('-') ? target : branch)}");
-        }
-
-        var cherry = ReleaseGate.Git(c, root, "cherry", "-v", target, branch);
-        if (!cherry.Ok)
-        {
-            return new Unshipped(0, [], cherry.Detail);
-        }
-
-        var plus = cherry.Stdout.Split('\n').Where(l => l.StartsWith("+ ", StringComparison.Ordinal)).ToList();
-
-        // A catch-up merge of the target into the branch (`merge -X theirs <tip>`) makes the target's copies of the branch's commits
-        // reachable from the branch, so `git cherry <target> <branch>` no longer compares against them. Re-check each '+' commit
-        // against the target from that commit itself, where the target's copies are still on the other side.
-        var merges = ReleaseGate.Git(c, root, "rev-list", "--merges", "-n", "1", target + ".." + branch);
-        if (!merges.Ok)
-        {
-            return new Unshipped(0, [], merges.Detail);
-        }
-
-        if (merges.Stdout.Trim().Length > 0)
-        {
-            plus = plus.Where(l =>
-            {
-                var sha = l[2..].Split(' ', 2)[0];
-                var alone = ReleaseGate.Git(c, root, "cherry", target, sha);
-                return !alone.Ok || alone.Stdout.Split('\n').Any(a => a.Trim() == "+ " + sha);
-            }).ToList();
-        }
-        var lines = plus.Take(Listed).Select(l =>
-        {
-            var rest = l[2..];
-            var space = rest.IndexOf(' ', StringComparison.Ordinal);
-            var sha = space < 0 ? rest : rest[..space];
-            return (sha.Length > 7 ? sha[..7] : sha) + (space < 0 ? string.Empty : " " + rest[(space + 1)..]);
-        }).ToList();
-        return new Unshipped(plus.Count, lines, null);
+        var (plus, failure) = Ah.Hierarchy.HierarchyModule.CherryPlus(c.Services.Launch!.Processes, root, target, branch);
+        return failure is not null
+            ? new Unshipped(0, [], failure)
+            : new Unshipped(plus.Count, [.. plus.Take(Listed).Select(static p => (p.Sha.Length > 7 ? p.Sha[..7] : p.Sha) + (p.Subject.Length == 0 ? string.Empty : " " + p.Subject))], null);
     }
 
     private static RosterFailure Refuse(RosterContext c, string code, string detail, JsonObject? extra = null, string? shown = null)

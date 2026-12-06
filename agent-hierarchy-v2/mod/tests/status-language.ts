@@ -9,6 +9,7 @@ export const statusLanguage = {
     "waitingOrch": { "glyph": "◐", "word": "waiting for the orchestrator", "tone": "idle", "rank": 5 },
     "idle": { "glyph": "○", "word": "idle", "tone": "idle", "rank": 6 },
     "held": { "glyph": "‖", "word": "Held", "tone": "idle", "rank": 6 },
+    "unshipped": { "glyph": "‖", "word": "unshipped", "tone": "idle", "rank": 6 },
     "done": { "glyph": "✓", "word": "done", "tone": "ok", "rank": 7 },
     "ended": { "glyph": "×", "word": "ended", "tone": "idle", "rank": 8 },
     "unknown": { "glyph": "?", "word": "unknown", "tone": "idle", "rank": 9 }
@@ -21,6 +22,7 @@ export const statusLanguage = {
     "ended": "ended",
     "waiting_user": "needsYou",
     "waiting_orch": "waitingOrch",
+    "unshipped": "unshipped",
     "stalled": "stuck",
     "overdue": "late",
     "due-soon": "dueSoon",

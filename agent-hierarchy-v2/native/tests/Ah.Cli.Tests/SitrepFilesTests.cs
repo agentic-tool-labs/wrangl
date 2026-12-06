@@ -134,6 +134,26 @@ public sealed class SitrepFilesTests : IDisposable
         Assert.Equal(["_run:low"], Keys(body));
     }
 
+    /// <summary>ah2-1194 A7.3: a closed lane's unshipped item stays in the Unshipped group, closed or open; negative: its waiting item leaves when it closes (above).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AClosedLanesUnshippedItemStaysInTheUnshippedGroup(bool closed)
+    {
+        var mark = closed ? ",\"closed\":{\"at\":\"2026-11-03T00:00:00.000Z\",\"by\":\"retired\"}" : string.Empty;
+        WriteTeam(Team, "{\"team_id\":\"t-tm\",\"members\":[],\"streams\":{\"s1\":{\"state\":\"open\",\"branch\":\"b-s1\",\"base\":\"main\",\"sub_orchestrator\":\"so-s1\",\"lane\":{\"max_members\":4,\"max_streams\":2}}}}\n");
+        WriteTeam(Child, "{\"team_id\":\"t-c\",\"members\":[],\"parent\":{\"team\":\"" + Team + "\",\"stream\":\"s1\"},\"streams\":{\"s1\":{\"state\":\"open\",\"branch\":\"b\"}}" + mark + "}\n");
+        var sha = new string('a', 40);
+        Record(Child, new PlanInput("h", "add", "Lane held"));
+        Record(Child, new PlanInput("h", "unship") { Unshipped = new UnshipRecord("ah/h", sha, [sha], 1, "paused", "rework", "user", null, null) });
+
+        var (body, _) = Read();
+
+        var row = Assert.Single(body.Member("unshipped")!.Value.AsArray());
+        Assert.Equal("_run:h", row.Member("key")!.Value.AsString());
+        Assert.Equal("ah/h", row.Member("branch")!.Value.AsString());
+    }
+
     [Fact]
     public void NegativeAClaimTheManagerDoesNotConfirmIsNotInScope()
     {

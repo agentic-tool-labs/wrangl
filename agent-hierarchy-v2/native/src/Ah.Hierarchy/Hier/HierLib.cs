@@ -49,7 +49,11 @@ public sealed record HierarchyEnvironment(
     Func<string, long?>? DomainSeq = null,
     Func<IReadOnlyList<ResourceRow>>? ResourceRows = null,
     IProcessTable? ProcessTable = null,
-    Func<string, string?, JsonArray>? Spend = null);
+    Func<string, string?, JsonArray>? Spend = null,
+    IProcessRunner? Runner = null,
+    bool NoGit = false,
+    Func<string, string, string, string?>? RequestSlug = null,
+    Func<string, string?, string?, string, IReadOnlyList<string>>? LoggedCommits = null);
 
 /// <summary>
 /// Where the messages live when the <c>msgs</c> domain is in <c>db</c> mode, with the same meaning of <c>Modes</c> and

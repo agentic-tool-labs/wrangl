@@ -54,6 +54,10 @@ Read these first:
 - `kill`, `<ah> proc stop`.
 - A first `<ah> roster stream-done`, or one with `--abandon`, `--covered` or
   `--merged-into`.
+- Removing, archiving or abandoning a branch or work tree that has unshipped
+  commits (commits whose content is not on the integration branch), and
+  `<ah> work drop --abandon` or any other way of giving up unshipped work. Only
+  the user decides that. A branch the sweep keeps for unshipped commits stays.
 - Touching `<ah home>/qa-results`, `~/.claude/plugins/cache` or
   `/tmp/ahprobe.*` beyond what branch-sweep's own step 5 does.
 
@@ -99,9 +103,12 @@ Park:
 
 - (a) any safeguard failure above;
 - (b) scratch kept as `owner-unknown` or `owners-unknown` that has been idle for
-  over 7 days and is 1 GB or larger;
-- (c) a work tree kept because its branch has unmerged (`+`) commits and has
-  been idle for over 14 days.
+  over 7 days and is 1 GB or larger.
+
+Do not park a work tree or branch kept because it has unshipped commits, however
+long it has been idle. The unshipped check owns that: it holds the branch under
+an `unshipped` item and asks the user once. Parking it too would ask twice.
+Name such trees under "kept" in your report, with the reason `unshipped commits`.
 
 When the scratch plan says `orphan_pass: "inert"`, report its
 `orphan_causes`. If the inert orphans pass the (b) thresholds, park them as one

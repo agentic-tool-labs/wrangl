@@ -290,6 +290,15 @@ test("the detail reads state, holder, note and log from the row's plan item; wit
   assert.equal(detailOf({ ...row, state: undefined, holder: null }, "n", "Up next", null, "d").holder, null);
 });
 
+test("an unshipped row (ah2-1194): its detail names its branch, and a move from In progress to Unshipped is moved, not left", () => {
+  const u = detailOf({ key: "s:u", title: "U", team: "ship", stream: "s", state: "unshipped", branch: "ah/u" }, "u", "Unshipped", null, "d");
+  assert.ok(u.rows.some(([k, v]) => k === "Branch" && v === "ah/u"));
+  assert.ok(!detailOf({ key: "s:i", title: "I", state: "in_progress", branch: "ah/i" }, "p", "In progress", null, "d").rows.some(([k]) => k === "Branch"), "only an unshipped row shows it");
+  const m = marksOf({ x: "p" }, { unshipped: [{ key: "x" }] });
+  assert.deepEqual(m.marks.get("x"), { kind: "moved", from: "p" });
+  assert.equal(m.left, 0);
+});
+
 test("a capped group with more open rows than it shows reads N of M in its heading", async () => {
   globalThis.localStorage = memStorage();
   try {

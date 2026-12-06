@@ -29,6 +29,14 @@ test("state first: the root splits into every column in order, an empty one kept
   assert.equal(rows.find((r) => r.id === "root").name, "ship");
 });
 
+test("a container with an unshipped leaf (ah2-1194) rolls up in progress: never done, never not started, never blocked", async () => {
+  const { rollState } = await import("../../web/ui/board-icicle.js");
+  const leaves = (...states) => states.map((state) => ({ data: { state } }));
+  assert.equal(rollState(leaves("done", "done", "unshipped")), "in_progress");
+  assert.equal(rollState(leaves("unshipped", "not_started")), "in_progress");
+  assert.equal(rollState(leaves("unshipped", "blocked")), "blocked");
+});
+
 test("Show epics off, or a backlog with no epic or deliverable, is the plain tree: column → team → stream → item", () => {
   const cells = { next: [card("a", { parent: "b3" })] };
   const plain = boardRows({ columns: COLS, cells, backlogs: null });

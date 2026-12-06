@@ -37,19 +37,38 @@ public static partial class WatchModule
     public static void RegisterStallWatch(IJobRegistry jobs, IStallHost host, StallSettings settings, Func<DateTimeOffset> now, Action<string>? stamp = null) =>
         new StallWatch(host, settings, now, stamp).Register(jobs);
 
-    /// <summary>Registers the bare-watch job: it finds members whose Claude ah did not launch, marks their rows and mails the Orchestrator once per change; with <paramref name="episodes"/> it also raises <c>worktrees-piling-up</c>.</summary>
+    /// <summary>
+    /// Registers the bare-watch job: it finds members whose Claude ah did not launch, marks their rows and mails the Orchestrator once per change; with
+    /// <paramref name="episodes"/> it also raises <c>worktrees-piling-up</c> and runs the unshipped check every 30 minutes (spec unshipped-tracking §6).
+    /// </summary>
     public static void RegisterBareWatch(IJobRegistry jobs, IBareHost host, TimeSpan period, Func<DateTimeOffset> now, Action<string>? stamp = null, ILoadWatch? load = null, IAlarmEpisodes? episodes = null) =>
-        new BareWatch(host, period, now, stamp, load: load, worktrees: episodes is null ? null : new WorktreeWatch(episodes, now)).Register(jobs);
+        new BareWatch(host, period, now, stamp, load: load, worktrees: episodes is null ? null : new WorktreeWatch(episodes, now), unshipped: episodes is null ? null : new UnshippedCheck(host, episodes, now)).Register(jobs);
 
     /// <summary>
     /// Plans the work-tree sweep of the repo <paramref name="cwd"/> belongs to (spec housekeeping P3): <c>git worktree list</c> through
     /// <paramref name="host"/>, then <c>branch-sweep.sh</c> in plan mode when the repo has a linked tree and its last plan is
-    /// <c>WorktreeWatch.PlanEvery</c> old. Null when the plan was not run; a failed listing or plan comes back with its error.
+    /// <c>WorktreeWatch.PlanEvery</c> old. Null when the plan was not run; a failed listing or plan comes back with its error. When the plan
+    /// ran, the unshipped check runs over the repo's hierarchy dirs (A11.8).
     /// </summary>
-    public static WorktreePlan? PlanWorktreeSweep(IBareHost host, IAlarmEpisodes episodes, Func<DateTimeOffset> now, string cwd, bool force = false) =>
-        host.WorktreeList(cwd) is not { } text || WorktreeWatch.Parse(text) is not { } parsed
-            ? new WorktreePlan(cwd, 0, now(), "git worktree list failed")
-            : new WorktreeWatch(episodes, now).Plan(parsed.Repo, parsed.Linked, () => host.SweepPlan(parsed.Repo), force);
+    public static WorktreePlan? PlanWorktreeSweep(IBareHost host, IAlarmEpisodes episodes, Func<DateTimeOffset> now, string cwd, bool force = false)
+    {
+        if (host.WorktreeList(cwd) is not { } text || WorktreeWatch.Parse(text) is not { } parsed)
+        {
+            return new WorktreePlan(cwd, 0, now(), "git worktree list failed");
+        }
+
+        var plan = new WorktreeWatch(episodes, now).Plan(parsed.Repo, parsed.Linked, () => host.SweepPlan(parsed.Repo), force);
+        if (plan is not null)
+        {
+            new UnshippedCheck(host, episodes, now).Pass(host.Teams(), parsed.Repo);
+        }
+
+        return plan;
+    }
+
+    /// <summary>One unshipped-check pass (spec unshipped-tracking §6.2) over the hierarchy dirs of <paramref name="teams"/>, as the bare watch runs it every 30 minutes.</summary>
+    public static void CheckUnshipped(IBareHost host, IAlarmEpisodes episodes, Func<DateTimeOffset> now, IReadOnlyList<StallTeam> teams) =>
+        new UnshippedCheck(host, episodes, now).Pass(teams);
 
     /// <summary>Makes the daemon's machine-load monitor over <paramref name="source"/>.</summary>
     public static ILoadWatch CreateLoadWatch(ILoadSource source, Func<DateTimeOffset> now) => new LoadWatch(source, now);

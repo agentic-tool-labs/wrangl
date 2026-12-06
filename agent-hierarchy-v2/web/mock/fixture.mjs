@@ -231,7 +231,7 @@ export const exchangeText = (slug, responded, id = null) => ({
 // The open-list entry for an exchange between two parties.
 export const openEntry = (id, from, to) => ({ id: `exchange:${DIR}/${id}`, to_member: memberOfParty(to), from_member: memberOfParty(from) });
 
-const ST = ["done", "in_progress", "next", "blocked", "waiting_user", "waiting_orch", "not_started", "dropped"];
+const ST = ["done", "in_progress", "next", "blocked", "waiting_user", "waiting_orch", "not_started", "dropped", "unshipped"];
 // area, item, title, state, holder, rank
 const PLAN = SCENARIO?.plan ?? [
   ["ui", "r6a", "R6a data core", "in_progress", "implementor-1", 1],
@@ -240,6 +240,8 @@ const PLAN = SCENARIO?.plan ?? [
   ["ui", "r6d", "R6d hover, click, expand", "not_started", null, 4],
   ["ui", "r6e", "R6e tree view", "waiting_orch", "implementor-1", 5],
   ["ui", "r6f", "R6f timeline view", "not_started", null, 6],
+  // ah2-1194: done on its branch, but the commits never reached golden
+  ["ui", "r6g", "R6g sitrep export", "unshipped", null, 7],
   ["server", "r2", "R2 exchange lanes", "done", null, 1],
   ["server", "r3", "R3 tree composers", "in_progress", "implementor-2", 2],
   ["server", "r4", "R4 timeline store", "done", null, 3],
@@ -510,8 +512,9 @@ export function buildSlices(now, runStart = now - RUN_MIN * MIN) {
     out.push(slice(`list:plan:${DIR}/${OTHER_TEAM}`, { team: OTHER_TEAM, items: other.items }, t(90)));
     out.push(slice(`list:plan-changes:${DIR}/${OTHER_TEAM}`, { team: OTHER_TEAM, changes: other.changes }, t(90)));
   }
-  // the project's backlog: one slice per hierarchy dir. Two items are claimed so the board shows a holder and a state.
-  const CLAIMED = { b1: ["in_progress", "implementor-1"], b8: ["blocked", "ux-engineer"] };
+  // the project's backlog: one slice per hierarchy dir. Three items are claimed so the board shows a holder and a state; b3 is
+  // unshipped (ah2-1194): done on its branch, never merged.
+  const CLAIMED = { b1: ["in_progress", "implementor-1"], b3: ["unshipped", "implementor-2"], b8: ["blocked", "ux-engineer"] };
   const items = GROOM.map(([key, title, wave, size, theme, rank, outcome, issue]) => ({
     key, title, state: CLAIMED[key]?.[0] ?? "not_started", ...(CLAIMED[key] ? { holder: CLAIMED[key][1] } : null), wave, size, theme, rank, ...(outcome ? { outcome } : null),
     ...(issue ? { ext: `github:example/ah2#${issue}` } : null),
@@ -658,6 +661,8 @@ function sitrepBody(t, now) {
   const held = inWork("blocked");
   const notMoving = inWork("no_one", "with_lead");
   const stale = inWork("stale");
+  // ah2-1194 A9.3: an unshipped item has no work value, so it is in none of the groups above, only in its own
+  const unshipped = all.filter((i) => i.state === "unshipped").map((i) => ({ ...i, last: Date.parse(i.updated_at ?? "") || t(40) }));
   const rowOf = (i) => ({ key: i.key, title: i.title, team: TEAM, stream: i.stream, lane: laneOf(i.stream), holder: i.holder ?? null, role: i.role ?? null, state: i.state, work: workOf(i), note: i.note ?? null, since: since(i) ?? i.last, last_activity: i.last });
   const queue = queueRows(t).map((r) => {
     const [stream, item] = r.item.split("/");
@@ -670,6 +675,7 @@ function sitrepBody(t, now) {
     regions: [
       { col: "c", list: "completed", total: "completed_total", label: "Completed", optional: false, folded: false },
       { col: "p", list: "in_progress", total: "in_progress_total", label: "In progress", optional: false, folded: false },
+      { col: "u", list: "unshipped", total: "unshipped_total", label: "Unshipped", optional: true, folded: false },
       { col: "n", list: "up_next", total: null, label: "Up next", optional: false, folded: false },
       { col: "w", list: "waiting_on_you", total: "waiting_on_you_total", label: "Waiting on you", optional: true, folded: false },
       { col: "b", list: "blocked", total: "blocked_total", label: "Blocked", optional: true, folded: false },
@@ -684,7 +690,10 @@ function sitrepBody(t, now) {
     stale_total: stale.length,
     waiting_on_you_total: waiting.length,
     not_moving_total: notMoving.length,
+    unshipped_total: unshipped.length,
     completed,
+    // the branch comes from the item's unshipped record; the mock's is the planItems one, ah/<item>
+    unshipped: unshipped.slice(0, 10).map((i) => ({ ...rowOf(i), work: null, branch: `ah/${i.key.split(":").pop()}` })),
     waiting_on_you: waiting.slice(0, 10).map(rowOf),
     not_moving: notMoving.slice(0, 10).map(rowOf),
     in_progress: moving.slice(0, 10).map(rowOf),
@@ -821,7 +830,7 @@ function planItems(now) {
     done_at: state === "done" ? t(60 + i) : null,
     note: state === "blocked" ? "waiting on the R3 merge" : state === "waiting_user" ? "needs the font decision" : state === "waiting_orch" ? "needs the merge order" : null,
     commits: state === "done" ? [`c0ffee${i}`] : [],
-    branch: state === "in_progress" ? "ui-r6" : null,
+    branch: state === "in_progress" ? "ui-r6" : state === "unshipped" ? `ah/${item}` : null,
     issue: null,
   }));
 }

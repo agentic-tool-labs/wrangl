@@ -1417,6 +1417,8 @@ Local-only runs: when a rule with the key `local-only` applies to the team (`ah 
 
 If the stream's work tree has been switched to another branch, a first run judges the branch the tree is on, not the recorded one, and says so in `warnings`; the result carries `branch_followed: {recorded, current}`, and the stream's record keeps the branch judged and `switched_from`. It follows only when it is safe, because stream-done can end in a branch delete: the tree must be on a named branch with commits, and that branch must not be the golden branch, the default branch (`main`, `master`, the main checkout's branch, or the target of `origin/HEAD`), the stream's base, or the branch of another stream. In any doubt it judges the recorded branch.
 
+A stream whose branch has commits that are not in golden is refused with `unshipped-commits`, and the refusal lists the commits and the three ways forward, which exclude each other: `--covered <reason>` (the work is already in golden under other commits), `--merged-into <branch>` (it went to another branch) and `--abandon <reason>` (give it up). `--covered` and `--abandon` also drop every open checklist item of the stream and write an abandonment record on each: the reason, who decided, the branch and the tip the gate judged (the tip is the recovery handle). `decided_by` is `team:<member name>` when a member ran it and `team:orchestrator` when no member marker is set; `stream-done` never records the user. A failed drop is a warning, never a failure of `stream-done`. Backlog items that name the branch are left alone; the periodic unshipped check finds them. When the dropped item was held by the user (its `unshipped` record says `decider: user`), the warning says so, and the next periodic check asks the user "Keep abandoned" or "Restore".
+
 `--dry-run` writes and renames nothing. Unknown name: `unknown-stream`. Also records `done_at` (UTC), warns when the checklist still lists In progress items, and sets the checklist's `State:` word to done.
 
 #### Hand a member to a lane
@@ -1478,7 +1480,7 @@ What `ah-hook stream-label` runs; harmless by hand. `{rendered: true, label, pre
 
 #### Dismiss one member
 
-One call: `<ah> roster dismiss <name> [--team <t>]` closes a clean member at once. A member that is not clean is refused (exit 2, `refused: not-clean`, its `reasons`, and the close command it prints in `next`: `dismiss <name> --close`, with `--confirm --plan-token <tok>` (accepted no-ops) and `--ignore-release <member>` for each held member; run the `next` the refusal prints, not a form copied from here). Only the user's own dismiss closes a member that is not clean: it prints one stderr line naming what is not clean, adds each reason to `warnings` as `not clean: <reason>`, and closes the member. Every other caller gets the refusal, a lead included (the team's Orchestrator, a sub-orchestrator on its own lane's team, or the deputy on duty): read the reasons, then run `next` if closing is right. Uncommitted files in a member's work tree count as not clean, and a dismiss never removes the tree, so they survive a close. An untracked file last written before the member was spawned does not count as its dirt · plan: `… dismiss <name> --plan [--team <t>]` · close: `… dismiss <name> --close [--also-config] [--level <L>] [--team <t>]` (`--confirm`, `--plan-token <tok>` and `--allow-global` are accepted no-ops).
+One call: `<ah> roster dismiss <name> [--team <t>]` closes a clean member at once. A member that is not clean is refused (exit 2, `refused: not-clean`, its `reasons`, and the close command it prints in `next`: `dismiss <name> --close`, with `--confirm --plan-token <tok>` (accepted no-ops) and `--ignore-release <member>` for each held member; run the `next` the refusal prints, not a form copied from here). Only the user's own dismiss closes a member that is not clean: it prints one stderr line naming what is not clean, adds each reason to `warnings` as `not clean: <reason>`, and closes the member. Every other caller gets the refusal, a lead included (the team's Orchestrator, a sub-orchestrator on its own lane's team, or the deputy on duty): read the reasons, then run `next` if closing is right. Uncommitted files in a member's work tree count as not clean, and a dismiss never removes the tree, so they survive a close. An untracked file last written before the member was spawned does not count as its dirt. When the user's own dismiss closes a member that was not clean, the member's work tree is checked at once for commits that are not on golden (a same-subject twin or a copy by content counts as on it), and the team's Orchestrator is mailed the event `unshipped-orphans` with `member`, `worktree`, `branch`, `tip`, `unshipped` (at most 50 shas), `unshipped_count` and `unverified` (the reason, when git could not tell; read it as "not known to be shipped"). The mail changes no item and never fails the dismiss; the periodic unshipped check decides who holds the branch ·  plan: `… dismiss <name> --plan [--team <t>]` · close: `… dismiss <name> --close [--also-config] [--level <L>] [--team <t>]` (`--confirm`, `--plan-token <tok>` and `--allow-global` are accepted no-ops).
 
 A member of a lane team counts as merged when every commit in its tree is on the lane's recorded branch, on the HEAD of the lane's work tree, or on an `origin` branch other than `origin/ah/wip/*`.
 
@@ -1637,11 +1639,11 @@ Every plan item of the team's streams plus loose ends in the reserved stream `_r
 
 `set --ref <request id> …` and `done --ref <request id>` with no `<id>` act on the one item that lists that request (an auto item dropped as superseded does not count). When no item or more than one lists it, exit 2 with the items named and nothing written. Item ids are unchanged, and `set <id> --ref <id>` still links the request to that item. Commit shas cannot follow `done --ref`; give them with `done <id> <sha>… --commit`.
 
-States: `queued`, `dispatched`, `waiting-orch`, `blocked*`, `waiting-user*` (`waiting_user` is accepted), `dropped` (* needs `--note`); `done` is the verb `done <id>`, not a state. `--parent` links the item to a backlog epic or deliverable; only its shape is checked, not that the item exists.
+States: `queued`, `dispatched`, `waiting-orch`, `blocked*`, `waiting-user*` (`waiting_user` is accepted), `dropped` (* needs `--note`); `done` is the verb `done <id>`, not a state. `unshipped` is a state you can read but not set here: `<ah> work hold` sets it (see [Unshipped work](#unshipped-work)). `--parent` links the item to a backlog epic or deliverable; only its shape is checked, not that the item exists.
 
 #### Filter the checklist
 
-`<ah> roster checklist show [--state <S>] [--stale] [--since <ISO or 6h>]` lists items in one state, items with no activity for over 24 hours, or items changed recently. `show <id> --trail` prints an item's history and the command that would undo its last automatic move. States: `next`, `in_progress`, `waiting_orch`, `in_review`, `approved`, `blocked`, `waiting_user`, `dropped`; `done` is its own verb.
+`<ah> roster checklist show [--state <S>] [--stale] [--since <ISO or 6h>]` lists items in one state, items with no activity for over 24 hours, or items changed recently. `show <id> --trail` prints an item's history and the command that would undo its last automatic move. States: `next`, `in_progress`, `waiting_orch`, `in_review`, `approved`, `blocked`, `waiting_user`, `unshipped`, `dropped`; `done` is its own verb.
 
 #### How long each stage took
 
@@ -2429,6 +2431,8 @@ The project's backlog, kept in the state database (not per team). `list` orders 
 
 Writes, each one event per field, recorded with `by` (`--by`, else the member name, else `user`). `add` gives the next `b<N>` and lands in `untriaged` unless `--wave` (a project or goal lands in `later`); with `--ext` held by an item it updates that item instead and prints its id. `claim` of an item held by someone else, or an `--ext` held by another item, is exit 3.
 
+`done` means the work is on the integration branch. When the item's work is not there, `done` is not refused: it writes the state `unshipped` instead, prints a warning on stderr that names the branch and the commits, and exits 0. `drop` without an abandonment record does the same, and so does moving an item back to `next` (`checklist set --state next`) while its branch holds unshipped work. Details, and how to give the work up on purpose, are under [Unshipped work](#unshipped-work).
+
 A `--parent` must be another backlog item whose kind outranks the item's (project > goal > epic > deliverable > task, none = task), else exit 2 and nothing is written; it may be a work id; `--parent none` clears it. `--depends` also replaces the row's `ah work` blocked-by links.
 
 #### `ah backlog`
@@ -2461,6 +2465,8 @@ The same block (short form) is status.json's `backlog`, and `ah roster status --
 <ah> work next [--under id] [--json]
 <ah> work list … [--under id|none] [--ready] [--blocked]
 ```
+
+`work unshipped`, `work hold` and `work drop` are under [Unshipped work](#unshipped-work).
 
 `add` makes a backlog row; kinds `project` and `goal` are items too, land in `later`, and are closed by hand only. An item sits at any level: `--parent` is any backlog row that outranks it, and `--parent none` returns it to the root. `set` routes by placement, so it also works on a team item, whose parent must still be a backlog row. `link` refuses a self-link or a cycle (exit 2, naming the path).
 
@@ -2526,6 +2532,68 @@ Tracked work with one id per repo (`ah-12`), whichever placement an item has: th
 `ah work done <id> [--commit sha]... [--note text] [--json]` closes an item by its placement: a backlog row through `ah backlog done`, a stream item through `ah roster checklist done`, whose refusals pass through; it prints `<id> done (backlog|checklist <team>/<stream>)`, and a gone or unknown id is exit 1 with nothing changed.
 
 Exit 0 ok, 1 not found or nothing to show, 2 refused (several matches list their ids; `msg new --item` names the team when the item is another team's).
+
+#### Unshipped work
+
+*Who runs it:* `unshipped`: anyone.
+
+```
+<ah> work unshipped [--branch <b> | --item <id>] [--json]
+<ah> work hold <id> --branch <b> --why <code[: text]> --left <text> [--decider user|team]
+<ah> work drop <id> --note <text> [--abandon <why> --decided-by user|team [--answer q<k>]]
+```
+
+**The state.** `unshipped` is a plan state, for an item whose work is on a branch, is not on the integration branch, and is not finished. The integration branch ("golden") is the release ref that `stream-done` and `branch-sweep` already use (see [Shipping](shipping.md#how-finished-work-is-marked-done)). "Done" means on golden, never merged onto a side or lane branch.
+
+- An `unshipped` item is open work. It counts as open, rolls up into its parent as in progress (a parent never reads done while a child is unshipped), and is not blocked and not waiting on you. It does not make idle members look starved, so it raises no idle-capacity alarm.
+- It is the only state that is set by a verb for a reason: `<ah> work hold`, a `done`, `drop` or move-back that finds unshipped work, or the periodic check. `<ah> roster checklist set --state unshipped` is not accepted; the help names `ah work hold`.
+- `start` or `reopen` puts it back to `in_progress` (the work goes on; the record stays in the log). `unblock` does not leave it.
+- Every `unshipped` item carries a record: `branch` (or `detached:<work tree path>`), `tip` (the branch tip when it was written), `unshipped` (up to 50 commit ids, and a count), `why`, `left` (what remains, up to 400 characters), `decider` (`user` or `team`), `held_by` (the parent item that holds the branch, when there is one) and `mismatches`.
+- `why` is one of `awaiting-merge` (finished, waiting for the merge), `awaiting-user` (held on the user's word), `paused`, `steps-after-close` (commits came after the item was closed), `found-by-check` (the periodic check found a branch with no item), `drop-without-abandon`, `moved-back`, or `unverified: <reason>` (below). Each may be followed by `: <text>` of up to 200 characters.
+
+**How it is set.**
+
+| Action | Result |
+|---|---|
+| `done` (`ah work done`, `ah backlog done`, `ah roster checklist done`, `ah progress item done`, and the automatic closers) on an item whose branch or recorded commits are not all on golden | `unshipped`, why `awaiting-merge`, or `steps-after-close` when the branch has commits newer than the ones recorded. A warning on stderr names the branch, how many commits, and "done when it reaches <golden>". Exit 0. |
+| `drop` with no abandonment record, with unshipped work | `unshipped`, why `drop-without-abandon`. The warning names the `--abandon` form. |
+| Moving an item back to `next` with unshipped work on its branch | `unshipped`, why `moved-back`. |
+| `ah work hold` | `unshipped`, with the record you give (below). |
+| The periodic check (see below) | `unshipped`, why `found-by-check` or `steps-after-close`. |
+
+Nothing here is ever refused: a `done` that finds unshipped work still exits 0, and the write always goes through. When recorded commit ids do not match git, the warning also lists `mismatches`: `not-found:<sha>` (git has no such commit; after a lane rebase this is normal, and the item is judged by its branch, not the old ids), `predates-item:<sha>` (the commit is older than the item, such as a release commit recorded for earlier work) and `off-branch:<sha>` (the commit is not on the item's branch and not on golden), and `none-recorded` (done with no commits while the branch has unshipped ones).
+
+A commit counts as on golden when it is an ancestor of golden (`shipped`), has the same patch there (`cherry`), or its change is already in golden's tree (`present`, which covers a squash). A commit that only has a twin on golden (same subject, same author, a superset of its files, `twin`) does not count for closing an item: the item stays `unshipped` and its record names the twin so you can close it in one answer. A revert commit is only judged by the first two tests, so a revert never reads as shipped because its undo applies. A merge commit not on golden is judged by its own commits; its own content (a conflict resolution) must also be on golden.
+
+**`unverified: <reason>`.** When git cannot answer, the write still succeeds, as `unshipped` with `why: unverified: <reason>` and an empty tip, and a warning on stderr. The periodic check tries again and clears or keeps the item by what it finds. The reasons the code writes:
+
+| Reason | Meaning |
+|---|---|
+| `golden-unresolved` | no integration branch could be found (no `ah.releaseRef`, no `origin/HEAD`, no `origin/main` or `main`) |
+| `release-ref-invalid` | `ah.releaseRef` is set to something that is not a branch or ref |
+| `no-branch` | the item has commits that are not on golden but no branch holds them |
+| `no-runner` | this `ah` was started without a way to run git |
+| `not-classified` | the write came from a path that does not check git; the periodic check settles it |
+| `budget` | git took longer than the 5 seconds a write may spend |
+| `repo-mismatch` | the directory chosen to check is in a different repository from the item's |
+| `git-error <n>` | git failed with exit code `<n>` (a plain "not a git repository" instead turns the check off, and the write is as before) |
+| `git-error toplevel`, `git-error tip`, `git-error rev-list`, `git-error cherry` | that git step failed |
+
+**How it clears.**
+
+- By git, on its own: when every commit in the record is on golden by `shipped`, `cherry` or `present`, the item goes to `done` and its note says `shipped: ancestor`, `shipped: patch` or `shipped: content`. A ship clears a checklist item at once only when the record lists all its commits (the count equals the list, so none past the 50th are left out), the item's branch still stands at the recorded tip (it has not moved since), and every listed commit is an ancestor of the ship. Every other clearing, and every backlog item, waits for the periodic check (at most 30 minutes). A `twin` never clears.
+- By hand: `start` or `reopen` (above), or `drop --abandon` (below).
+- Not by the Backlog-Groomer, a parent closing, or a plain `done` that finds the work still off golden.
+
+**`ah work unshipped`** prints, per local branch and per detached work-tree HEAD (golden's own branch is skipped; archive and remote refs are not listed), or for the one `--branch`, or for the branch and recorded commits of `--item`: counts per class, the commits that are not on golden (`sha7 subject`, with the class when it is not plain `unshipped`), the open items that name the branch, and for a branch with unshipped commits its drift: how far golden is ahead (`behind`), whether merging would conflict, the files both sides changed and the items on golden that touched them. It reads git only and writes nothing. `--item` adds a `recorded:` line with the class of each recorded commit. A failed git call counts as `unknown`, which is unshipped. `--json` prints `{golden, heads: [{branch, tip, worktree, counts, unshipped_count, unshipped, duplicates, items, failure, drift}], recorded?, recorded_failure?}`; the counts are `shipped`, `cherry`, `present`, `twin`, `unshipped`, `unknown` and `merge`. It spends at most 30 seconds. Exit 1 when the directory is not a git checkout or golden cannot be resolved (`--json` then prints `{"failure": ...}`). `branch-sweep` calls it (with no `--target`) for its own count of unshipped commits and falls back to its plain `git cherry` count when `ah` is absent or fails; the fallback never counts fewer commits as unshipped.
+
+**`ah work hold <id> --branch <b> --why <code> --left <text>`** makes the item `unshipped` on that branch, with a record built from git now: the tip and the commits not on golden. `--decider` is `user` or `team`; without it the item keeps its earlier decider, else `team`. Use `user` when the user said to hold the work, so the question about it is raised to the user and an agent's later abandonment is announced. Errors, all with nothing written: not a git checkout, or no such branch (exit 1); nothing unshipped on the branch (exit 1, `nothing unshipped on <b>; item unchanged`). When git cannot classify the branch the hold still succeeds, as `unverified`.
+
+**`ah work drop <id> --note <text>`** drops an item. Without `--abandon` it routes as `done` does (`ah backlog drop` or `ah roster checklist set --state dropped`) and the same rule applies: unshipped work makes the result `unshipped`, why `drop-without-abandon`, with a warning that names the abandon form. **With `--abandon <why>`** it is an abandonment: the item is dropped and an abandonment record is written (the reason, who decided, the branch, and its tip as the recovery handle). `--decided-by user|team` is required; `user` needs `--answer q<k>`, the id of a parked question the user has answered (the record points at the user's word, not an agent's). `team` records the caller as the decider. It exits 2 and writes nothing when the directory is not a git checkout, when the item has no branch, or when git cannot read the tip; use a plain `drop` then. An abandonment of an item whose record says `decider: user`, made by `team`, is still written, never refused; the caller is told on stderr, and the periodic check raises a question to the user ("keep abandoned" or "restore") for it.
+
+**The periodic check.** A watch alarm beside the work-tree alarm, one pass per repository: every 30 minutes and after each `branch-sweep` plan. It lists the local branches and the work-tree HEADs (a branch whose abandonment record names its current tip is skipped) and classifies each. For a branch with unshipped commits and no open item that names it, it attributes the commits by the item ids in their messages and by the commits `ah work` logged for items; it does not read the stream's record. Commits of an open item: that item holds the branch, and nothing is written. Commits of a `done` item: the item goes to `unshipped` (`steps-after-close`). Commits of no item: a new backlog task "Unshipped branch <b>: N commits, no item" in the state `unshipped`, `found-by-check`, decider `user`. A branch held by an item whose decider is `user` is asked about too. Each of these gets one question in Needs-you (also mailed to the Orchestrator as the event `unshipped-branch`): "Merge it", "Keep it held (say why)", "Abandon it (archive)" or "Attach to item <id>", default "Keep it held". The class is `blocker` when a holding item has the theme `security`, `eventually` for a branch held on the user's word (`awaiting-user`), else `soon`. The question is not asked again while it is open; once it is answered, a new one comes only when the branch tip has moved. The pass also re-reads every `done` item it has not yet verified and every `unshipped` item: a `done` whose work is not on golden becomes `unshipped`; an `unshipped` item whose work reached golden (`shipped`, `cherry` or `present`, never `twin`) goes to `done`; an `unverified` item is tried again, and one that stays unverified for more than 2 passes is named, with branches git keeps failing on, in one question per repository, "git cannot classify" (it comes again when the list of names changes). This pass is the only thing that clears an unshipped backlog item. For every abandonment by a team member of an item the user decided, it asks "Keep abandoned" or "Restore". When golden cannot be resolved it writes nothing for orphans and asks once per repository, "integration branch unresolved". Orphan items and questions go to the main checkout's hierarchy directory. It never merges, archives or drops anything. The `unshipped-orphans` mail from dismiss (see `dismiss`) and the pipeline's end-of-run note change no item and does not start a pass; the next pass finds the branch.
+
+**Where it shows.** The Board has its own "Unshipped" column; an item in this state is always there, whatever its holder or work value. The Sitrep has an "Unshipped" group after the moving group, one row per item with its `branch` (`unshipped_total` counts them), and an unshipped item is in neither the not-moving nor the stale group. The terminal view and the herdr mod label the state `unshipped`, glyph `‖`, in the idle tone. Status counts have an `unshipped` key, and the item is never counted as done.
 
 #### `ah msg history`
 

@@ -309,7 +309,11 @@ internal sealed class ServiceGraph
             ResourceRows: () => Ah.StateDb.StateDbModule.Resources(environment.AhHome),
             ProcessTable: processTable,
             // ah2-512
-            Spend: (dir, team) => built is { } graph ? Verbs.SpendVerb.Board(graph, environment.AhHome, dir, team) : []));
+            Spend: (dir, team) => built is { } graph ? Verbs.SpendVerb.Board(graph, environment.AhHome, dir, team) : [],
+            Runner: runner,
+            // A12.2: the request slug of a ref and the commits work_log recorded for an item, the resolvers every hint caller uses (ShipHints, ah2-1218)
+            RequestSlug: (dir, team, id) => built is { } g ? Verbs.ShipHints.RefSlug(g, dir, team, id) : null,
+            LoggedCommits: (dir, team, stream, item) => Verbs.ShipHints.Logged(Ah.StateDb.StateDbModule.OpenReader, environment.AhHome, dir, team, stream, item)));
         // the daemon's writes would each recompute the status document of their directory; this bounds that to one pass a second
         var statusRefresh = inDaemon ? HierarchyModule.CoalesceStatusRefresh(hierarchy, TimeSpan.FromSeconds(1)) : null;
 

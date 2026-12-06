@@ -148,7 +148,7 @@ internal sealed class PlanItemsLane(ProgressLane progress, Func<IReadOnlyList<st
     }
 
     /// <summary>The Board column of an item, from its <paramref name="work"/> while it has one (spec ah-ui-focus §5); null for one the Board does not show. In progress is <c>working</c> and nothing else.</summary>
-    internal static string? ColumnOf(string? state, bool doneSeen, string? work) => work switch
+    internal static string? ColumnOf(string? state, bool doneSeen, string? work) => state == "unshipped" ? "unshipped" : work switch
     {
         "working" => "progress",
         "with_lead" => "review",
@@ -172,7 +172,8 @@ internal sealed class PlanItemsLane(ProgressLane progress, Func<IReadOnlyList<st
         "in_review" => 4,
         "testing" => 5,
         "approved" => 6,
-        "next" or "not_started" => 7,
+        "unshipped" => 7,
+        "next" or "not_started" => 8,
         _ => null,
     };
 }

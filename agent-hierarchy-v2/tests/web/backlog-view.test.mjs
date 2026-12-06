@@ -32,6 +32,12 @@ test("the outline runs wave, then rank, then key; Rank numbers the whole list; d
   assert.deepEqual(o.health, { untriaged: 1, stale: 2, due: true });
 });
 
+test("an unshipped backlog item (ah2-1194) is listed and counted open, never hidden as done", () => {
+  const o = outlineOf({ items: [{ key: "b1", title: "A", state: "unshipped", wave: "now", rank: 1 }, { key: "b2", title: "B", state: "done", wave: "now", rank: 2 }] });
+  assert.deepEqual(o.rows.map((r) => `${r.key}:${r.state}`), ["b1:unshipped"]);
+  assert.equal(o.open, 1);
+});
+
 test("an unheld backlog is loading; one with nothing open says so; one with rows says nothing", () => {
   assert.equal(outlineOf(undefined), null);
   assert.equal(emptyOf(null), "Loading…");

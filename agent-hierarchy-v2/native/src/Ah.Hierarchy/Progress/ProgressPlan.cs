@@ -86,7 +86,33 @@ public sealed record PlanItem(
 
     /// <summary>Who wrote the item's <c>add</c> row (its <c>by</c>); null when the row named none.</summary>
     public string? AddedBy { get; init; }
+
+    /// <summary>The record of the item's latest <c>unship</c> row (doc and row key <c>unshipped</c>); it stays after the item leaves <c>unshipped</c>. Null before any.</summary>
+    public UnshipRecord? Unshipped { get; init; }
 }
+
+/// <summary>
+/// What an <c>unship</c> row carries (spec unshipped-tracking §4.2, Amendment 2 G3): the branch and its 40-hex tip, the unshipped shas (the
+/// first 50, oldest first, with <c>Count</c> the full number), why (a code, or <c>code: text</c>), what is left, who decides, the work id
+/// holding the branch, and the recorded-commit mismatches.
+/// </summary>
+public sealed record UnshipRecord(
+    string Branch,
+    string Tip,
+    IReadOnlyList<string> Unshipped,
+    int Count,
+    string Why,
+    string Left,
+    string Decider,
+    string? HeldBy,
+    IReadOnlyList<string>? Mismatches);
+
+/// <summary>
+/// The abandonment record a <c>drop</c> row carries under <c>abandon</c> (Amendment 3 G6): why, who decided (<c>user</c> or
+/// <c>team:&lt;member&gt;</c>), the answered question <c>q&lt;k&gt;</c> when the user decided, and the branch and its 40-hex tip at drop time.
+/// Who and when are the row's <c>by</c> and <c>ts</c>; the archive ref is derived at read time from the tip.
+/// </summary>
+public sealed record AbandonRecord(string Why, string DecidedBy, string? Answer, string Branch, string Tip);
 
 /// <summary>One change the plan events imply, in the order the log holds them: <c>Kind</c> is added, priority, state, retitle or dropped, and <c>From</c>/<c>To</c> are the values before and after (null when there was none). <c>Seq</c> is the row's place among the stream's readable rows.</summary>
 public sealed record PlanChange(string At, int Seq, string Item, string Kind, string? From, string? To, string By);
@@ -132,6 +158,9 @@ internal static class PlanStates
 
     /// <summary>A backlog row the Orchestrator marked as in a ship batch under QA.</summary>
     public const string Testing = "testing";
+
+    /// <summary>Work exists on a branch, it is not on the integration branch, and the item is not finished. Open; not a hold.</summary>
+    public const string Unshipped = "unshipped";
 }
 
 /// <summary>A stream's plan log folded: its items in the order they were added, and how many rows named an item that was never added.</summary>
@@ -165,7 +194,17 @@ internal static partial class ProgressFormat
     internal const int MaxCommits = 8;
 
     internal static readonly IReadOnlyList<string> PlanEvents =
-        ["add", "start", "done", "drop", "reopen", "testing", "retitle", "link", "note", "rank", "area", "assign", "next", "block", "wait-user", "unblock", "wait-orch", "role", "todo", "ref", "unref", "outcome", "size", "wave", "depend", "source", "ext", "kind", "parent", "review", "approve", "report", "after"];
+        ["add", "start", "done", "drop", "reopen", "testing", "retitle", "link", "note", "rank", "area", "assign", "next", "block", "wait-user", "unblock", "wait-orch", "role", "todo", "ref", "unref", "outcome", "size", "wave", "depend", "source", "ext", "kind", "parent", "review", "approve", "report", "after", "unship"];
+
+    /// <summary>The codes an <c>unship</c> row's <c>why</c> starts with (§4.2; <c>unverified</c> is the §4.7 git-unreadable case).</summary>
+    internal static readonly IReadOnlyList<string> UnshipWhys = ["awaiting-merge", "awaiting-user", "paused", "steps-after-close", "found-by-check", "drop-without-abandon", "moved-back", "unverified"];
+
+    /// <summary>Who decides an unshipped item's fate.</summary>
+    internal static readonly IReadOnlyList<string> UnshipDeciders = ["user", "team"];
+
+    internal const int MaxUnshipped = 50;
+    internal const int MaxWhyText = 200;
+    internal const int MaxLeft = 400;
 
     /// <summary>The kinds a plan item may have, with their rank: a parent link is valid only when the parent's rank is higher.</summary>
     internal static readonly IReadOnlyList<string> Kinds = ["task", "gate", "deliverable", "epic", "goal", "project"];
@@ -254,7 +293,8 @@ internal static partial class ProgressFormat
         string ts, string team, string stream, string item, string eventName, string by,
         string? title = null, IReadOnlyList<string>? commits = null, string? branch = null, int? issue = null, string? note = null, string? session = null,
         int? rank = null, string? area = null, string? holder = null, string? role = null, string? todo = null, string? reference = null, string? source = null, string? parent = null,
-        PlanCause? cause = null, string? baseSha = null, IReadOnlyList<string>? options = null, string? answer = null, string? askedFor = null, string? cls = null, string? after = null, bool atBase = false)
+        PlanCause? cause = null, string? baseSha = null, IReadOnlyList<string>? options = null, string? answer = null, string? askedFor = null, string? cls = null, string? after = null, bool atBase = false,
+        UnshipRecord? unshipped = null, AbandonRecord? abandon = null)
     {
         var row = new JsonObject { ["v"] = PlanVersion, ["ts"] = ts, ["team"] = team, ["stream"] = stream, ["item"] = item, ["event"] = eventName };
         if (title is not null)
@@ -374,6 +414,16 @@ internal static partial class ProgressFormat
             row["at_base"] = true;
         }
 
+        if (unshipped is not null)
+        {
+            row["unshipped"] = UnshipJson(unshipped);
+        }
+
+        if (abandon is not null)
+        {
+            row["abandon"] = AbandonJson(abandon);
+        }
+
         row["by"] = by;
         row["session"] = session is null ? JsonValue.Null : JsonValue.FromString(session);
         return row;
@@ -445,6 +495,11 @@ internal static partial class ProgressFormat
             && !(eventName == "wait-user" && cls.IsText && Classes.Contains(cls.AsString(), StringComparer.Ordinal)))
         {
             return $"class goes only on a wait-user row, as one of {string.Join(", ", Classes)}";
+        }
+
+        if (row.Member("abandon") is { IsNull: false } abandon && (eventName != "drop" ? "abandon goes only on a drop row" : RefuseAbandon(abandon)) is { } refusedAbandon)
+        {
+            return refusedAbandon;
         }
 
         var answer = row.Member("answer") is { IsNull: false } a0 ? a0 : (JsonValue?)null;
@@ -527,9 +582,197 @@ internal static partial class ProgressFormat
 
                 var bad = commits.FirstOrDefault(c => !IsPlanSha(c));
                 return bad is null ? null : $"commit {(bad.Length == 0 ? "(empty)" : bad)} is not 7 to 40 lowercase hex digits";
+            case "unship":
+                return RefuseUnship(row);
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Why an <c>unship</c> row is not whole (spec §4.2, Amendment 2 G3), or null when it is. The record is the row's <c>unshipped</c> object.
+    /// Branch may be empty (the item has none); tip may be empty only when why is <c>unverified</c> (git gave no tip).
+    /// </summary>
+    private static string? RefuseUnship(JsonValue row)
+    {
+        if (row.Member("unshipped") is not { IsMap: true } r)
+        {
+            return "unship needs an unshipped record";
+        }
+
+        if (Text(r, "why") is not { } why || UnshipWhyCode(why) is not { } code)
+        {
+            return $"unship needs why: one of {string.Join(", ", UnshipWhys)}, or '<code>: <text>' with text of 1 to {MaxWhyText} characters (unverified always carries its reason)";
+        }
+
+        if (Text(r, "branch") is not { Length: <= MaxNote })
+        {
+            return $"unship needs a branch of at most {MaxNote} characters (empty when the item has none)";
+        }
+
+        if (Text(r, "tip") is not { } tip || !(IsFullSha(tip) || (tip.Length == 0 && code == UnshipUnverified)))
+        {
+            return "unship needs a tip of 40 lowercase hex digits (empty only when why is unverified)";
+        }
+
+        if (!(r.Member("unshipped") is { IsArray: true } shas && shas.AsArray().Count <= MaxUnshipped && shas.AsArray().All(static s => s.IsText && IsFullSha(s.AsString()))))
+        {
+            return $"unship needs unshipped: a list of at most {MaxUnshipped} commits of 40 lowercase hex digits";
+        }
+
+        var listed = shas.AsArray().Count;
+        if (!(r.Member("unshipped_count") is { IsNumber: true } count && count.AsNumber() == Math.Floor(count.AsNumber()) && count.AsNumber() <= int.MaxValue
+            && (count.AsNumber() == listed || (listed == MaxUnshipped && count.AsNumber() > MaxUnshipped))))
+        {
+            return $"unship needs unshipped_count: the list's length, or more only when the list holds {MaxUnshipped}";
+        }
+
+        if (Text(r, "left") is not { Length: > 0 and <= MaxLeft } left || string.IsNullOrWhiteSpace(left))
+        {
+            return $"unship needs left: what remains, 1 to {MaxLeft} characters";
+        }
+
+        if (!UnshipDeciders.Contains(Text(r, "decider") ?? string.Empty, StringComparer.Ordinal))
+        {
+            return $"unship needs decider: one of {string.Join(", ", UnshipDeciders)}";
+        }
+
+        if (r.Member("held_by") is { IsNull: false } heldBy && !(heldBy.IsText && IsItemSlug(heldBy.AsString())))
+        {
+            return "held_by needs a work id";
+        }
+
+        if (r.Member("mismatches") is { IsNull: false } mismatches
+            && !(mismatches.IsArray && mismatches.AsArray().Count is > 0 and <= MaxMismatches && mismatches.AsArray().All(static m => m.IsText && MismatchPattern().IsMatch(m.AsString()))))
+        {
+            return $"mismatches needs 1 to {MaxMismatches} entries, each not-found|predates-item|off-branch:<sha> or none-recorded";
+        }
+
+        var commits = row.Member("commits") is { IsArray: true } list ? list.AsArray() : null;
+        return commits is null || (commits.Count <= MaxCommits && commits.All(static c => c.IsText && IsPlanSha(c.AsString())))
+            ? null
+            : $"unship takes at most {MaxCommits} commits of 7 to 40 lowercase hex digits";
+    }
+
+    /// <summary>Why a drop row's <c>abandon</c> object (Amendment 3 G6) is not whole, or null when it is.</summary>
+    private static string? RefuseAbandon(JsonValue a)
+    {
+        if (!a.IsMap)
+        {
+            return "abandon needs an object";
+        }
+
+        if (Text(a, "why") is not { Length: > 0 and <= MaxWhyText } why || string.IsNullOrWhiteSpace(why))
+        {
+            return $"abandon needs why: 1 to {MaxWhyText} characters";
+        }
+
+        var decidedBy = Text(a, "decided_by");
+        if (!(decidedBy == "user" || (decidedBy is { Length: > 5 and <= MaxLabel } team && team.StartsWith("team:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(team[5..]))))
+        {
+            return "abandon needs decided_by: user or team:<member name>";
+        }
+
+        if (a.Member("answer") is { IsNull: false } answer ? !(answer.IsText && QuestionIdPattern().IsMatch(answer.AsString())) : decidedBy == "user")
+        {
+            return "abandon needs answer: the answered question q<k> when decided_by is user";
+        }
+
+        if (Text(a, "branch") is not { Length: > 0 and <= MaxNote })
+        {
+            return $"abandon needs a branch of 1 to {MaxNote} characters";
+        }
+
+        return Text(a, "tip") is { } tip && IsFullSha(tip) ? null : "abandon needs a tip of 40 lowercase hex digits";
+    }
+
+    [GeneratedRegex(@"^q[0-9]+\z")]
+    private static partial Regex QuestionIdPattern();
+
+    /// <summary>The <c>abandon</c> object of <paramref name="r"/>, as a drop row carries it.</summary>
+    internal static JsonObject AbandonJson(AbandonRecord r)
+    {
+        var o = new JsonObject { ["why"] = r.Why, ["decided_by"] = r.DecidedBy };
+        if (r.Answer is not null)
+        {
+            o["answer"] = r.Answer;
+        }
+
+        o["branch"] = r.Branch;
+        o["tip"] = r.Tip;
+        return o;
+    }
+
+    /// <summary>The why code of the §4.7 git-unreadable case.</summary>
+    internal const string UnshipUnverified = "unverified";
+
+    internal const int MaxMismatches = 9;
+
+    [GeneratedRegex(@"^[0-9a-f]{40}\z")]
+    private static partial Regex FullShaPattern();
+
+    [GeneratedRegex(@"^((not-found|predates-item|off-branch):[0-9a-f]{7,40}|none-recorded)\z")]
+    private static partial Regex MismatchPattern();
+
+    internal static bool IsFullSha(string text) => FullShaPattern().IsMatch(text);
+
+    /// <summary>The code <paramref name="why"/> names (<c>code</c>, or <c>code: text</c> with text of 1 to <see cref="MaxWhyText"/>), or null when it names none; <c>unverified</c> needs its text.</summary>
+    internal static string? UnshipWhyCode(string why)
+    {
+        var colon = why.IndexOf(':', StringComparison.Ordinal);
+        var code = colon < 0 ? why : why[..colon];
+        var text = colon < 0 ? null : why[(colon + 1)..].Trim();
+        return UnshipWhys.Contains(code, StringComparer.Ordinal) && (text is null ? code != UnshipUnverified : text.Length is > 0 and <= MaxWhyText) ? code : null;
+    }
+
+    /// <summary>The record an <c>unshipped</c> object holds (a plan row's or a backlog doc's); keys it does not know are dropped. Null when it is not an object.</summary>
+    internal static UnshipRecord? UnshipOf(JsonValue? value)
+    {
+        if (value is not { IsMap: true } r)
+        {
+            return null;
+        }
+
+        IReadOnlyList<string>? List(string key) => r.Member(key) is { IsArray: true } a ? [.. a.AsArray().Where(static x => x.IsText).Select(static x => x.AsString())] : null;
+        var unshipped = List("unshipped") ?? [];
+        return new UnshipRecord(
+            Text(r, "branch") ?? string.Empty,
+            Text(r, "tip") ?? string.Empty,
+            unshipped,
+            r.Member("unshipped_count") is { IsNumber: true } n ? (int)n.AsNumber() : unshipped.Count,
+            Text(r, "why") ?? string.Empty,
+            Text(r, "left") ?? string.Empty,
+            Text(r, "decider") ?? string.Empty,
+            Text(r, "held_by"),
+            List("mismatches"));
+    }
+
+    /// <summary>The <c>unshipped</c> object of <paramref name="r"/>, as an <c>unship</c> row and a backlog doc carry it.</summary>
+    internal static JsonObject UnshipJson(UnshipRecord r)
+    {
+        static JsonArray Strs(IEnumerable<string> items)
+        {
+            var list = new JsonArray();
+            foreach (var item in items)
+            {
+                list.Add(item);
+            }
+
+            return list;
+        }
+
+        var o = new JsonObject { ["branch"] = r.Branch, ["tip"] = r.Tip, ["unshipped"] = Strs(r.Unshipped), ["unshipped_count"] = r.Count, ["why"] = r.Why, ["left"] = r.Left, ["decider"] = r.Decider };
+        if (r.HeldBy is not null)
+        {
+            o["held_by"] = r.HeldBy;
+        }
+
+        if (r.Mismatches is { Count: > 0 } m)
+        {
+            o["mismatches"] = Strs(m);
+        }
+
+        return o;
     }
 
     // ---------------------------------------------------------------- fold
@@ -568,7 +811,7 @@ internal static partial class ProgressFormat
         }
 
         Section("Done", [PlanDone], static i => $"- [x] {i.Title}{(i.Commits.Count > 0 ? $" ({string.Join(", ", i.Commits)})" : string.Empty)}{(i.DoneAt is null ? string.Empty : $" (done {i.DoneAt})")}");
-        Section("In progress", [PlanInProgress, PlanBlocked, PlanWaitingUser, PlanWaitingOrch, PlanReported, PlanInReview, PlanApproved], static i => $"- [ ] {i.Title}{(i.Answer is null ? string.Empty : $" (answered: {i.Answer.ReplaceLineEndings(" ")})")}");
+        Section("In progress", [PlanInProgress, PlanBlocked, PlanWaitingUser, PlanWaitingOrch, PlanReported, PlanInReview, PlanApproved, PlanStates.Unshipped], static i => $"- [ ] {i.Title}{(i.Answer is null ? string.Empty : $" (answered: {i.Answer.ReplaceLineEndings(" ")})")}");
         Section("Not started", [PlanNotStarted, PlanNext], static i => $"- [ ] {i.Title}");
         return sb.ToString();
     }

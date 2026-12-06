@@ -13,6 +13,7 @@
 .r6 .cl-state.attn { color: var(--attn); font-weight: 700; }
 .r6 .cl-row.st-waiting_orch .cl-state { color: var(--review); }
 .r6 .cl-row.st-in_progress .cl-state { color: var(--pill-working); }
+.r6 .cl-row.st-unshipped .cl-state { color: var(--pill-idle); }
 .r6 .cl-glyph { display: inline-block; width: 1.2em; text-align: center; }
 .r6 .cl-title { color: var(--ink); overflow-wrap: anywhere; }
 .r6 .cl-owner, .r6 .cl-stream { white-space: nowrap; color: var(--ink-2); }

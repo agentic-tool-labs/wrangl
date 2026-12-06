@@ -203,7 +203,7 @@ internal static class UiServiceVerb
             return UiVerb.Unreachable;
         }
 
-        var held = await seams.OpenLease(socket, stop).ConfigureAwait(false);
+        var held = await (seams.OpenServiceLease ?? seams.OpenLease)(socket, stop).ConfigureAwait(false);
         await using (held.ConfigureAwait(false))
         {
             if (held.Status != 200 || !UiVerb.TryParseGrant(held.FirstLine.Span, out var port))
