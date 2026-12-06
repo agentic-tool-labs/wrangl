@@ -148,7 +148,7 @@ internal static class SubOrchestratorStart
             .Append("`ready` only after your sub-team is closed and your worktree is clean, or its only changes are exactly the `Files` of a Hand-back you have filed that the orchestrator has not yet landed.\n")
             .Append("- User questions go to the orchestrator as a request (`reason: context`, slug `ws-").Append(stream).Append("-question`), together with `stream-report --state blocked`.\n")
             .Append("- An Ultra-Advisor need goes to the orchestrator as NEEDS-ULTRA-ADVISOR.\n")
-            .Append("- You do not spawn sub-orchestrators. You never run `git commit` or `git push` unless your brief names a recorded grant for you and that branch; you merge only on your own lane branch, in your lane's tree. Finished work goes upward as a Hand-back block (fields: `<plugin root>/skills/agent-team/reference/workstreams.md` § Hand-back).\n")
+            .Append("- You do not spawn sub-orchestrators. Commit and push only your own lane branch, bare form, from your lane tree; never the integration or release branch, no merge into them; rebase onto origin/<base> and force-with-lease only your own lane branch. Commit, push and force with exactly the lines `ah roster permissions show <your name>` prints; with none, the harness judges. A refused commit or push falls back to the Hand-back block (fields: `<plugin root>/skills/agent-team/reference/workstreams.md` § Hand-back).\n")
             .Append("- You decide contained, reversible calls in your own lane. Shipping stays with the orchestrator.");
         return b.ToString();
     }

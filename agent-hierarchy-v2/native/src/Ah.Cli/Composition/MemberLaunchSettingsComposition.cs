@@ -14,7 +14,8 @@ namespace Ah.Cli.Composition;
 /// Composes the writer of a consented member's launch-only settings file. Without effective consent, a plugin root, or a rule set the
 /// generator accepts, it writes nothing, removes a file an earlier launch left, and the member launches with the inline settings.
 /// </summary>
-internal sealed class MemberLaunchSettingsComposition(IAhEnvironment environment, IFileReader files, IRawFileWriter writer, IConfigCore config, IRosterCore roster, IClock clock)
+internal sealed class MemberLaunchSettingsComposition(
+    IAhEnvironment environment, IFileReader files, IRawFileWriter writer, IConfigCore config, IRosterCore roster, IClock clock, Func<string, string, string?, LaneFacts>? laneFacts = null)
 {
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
@@ -95,6 +96,22 @@ internal sealed class MemberLaunchSettingsComposition(IAhEnvironment environment
             return (null, "root-mismatch");
         }
 
+        // ah2-1177: a sub-orchestrator's team record and branch facts bind its lane git rules; other roles do no extra reads
+        JsonValue? team = null;
+        LaneFacts? facts = null;
+        if (role.AsString() == "sub-orchestrator")
+        {
+            try
+            {
+                team = roster.ReadTeamRecord(request.Context.HierarchyDir ?? config.HierarchyDir(cwd), request.Context.TeamFile);
+                facts = laneFacts?.Invoke(mainCheckout, request.LaunchCwd, request.Context.TeamFile);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // no facts (or no team record): fewer lane rules, never more
+            }
+        }
+
         var permissions = RosterModule.BuildMemberPermissionsRequest(
             files,
             environment.HomeDirectory,
@@ -105,7 +122,9 @@ internal sealed class MemberLaunchSettingsComposition(IAhEnvironment environment
             name,
             role.AsString(),
             request.LaunchCwd,
-            tmp);
+            tmp,
+            team,
+            facts);
         var generated = HooksModule.GenerateMemberPermissions(permissions);
         var settings = new JsonObject();
         foreach (var key in request.Settings.Keys)

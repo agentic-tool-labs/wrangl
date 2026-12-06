@@ -83,7 +83,7 @@ export function settingsOf(raw) {
     interval: INTERVALS.some(([s]) => s === r.interval) ? r.interval : 0,
     notify: r.notify === true,
     autoUpdate: r.autoUpdate === true,
-    autoQa: r.autoQa === true, // Q&A takes new data at once instead of offering Updates available (atp-1708)
+    autoQa: r.autoQa !== false, // on unless stored off (ah2-1176); Q&A takes new data at once instead of offering Updates available (atp-1708)
     // the whole Desk: the side column or one window; an old per-view `docked` list is not read
     placement: r.placement === "window" ? "window" : "column",
     // where ah runs (target-model.js targetOf): auto, local, machine:<name>, wsl: or wsl:<distro>

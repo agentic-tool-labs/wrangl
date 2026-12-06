@@ -62,7 +62,7 @@ internal sealed class WorktreeWatch(IAlarmEpisodes episodes, Func<DateTimeOffset
         }
 
         episodes.Tell(key, Timestamps.ToIsoString(now()));
-        return $"{repo}: {linked} work trees. Run Tidy C: branch-sweep.sh -C {repo} --target <integration branch>.";
+        return $"{repo}: {linked} work trees. Run Tidy C: ah roster branch-sweep -C {repo} --target <integration branch>.";
     }
 
     /// <summary>How long after a repo's last <c>branch-sweep.sh</c> plan the next one may run (spec housekeeping P3, Amendment 5).</summary>

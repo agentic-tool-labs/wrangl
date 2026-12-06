@@ -4146,6 +4146,58 @@ public sealed partial class RosterTeamVerbTests : IDisposable
     }
 
     [Fact]
+    public void BranchSweepRunsThePluginScriptWithTheArgumentsAndPassesItsOutputAndExitCodeThrough()
+    {
+        // ah2-1182: the plugin root's script is what runs; the runner scripts its plan output, stderr and exit
+        var script = Path.Combine(Directory.CreateDirectory(Path.Combine(_sandbox.PluginRoot, "scripts")).FullName, "branch-sweep.sh");
+        File.WriteAllText(script, "#!/bin/sh\n");
+        var repo = Directory.CreateDirectory(Path.Combine(_sandbox.Root, "throwaway")).FullName;
+        _runner.Exit = argv => argv[0] == script ? 7 : 0;
+        _runner.Output = argv => argv[0] == script ? "worktree would-remove /x\n" : string.Empty;
+        _runner.Stderr = argv => argv[0] == script ? "oops\n" : string.Empty;
+
+        var (code, stdout, stderr) = Roster("branch-sweep", "-C", repo, "--target", "main", "--commit", "--cwd", repo);
+
+        Assert.Equal(7, code);
+        Assert.Equal("worktree would-remove /x\n", stdout);
+        Assert.Equal("oops\n", stderr);
+        var at = _runner.Calls.FindIndex(argv => argv[0] == script);
+        // nearest non-match: --cwd and its value are the roster layer's and never reach the script; it is the working directory
+        Assert.Equal([script, "-C", repo, "--target", "main", "--commit"], _runner.Calls[at]);
+        Assert.Equal(repo, _runner.Directories[at]);
+    }
+
+    [Fact]
+    public void BranchSweepRunsTheInstalledRootsScriptWhenTheRunningRootDiffersAndSaysSo()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // hk-sweep-verb-2 (a): the running root (_sandbox.PluginRoot) stands for one an `ah --plugin-root <dir>` asked for
+        var installed = Directory.CreateDirectory(Path.Combine(_sandbox.Root, "installed")).FullName;
+        Directory.CreateDirectory(Path.Combine(installed, "bin"));
+        File.WriteAllText(Path.Combine(installed, "bin", "ah"), "#!/bin/sh\n");
+        var link = Path.Combine(Directory.CreateDirectory(Path.Combine(_sandbox.Home, ".local", "bin")).FullName, "ah");
+        File.CreateSymbolicLink(link, Path.Combine(installed, "bin", "ah"));
+        File.WriteAllText(Path.Combine(_sandbox.AhHome, "install.json"), JsonText.Stringify(new JsonObject { ["plugin_root"] = installed }, 2));
+        var requested = Path.Combine(Directory.CreateDirectory(Path.Combine(_sandbox.PluginRoot, "scripts")).FullName, "branch-sweep.sh");
+        File.WriteAllText(requested, "#!/bin/sh\n");
+        Directory.CreateDirectory(Path.Combine(installed, "scripts"));
+        File.WriteAllText(Path.Combine(installed, "scripts", "branch-sweep.sh"), "#!/bin/sh\n");
+
+        var (code, _, stderr) = Roster("branch-sweep", "-C", Project);
+
+        Assert.Equal(0, code);
+        var call = Assert.Single(_runner.Calls, argv => argv[0].EndsWith("/scripts/branch-sweep.sh", StringComparison.Ordinal));
+        // nearest non-match: the requested root's script exists too and is not the one run
+        Assert.NotEqual(requested, call[0]);
+        Assert.EndsWith("/installed/scripts/branch-sweep.sh", call[0], StringComparison.Ordinal);
+        Assert.Contains("running the installed plugin's script from", Assert.Single(stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ScratchSweepRefusesAnUnknownFlag()
     {
         var (code, _, err) = Roster("scratch-sweep", "--dry-run");

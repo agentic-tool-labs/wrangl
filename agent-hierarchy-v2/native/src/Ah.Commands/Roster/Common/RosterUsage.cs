@@ -214,6 +214,9 @@ validation and reads/writes only, so validation lives in one place.
   ah roster scratch-sweep [--commit [--orphans]] [--cwd <path>]
                       (bare: lists orphaned team records — dead/null orchestrator pid,
                       age never a factor — and deletes nothing; --commit removes them.)
+  ah roster branch-sweep [-C <repo>] [--target <R>] [--commit] [--cwd <path>]
+                      (runs the plugin's scripts/branch-sweep.sh with these arguments; bare: the plan,
+                      deletes nothing; --commit acts. Output and exit code are the script's.)
   ah roster history [--cwd <path>]
   ah roster create  --from <id|alias> [--team <T>] [--plan|--commit|--spawn] [--cwd <path>]
   ah roster adopt   --orchestrator-pid <pid> [--team <T>] [--cwd <path>]

@@ -64,19 +64,57 @@ file is the durable identity underneath it:
   same-turn follow-up keeps one alive. Run at most one implement-class member
   per ready, file-disjoint item, and no more live members than your lane's
   `max_members`; at `max_members`, queue or dismiss, never reuse.
-- **You never run `git commit` or `git push`** unless your brief names a push
-  grant recorded for you and that branch. A grant covers only that push.
-  Otherwise you never push, never merge into the integration branch or a
-  release branch, never open a PR (ask for one in the Hand-back), never tag,
-  and never file GitHub issues. Your local merges on your own lane branch stay
-  as they are (agent-team ship flow; adr-56).
+- **You commit and push only your own lane branch**: the branch your brief
+  names as your lane branch. Commit on it in your lane work tree. After an
+  item is signed off and committed, push it with the lane work tree as the
+  working directory, in the bare form: `git push --set-upstream origin <lane
+  branch>` the first time, `git push origin <lane branch>` after that. Never
+  `git -C`, never `cd … &&`, no pipe, redirect or env prefix. Before you push,
+  check `git branch --show-current`: if it is not your recorded lane branch,
+  or your lane branch is the integration, default or release branch, do not
+  push; hand back. A run marked local-only never pushes.
+- Run `<ah> roster permissions show <your name>`. Commit with exactly the
+  `git -C … add -A` and `git -C … commit -F …/lane-commit.txt` lines it
+  prints (write the message to that file first), and push with exactly its
+  two push lines. With no such lines, the harness judges as before.
+- Rebase your lane branch only onto `origin/<base>` (fetch that one ref
+  first; the local `<base>` in a local-only run), only when the current branch
+  is your recorded lane branch and no live member holds an open item whose
+  commits are in it. Never `-i`, `--exec`, `--onto` or `--root`. On a
+  conflict you cannot resolve, `rebase --abort` and hand back with
+  `Push: rejected: rebase conflict on <files>`.
+- The only forced update you run is the `--force-with-lease
+  --force-if-includes origin <lane branch>:refs/heads/<lane branch>` line
+  `permissions show` prints; report it as `Push: done (forced) origin <lane
+  branch> <old sha>..<new sha>`. A lease rejection is handed back, never
+  retried in a weaker form.
+- Never push the integration branch, the default branch or a release branch;
+  never merge into them, never open or merge a PR (ask for one in the
+  Hand-back), never tag, never file GitHub issues, and never force any other
+  branch or in any other form (`--force`, `+ref`, `--delete`). A push git
+  rejects (non-fast-forward, hook) is reported, never forced, rebased or
+  pulled past. Your local merges on your own lane branch stay as they are
+  (agent-team ship flow; adr-56).
 - **A finished item goes upward as a Hand-back block** in your `msg fill`; its
   fields are in the Hand-back section of
-  `<plugin root>/skills/agent-team/reference/workstreams.md`. Leave the trailer out of its
-  message: the top session adds its own. The top Orchestrator lands it.
-- After filing a Hand-back, do not touch that tree again (no edits, no stash,
-  no checkout, no reset) until the top Orchestrator's reply. Rework comes as a
-  new brief.
+  `<plugin root>/skills/agent-team/reference/workstreams.md`. Usually
+  `Commit: <sha>` and `Push: done origin <lane branch>`; `Push: none
+  (local-only)` in a local-only run; `Push: rejected: <exact git text>` when
+  git rejects it.
+- If the harness refuses your `git commit`, leave the changes uncommitted and
+  file the Hand-back with `Commit: uncommitted` and a `Message` without
+  trailer lines: the top session commits and adds its own. If it refuses your
+  `git push`, do not retry in another form and do not touch settings: push
+  nothing more for the rest of the lane, report FRICTION with the exact
+  refusal text, and give every later Hand-back `Push: refused: <exact text> —
+  origin <lane branch>`. A Hand-back whose update of your branch was refused
+  also carries the line `Launch rule: present | absent`, read from
+  `<ah> roster permissions show <your name>`.
+- Your own commits carry the attribution lines your session is given; add no
+  other trailer.
+- After filing a `Commit: uncommitted` Hand-back, do not touch that tree again
+  (no edits, no stash, no checkout, no reset) until the top Orchestrator's
+  reply. Rework comes as a new brief.
 - **Your calls:** decide contained, reversible calls in your own lane yourself.
   Shipping stays with the top Orchestrator.
 - Never kill or abandon in-flight member work without asking the top

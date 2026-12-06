@@ -539,4 +539,18 @@ public sealed class PermissionDeniedAlarmTests
         Assert.True(other.ExitCode == 0 && other.Stdout.IsEmpty);
         Assert.True(noSession.ExitCode == 0 && noSession.Stdout.IsEmpty);
     }
+
+    [Fact]
+    public void ALaneBoundSubOrchestratorsGitDenialNeverReadsNoSoundRule()
+    {
+        var none = new Ah.Roster.MemberRuleAnswer(null, "no allow entry covers it");
+        var lane = "lane git rules are not evaluated here; `ah roster permissions show so` prints the rules this session launched with";
+        Assert.Equal(lane, PermissionDeniedAlarm.RuleLine(none, true, "so", "git push origin lane-x"));
+        Assert.Equal($"rule that would allow it: Bash(git:*); {lane}", PermissionDeniedAlarm.RuleLine(new("Bash(git:*)", null), true, "so", "git status"));
+        Assert.Equal($"no sound rule: no allow entry covers it; {lane}", PermissionDeniedAlarm.RuleLine(none, true, "so", "curl x"));
+
+        // nearest non-matches: the same git denial for a member with no lane binding; a command that only starts with "git"
+        Assert.Equal("no sound rule: no allow entry covers it", PermissionDeniedAlarm.RuleLine(none, false, "i1", "git push origin lane-x"));
+        Assert.StartsWith("no sound rule", PermissionDeniedAlarm.RuleLine(none, true, "so", "gitk --all"), StringComparison.Ordinal);
+    }
 }

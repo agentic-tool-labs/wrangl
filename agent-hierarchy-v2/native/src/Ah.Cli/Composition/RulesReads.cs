@@ -153,7 +153,14 @@ internal static class RulesReads
     /// Whether a <see cref="RulesOfEngagement.LocalOnlyKey"/> rule applies to <paramref name="team"/> as resolved from <paramref name="cwd"/> (ah2-596). False when none does
     /// and when the rules cannot be read, so <c>stream-done</c> then behaves as without it.
     /// </summary>
-    internal static bool LocalOnly(ServiceGraph g, string ahHome, string cwd, string? team, Func<string, StateDbReaderOpen>? open = null)
+    internal static bool LocalOnly(ServiceGraph g, string ahHome, string cwd, string? team, Func<string, StateDbReaderOpen>? open = null) =>
+        LocalOnlyState(g, ahHome, cwd, team, open) ?? false;
+
+    /// <summary>
+    /// The tri-state core of <see cref="LocalOnly"/> (ah2-1177 Amendment 3): true or false when the rules were read, null when they
+    /// could not be, so a lane's launch rules can treat unknown as fewer rules.
+    /// </summary>
+    internal static bool? LocalOnlyState(ServiceGraph g, string ahHome, string cwd, string? team, Func<string, StateDbReaderOpen>? open = null)
     {
         try
         {
@@ -163,7 +170,7 @@ internal static class RulesReads
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            return false;
+            return null;
         }
     }
 

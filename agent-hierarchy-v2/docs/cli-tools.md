@@ -1117,6 +1117,14 @@ Output: `{committed, entries, count, bytes, retention_hours, kept, kept_bytes, o
 
 A `--commit --orphans` run that finishes writes the time to `<ah home>/run/scratch-sweep-at`; no other run does. If that write fails, one line goes to stderr and the exit code is unchanged. `branch-sweep.sh --commit` runs this command with `--commit` and without `--orphans`, when `ah` is on `PATH`, so it deletes no orphan.
 
+#### Sweep work trees and branches
+
+```
+<ah> roster branch-sweep [-C <repo>] [--target <R>] [--commit] [--cwd <path>]
+```
+
+Runs `scripts/branch-sweep.sh` from the running ah's own plugin root with the arguments given, in the `--cwd` directory. `--cwd` is not passed to the script; every other argument is, unchanged. The script's output and exit code are passed through. Without `--commit` it only prints the plan; `--commit` removes. What it keeps and removes is in the script's header.
+
 #### Disband a team
 
 plan: `<ah> roster disband [--plan] [--team <t>]` · close: `… disband --close [--team <t>]` (`--confirm`, `--plan-token <tok>` and `--allow-global` are accepted no-ops). Every plan and close result carries `sources`
@@ -1470,7 +1478,7 @@ What `ah-hook stream-label` runs; harmless by hand. `{rendered: true, label, pre
 
 #### Dismiss one member
 
-One call: `<ah> roster dismiss <name> [--team <t>]` closes a clean member at once. A member that is not clean is refused (exit 2, `refused: not-clean`, its `reasons`, and the printed close command in `next`, for example `dismiss <name> --close --confirm --plan-token <tok>`, which also carries `--ignore-release <member>` for each held member; `--confirm` and `--plan-token` are accepted no-ops there). Only the user's own dismiss closes a member that is not clean: it prints one stderr line naming what is not clean, adds each reason to `warnings` as `not clean: <reason>`, and closes the member. Every other caller gets the refusal, a lead included (the team's Orchestrator, a sub-orchestrator on its own lane's team, or the deputy on duty): read the reasons, then run `next` if closing is right. Uncommitted files in a member's work tree count as not clean, and a dismiss never removes the tree, so they survive a close. An untracked file last written before the member was spawned does not count as its dirt · plan: `… dismiss <name> --plan [--team <t>]` · close: `… dismiss <name> --close [--also-config] [--level <L>] [--team <t>]` (`--confirm`, `--plan-token <tok>` and `--allow-global` are accepted no-ops).
+One call: `<ah> roster dismiss <name> [--team <t>]` closes a clean member at once. A member that is not clean is refused (exit 2, `refused: not-clean`, its `reasons`, and the close command it prints in `next`: `dismiss <name> --close`, with `--confirm --plan-token <tok>` (accepted no-ops) and `--ignore-release <member>` for each held member; run the `next` the refusal prints, not a form copied from here). Only the user's own dismiss closes a member that is not clean: it prints one stderr line naming what is not clean, adds each reason to `warnings` as `not clean: <reason>`, and closes the member. Every other caller gets the refusal, a lead included (the team's Orchestrator, a sub-orchestrator on its own lane's team, or the deputy on duty): read the reasons, then run `next` if closing is right. Uncommitted files in a member's work tree count as not clean, and a dismiss never removes the tree, so they survive a close. An untracked file last written before the member was spawned does not count as its dirt · plan: `… dismiss <name> --plan [--team <t>]` · close: `… dismiss <name> --close [--also-config] [--level <L>] [--team <t>]` (`--confirm`, `--plan-token <tok>` and `--allow-global` are accepted no-ops).
 
 A member of a lane team counts as merged when every commit in its tree is on the lane's recorded branch, on the HEAD of the lane's work tree, or on an `origin` branch other than `origin/ah/wip/*`.
 
@@ -2861,7 +2869,7 @@ Separately, the daemon still mails `worktrees-piling-up` when a repository reach
 
 ### The housekeeper
 
-The housekeeper (`wrangl:housekeeper`) reads the due file, runs the sweeps in plan mode, checks each plan, and only then commits. It removes things only through `scratch-sweep --commit --orphans`, `branch-sweep.sh --commit` and a repeat `stream-done` on a stream that is already done. It never deletes files or work trees by hand, never forces and never kills a process.
+The housekeeper (`wrangl:housekeeper`) reads the due file, runs the sweeps in plan mode, checks each plan, and only then commits. It removes things only through `scratch-sweep --commit --orphans`, `roster branch-sweep --commit` and a repeat `stream-done` on a stream that is already done. It never deletes files or work trees by hand, never forces and never kills a process.
 
 It does not commit a sweep when a path is outside where it should be, a work tree is dirty or in use, the plan changed since it was checked, or the plan would remove more than 20 entries and more than half of that category. It puts those cases, the two "asks you" cases in the table, and an `inert` orphan pass's directories that are over 7 days and 1 GB, on your waiting list with the choices `Remove` and `Keep`. No pass acts on your answer: if you choose `Remove`, remove it yourself. Its safeguards are checks the agent makes; the commands themselves do not enforce them.
 

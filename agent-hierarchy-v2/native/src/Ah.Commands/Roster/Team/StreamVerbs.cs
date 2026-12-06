@@ -1106,7 +1106,7 @@ internal static class StreamVerbs
                     "worktree-op-in-progress" => "after finishing or aborting the git operation in the worktree",
                     _ => "after the dismissals",
                 };
-                nextSteps.Add($"{c.Canonical($"stream-done {name}{StreamSupport.TeamFlagText(c)}")}   ({when}: removes the worktree and archives {MemberPlanning.Text(record, "branch")}; or run branch-sweep.sh)");
+                nextSteps.Add($"{c.Canonical($"stream-done {name}{StreamSupport.TeamFlagText(c)}")}   ({when}: removes the worktree and archives {MemberPlanning.Text(record, "branch")}; or run ah roster branch-sweep)");
             }
         }
 

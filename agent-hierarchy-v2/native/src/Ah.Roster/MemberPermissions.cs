@@ -16,6 +16,7 @@ namespace Ah.Roster;
 /// <param name="MemberTmp">The member's <c>TMPDIR</c>, or null.</param>
 /// <param name="UserAllow">The allow rules of the user's and project's settings files, merged in last.</param>
 /// <param name="UserSettingsProblems">Settings files that could not be read or parsed, for <c>permissions show</c>.</param>
+/// <param name="Lane">The lane git binding of a sub-orchestrator, or null (every other member).</param>
 public sealed record MemberPermissionsRequest(
     string Member,
     string RoleClass,
@@ -26,7 +27,23 @@ public sealed record MemberPermissionsRequest(
     string PluginRoot,
     string? MemberTmp,
     IReadOnlyList<string>? UserAllow = null,
-    IReadOnlyList<string>? UserSettingsProblems = null);
+    IReadOnlyList<string>? UserSettingsProblems = null,
+    LaneGitBinding? Lane = null);
+
+/// <summary>What a sub-orchestrator's exact lane git rules are rendered from (ah2-1177).</summary>
+/// <param name="Tree">The lane work tree, absolute: the sub-orchestrator's launch tree.</param>
+/// <param name="Tmp">The sub-orchestrator's <c>TMPDIR</c>, or null.</param>
+/// <param name="Branch">The recorded lane branch (<c>streams.&lt;ws&gt;.branch</c>).</param>
+/// <param name="Base">The lane's recorded base, or null.</param>
+/// <param name="PushAllowed">False when the branch is the base, the default or a release branch, or the run is local-only.</param>
+/// <param name="LocalOnly">Whether the run is local-only.</param>
+public sealed record LaneGitBinding(string Tree, string? Tmp, string Branch, string? Base, bool PushAllowed, bool LocalOnly);
+
+/// <summary>The branch facts a lane binding is checked against (ah2-1177 Amendment 3). An unknown fact never adds a rule.</summary>
+/// <param name="ReleaseBranch">Golden's local branch name, or null when golden is unresolved.</param>
+/// <param name="ReleaseInvalid">Whether <c>ah.releaseRef</c> is set but names no commit.</param>
+/// <param name="LocalOnly">Whether the run is local-only; null when the rules could not be read.</param>
+public sealed record LaneFacts(string? ReleaseBranch, bool ReleaseInvalid, bool? LocalOnly);
 
 /// <summary>The rules generated for one member.</summary>
 /// <param name="Permissions">The <c>permissions</c> object of the launch settings: <c>allow</c> only.</param>

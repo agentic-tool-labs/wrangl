@@ -57,6 +57,7 @@ internal static class MemberPermissionsGenerator
             .Append("Bash(*)")
             .Concat(Tools)
             .Concat(paths)
+            .Concat(LaneRules(r))
             .Concat(r.UserAllow ?? [])
             .Distinct(StringComparer.Ordinal);
         var notes = (r.UserSettingsProblems ?? []).Select(p => $"settings file not read: {p}").ToList();
@@ -68,6 +69,67 @@ internal static class MemberPermissionsGenerator
 
         return new MemberPermissionsResult(permissions, notes);
     }
+
+    /// <summary>
+    /// ah2-1177 R1-R9: a sub-orchestrator's exact rules for committing, rebasing and pushing its own lane branch. No wildcard; none at
+    /// all when the tree or branch holds a character outside <c>[A-Za-z0-9._/@+-]</c>, for a rule must equal the command text.
+    /// </summary>
+    internal static IEnumerable<string> LaneRules(MemberPermissionsRequest r)
+    {
+        if (r.RoleName != "sub-orchestrator" || r.Lane is not { } l || !Plain(l.Tree) || !PlainRef(l.Branch))
+        {
+            yield break;
+        }
+
+        var git = $"git -C {l.Tree.TrimEnd('/')}";
+        var commit = Plain(l.Tmp);
+        if (commit)
+        {
+            yield return $"Bash({git} add -A)";
+            yield return $"Bash({git} commit -F {l.Tmp!.TrimEnd('/')}/lane-commit.txt)";
+        }
+
+        if (l.PushAllowed && !l.LocalOnly)
+        {
+            yield return $"Bash(git push origin {l.Branch})";
+            yield return $"Bash(git push --set-upstream origin {l.Branch})";
+        }
+
+        var rebase = false;
+        if (PlainRef(l.Base))
+        {
+            if (l.PushAllowed && !l.LocalOnly)
+            {
+                yield return $"Bash({git} fetch origin {l.Base})";
+                yield return $"Bash({git} rebase origin/{l.Base})";
+                rebase = true;
+            }
+            else if (l.LocalOnly && commit)
+            {
+                yield return $"Bash({git} rebase {l.Base})";
+                rebase = true;
+            }
+        }
+
+        if (rebase)
+        {
+            yield return $"Bash({git} rebase --continue)";
+            yield return $"Bash({git} rebase --abort)";
+        }
+
+        if (l.PushAllowed && !l.LocalOnly)
+        {
+            yield return $"Bash(git push --force-with-lease --force-if-includes origin {l.Branch}:refs/heads/{l.Branch})";
+        }
+    }
+
+    /// <summary>A1.2's character set; A4.1: never a leading <c>-</c>, which git would read as an option.</summary>
+    private static bool Plain(string? value) =>
+        value is { Length: > 0 } && value[0] != '-' && value.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '/' or '@' or '+' or '-');
+
+    /// <summary>A4.1: a branch or base is also never a symbolic ref or a range: <c>HEAD</c>, <c>@</c>, <c>@{…}</c> or anything with <c>..</c>.</summary>
+    private static bool PlainRef(string? value) =>
+        Plain(value) && value is not ("HEAD" or "@") && !value!.StartsWith("@{", StringComparison.Ordinal) && !value.Contains("..", StringComparison.Ordinal);
 
     /// <summary>The allow rule <see cref="Generate"/> renders that covers <paramref name="command"/>, or why none does.</summary>
     internal static MemberRuleAnswer RuleFor(MemberPermissionsRequest r, string command)

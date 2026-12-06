@@ -117,7 +117,7 @@ Never pass `--ignore-release`: it closes a member that is working, and that call
 
 ## Tidy C: sweep work trees
 
-Due after any tick that shipped, dismissed or abandoned something, and whenever a `worktrees-piling-up` alarm arrives. Run `<plugin root>/scripts/branch-sweep.sh -C <repo> --target <R>`, where `<plugin root>` is the directory that holds `bin/ah` and
+Due after any tick that shipped, dismissed or abandoned something, and whenever a `worktrees-piling-up` alarm arrives. Run `<ah> roster branch-sweep -C <repo> --target <R>`, where
 R is the run's integration branch (the stream's `base`; with no streams, the branch you ship onto). The default run is the plan.
 When it prints any `would-remove`, `would-archive` or `would-prune` line, run it again with `--commit`. There is no prompt: the
 script keeps every tree that is dirty, unmerged or in use; every tree a live or held team uses (its Orchestrator's or a

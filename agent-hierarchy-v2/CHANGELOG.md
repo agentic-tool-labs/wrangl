@@ -4,6 +4,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.100] - 2026-12-05
+
+A lane manages the git work of its own branch, and housekeeping can sweep work trees again.
+
+### Added
+- A lane (its sub-orchestrator) commits on, pushes and rebases its own lane branch, and may update it with `git push --force-with-lease --force-if-includes`. Merges into the integration or release branch, PRs and tags stay with the top session. When the harness refuses a commit or a push, the lane files the Hand-back block as before (ah2-1177).
+- A sub-orchestrator's launch settings carry exact allow rules for that git work, bound to its lane's work tree and recorded branch: add, commit, fetch of its base, rebase, push and the lease form of a forced update. No rule is written for the lane's base, `main`, `master` or the release branch, in a local-only run, or when a value cannot be read or fails the check. `ah roster permissions show <member>` prints them. Whether Claude Code honours the rules in a lane session is not yet tested (ah2-1177).
+- `ah roster branch-sweep [-C <repo>] [--target <R>] [--commit]` runs the installed plugin's `branch-sweep.sh`. The Housekeeper uses it, so its sweep is no longer refused for calling a script by path (ah2-1181).
+
+### Changed
+- When two team records share a name and one is an empty implicit leftover, address resolution, team lookup and bare-name resolution ignore the empty one. A record with members is never ignored (ah2-1152, adr-81).
+- Herdr desktop: Q&A auto-update is on by default. A stored "off" stays off (ah2-1120).
+- A lane whose push was refused says in its Hand-back whether a launch rule was present (ah2-1177).
+- The worktrees alarm and the `stream-done` hint name `ah roster branch-sweep` instead of the script (ah2-1181).
+
+### Fixed
+- Docs: a request written with `ah msg new --to-name <sub-orchestrator>` shows in that lane's `ah msg list`; the `dismiss` paragraph no longer quotes one fixed `next` command; the Sub-Orchestrator row in the roles table (ah2-1160, ah2-1161, ah2-1177).
+
 ## [2.0.99] - 2026-12-05
 
 Windows + WSL2 with Herdr desktop works without manual fixes, and lanes with a deputy chief wind up and down cleanly.

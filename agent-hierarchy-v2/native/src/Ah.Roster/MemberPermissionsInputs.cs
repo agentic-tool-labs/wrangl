@@ -22,7 +22,9 @@ internal static class MemberPermissionsInputs
         string member,
         string role,
         string workRoot,
-        string? memberTmp)
+        string? memberTmp,
+        JsonValue? team = null,
+        LaneFacts? facts = null)
     {
         ArgumentNullException.ThrowIfNull(files);
         var roleClass = ConfigModule.BuiltinRoleClass(role) ?? throw new InvalidOperationException($"role {role} has no built-in class");
@@ -48,7 +50,44 @@ internal static class MemberPermissionsInputs
             }
         }
 
-        return new MemberPermissionsRequest(member, roleClass, role, workRoot, mainCheckout, ahPath, pluginRoot, memberTmp, allow, problems);
+        return new MemberPermissionsRequest(
+            member, roleClass, role, workRoot, mainCheckout, ahPath, pluginRoot, memberTmp, allow, problems, LaneOf(files, team, member, role, launchCwd, memberTmp, facts));
+    }
+
+    /// <summary>
+    /// ah2-1177: the lane binding of a sub-orchestrator that <paramref name="team"/>'s <c>streams.&lt;ws&gt;.sub_orchestrator</c> names,
+    /// or null. Push is allowed only on known facts: a known non-local-only run, a valid or unresolved golden, and a branch that is not
+    /// the base, <c>main</c>, <c>master</c> or golden's branch.
+    /// </summary>
+    internal static LaneGitBinding? LaneOf(IFileReader files, JsonValue? team, string member, string role, string tree, string? tmp, LaneFacts? facts)
+    {
+        if (role != "sub-orchestrator" || team is not { } record || record.Member("streams") is not { IsMap: true } streams)
+        {
+            return null;
+        }
+
+        foreach (var key in streams.AsObject().Keys)
+        {
+            if (streams.Member(key) is { } row && row.Member("sub_orchestrator") is { IsText: true } so && so.AsString() == member
+                && row.Member("branch") is { IsText: true } b && b.AsString() is { Length: > 0 } branch)
+            {
+                // A4.2: a recorded work tree must be the launch tree, by canonical path; one that cannot be resolved binds nothing
+                if (row.Member("worktree") is { IsText: true } w && w.AsString().Length > 0
+                    && (Ah.Core.Text.CanonicalPath.Resolve(files, w.AsString()) is not { } recorded
+                        || Ah.Core.Text.CanonicalPath.Resolve(files, tree) is not { } launched
+                        || recorded.TrimEnd('/') != launched.TrimEnd('/')))
+                {
+                    return null;
+                }
+
+                var laneBase = LaneRecord.Base(record, key);
+                var push = facts is { ReleaseInvalid: false, LocalOnly: false }
+                    && branch != laneBase && branch is not ("main" or "master") && branch != facts.ReleaseBranch;
+                return new LaneGitBinding(tree, tmp, branch, laneBase, push, facts?.LocalOnly == true);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The managed-settings paths whose presence alone makes the compound-allow gate silent (S6.8 G4.2).</summary>
