@@ -375,7 +375,7 @@ read the fresh root line, or resolve it with the recipe above.
 <ah> msg new --to <role> --from <role> --slug <s> [--title <T>] [--to-name <n>] [--from-name <n>] [--parent <id>] [--reason context|second-opinion|parallel] [--eta small|medium|large] [--type request|response] [--id <id>] [--team <t>] [--req <abs request path>] [--body-file <path>|-]
 ```
 
-While a deputy is on duty the chief sends as `--from chief`; its `--from orchestrator` is recorded as `chief`, with one note on stderr.
+While a deputy is on duty, the chief's session holds `chief@<team>` and the deputy holds `orchestrator@<team>`. `msg send` takes `--from chief@<team>` or no `--from`. `msg new --from orchestrator --team <team>` from the chief's session is recorded as `chief`, with one note on stderr. `msg new --from chief` works only while the session holds `chief@<team>`.
 
 `--item <id>` (a request from the Orchestrator, a deputy, a lane lead, or `chief`) links the request to one open checklist item (`<stream>/<id>` when the id is in several streams); an unknown, ambiguous, done or dropped item exits 2 and writes nothing, except that an item a ship closed is reopened, with the note `reopened by request <id> after ship <sha8>`.
 
@@ -1470,7 +1470,7 @@ What `ah-hook stream-label` runs; harmless by hand. `{rendered: true, label, pre
 
 #### Dismiss one member
 
-One call: `<ah> roster dismiss <name> [--team <t>]` closes a clean member at once. A lead of the team (the user, the team's Orchestrator, a sub-orchestrator on its own lane's team, or the deputy on duty) is never refused for a member that is not clean: it prints one stderr line naming what is not clean, adds each reason to `warnings` as `not clean: <reason>`, and closes the member. A caller that is none of these gets the refusal (exit 2, `refused: not-clean`, its `reasons` and the `--close` command in `next`). An untracked file last written before the member was spawned does not count as its dirt · plan: `… dismiss <name> --plan [--team <t>]` · close: `… dismiss <name> --close [--also-config] [--level <L>] [--team <t>]` (`--confirm`, `--plan-token <tok>` and `--allow-global` are accepted no-ops).
+One call: `<ah> roster dismiss <name> [--team <t>]` closes a clean member at once. A member that is not clean is refused (exit 2, `refused: not-clean`, its `reasons`, and the printed close command in `next`, for example `dismiss <name> --close --confirm --plan-token <tok>`, which also carries `--ignore-release <member>` for each held member; `--confirm` and `--plan-token` are accepted no-ops there). Only the user's own dismiss closes a member that is not clean: it prints one stderr line naming what is not clean, adds each reason to `warnings` as `not clean: <reason>`, and closes the member. Every other caller gets the refusal, a lead included (the team's Orchestrator, a sub-orchestrator on its own lane's team, or the deputy on duty): read the reasons, then run `next` if closing is right. Uncommitted files in a member's work tree count as not clean, and a dismiss never removes the tree, so they survive a close. An untracked file last written before the member was spawned does not count as its dirt · plan: `… dismiss <name> --plan [--team <t>]` · close: `… dismiss <name> --close [--also-config] [--level <L>] [--team <t>]` (`--confirm`, `--plan-token <tok>` and `--allow-global` are accepted no-ops).
 
 A member of a lane team counts as merged when every commit in its tree is on the lane's recorded branch, on the HEAD of the lane's work tree, or on an `origin` branch other than `origin/ah/wip/*`.
 

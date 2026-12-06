@@ -47,6 +47,9 @@ public sealed record MuxGuard(
 
     private bool Hermetic => Environment.GetTestOnly("AH_TEST_HERMETIC") == "1";
 
+    /// <summary>A guarded name; WSL's Windows <c>herdr-app.exe</c> counts as <c>herdr-app</c>.</summary>
+    private static bool IsGuarded(string binary) => NodePath.Basename(binary) is var name && (Binaries.Contains(name) || name == "herdr-app.exe");
+
     public void Guard(string binary, IReadOnlyList<string> args, string? pathVar = null)
     {
         ArgumentNullException.ThrowIfNull(binary);
@@ -70,7 +73,7 @@ public sealed record MuxGuard(
         foreach (var words in ShellWords.SimpleCommands(commandString))
         {
             var at = ShellWords.CommandPosition(words);
-            if (at < 0 || !Binaries.Contains(NodePath.Basename(words[at])))
+            if (at < 0 || !IsGuarded(words[at]))
             {
                 continue;
             }
@@ -81,7 +84,7 @@ public sealed record MuxGuard(
 
     private void Check(string binary, IReadOnlyList<string> args, string? pathVar)
     {
-        if (!Binaries.Contains(NodePath.Basename(binary)))
+        if (!IsGuarded(binary))
         {
             return;
         }

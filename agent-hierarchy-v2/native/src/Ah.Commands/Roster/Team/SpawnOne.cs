@@ -858,6 +858,12 @@ internal static class SpawnOne
         var tmpWarnings = new List<string>();
         var isOtherKind = kind != launch.Registry.KindDefault;
         var memberTmp = MemberTmp.Prepare(c, memberName, isOtherKind, create: !c.Opts.IsTrue("dry-run"), tmpWarnings, resume: label == "resume");
+        if (CreateVerb.DropNotGit(c, memberTmp, tmpWarnings, 0))
+        {
+            tmpWarnings.Add(CreateVerb.NotGitLine);
+            c.Stderr.Write($"ah roster: warning — {CreateVerb.NotGitLine}\n");
+        }
+
         if (memberTmp is { Made: true } && !isOtherKind)
         {
             c.MemberTmp[memberName] = memberTmp.Export;
@@ -1253,6 +1259,7 @@ internal static class SpawnOne
         LayoutAndLaunchResult batch;
         JsonObject launched;
         JsonObject? failedLaunch = null;
+        var launchWarnings = new List<string>();
         try
         {
             if (joinedZoom is not null && PaneZoom.Off(c, joinedZoom) is { } unzoomFailure)
@@ -1283,6 +1290,13 @@ internal static class SpawnOne
             if (batch.Fail is not null)
             {
                 throw new RosterFailure(batch.Fail);
+            }
+
+            // ah2-1129: herdr core with no app started the member with no pane
+            if (batch.Warning is { } noPane)
+            {
+                launchWarnings.Add(noPane);
+                c.Stderr.Write($"ah roster: warning — {noPane}\n");
             }
 
             if (batch.Partial is not null)
@@ -1465,6 +1479,7 @@ internal static class SpawnOne
         warnings.AddRange(unknownLife);
         var workRoot = streamTree ?? WorkTreeAssignment.WorkRootOf(c, services.Hierarchy.Messages.RealCwd(launchCwd));
         warnings.AddRange(tmpWarnings);
+        warnings.AddRange(launchWarnings);
         var assignWarning = WorkTreeAssignment.Assign(c, memberName, MemberPlanning.Text(member, "role"), workRoot, stream?.Name, memberTmp is { Made: true } ? memberTmp : null);
         if (assignWarning is not null)
         {
@@ -2218,6 +2233,7 @@ internal static class SpawnOne
             });
 
         JsonObject? adHocLaunched = null;
+        string? adHocWarning = null;
         if (spawn is not null)
         {
             JsonObject launched;
@@ -2235,6 +2251,12 @@ internal static class SpawnOne
                 {
                     c.Out(batch.Partial);
                     throw new RosterFailure("spawn-ad-hoc: layout stopped with a partial result");
+                }
+
+                if (batch.Warning is { } noPane)
+                {
+                    adHocWarning = noPane;
+                    c.Stderr.Write($"ah roster: warning — {noPane}\n");
                 }
 
                 launched = batch.Members[0];
@@ -2327,6 +2349,11 @@ internal static class SpawnOne
         if (adHocLaunched is not null)
         {
             CopyUnconfirmed(adHocLaunched, result);
+        }
+
+        if (adHocWarning is not null)
+        {
+            result["warnings"] = new JsonArray { adHocWarning };
         }
 
         if (nameNote is not null)

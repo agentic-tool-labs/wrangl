@@ -127,8 +127,14 @@ internal static class CreateVerb
             var copy = obj.Clone();
             if (warnings.Count > 0)
             {
+                // the object's own warnings (a spawn's member-tmp lines) stay after these
                 var list = new JsonArray();
                 list.AddRange(warnings.Select(w => (JsonValue)w));
+                if (obj.Get("warnings") is { IsArray: true } own)
+                {
+                    list.AddRange(own.AsArray());
+                }
+
                 copy["warnings"] = list;
             }
 
@@ -569,7 +575,12 @@ internal static class CreateVerb
             }
 
             var workRoot = WorkTreeAssignment.WorkRootOf(c, root);
+            var said = assignWarnings.Count;
             var memberTmp = MemberTmp.Prepare(c, memberName, IsOtherKind(c, m), create: true, assignWarnings, resume: true, onCreate: true);
+            if (DropNotGit(c, memberTmp, assignWarnings, said) && !assignWarnings.Contains(NotGitLine))
+            {
+                assignWarnings.Add(NotGitLine);
+            }
             if (memberTmp is not null)
             {
                 recordedTmp[memberName] = memberTmp.Recorded;
@@ -621,7 +632,10 @@ internal static class CreateVerb
         if (assignWarnings.Count > 0)
         {
             var shown = output.Get("warnings") is { IsArray: true } prior ? prior.AsArray().ToList() : [];
-            shown.AddRange(assignWarnings.Select(w => (JsonValue)w));
+            // under --yes the spawn already said the non-git line
+            shown.AddRange(assignWarnings
+                .Where(w => w != NotGitLine || !shown.Any(s => s.IsText && s.AsString() == NotGitLine))
+                .Select(w => (JsonValue)w));
             var list = new JsonArray();
             list.AddRange(shown);
             output["warnings"] = list;
@@ -731,6 +745,24 @@ internal static class CreateVerb
     private static bool IsOtherKind(RosterContext c, JsonObject member) =>
         MemberPlanning.Text(member, "kind") is { Length: > 0 } kind && c.Services.Launch is { } launch && kind != launch.Registry.KindDefault;
 
+    /// <summary>ah2-1136: the one line said for a folder that is not a git repository, instead of one per member.</summary>
+    internal const string NotGitLine = "this folder is not a git repository: members get no work tree or temp folder (set TMPDIR to give them one)";
+
+    /// <summary>
+    /// Drops what <see cref="MemberTmp.Prepare"/> added to <paramref name="warnings"/> since <paramref name="said"/> when it was the per-member
+    /// non-git line and <c>TMPDIR</c> is unset; true when it did, so the caller says <see cref="NotGitLine"/> once.
+    /// </summary>
+    internal static bool DropNotGit(RosterContext c, PreparedTmp? tmp, List<string> warnings, int said)
+    {
+        if (tmp?.Reason != IRosterScratch.NotGitRepository || c.Services.Environment.GetVariable("TMPDIR") is { Length: > 0 })
+        {
+            return false;
+        }
+
+        warnings.RemoveRange(said, warnings.Count - said);
+        return true;
+    }
+
     private static void Copy(JsonObject target, string key, JsonObject source, string sourceKey)
     {
         if (source.Get(sourceKey) is { } v)
@@ -802,6 +834,7 @@ internal static class CreateVerb
         }
 
         var tmpWarnings = new List<string>();
+        var notGit = false;
         foreach (var m in peers)
         {
             if (MemberPlanning.Text(m, "name") is not { Length: > 0 } peerName)
@@ -809,7 +842,10 @@ internal static class CreateVerb
                 continue;
             }
 
+            var said = tmpWarnings.Count;
             var peerTmp = MemberTmp.Prepare(c, peerName, IsOtherKind(c, m), create: true, tmpWarnings, resume: true, onCreate: true);
+            notGit |= DropNotGit(c, peerTmp, tmpWarnings, said);
+
             if (peerTmp is not { Made: true })
             {
                 continue;
@@ -824,6 +860,12 @@ internal static class CreateVerb
             {
                 tmpWarnings.Add(setWarning);
             }
+        }
+
+        if (notGit)
+        {
+            warnings.Add(NotGitLine);
+            c.Stderr.Write($"ah roster: warning — {NotGitLine}\n");
         }
 
         if (c.MemberTmp.Count > 0)
@@ -848,6 +890,12 @@ internal static class CreateVerb
         if (launched.Fail is not null)
         {
             throw new RosterFailure(launched.Fail);
+        }
+
+        if (launched.Warning is { } noPane)
+        {
+            warnings.Add(noPane);
+            c.Stderr.Write($"ah roster: warning — {noPane}\n");
         }
 
         if (launched.Partial is not null)
@@ -884,6 +932,7 @@ internal static class CreateVerb
             }
 
             Copy(entry, "model", m, "model");
+            Copy(entry, "effort", m, "effort");
             Copy(entry, "route", m, "route");
             Copy(entry, "autoMode", m, "autoMode");
             if (!MemberPlanning.HasPane(c, m.Get("route")))

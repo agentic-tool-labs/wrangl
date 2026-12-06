@@ -47,7 +47,8 @@ internal static class LaunchComposition
                     ["/bin/kill", "-TERM", pid.ToString(CultureInfo.InvariantCulture)],
                     Timeout: TimeSpan.FromSeconds(5))).ExitCode == 0);
         var mux = new MuxRunner(graph.Runner, guard);
-        var herdr = new Herdr(mux, environment, files);
+        var wsl = PlatformModule.CreateWslHost(environment, graph.Runner);
+        var herdr = new Herdr(mux, environment, files, Translator: new HerdrCore(mux, environment, WindowsHerdrApp: () => wsl.HerdrAppExe));
         var shell = new ShellRunner(graph.Runner, guard);
         var sleeper = new ThreadSleeper();
         var appserver = new AppserverProcesses(
@@ -111,7 +112,8 @@ internal static class LaunchComposition
                 Registered: environment.TestMode
                     ? null
                     : (name, team) => graph.Hierarchy.Core.Liveness is not { } liveness || liveness.ForMember(name, team) is { Live: true },
-                HomeDocs: graph.HomeDocs),
+                HomeDocs: graph.HomeDocs,
+                WindowsExeMissing: () => wsl.IsWsl && herdr.FindOnPath("herdr-app") is null && wsl.HerdrAppExe is null),
             LazyThreadSafetyMode.ExecutionAndPublication);
         var paste = new PasteService(
             environment,

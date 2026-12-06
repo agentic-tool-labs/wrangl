@@ -34,7 +34,7 @@ When the request names (or clearly implies) ONE role, skip everything below:
 - `<ah> roster spawn-ad-hoc <role> --cwd <abs>`
   works in any repo, roster or not — no skill load. It prints the member's `name` (renamed or not).
   Add `--here` (your own tab) or `--tab <t> [--split right|down]` to place it; its `next.brief` line briefs it. One call, no `move`.
-- Brief it with `<ah> msg new --to <role> --from <your role> … --body-file <file>` (an Orchestrator or Sub-Orchestrator must also give `--title "<few plain words, verb first>"` naming the outcome, e.g. 'Make UI slick': no slugs, ids or file names, an issue number optionally in brackets)
+- Brief it with `<ah> msg new --to <role> --from <your role> --slug <slug> … --body-file <file>` (`--slug` is required and must match `[a-z0-9-]{1,32}`; an Orchestrator or Sub-Orchestrator must also give `--title "<few plain words, verb first>"` naming the outcome, e.g. 'Make UI slick'. The no-slugs, ids or file names rule is for the title only; an issue number is optional in brackets)
   (the brief's text goes in the same call), then run `<ah> msg send <address> --ref <id> --kind brief` and do exactly
   what its `delivery:` line says, and no more.
 - A subagent may spawn and brief a peer, but the reply is delivered to its

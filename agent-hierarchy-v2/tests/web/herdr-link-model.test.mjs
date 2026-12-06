@@ -62,8 +62,16 @@ test("a runner runs ah where the target is, and says why when it cannot", async 
   const ahWhere = (r) => r.exec("ah", ["where"], { timeout: 10000 });
   assert.deepEqual(await one({ kind: "local" }, ahWhere), ["ah", ["where"], { timeout: 10000 }]);
   assert.deepEqual(await one({ kind: "machine", name: "m" }, ahWhere), ["ah", ["where"], { timeout: 10000, on: "m" }]);
-  assert.deepEqual(await one({ kind: "wsl", distro: "Ubuntu" }, ahWhere), ["wsl.exe", ["-d", "Ubuntu", "--exec", "ah", "where"], { timeout: 10000 }]);
-  assert.deepEqual(await one({ kind: "wsl", distro: null }, ahWhere), ["wsl.exe", ["--exec", "ah", "where"], { timeout: 10000 }]);
+  // ah2-1132: on WSL ah and ahd go through sh, as on this computer, since `wsl.exe --exec` starts no login shell
+  assert.deepEqual(await one({ kind: "wsl", distro: "Ubuntu" }, ahWhere), ["wsl.exe", ["-d", "Ubuntu", "--exec", "sh", "-c", VIA_PREFIX, "ah", "where"], { timeout: 10000 }]);
+  assert.deepEqual(await one({ kind: "wsl", distro: null }, ahWhere), ["wsl.exe", ["--exec", "sh", "-c", VIA_PREFIX, "ah", "where"], { timeout: 10000 }]);
+  assert.deepEqual(await one({ kind: "wsl", distro: null }, (r) => r.exec("ahd", ["ui", "start"])), ["wsl.exe", ["--exec", "sh", "-c", VIA_PREFIX, "ahd", "ui", "start"], {}]);
+  // the nearest input that must not match: another command on WSL keeps its plain argv
+  assert.deepEqual(await one({ kind: "wsl", distro: null }, (r) => r.exec("cat", ["--", "/h/x"])), ["wsl.exe", ["--exec", "cat", "--", "/h/x"], {}]);
+  // in neither place, sh in the distro exits 127: a rejection, as on this computer; another command's 127 is its own result
+  const wsl127 = (cmd) => runnerOf(async () => ({ code: 127, stdout: "", stderr: "" }), read, { kind: "wsl", distro: null }).exec(cmd, []);
+  await assert.rejects(wsl127("ah"), /ah: No such file or directory/);
+  assert.equal((await wsl127("cat")).code, 127);
   assert.deepEqual(await one({ kind: "machine", name: "m" }, (r) => r.read("/h/CHANGELOG.md")), ["read", "/h/CHANGELOG.md", { on: "m" }]);
   // a WSL read: cat in the distro, `--` before the path; stdout on code 0, null on any other code
   const catCalls = [];
@@ -76,7 +84,10 @@ test("a runner runs ah where the target is, and says why when it cannot", async 
   ]);
   // install: Windows to a remote target converts herdr's home with wslpath; this computer runs it unchanged
   const wslInstall = await one({ kind: "wsl", distro: null }, (r) => r.install("C:\\h", { timeout: 60000 }));
-  assert.deepEqual(wslInstall, ["wsl.exe", ["--exec", "sh", "-c", 'HERDR_APP_HOME="$(wslpath -u "$1")" exec ah herdr install', "sh", "C:\\h"], { timeout: 60000 }]);
+  assert.deepEqual(wslInstall, ["wsl.exe", ["--exec", "sh", "-c", `${OR_PREFIX_AH}HERDR_APP_HOME="$(wslpath -u "$1")" exec ah herdr install`, "sh", "C:\\h"], { timeout: 60000 }]);
+  // the nearest input that must not match: a herdr machine from Windows keeps its install line without the prefix
+  const machineInstall = await one({ kind: "machine", name: "m" }, (r) => r.install("C:\\h", {}));
+  assert.deepEqual(machineInstall, ["sh", ["-c", 'HERDR_APP_HOME="$(wslpath -u "$1")" exec ah herdr install', "sh", "C:\\h"], { on: "m" }]);
   calls.length = 0;
   await runnerOf(exec, read, { kind: "machine", name: "m" }, { platform: "macos" }).install("/h", {});
   assert.deepEqual(calls[0], ["sh", ["-c", `${OR_PREFIX_AH}HERDR_APP_HOME="$1" exec ah herdr install`, "sh", "/h"], {}], "off Windows the install runs on this computer, home unconverted");
@@ -386,7 +397,7 @@ test("an exec poll over 24,000 argv characters on local or wsl passes the list b
   assert.deepEqual(ran.pop(), ["ah", "view", "events", "--sub-file", path, "--since", "4", "--wait", "25", "--epoch", "e1"]);
   await link.execEvents(runner("wsl"), long, {});
   assert.equal(written.length, 1, "an unchanged list is not rewritten");
-  assert.deepEqual(ran.pop(), ["sh", "-c", 'f="$(wslpath -u "$1")"; shift; exec ah view events --sub-file "$f" "$@"', "sh", path, "--since", "4", "--wait", "25", "--epoch", "e1"]);
+  assert.deepEqual(ran.pop(), ["sh", "-c", `${OR_PREFIX_AH}f="$(wslpath -u "$1")"; shift; exec ah view events --sub-file "$f" "$@"`, "sh", path, "--since", "4", "--wait", "25", "--epoch", "e1"]);
   await link.execEvents(runner("local"), { ...long, sub: `${long.sub},x` }, {});
   assert.equal(written[1].was, long.sub, "a rewrite replaces the text it wrote");
 });
@@ -514,6 +525,46 @@ test("no live bridge (WSL): the service lease, then ah where again; it failing i
   const none = world({ bridge: () => reply(200, REPLY), fetchOk: false });
   assert.deepEqual(await none.poll(), REPLY);
   assert.deepEqual(none.calls, ["ah view events --sub view:summary --since 3 --wait 25 --epoch e1"], "no fetch: exec, no discovery");
+});
+
+test("a user_only lease refusal stops the lease for this target and says why; ah where still runs (ah2-1133)", async () => {
+  const USER_ONLY = { code: 3, stderr: "ahd ui: the UI bridge is opened only by the user, from a terminal" };
+  const leases = (w) => w.calls.filter((c) => c.startsWith("ahd")).length;
+  const w = world({ bridge: () => reply(200, REPLY), where: { live: false, port: null }, lease: USER_ONLY, kind: "wsl" });
+  await w.poll();
+  assert.deepEqual(w.calls, ["ah where", "ahd ui start --no-open --json", "ah view events --sub view:summary --since 3 --wait 25 --epoch e1"]);
+  assert.equal(w.link.execReason, 'ahd opens the UI bridge only for a terminal: run "ahd ui start --no-open" in a WSL terminal for the live Desk');
+  w.clock += 2000;
+  await w.poll();
+  assert.equal(w.calls.filter((c) => c === "ah where").length, 2, "the next backoff step still asks ah where");
+  assert.equal(leases(w), 1, "and runs no second ahd ui start");
+  await w.link.pageLive();
+  assert.equal(leases(w), 1, "a click takes no lease either");
+  // the user opens the bridge in a terminal: the next ah where finds it, the link uses it and the reason goes
+  w.where = { live: true, port: 4100 };
+  w.clock += 10000;
+  assert.deepEqual(await w.poll(), REPLY);
+  assert.equal(w.link.port, 4100);
+  assert.equal(w.link.execReason, null);
+  // a new target asks again
+  const r0 = w.link.runner();
+  w.link.runner = () => ({ ...r0, target: { kind: "wsl", distro: "Debian" } });
+  w.where = { live: false, port: null };
+  await w.poll();
+  assert.equal(leases(w), 2, "a changed target key takes the lease again");
+  // this computer: the same reason without WSL
+  const mac = world({ bridge: () => reply(200, REPLY), where: { live: false, port: null }, lease: USER_ONLY });
+  await mac.poll();
+  assert.equal(mac.link.execReason, 'ahd opens the UI bridge only for a terminal: run "ahd ui start --no-open" in a terminal for the live Desk');
+  // the nearest inputs that must not match: exit 3 with other text, the user_only text on another exit, exit 4 (--no-start)
+  for (const lease of [{ code: 3, stderr: "ahd ui: the service lease is held" }, { code: 2, stderr: USER_ONLY.stderr }, { code: 4, stderr: "ahd ui: ahd is not running; --no-start starts nothing" }]) {
+    const o = world({ bridge: () => reply(200, REPLY), where: { live: false, port: null }, lease, kind: "wsl" });
+    await o.poll();
+    o.clock += 2000;
+    await o.poll();
+    assert.equal(leases(o), 2, `retried on the backoff: ${JSON.stringify(lease)}`);
+    assert.equal(o.link.execReason, null);
+  }
 });
 
 // ah2-848: a user's click makes the page live on this computer too (Link pageLive); the background poll above still takes no lease

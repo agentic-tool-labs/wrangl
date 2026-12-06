@@ -1302,6 +1302,31 @@ check "H-1 in herdr desktop without a terminal the mod is named and never instal
 herdr_out=$(HC_TERMINAL_ID= in_repo --apply --prefix "$T/bin" </dev/null 2>&1)
 check "H-2 outside herdr desktop the installer does not mention it" bash -c '! printf "%s" "$1" | grep -q "herdr desktop"' _ "$herdr_out"
 
+# --- WSL: Herdr on Windows, found through cmd.exe + wslpath (wsl-herdr §3.10) --------------------------------
+# WSLB: a cmd.exe that logs and prints CRLF Windows paths (plus cmd's UNC warning on stderr), a wslpath that maps them under
+# $WIN. AH_TEST_WSL_KERNEL stands in for `uname -s` in is_wsl only. The exe exists under the faked %LOCALAPPDATA%.
+WSLB="$T/wslbin"; WIN="$T/win"; WIN_EXE="$WIN/AppData/Programs/herdr-app/herdr-app.exe"
+mkdir -p "$WSLB" "$(dirname "$WIN_EXE")" "$WIN/Users/u"; : > "$WIN_EXE"
+printf 'C:\\Users\\u\r\nC:\\Users\\u\\AppData\\Local\r\n' > "$WIN/cmd.out"
+printf '#!/bin/sh\necho "cmd.exe $*" >> "$FAKE_LOG"\necho "UNC paths are not supported." >&2\ncat "%s"\n' "$WIN/cmd.out" > "$WSLB/cmd.exe"
+printf '#!/bin/sh\ncase "$2" in "C:\\Users\\u") echo "%s/Users/u" ;; "C:\\Users\\u\\AppData\\Local") echo "%s/AppData" ;; *) exit 1 ;; esac\n' "$WIN" "$WIN" > "$WSLB/wslpath"
+chmod +x "$WSLB/cmd.exe" "$WSLB/wslpath"
+cmd_calls() { grep -c '^cmd.exe ' "$FAKE_LOG"; }
+# wsl_install <WSL_DISTRO_NAME>: a non-interactive --apply whose is_wsl sees a Linux kernel.
+wsl_install() { HC_TERMINAL_ID= WSL_DISTRO_NAME="$1" AH_TEST_WSL_KERNEL=Linux PATH="$WSLB:$PATH" in_repo --apply --prefix "$T/bin" </dev/null 2>&1; }
+: > "$FAKE_LOG"
+wsl_out=$(wsl_install Ubuntu)
+check "W-1 WSL with Windows Herdr: the herdr desktop step is offered, the exe named, cmd.exe run once, nothing installed" bash -c 'printf "%s" "$1" | grep -q "── herdr desktop" && printf "%s" "$1" | grep -qF "Windows Herdr found: ah will use $2" && printf "%s" "$1" | grep -q "ah herdr install" && ! grep -q "ah herdr install" "$3" && [ "$4" -eq 1 ]' _ "$wsl_out" "$WIN_EXE" "$FAKE_LOG" "$(cmd_calls)"
+rm "$WIN_EXE"; : > "$FAKE_LOG"
+wsl_out=$(wsl_install Ubuntu)
+check "W-2 WSL without herdr-app.exe on Windows: runs to Done with no herdr desktop step (nearest non-match)" bash -c 'printf "%s" "$1" | grep -q "── Done" && ! printf "%s" "$1" | grep -q -e "herdr desktop" -e "Windows Herdr"' _ "$wsl_out"
+: > "$WIN_EXE"; : > "$FAKE_LOG"
+wsl_out=$(wsl_install "")
+check "W-3 Linux that is not WSL (no WSL_DISTRO_NAME, no microsoft osrelease): runs to Done, no step, cmd.exe never run" bash -c 'printf "%s" "$1" | grep -q "── Done" && ! printf "%s" "$1" | grep -q -e "herdr desktop" -e "Windows Herdr" && [ "$2" -eq 0 ]' _ "$wsl_out" "$(cmd_calls)"
+plain_out=$(HC_TERMINAL_ID= in_repo --apply --prefix "$T/bin" </dev/null 2>&1)
+wsl_out=$(HC_TERMINAL_ID= WSL_DISTRO_NAME=Ubuntu AH_TEST_WSL_KERNEL=Darwin PATH="$WSLB:$PATH" in_repo --apply --prefix "$T/bin" </dev/null 2>&1)
+check "W-4 not Linux, even with WSL_DISTRO_NAME and cmd.exe on PATH: output byte-identical to a plain run, cmd.exe never run" bash -c '[ "$1" = "$2" ] && [ "$3" -eq 0 ]' _ "$plain_out" "$wsl_out" "$(cmd_calls)"
+
 # --- the doctor: install.sh --doctor [--apply] against the newest installed version (ah2-850) -------------------------
 DC="$T/dcache/agent-hierarchy"
 for v in 1.0.0 2.0.0; do
@@ -1382,6 +1407,17 @@ out=$(FAKE_NEWEST="$NEWEST2" bash "$DC/1.0.0/scripts/install.sh" 2>&1)
 check "D-10 a plain install from an older root goes on and names the newer root" has "$out" "note: a newer installed version, agent-hierarchy 2.0.0, is at $DC/2.0.0"
 out=$(FAKE_NEWEST="$NEWEST2" bash "$DC/2.0.0/scripts/install.sh" 2>&1)
 check "D-10 ... and from the newest root says nothing of it (nearest non-match)" sh -c '! printf %s "$1" | grep -q "a newer installed version"' _ "$out"
+
+# WSL: with HERDR_APP_HOME unset the herdr mod row reads the Windows home (the WSLB fakes of the W rows).
+WIN_MOD="$WIN/Users/u/.config/herdr-app/mods/ah2"; mkdir -p "$WIN_MOD"; printf '2.0.0\nmods/ah2/main.js sha256 0\n' > "$WIN_MOD/.ah2-owned"
+wdoc() { env -u HERDR_APP_HOME AH_TEST_WSL_KERNEL=Linux PATH="$WSLB:$DLB:$FAKEBIN:/usr/bin:/bin" FAKE_NEWEST="$NEWEST2" "$@" bash "$DC/2.0.0/scripts/install.sh" --doctor 2>&1; }
+out=$(wdoc WSL_DISTRO_NAME=Ubuntu)
+check "D-11 WSL, HERDR_APP_HOME unset: the herdr mod row reads the mod in the Windows home" sh -c 'printf %s "$1" | grep -q "^ok      herdr mod: 2.0.0"' _ "$out"
+out=$(wdoc WSL_DISTRO_NAME=)
+check "D-11 ... Linux that is not WSL reads \$HOME as today (nearest non-match)" sh -c 'printf %s "$1" | grep -q "^info    herdr mod: not installed; nothing to do"' _ "$out"
+: > "$FAKE_LOG"
+out=$(wdoc WSL_DISTRO_NAME=Ubuntu HERDR_APP_HOME="$T/herdr-none")
+check "D-11 ... WSL with HERDR_APP_HOME set: it wins, cmd.exe not run" sh -c 'printf %s "$1" | grep -q "^info    herdr mod: not installed; nothing to do" && [ "$2" -eq 0 ]' _ "$out" "$(cmd_calls)"
 
 rm -f "$T/doctor-home/bin/ahd"
 out=$(doc 2.0.0); rc=$?

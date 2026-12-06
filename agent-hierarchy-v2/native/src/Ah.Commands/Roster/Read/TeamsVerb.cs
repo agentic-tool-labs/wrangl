@@ -234,6 +234,8 @@ internal static class TeamsVerb
             }
         }
 
+        // ah2-1152 S4: the team files the mailbox also sees through live registrations, listed after this dir's own rows.
+        rows.AddRange(ElsewhereRows(c, dir, invoker));
         var teams = new JsonArray();
         foreach (var row in rows)
         {
@@ -427,6 +429,53 @@ internal static class TeamsVerb
         {
             if (DescribeTeamRow(c, dir, name, invoker) is { } row)
             {
+                rows.Add(row);
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// ah2-1152 S4: a row for each team file a live registration names outside <paramref name="dir"/> and its team home (the same
+    /// source as <c>Mailbox.VisibleTeams</c>), with its hierarchy <c>dir</c> and <c>elsewhere: true</c>. Read-only; <c>reap</c> does not use it.
+    /// </summary>
+    private static List<JsonObject> ElsewhereRows(RosterContext c, string dir, TeamInvoker invoker)
+    {
+        var rows = new List<JsonObject>();
+        if (c.Services.Mailbox is not { } mailbox)
+        {
+            return rows;
+        }
+
+        // Amendment 5: compared as canonical paths, so this dir named through a symlink (/tmp vs /private/tmp) is not elsewhere
+        string Canonical(string path)
+        {
+            try
+            {
+                return Path.TrimEndingDirectorySeparator(c.Services.Files.RealPath(path));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            }
+        }
+
+        var here = new HashSet<string>([Canonical(dir), Canonical(c.Services.Roster.TeamHome(dir))], StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in mailbox.LiveRegistrations().SelectMany(r => mailbox.RegistrationTeamFiles(r)))
+        {
+            var teamsDir = Path.GetDirectoryName(file);
+            if (Path.GetFileName(teamsDir) != "teams" || Path.GetDirectoryName(teamsDir) is not { Length: > 0 } other
+                || here.Contains(Canonical(other)) || !seen.Add(Canonical(file)))
+            {
+                continue;
+            }
+
+            if (DescribeTeamRow(c, other, Path.GetFileNameWithoutExtension(file), invoker) is { } row)
+            {
+                row["dir"] = other;
+                row["elsewhere"] = true;
                 rows.Add(row);
             }
         }

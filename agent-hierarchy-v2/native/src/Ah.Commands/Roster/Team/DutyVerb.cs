@@ -110,9 +110,10 @@ internal static class DutyVerb
         try
         {
             var id = $"duty-{(on ? "on" : "off")}:{teamName}:{deputy}:{c.Services.Clock.UtcNow.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture)}";
-            failed = mail.SendEvent(c.Cwd, c.Dir, id, on ? "duty-on" : "duty-off", text, new JsonObject { ["team"] = teamName, ["deputy"] = deputy }, [to]).Count == 0
-                ? "the event reached no box"
-                : null;
+            var sent = mail.SendEventWithRefusals(c.Cwd, c.Dir, id, on ? "duty-on" : "duty-off", text, new JsonObject { ["team"] = teamName, ["deputy"] = deputy }, [to]);
+            failed = sent.Reached.Count > 0 ? null
+                : sent.Refused is [var refusal, ..] ? $"{refusal.Code}: {refusal.Message}"
+                : "the event reached no box";
         }
         catch (Exception e) when (e is not OperationCanceledException and not OutOfMemoryException)
         {

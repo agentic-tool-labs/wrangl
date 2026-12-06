@@ -61,6 +61,33 @@ public sealed class RosterSendBriefTests : IDisposable
         Assert.Empty(reached);
         var line = Assert.Single(errors.Lines);
         Assert.Contains("member-unconfirmed-tm-x--9", line, StringComparison.Ordinal);
+
+        // ah2-1153 (S5): the refusal is also returned, with the code the log line carries
+        var sent = mail.SendEventWithRefusals(_sandbox.Root, hierarchy, "member-unconfirmed:tm:y:%9", "member-unconfirmed", "t", new Ah.Core.Json.JsonObject(), ["nobody@tm"]);
+        Assert.Empty(sent.Reached);
+        var refusal = Assert.Single(sent.Refused);
+        Assert.Equal("nobody@tm", refusal.Address);
+        Assert.NotEmpty(refusal.Code);
+        Assert.Contains($"refused: {refusal.Code}: {refusal.Message}", errors.Lines[1], StringComparison.Ordinal);
+    }
+
+    /// <summary>Amendment 2 (S5): a send that threw is a refusal with code <c>exception</c>, so the caller does not see "reached no box".</summary>
+    [Fact]
+    public void AnEventSendThatThrowsIsReturnedAsAnExceptionRefusal()
+    {
+        var errors = new Errors();
+        var mail = new RosterComposition.EventMailComposition(System.Reflection.DispatchProxy.Create<IMailbox, ThrowingMailbox>(), errors);
+
+        var sent = mail.SendEventWithRefusals(_sandbox.Root, _sandbox.Root, "x", "duty-on", "t", new Ah.Core.Json.JsonObject(), ["dep@tm"]);
+
+        Assert.Empty(sent.Reached);
+        Assert.Equal(new Ah.Commands.EventRefusal("dep@tm", "exception", "box down"), Assert.Single(sent.Refused));
+        Assert.Single(errors.Lines);
+    }
+
+    public class ThrowingMailbox : System.Reflection.DispatchProxy
+    {
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args) => throw new IOException("box down");
     }
 
     private (RosterComposition Seam, string Brief) Build(bool relay)

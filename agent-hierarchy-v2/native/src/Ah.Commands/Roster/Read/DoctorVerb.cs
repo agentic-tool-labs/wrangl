@@ -361,6 +361,21 @@ internal static partial class DoctorVerb
         Add("state-db", () => StateDbRow(c));
         Add("ahd-heal", () => AhdHealRow(c));
         Add("ahd-build", () => AhdBuildRow(c));
+
+        // ah2-1129: under herdr core, whether herdr-app answers; warn only, no fix
+        if (c.Services.Environment.GetVariable("HC_TERMINAL_ID") is { Length: > 0 }
+            && c.Services.Launch is { } launch
+            && launch.Herdr.Flavour == Ah.Core.Mux.HerdrFlavour.Core)
+        {
+            Add("herdr-app", () => !launch.Herdr.AppPresent() ? new Check("warn", launch.Launcher.NoAppWarning())
+                : launch.Herdr.AppIds switch
+                {
+                    // Amendment 1, A4
+                    { Machine: { } m } => new Check("ok", $"{launch.Herdr.AppBinary} answers; ids from herdr-app carry \"{m}/\"; ah translates them"),
+                    { Unmatched: true } => new Check("warn", "herdr-app ids carry a machine prefix ah could not match to HC_TERMINAL_ID; spawns into tabs will fail"),
+                    _ => new Check("ok", $"{launch.Herdr.AppBinary} answers"),
+                });
+        }
         List<string> paused = [];
         try
         {

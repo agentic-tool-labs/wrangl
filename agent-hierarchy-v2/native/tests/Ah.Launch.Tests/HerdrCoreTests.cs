@@ -9,7 +9,7 @@ namespace Ah.Launch.Tests;
 /// herdr desktop P1: the core translator behind <see cref="IHerdr"/>, one test per call-map row, against a fake runner that records each
 /// <c>hc</c> / <c>herdr-app</c> argv and answers in the shapes herdr-core 0.1.18 / herdr-app 0.1.13 printed (implementor-109's evidence).
 /// </summary>
-public sealed class HerdrCoreTests
+public sealed partial class HerdrCoreTests
 {
     private const string Path = "/nonexistent-ah/usr/bin:/nonexistent-ah/node/bin";
     private const string AppPane = "pa294aaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -499,7 +499,7 @@ public sealed class HerdrCoreTests
 
         Core(fake).Invoke(["agent", "focus", "t3"]);
 
-        Assert.Equal(["herdr-app", "do", "pane.focus", "--terminal", "t3"], fake.Argv(0));
+        Assert.Equal(["herdr-app", "do", "pane.focus", "--terminal", "t3"], fake.Argv(^1)); // after the one learn-step ls (Amendment 1, A2)
     }
 
     [Fact]
@@ -1349,5 +1349,293 @@ public sealed class HerdrCoreEnvironmentTests
         var env = HerdrCore.CoreEnvironment(new Dictionary<string, string?> { ["HERDR_SOCKET_PATH"] = "/s.sock" });
 
         Assert.Equal("/s.sock", env["HC_SOCKET"]);
+    }
+}
+
+/// <summary>ah2-1129/1130 (WSL): the Windows herdr-app.exe, the guard over it, and moving a terminal that has no pane.</summary>
+public sealed partial class HerdrCoreTests
+{
+    private const string WindowsExe = "/mnt/c/Users/jim/AppData/Local/Programs/herdr-app/herdr-app.exe";
+
+    [Fact]
+    public void WithNoHerdrAppOnPathTheWindowsExeIsRun()
+    {
+        var fake = new Fake((_, _) => Out("{}"));
+
+        Assert.True(new HerdrCore(fake, Env(("PATH", Path)), WindowsHerdrApp: () => WindowsExe).AppPresent(1000));
+        Assert.Equal(WindowsExe, fake.Calls[0].Bin);
+        Assert.Equal(["status"], fake.Calls[0].Args);
+    }
+
+    [Fact]
+    public void HerdrAppOnPathIsRunByItsBareNameAndTheWindowsSeamIsNeverAsked()
+    {
+        var dir = Directory.CreateTempSubdirectory("herdrcore-path.");
+        try
+        {
+            var bin = System.IO.Path.Combine(dir.FullName, "herdr-app");
+            File.WriteAllText(bin, "#!/bin/sh\n");
+            File.SetUnixFileMode(bin, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            var asked = 0;
+            var fake = new Fake((_, _) => Out("{}"));
+
+            new HerdrCore(fake, Env(("PATH", dir.FullName)), WindowsHerdrApp: () => { asked++; return WindowsExe; }).AppPresent(1000);
+
+            Assert.Equal("herdr-app", fake.Calls[0].Bin);
+            Assert.Equal(0, asked);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void NoWindowsExeLeavesTheBareName()
+    {
+        var fake = new Fake((_, _) => Fail);
+
+        Assert.False(new HerdrCore(fake, Env(("PATH", Path)), WindowsHerdrApp: () => null).AppPresent(1000));
+        Assert.Equal("herdr-app", fake.Calls[0].Bin);
+    }
+
+    private sealed class OneExe(string exe) : IFileReader
+    {
+        public string ReadText(string path) => string.Empty;
+
+        public byte[] ReadBytes(string path) => [];
+
+        public FileTail ReadTail(string path, int maxBytes) => new([], 0, false);
+
+        public FileRange ReadRange(string path, long offset, int maxBytes) => new([], 0);
+
+        public NoFollowRead ReadNoFollow(string path, int maxBytes) => new(FileKind.File, 0, []);
+
+        public FileStat? Stat(string path, bool followSymlinks = true) => path == exe ? new FileStat(FileKind.File, 1, 0, 1, 0x1ed, 501) : null;
+
+        public bool Exists(string path) => path == exe;
+
+        public string RealPath(string path) => path;
+
+        public IReadOnlyList<string> List(string directory) => [];
+
+        public bool IsExecutable(string path) => path == exe;
+    }
+
+    private sealed class NoAppend : IRecordAppender
+    {
+        public void Append(string path, ReadOnlySpan<byte> record)
+        {
+        }
+    }
+
+    [Fact]
+    public void TheHermeticGuardRefusesTheResolvedWindowsExe()
+    {
+        var env = new FakeEnvironment(new Dictionary<string, string> { ["AH_TEST"] = "1", ["AH_TEST_HERMETIC"] = "1", ["AH_TEST_FAKE_BIN"] = "/fake-bin", ["PATH"] = Path });
+        var guard = new MuxGuard(env, new OneExe(WindowsExe), new NoAppend(), 1);
+
+        var refused = Assert.Throws<InvalidOperationException>(() => guard.Guard(WindowsExe, ["status"]));
+        Assert.Contains("real herdr-app.exe", refused.Message, StringComparison.Ordinal);
+        guard.Guard("/mnt/c/Windows/System32/notepad.exe", ["x"]); // not a guarded name: left alone
+    }
+
+    [Fact]
+    public void MoveOfAnUnlistedTerminalToANewTabSkipsTheParkAndKeepsItInTheViewsSpace()
+    {
+        var fake = MoveFake(new MoveWorld { Parked = true });
+
+        var doc = Core(fake).Invoke(["pane", "move", "t5", "--new-tab"]);
+
+        Assert.Equal("true", Changed(doc));
+        var argvs = Argvs(fake);
+        Assert.DoesNotContain(argvs, a => a.Contains("terminal.park", StringComparison.Ordinal));
+        var keep = argvs.IndexOf("herdr-app do terminal.keep --terminal t5 --place tab");
+        Assert.True(keep > argvs.IndexOf($"herdr-app do space.select --id {Space}") && keep > 0, string.Join(" | ", argvs));
+        ViewRestored(argvs, keep);
+    }
+
+    [Fact]
+    public void MoveOfAListedTerminalToANewTabStillParksFirst()
+    {
+        var fake = MoveFake(new MoveWorld());
+
+        Core(fake).Invoke(["pane", "move", "t5", "--new-tab"]);
+
+        var argvs = Argvs(fake);
+        Assert.True(argvs.IndexOf("herdr-app do terminal.park --terminal t5") is >= 0 and var park
+            && park < argvs.IndexOf("herdr-app do terminal.keep --terminal t5 --place tab"), string.Join(" | ", argvs));
+    }
+
+    [Fact]
+    public void MoveOfAnUnlistedTerminalWithAWorkspaceUsesIt()
+    {
+        var fake = MoveFake(new MoveWorld { Parked = true });
+
+        Core(fake).Invoke(["pane", "move", "t5", "--new-tab", "--workspace", "spother"]);
+
+        var argvs = Argvs(fake);
+        Assert.DoesNotContain(argvs, a => a.Contains("terminal.park", StringComparison.Ordinal));
+        var select = argvs.IndexOf("herdr-app do space.select --id spother");
+        Assert.True(select >= 0 && select < argvs.IndexOf("herdr-app do terminal.keep --terminal t5 --place tab"), string.Join(" | ", argvs));
+    }
+
+    // ---- Amendment 1: herdr-app's machine-prefixed ids, translated at Call.App
+
+    private static string LsOf(params (string Space, string Terminal)[] rows) =>
+        "{\"spaces\":[" + string.Join(",", rows.Select((r, i) =>
+            $"{{\"id\":\"{r.Space}\",\"tabs\":[{{\"id\":\"{r.Space.Replace("sp", "tb", StringComparison.Ordinal)}{i}\",\"terminals\":[{{\"terminal\":\"{r.Terminal}\"}}]}}]}}")) + "]}";
+
+    private static Fake AppWith(string ls, string? ownSpace = null) => new((bin, args) => (bin, args) switch
+    {
+        ("herdr-app", ["ls", ..]) => Out(ls),
+        ("herdr-app", ["do", "tab.new", ..]) => Out("{\"terminal\":\"wsl/t12\",\"tab\":\"wsl/tb1\",\"space\":\"wsl/sp1\",\"name\":\"wsl/x\"}"),
+        ("hc", ["get", var t, ..]) => Out($"{{\"address\":\"{t}\",\"state\":\"live\",\"labels\":{{\"herdr.space\":\"{ownSpace ?? "sp1"}\"}}}}"),
+        _ => Out("{}"),
+    });
+
+    [Fact]
+    public void WithALearntPrefixIdsGoInPrefixedAndComeOutBare()
+    {
+        var fake = AppWith(LsOf(("wsl/sp1", "wsl/t1")));
+        var herdr = Core(fake, Env(("PATH", Path)));
+
+        var doc = herdr.Invoke(["tab", "create", "--workspace", "sp1", "--label", "x"]);
+        herdr.Invoke(["pane", "close", doc.Member("result")!.Value.Member("root_pane")!.Value.Member("pane_id")!.Value.AsString()]);
+
+        var argvs = Argvs(fake);
+        Assert.Contains("herdr-app do tab.new --space wsl/sp1 --name x", argvs);
+        Assert.Equal("t12", doc.Member("result")!.Value.Member("root_pane")!.Value.Member("pane_id")!.Value.AsString());
+        Assert.Equal("tb1", doc.Member("result")!.Value.Member("tab")!.Value.Member("tab_id")!.Value.AsString());
+        Assert.Contains(argvs, a => a.StartsWith("hc ", StringComparison.Ordinal) && a.Contains(" t12", StringComparison.Ordinal));
+        Assert.DoesNotContain(argvs, a => a.StartsWith("hc ", StringComparison.Ordinal) && a.Contains("wsl/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void PrefixedValuesNonIdFlagsAndNonIdKeysAreLeftAlone()
+    {
+        Assert.Equal(
+            ["do", "tab.new", "--space", "box/sp3", "--name", "wsl/x", "--folder", "/home/u/wsl/x", "--terminal", "wsl/t2"],
+            HerdrCore.QualifyIds(["do", "tab.new", "--space", "box/sp3", "--name", "wsl/x", "--folder", "/home/u/wsl/x", "--terminal", "t2"], "wsl"));
+
+        var reply = JsonText.Parse("{\"terminal\":\"wsl/t1\",\"name\":\"wsl/n\",\"title\":\"wsl/t\",\"error\":\"no wsl/t9\",\"tab\":\"box/tb3\",\"sub_agents\":[\"wsl/t4\"]}");
+        Assert.Equal(
+            "{\"terminal\":\"t1\",\"name\":\"wsl/n\",\"title\":\"wsl/t\",\"error\":\"no wsl/t9\",\"tab\":\"box/tb3\",\"sub_agents\":[\"t4\"]}",
+            JsonText.Stringify(HerdrCore.LocalIds(reply, "wsl"), 0));
+    }
+
+    [Fact]
+    public void WithBareIdsNothingIsTranslated()
+    {
+        var fake = AppWith(LsOf(("sp1", "t1"), ("box/sp9", "box/t3")));
+        var herdr = Core(fake, Env(("PATH", Path)));
+
+        herdr.Invoke(["tab", "create", "--workspace", "sp1", "--label", "x"]);
+
+        Assert.Contains("herdr-app do tab.new --space sp1 --name x", Argvs(fake));
+        Assert.Equal(new AppIds(null, false), new HerdrCore(AppWith(LsOf(("sp1", "t1"), ("box/sp9", "box/t3"))), Env(("PATH", Path))).LearnIds(1000));
+    }
+
+    [Theory]
+    [InlineData("only the prefixed own terminal", "wsl")]
+    [InlineData("two prefixed own terminals, narrowed by the own space", "ubu")]
+    [InlineData("two prefixed own terminals, the own space matching neither", null)]
+    public void LearningFromTheOwnTerminal(string row, string? expected)
+    {
+        var ls = row.StartsWith("only", StringComparison.Ordinal)
+            ? LsOf(("wsl/sp1", "wsl/t1"))
+            : LsOf(("wsl/sp1", "wsl/t1"), ("ubu/sp2", "ubu/t1"));
+        var own = row.EndsWith("neither", StringComparison.Ordinal) ? "sp7" : "sp2";
+
+        Assert.Equal(expected, new HerdrCore(AppWith(ls, own), Env(("PATH", Path))).LearnIds(1000).Machine);
+    }
+
+    [Fact]
+    public void WithoutAnOwnTerminalOneSharedPrefixIsLearntAndAMixIsNot()
+    {
+        var noTerminal = new FakeEnvironment(new Dictionary<string, string> { ["PATH"] = Path });
+
+        Assert.Equal(new AppIds("wsl", false), new HerdrCore(AppWith(LsOf(("wsl/sp1", "wsl/t4"))), noTerminal).LearnIds(1000));
+        Assert.Equal(new AppIds(null, true), new HerdrCore(AppWith(LsOf(("wsl/sp1", "wsl/t4"), ("sp2", "t5"))), noTerminal).LearnIds(1000));
+    }
+
+    private const string WslLs = "{\"spaces\":[{\"id\":\"wsl/sp1\",\"tabs\":[{\"id\":\"wsl/tb1\",\"terminals\":[{\"terminal\":\"wsl/t1\",\"pane\":\"wsl/p1\"}]}]}]}";
+
+    private static Fake StatusAndLs(string status, string ls, Func<int, bool>? lsOk = null)
+    {
+        var lsCalls = 0;
+        return new((bin, args) => (bin, args) switch
+        {
+            ("herdr-app", ["status", ..]) => Out(status),
+            ("herdr-app", ["ls", ..]) => lsOk?.Invoke(++lsCalls) == false ? Fail : Out(ls),
+            ("hc", ["get", var t, ..]) => Out($"{{\"address\":\"{t}\",\"state\":\"live\",\"labels\":{{}}}}"),
+            _ => Out("{}"),
+        });
+    }
+
+    private static JsonValue LayoutOf(JsonValue doc) => doc.Member("result")!.Value.Member("layout")!.Value;
+
+    [Fact]
+    public void AStatusWithPrefixedIdsInAFreshProcessLearnsFirstAndLayoutFindsTheFocusedPane()
+    {
+        var fake = StatusAndLs("{\"space\":\"wsl/sp1\",\"tab\":\"wsl/tb1\",\"focused_pane\":\"wsl/p1\"}", WslLs);
+
+        var layout = LayoutOf(Core(fake, Env(("PATH", Path))).Invoke(["pane", "layout"]));
+
+        Assert.Equal("tb1", layout.Member("tab_id")!.Value.AsString());
+        Assert.Equal("t1", layout.Member("focused_pane_id")!.Value.AsString());
+        Assert.Equal(2, Argvs(fake).Count(a => a == "herdr-app ls")); // the learn step's, then layout's own listing
+    }
+
+    [Fact]
+    public void AStatusWithBareIdsRunsNoLs()
+    {
+        var fake = StatusAndLs("{\"space\":\"sp1\",\"tab\":\"tb1\",\"focused_pane\":\"p1\"}", WslLs);
+
+        Assert.True(new HerdrCore(fake, Env(("PATH", Path))).AppPresent(1000));
+
+        Assert.Equal(["herdr-app status"], Argvs(fake));
+    }
+
+    [Fact]
+    public void AStatusAfterLearningComesOutBare()
+    {
+        var fake = StatusAndLs("{\"space\":\"wsl/sp1\",\"tab\":\"wsl/tb1\",\"focused_pane\":\"wsl/p1\"}", WslLs);
+        var herdr = Core(fake, Env(("PATH", Path)));
+        herdr.Invoke(["tab", "focus", "tb1"]);
+
+        var layout = LayoutOf(herdr.Invoke(["pane", "layout"]));
+
+        Assert.Equal("t1", layout.Member("focused_pane_id")!.Value.AsString());
+        Assert.Equal(2, Argvs(fake).Count(a => a == "herdr-app ls")); // the learn step's, then layout's own listing; the status learnt nothing more
+    }
+
+    [Fact]
+    public void AFailedLearnIsNotKeptAndTheNextAskLearns()
+    {
+        var core = new HerdrCore(StatusAndLs("{}", WslLs, lsOk: n => n > 1), Env(("PATH", Path)));
+
+        Assert.Equal(new AppIds(null, false), core.LearnIds(1000));
+        Assert.Equal(new AppIds("wsl", false), core.LearnIds(1000));
+    }
+
+    [Fact]
+    public void AnLsThatIsNotJsonLearnsNothingAndIsNotUnmatched()
+    {
+        Assert.Equal(new AppIds(null, false), new HerdrCore(StatusAndLs("{}", "not json"), Env(("PATH", Path))).LearnIds(1000));
+    }
+
+    [Fact]
+    public void TheLearnStepRunsOneLsPerCore()
+    {
+        var fake = AppWith(LsOf(("wsl/sp1", "wsl/t1")));
+        var herdr = Core(fake, Env(("PATH", Path)));
+
+        herdr.Invoke(["tab", "focus", "tb1"]);
+        herdr.Invoke(["tab", "focus", "tb2"]);
+
+        var argvs = Argvs(fake);
+        Assert.Single(argvs, a => a == "herdr-app ls");
+        Assert.Contains("herdr-app do tab.select --id wsl/tb2", argvs);
     }
 }

@@ -113,9 +113,10 @@ export class Link {
       await this.files.write(f.path, q.sub, was);
       f.text = q.sub;
     }
-    // on WSL the Windows path is translated in the distro, as the runner's install does (target-model.js)
+    // on WSL the Windows path is translated in the distro, as the runner's install does (target-model.js); ah missing from PATH there
+    // is found in ~/.local/bin, the install line's prefix (ah2-1132)
     return r.target.kind === "wsl"
-      ? ["sh", "-c", 'f="$(wslpath -u "$1")"; shift; exec ah view events --sub-file "$f" "$@"', "sh", f.path, ...args.slice(4)]
+      ? ["sh", "-c", 'command -v ah >/dev/null 2>&1 || PATH="$HOME/.local/bin:$PATH"; f="$(wslpath -u "$1")"; shift; exec ah view events --sub-file "$f" "$@"', "sh", f.path, ...args.slice(4)]
       : ["ah", ...eventsArgs(q, f.path)];
   }
 
@@ -240,13 +241,14 @@ export class Link {
     this.streamWhy = null; // set: {port, why}, the stream cannot be used on that port (an ahd without it); the poll carries on
     this.confirmed = new Set(); // the tokens a reply or a frame has answered: a reconnect resumes at the cursor only over these
     this.refused = { port: null, n: 0 }; // refusals of a port `ah where` reported live
+    this.leaseWhy = null; // set: ahd refused this target's lease as user_only (ah2-1133); no `ahd ui start` again, and why
     this.fails = 0;
     this.nextFind = 0;
   }
 
-  // What Settings shows: null while HTTP is in use or not yet tried.
+  // What Settings shows: null while HTTP is in use or not yet tried. A refused lease shows only while no bridge is found.
   get execReason() {
-    return this.execWhy;
+    return this.execWhy ?? (this.port === null ? this.leaseWhy : null);
   }
 
   toExec(why) {
@@ -364,10 +366,15 @@ export class Link {
     };
     let port = await live();
     let off = false;
-    if (port === null && start) {
+    if (port === null && start && !this.leaseWhy) {
       const lease = await r.exec("ahd", ["ui", "start", "--no-open", ...(noStart ? ["--no-start"] : []), "--json"], { timeout: 30000 }).catch(() => null);
       off = /browser UI disabled/.test(lease?.stderr ?? "");
       if (lease?.code === 0) port = await live();
+      // ah2-1133: exit 3 (UiVerb.Refused) with the daemon's user_only text: ahd grants this lease only to a terminal, which Herdr is not.
+      // No more starts for this target (reset clears it); `ah where` still runs, so a bridge the user opens by hand is found.
+      else if (lease?.code === 3 && /opened only by the user/.test(lease?.stderr ?? "")) {
+        this.leaseWhy = `ahd opens the UI bridge only for a terminal: run "ahd ui start --no-open" in a ${r.target.kind === "wsl" ? "WSL " : ""}terminal for the live Desk`;
+      }
     }
     return { port, off };
   }

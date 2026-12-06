@@ -1,3 +1,4 @@
+using Ah.Commands;
 using Ah.Core.Json;
 using Ah.Mesh;
 
@@ -314,6 +315,93 @@ public sealed partial class RosterOwnerGuardTests
 
         Assert.NotEqual(0, code);
         Assert.Contains("walk: nearest=Member legacy-start=yes team=mo member=mo-so-ws1.", stdout + stderr, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A marked lane lead as the real walk finds it: the Orchestrator of the child team <c>LaneChildEnsure</c> recorded it as owning,
+    /// with its registration as <c>mo-so-ws1@mo</c> at the same pid and start.
+    /// </summary>
+    private void MarkedLaneLeadAsChildOrchestrator(string registeredStart = SelfStart)
+    {
+        SubOrchestrator();
+        _nearest = new NearestSession(NearestKind.Orchestrator, "mo-ws1", null, Environment.ProcessId);
+        _registrations.Add(new OwnerRegistration("mo-so-ws1@mo", registeredStart, "s-so"));
+    }
+
+    [Fact]
+    public void AMarkedLaneLeadThatTheWalkFindsAsItsChildsOrchestratorSpawnsIntoItsOwnChild()
+    {
+        OpenLane();
+        MarkedLaneLeadAsChildOrchestrator();
+
+        var (code, stdout, stderr) = Run("spawn-ad-hoc", "reviewer", "--kind", "claude", "--model", "sonnet", "--team", "mo-ws1", "--dry-run");
+
+        Assert.True(code == 0, stdout + stderr);
+    }
+
+    [Fact]
+    public void NegativeAMarkedLaneLeadWhoseRegistrationHasAnotherStartIsRefusedAndTheRefusalNamesTheFailedCheck()
+    {
+        OpenLane();
+        MarkedLaneLeadAsChildOrchestrator(registeredStart: "2026-10-15T20:38:51.000Z");
+
+        var (code, stdout, stderr) = Run("spawn-ad-hoc", "reviewer", "--kind", "claude", "--model", "sonnet", "--team", "mo-ws1", "--dry-run");
+
+        const string Walk = "walk: nearest=Orchestrator legacy-start=no team=mo-ws1 member=-. so-check=no-registration.";
+        Assert.Equal(2, code);
+        Assert.Equal(("member-cannot-spawn-ad-hoc", "member-marker"), Refusal(stdout));
+        Assert.Contains("\"proof_failed\": \"" + Walk + "\"", stdout, StringComparison.Ordinal);
+        Assert.Contains("owner proof: this shell carries a member marker. " + Walk, stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegativeAMarkedLaneLeadWithNoTeamFlagIsRefusedAndTheRefusalNamesTheWalkTeamsCheck()
+    {
+        OpenLane();
+        MarkedLaneLeadAsChildOrchestrator(registeredStart: "2026-10-15T20:38:51.000Z");
+
+        var (code, stdout, stderr) = Run("spawn-ad-hoc", "reviewer", "--kind", "claude", "--model", "sonnet", "--dry-run");
+
+        Assert.Equal(2, code);
+        Assert.Contains("team=mo-ws1 member=-. so-check=no-registration.", stdout + stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegativeAMarkedLaneLeadTargetingAnotherTeamIsRefusedAndTheRefusalNamesBothJudgements()
+    {
+        OpenLane();
+        MarkedLaneLeadAsChildOrchestrator(registeredStart: "2026-10-15T20:38:51.000Z");
+
+        var (code, stdout, stderr) = Run("spawn-ad-hoc", "reviewer", "--kind", "claude", "--model", "sonnet", "--team", "mo", "--dry-run");
+
+        Assert.Equal(2, code);
+        Assert.Contains("so-check=child-owner-pid; fallback so-check=no-registration.", stdout + stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegativeAMarkedLaneLeadThatDoesNotOwnTheChildIsRefusedAsChildOwnerPid()
+    {
+        OpenLane(childOwner: $"{GonePid}");
+        MarkedLaneLeadAsChildOrchestrator();
+
+        var (code, stdout, stderr) = Run("spawn-ad-hoc", "reviewer", "--kind", "claude", "--model", "sonnet", "--team", "mo-ws1", "--dry-run");
+
+        Assert.Equal(2, code);
+        Assert.Contains("so-check=child-owner-pid.", stdout + stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegativeAMarkedPlainMemberRefusalNamesTheWalkButNoCarveCheck()
+    {
+        OpenLane();
+        SubOrchestrator(member: "mo-implementor");
+
+        var (code, stdout, stderr) = Run("spawn-ad-hoc", "reviewer", "--kind", "claude", "--model", "sonnet", "--team", "mo-ws1", "--dry-run");
+
+        Assert.Equal(2, code);
+        Assert.Equal(("member-cannot-spawn-ad-hoc", "member-marker"), Refusal(stdout));
+        Assert.Contains("\"proof_failed\": \"walk: nearest=Member legacy-start=no team=mo member=mo-implementor.\"", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("so-check", stdout + stderr, StringComparison.Ordinal);
     }
 
     private static string LentArchitect(string lane = "mo-ws1", string leadName = "mo-so-ws1") =>

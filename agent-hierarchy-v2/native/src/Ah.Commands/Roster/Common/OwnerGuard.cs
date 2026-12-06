@@ -86,7 +86,7 @@ internal static class OwnerGuard
                     : new OwnerRefusal("owner-unproven", "no-orchestrator", $"ah roster {verb}: {NotProven}", "owner proof: no registered session is an ancestor of this command.");
             }
 
-            throw SubOrchestratorCarve.MarkedRefusal(verb);
+            throw SubOrchestratorCarve.MarkedRefusal(verb, proved.MarkedWalk);
         }
 
         SubOrchestratorClose.RefuseForcing(c, verb);

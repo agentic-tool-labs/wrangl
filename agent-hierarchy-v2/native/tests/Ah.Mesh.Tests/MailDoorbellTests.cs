@@ -732,8 +732,44 @@ public sealed class MailDoorbellTests
         Assert.Null(rig.Decide(T0 + IMailCore.NoteUnreadMs).Ring);
     }
 
-    [Fact]
-    public void NegativeANoteInAChiefBoxFiveMinutesOldStillDoesNotRing()
+    /// <summary>ah2-1154 (S6): with no --from, a session holding dep@T and orchestrator@T sends as orchestrator@T; every other tie, and an explicit --from, as before.</summary>
+    [Theory]
+    [InlineData("dep@tm,orchestrator@tm", "tm", null, "orchestrator@tm")]
+    [InlineData("orchestrator@tm,dep@tm", "tm", null, "orchestrator@tm")]
+    [InlineData("dep@tm,orchestrator@tm", "tm", "dep@tm", "dep@tm")] // negative: an explicit --from is honoured
+    [InlineData("a@tm,b@tm", "tm", null, null)] // negative: no orchestrator@ among the ties
+    [InlineData("dep@tm,orchestrator@ot", "tm", null, "dep@tm")] // negative: orchestrator@ of another team is not a tie in tm
+    [InlineData("so@m,orchestrator@m-ws", "m", null, "so@m")] // negative: an SO's addresses are in different teams
+    public void TheDeputyOnDutySendsAsOrchestratorWithNoFrom(string held, string toTeam, string? explicitFrom, string? expected)
+    {
+        var rig = new Rig();
+
+        var chosen = rig.Fx.Mailbox.ChooseFrom(held.Split(','), toTeam, explicitFrom);
+
+        Assert.Equal(expected, chosen.Value);
+        Assert.Equal(expected is null ? "ambiguous_address" : null, chosen.Failure?.Code);
+    }
+
+    /// <summary>Amendment 2 (S6): the tie-break also applies at the ancestor step, sending to a child team of T where the session holds nothing.</summary>
+    [Theory]
+    [InlineData("dep@tm,orchestrator@tm", "orchestrator@tm")]
+    [InlineData("a@tm,b@tm", null)] // negative: two non-orchestrator addresses in the ancestor
+    [InlineData("so@tm,x@other", "so@tm")] // unchanged: one address in the ancestor
+    public void TheDeputyOnDutySendsAsOrchestratorToALaneChildWithNoFrom(string held, string? expected)
+    {
+        var rig = new Rig();
+
+        var chosen = rig.Fx.Mailbox.ChooseFrom(held.Split(','), "tm-ws", toTeamAncestors: ["tm"]);
+
+        Assert.Equal(expected, chosen.Value);
+        Assert.Equal(expected is null ? "ambiguous_address" : null, chosen.Failure?.Code);
+    }
+
+    /// <summary>adr-78 under S6: the deputy's note to chief@T, now from orchestrator@T, still ranks as digest in the chief@ box.</summary>
+    [Theory]
+    [InlineData("someone")]
+    [InlineData("orchestrator@tm")]
+    public void NegativeANoteInAChiefBoxFiveMinutesOldStillDoesNotRing(string from)
     {
         var rig = new Rig();
         Directory.CreateDirectory(rig.Dir("chief"));
@@ -746,7 +782,7 @@ public sealed class MailDoorbellTests
             ["pid"] = (double)Environment.ProcessId,
         };
         File.WriteAllText($"{rig.Home}/registrations/{Session}.json", JsonText.Stringify(reg, 0));
-        var note = new JsonObject { ["id"] = "1790000000000-c1", ["kind"] = "note", ["from"] = "someone", ["to"] = "chief@tm", ["created"] = Rig.Iso(T0), ["text"] = "fyi", ["route"] = "pull" };
+        var note = new JsonObject { ["id"] = "1790000000000-c1", ["kind"] = "note", ["from"] = from, ["to"] = "chief@tm", ["created"] = Rig.Iso(T0), ["text"] = "fyi", ["route"] = "pull" };
         File.AppendAllText(rig.Dir("chief") + "/entries.jsonl", JsonText.Stringify(note, 0) + "\n");
 
         Assert.Null(rig.Decide(T0 + IMailCore.NoteUnreadMs).Ring);

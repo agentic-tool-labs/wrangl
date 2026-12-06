@@ -24,6 +24,17 @@ internal static partial class HerdrVerb
     internal static int Run(CliContext context, IReadOnlyList<string> args, TextWriter stdout, TextWriter stderr)
     {
         ArgumentNullException.ThrowIfNull(context);
+        return Run(context, args, stdout, stderr, Ah.Platform.PlatformModule.CreateWslHost(context.Env, context.Runner));
+    }
+
+    /// <summary>
+    /// <see cref="Run(CliContext, IReadOnlyList{string}, TextWriter, TextWriter)"/> over <paramref name="wsl"/>: with no <c>$HERDR_APP_HOME</c>,
+    /// WSL with a readable Windows profile installs into <c>&lt;USERPROFILE&gt;/.config/herdr-app</c>, the home Windows Herdr reads (ah2-1131).
+    /// </summary>
+    internal static int Run(CliContext context, IReadOnlyList<string> args, TextWriter stdout, TextWriter stderr, Ah.Platform.IWslHost wsl)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(wsl);
         var uninstall = args is ["install", "--uninstall"];
         var replaceLayout = args is ["install", "--replace-layout"];
         if (!uninstall && !replaceLayout && args is not ["install"])
@@ -32,11 +43,14 @@ internal static partial class HerdrVerb
             return 2;
         }
 
-        if (Ah.Hooks.HooksModule.HerdrAppHome(context.Env) is not { } home)
+        var windows = context.Env.GetVariable("HERDR_APP_HOME") is not { Length: > 0 } && wsl.IsWsl && wsl.Profile is not null;
+        if ((windows ? Path.Combine(wsl.Profile!.UserProfile, ".config", "herdr-app") : Ah.Hooks.HooksModule.HerdrAppHome(context.Env)) is not { } home)
         {
             stderr.WriteLine($"ah herdr: HERDR_APP_HOME must be an absolute path, not {context.Env.GetVariable("HERDR_APP_HOME")}; nothing changed");
             return 2;
         }
+
+        var shown = windows ? home + " (Windows home)" : home;
 
         var mod = Full(home, ModRel);
         var marker = Path.Combine(mod, Marker);
@@ -191,7 +205,7 @@ internal static partial class HerdrVerb
             }
 
             Prune(mod, marker);
-            stdout.WriteLine($"ah herdr: installed into {home}; switch with layout.switch wrangl (ctrl-shift-l)");
+            stdout.WriteLine($"ah herdr: installed into {shown}; switch with layout.switch wrangl (ctrl-shift-l)");
             return 0;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
