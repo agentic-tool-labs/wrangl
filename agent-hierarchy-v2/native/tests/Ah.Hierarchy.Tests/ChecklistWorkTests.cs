@@ -17,6 +17,7 @@ public sealed class ChecklistWorkTests
     [InlineData("next")]
     [InlineData("done")]
     [InlineData("dropped")]
+    [InlineData("unshipped")] // ah2-1194 A9.2: open, but never stuck or stale
     public void AnItemThatIsNotOpenWorkHasNoWork(string state) => Assert.Null(Work(state, last: Old));
 
     [Fact]

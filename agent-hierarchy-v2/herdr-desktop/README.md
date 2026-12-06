@@ -42,6 +42,11 @@ back (your edited one is kept as a backup beside it):
 ah herdr install --replace-layout
 ```
 
+**On Windows with WSL2 (beta):** run `ah herdr install` in a WSL terminal. It installs into the Windows Herdr home,
+`<USERPROFILE>/.config/herdr-app`, unless `HERDR_APP_HOME` is set. The sidebar then runs `ah` in WSL through a shell
+that has `~/.local/bin` on PATH. The steps and what is still manual are in
+[Windows with WSL2](../docs/getting-started.md#windows-with-wsl2-and-herdr-desktop-beta).
+
 **Herdr must be able to find `ah`.** The sidebar runs `ah` to read your teams. Herdr started from the Finder loads your
 login shell's PATH. The installer links `ah` into `~/.local/bin` by default, and on macOS and Linux the sidebar looks
 there when `ah` is not on Herdr's PATH. If `ah` is in neither place (for example after an install with another
@@ -248,7 +253,7 @@ Open **Wrangl settings…** from the **…** menu. Settings are kept by Herdr, n
 | Tab strip | show or hide the Desk button |
 | Teams and lanes | **Lanes** nested or collapsed (header row only), and which teams the sidebar lists. A hidden team's questions still count in Needs you and Q&A |
 | Refresh and alerts | **Refresh**: Live, or at most every 5 s, 15 s or 1 min. **Alarms as herdr notices**. **Auto-update Q&A**: off keeps what you are reading and offers "Updates available"; on replaces the list as new questions arrive |
-| Where ah runs | **ah runs on**: Auto, This computer, or a named Herdr machine (and WSL on Windows). Auto is this computer, except on Windows. **Link** shows how the sidebar reaches the daemon |
+| Where ah runs | **ah runs on**: Auto, This computer, or a named Herdr machine (and WSL on Windows, beta). Auto is this computer, except on Windows. **Link** shows how the sidebar reaches the daemon |
 | Updates | the installed version against the Wrangl plugin's, **What's new**, **Update** or **Reinstall** (each runs `ah herdr install`, which keeps any mod file you edited; an edited layout is replaced when a new one ships, with the old one kept as `wrangl.json.bak-<time>`), **Check now** and **Auto-update** |
 | About | the mascot, what Wrangl is, the mod and `ah` versions, and the repository address |
 

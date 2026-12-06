@@ -46,10 +46,6 @@ internal static class Backlog
     /// <summary>The sizes an item may have.</summary>
     public static IReadOnlyList<string> Sizes => ProgressFormat.Sizes;
 
-    /// <summary>The plan states.</summary>
-    public static IReadOnlyList<string> States { get; } =
-        [PlanStates.NotStarted, PlanStates.Next, PlanStates.InProgress, PlanStates.Reported, PlanStates.InReview, PlanStates.Testing, PlanStates.Blocked, PlanStates.WaitingUser, PlanStates.WaitingOrch, PlanStates.Done, PlanStates.Dropped];
-
     /// <summary>
     /// The state a row reads as, from the checklist items in <paramref name="items"/> that name it as parent. Only a row with no state of its own moves: not started,
     /// next or in progress. Items only queued leave it as stored; items all waiting on review or ship make it in review; any other started work makes it in progress.
@@ -366,6 +362,7 @@ internal static class Backlog
         {
             Kind = T("kind"),
             Parent = T("parent"),
+            Unshipped = ProgressFormat.UnshipOf(v.Member("unshipped")),
         };
     }
 
@@ -422,6 +419,11 @@ internal static class Backlog
         S("ext", i.Ext);
         S("kind", i.Kind);
         S("parent", i.Parent);
+        if (i.Unshipped is { } unshipped)
+        {
+            o["unshipped"] = ProgressFormat.UnshipJson(unshipped);
+        }
+
         return JsonText.Stringify(o, 0);
     }
 

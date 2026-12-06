@@ -6,6 +6,7 @@ for you while you are away. Words you have not met yet are in the [Glossary](glo
 
 - [How one change ships](#how-one-change-ships)
 - [How finished work is marked done](#how-finished-work-is-marked-done)
+- [Work that is not on the release branch](#work-that-is-not-on-the-release-branch)
 - [Run a whole plan with /wrangl:pipeline](#pipeline)
 
 ## How one change ships
@@ -59,6 +60,23 @@ not running is seen when it next starts.
   ```
 
 A merge or push to any other branch closes nothing.
+
+### Work that is not on the release branch
+
+"Done" means the work is on the release branch (the one above), not merged onto a side branch. When someone marks an item
+done, or drops it, or moves it back to not started, and its work is not on that branch, Wrangl does not refuse. It
+records the item as **unshipped** instead and prints a warning that names the branch and the commits. An unshipped item:
+
+- counts as open work and appears in its own Board column, "Unshipped", and its own Sitrep group;
+- clears itself to done when git shows its work on the release branch. A squash, a cherry-pick and a copy of the
+  same change all count. A commit that only has a same-named twin on the release branch does not: you decide that one;
+- is never dropped by an agent on its own. To give the work up, someone has to say so, with `ah work drop --abandon`.
+
+Wrangl also checks every 30 minutes, and after each branch sweep, for branches whose commits are on no release branch and
+have no item. Each one gets an item and one question to you in Needs you: merge it, keep it held, abandon it, or attach
+it to an item. The question is asked once for a branch and comes again only after you answer it and the branch has
+moved on. Work that you asked to hold is asked about the same way. The commands are in
+[`ah work`](cli-tools.md#unshipped-work).
 
 <a id="pipeline"></a>
 

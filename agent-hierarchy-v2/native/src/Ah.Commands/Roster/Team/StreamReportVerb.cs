@@ -144,7 +144,7 @@ internal static class StreamReportVerb
                      .Where(e => HierarchyModule.ChecklistIsAuto(e.Item) && e.Item.State is not ("done" or "dropped")))
         {
             var key = HierarchyModule.ChecklistKey(entry);
-            var result = progress.RecordChecklist(c.ProgressPool, c.ProgressTeam, entry.Stream, by, [new Ah.Hierarchy.PlanInput(entry.Item.Item, "done") { Cause = cause }], c.Proved().SessionId);
+            var result = progress.RecordChecklist(c.ProgressPool, c.ProgressTeam, entry.Stream, by, [new Ah.Hierarchy.PlanInput(entry.Item.Item, "done") { Cause = cause }], c.Proved().SessionId, c.Cwd);
             if (result.Off || result.Refused is not null)
             {
                 c.Warn($"stream-report: auto item {key} could not be closed ({result.Refused ?? "progress is off"}); close it: ah roster checklist done {key}");

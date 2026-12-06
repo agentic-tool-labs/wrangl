@@ -84,7 +84,7 @@ The roles under it:
 | QA | runs the heavy test sets and reports failures, including whether a failure came from the change | sonnet |
 | Sub-Orchestrator | runs one lane (see below) | sonnet |
 | Task-Runner | cheap legwork: run a build, search the code, read a log; carries out explicit orders and does not decide | haiku |
-| Backlog-Groomer | keeps the project backlog tidy: ranks, merges duplicates, marks items done when a merge proves it; never edits code | sonnet |
+| Backlog-Groomer | keeps the project backlog tidy: ranks, merges duplicates, marks items done when work on the release branch proves it; never edits code | sonnet |
 
 One more role, the **Deputy Chief** (sonnet), can run the team while the Chief Orchestrator is away. It never asks you
 anything and does not push; on duty it may merge and tag as the chief does. A member of that role is put on duty with `ah roster duty on <member>`.
@@ -195,10 +195,16 @@ what a member is allowed to do. You can also manage rules on the [web page](web-
 
 The **checklist** is the Orchestrator's written list of what is outstanding: every item of every stream, plus
 loose ends it adds itself. Each item has a state (not started, queued, in progress, waiting on the Orchestrator, in review,
-approved, blocked, waiting on you, done or dropped) and an owner. Items move by themselves as things happen: a
-member's "done" reply puts its item in review, and a Reviewer's pass approves it. When your release branch moves,
-the items whose commits it now carries are closed. A merge or push to any other branch closes nothing. The
+approved, blocked, waiting on you, unshipped, done or dropped) and an owner. Items move by themselves as things
+happen: a member's "done" reply puts its item in review, and a Reviewer's pass approves it. When your release branch
+moves, the items whose commits it now carries are closed. A merge or push to any other branch closes nothing. The
 Orchestrator can also set a state by hand.
+
+"Done" means the work is on your release branch. An item whose work sits only on another branch, such as a lane branch or
+another side branch, is never shown as done: it reads **unshipped**, stays in the open count, and gets its own column on
+the Board and its own group in the Sitrep. Wrangl writes that state itself when someone marks such an item done, and
+it asks you once per branch what to do with the work. See
+[Work that is not on the release branch](shipping.md#work-that-is-not-on-the-release-branch).
 
 ```
 ah roster checklist show

@@ -144,13 +144,13 @@ public interface IHierarchyProgress
     /// Records plan events for a stream: appends them to <c>&lt;stream&gt;.plan.jsonl</c>, then re-renders the stream's Checklist block
     /// from the log. The first event of a stream creates its checklist when absent and opts it into the plan.
     /// </summary>
-    PlanWriteResult RecordPlan(string pool, string team, string stream, string by, IReadOnlyList<PlanInput> events, string? session = null);
+    PlanWriteResult RecordPlan(string pool, string team, string stream, string by, IReadOnlyList<PlanInput> events, string? session = null, string? cwd = null);
 
     /// <summary>
     /// The checklist core's entry: like <see cref="RecordPlan"/> but a stream named <c>_run</c> is accepted (loose ends that belong to no
     /// stream). Only <c>ah checklist</c> reaches it.
     /// </summary>
-    PlanWriteResult RecordChecklist(string pool, string team, string stream, string by, IReadOnlyList<PlanInput> events, string? session = null);
+    PlanWriteResult RecordChecklist(string pool, string team, string stream, string by, IReadOnlyList<PlanInput> events, string? session = null, string? cwd = null);
 
     /// <summary>Opts an existing checklist into the plan: one <c>add</c> (and <c>start</c> or <c>done</c>) event per item line it holds, then renders it.</summary>
     PlanImportResult ImportPlan(string pool, string team, string stream, string by, string? session = null);
@@ -214,6 +214,12 @@ public sealed record PlanInput(
     /// <summary>The user's answer a <c>wait-orch</c> event records. No verb flag writes it.</summary>
     public string? Answer { get; init; }
 
+    /// <summary>The record an <c>unship</c> event carries (spec unshipped-tracking §4.2); <c>ah work hold</c> sets it.</summary>
+    public UnshipRecord? Unshipped { get; init; }
+
+    /// <summary>The abandonment record a <c>drop</c> event carries (Amendment 3 G6); <c>ah work drop --abandon</c> sets it.</summary>
+    public AbandonRecord? Abandon { get; init; }
+
     /// <summary>The member (<c>name@team</c>) a <c>wait-user</c> event asks for, who also gets the answer.</summary>
     public string? AskedFor { get; init; }
 
@@ -233,7 +239,7 @@ public sealed record PlanWriteResult(bool Off, int Appended, string? Refused, st
 /// <summary>What importing a checklist did: the items it added, the lines it could not read, or why it did nothing.</summary>
 public sealed record PlanImportResult(bool Off, int Items, IReadOnlyList<string> Unparsed, string? Refused, string? Warning);
 
-internal sealed class ProgressRecords(IFileReader files, IClock clock, IHierarchyStateCalls calls, IRosterCore roster, HierarchyCore core, IHookErrorLog? errors = null, Func<string?>? userHome = null, IProgressLogSource? logs = null, IProgressDocSource? docs = null) : IHierarchyProgress
+internal sealed class ProgressRecords(IFileReader files, IClock clock, IHierarchyStateCalls calls, IRosterCore roster, HierarchyCore core, IHookErrorLog? errors = null, Func<string?>? userHome = null, IProgressLogSource? logs = null, IProgressDocSource? docs = null, IProcessRunner? runner = null, bool noGit = false, Func<string, string, string, string?>? requestSlug = null, Func<string, string?, string?, string, IReadOnlyList<string>>? loggedCommits = null) : IHierarchyProgress
 {
     private static readonly StateCallOptions HookCall = new(Hook: true);
 
@@ -792,7 +798,7 @@ internal sealed class ProgressRecords(IFileReader files, IClock clock, IHierarch
     private static JsonValue Nullable(string? value) => value is null ? JsonValue.Null : value;
 
 
-    private PlanWriteResult Record(string pool, string team, string stream, string by, string? session, IReadOnlyList<PlanInput> events, bool import, bool bareDone = false)
+    private PlanWriteResult Record(string pool, string team, string stream, string by, string? session, IReadOnlyList<PlanInput> events, bool import, bool bareDone = false, string? cwd = null)
     {
         if (IsOff(pool, team))
         {
@@ -809,7 +815,7 @@ internal sealed class ProgressRecords(IFileReader files, IClock clock, IHierarch
         var rows = new JsonArray();
         foreach (var e in events)
         {
-            rows.Add(ProgressFormat.PlanRow(e.At ?? now, team, stream, e.Item, e.Event, by, e.Title, e.Commits, e.Branch, e.Issue, e.Note, session, e.Rank, e.Area, e.Holder, e.Role, e.Todo, e.Ref, e.Source, e.Parent, e.Cause, e.Base, e.Options, e.Answer, e.AskedFor, e.Class, e.After, e.AtBase));
+            rows.Add(ProgressFormat.PlanRow(e.At ?? now, team, stream, e.Item, e.Event, by, e.Title, e.Commits, e.Branch, e.Issue, e.Note, session, e.Rank, e.Area, e.Holder, e.Role, e.Todo, e.Ref, e.Source, e.Parent, e.Cause, e.Base, e.Options, e.Answer, e.AskedFor, e.Class, e.After, e.AtBase, e.Unshipped, e.Abandon));
         }
 
         var append = Args(pool, team);
@@ -818,6 +824,11 @@ internal sealed class ProgressRecords(IFileReader files, IClock clock, IHierarch
         append["rows"] = rows;
         append["import"] = import;
         append["bare_done"] = bareDone;
+        if (!import && ShipChecks(pool, team, stream, events, cwd) is { } checks)
+        {
+            append["ship_check"] = checks;
+        }
+
         var appended = calls.Progress("plan-append", append);
         if (appended.Member("off") is { IsTruthy: true })
         {
@@ -835,9 +846,10 @@ internal sealed class ProgressRecords(IFileReader files, IClock clock, IHierarch
             RegisterAdded(pool, team, stream, rows);
         }
 
+        var shipWarning = appended.Member("warning") is { IsText: true } sw ? sw.AsString() : null;
         if (run)
         {
-            return new PlanWriteResult(false, count, null, null);
+            return new PlanWriteResult(false, count, null, shipWarning);
         }
 
         var rewrite = Args(pool, team);
@@ -849,7 +861,54 @@ internal sealed class ProgressRecords(IFileReader files, IClock clock, IHierarch
             : written.Member("skipped") is { IsText: true } ? "the checklist was written by a newer ah; it was not re-rendered"
             : written.Member("no_checklist") is { IsTruthy: true } ? "the checklist has no ## Checklist block; it was not re-rendered"
             : "the checklist was not re-rendered";
-        return new PlanWriteResult(false, count, null, warning);
+        return new PlanWriteResult(false, count, null, shipWarning is null ? warning : warning is null ? shipWarning : shipWarning + "\n" + warning);
+    }
+
+    /// <summary>
+    /// The pre-op classification (Amendment 2 G4 step 2, Amendment 5 A5.1): for each done, drop without abandon and next, the item's
+    /// ship check, keyed by item; null when no event needs one. Amendment 8: <c>off</c> only under <c>noGit</c> or outside a repository;
+    /// with no runner otherwise each check is <c>unverified: no-runner</c>.
+    /// </summary>
+    private JsonObject? ShipChecks(string pool, string team, string stream, IReadOnlyList<PlanInput> events, string? cwd)
+    {
+        var closing = events.Where(static e => e.Event is "done" or "next" || (e.Event == "drop" && e.Abandon is null)).ToList();
+        if (closing.Count == 0)
+        {
+            return null;
+        }
+
+        var plan = noGit ? null : ReadPlan(pool, team, stream);
+
+        // 10qo F2: a next moves an existing item back (§5 E2); a new or already queued item is never classified (the step skips it too)
+        closing.RemoveAll(e => e.Event == "next" && plan?.Items.FirstOrDefault(i => i.Item == e.Item) is null or { State: PlanStates.NotStarted or PlanStates.Next });
+        if (closing.Count == 0)
+        {
+            return null;
+        }
+
+        // A12.1: the check runs in the stream's recorded work tree, else the caller's cwd, else the pool
+        var streamRecord = roster.ReadTeamRecord(pool, ProgressReader.TeamFileOf(team)).Member("streams")?.Member(stream);
+        var workTree = streamRecord?.Member("worktree") is { IsText: true } w ? w.AsString() : null;
+        var streamBranch = streamRecord?.Member("branch") is { IsText: true } sb ? sb.AsString() : null;
+        var checks = new JsonObject();
+
+        // 10qo F5: one check per item, over every closing event's commits
+        foreach (var item in closing.GroupBy(static e => e.Item, StringComparer.Ordinal))
+        {
+            var commits = item.SelectMany(static e => e.Commits ?? []).Distinct(StringComparer.Ordinal).ToList();
+            var current = plan?.Items.FirstOrDefault(i => i.Item == item.Key);
+            checks[item.Key] = HierarchyModule.ShipCheck(runner, pool, current, commits, Hints(current, item.Key), HierarchyModule.ShipBudget, noGit, workTree, cwd);
+        }
+
+        // A12.2, A20.3: the one builder; a failed slug or log lookup skips that candidate, never the write, and is logged
+        ShipBranchHints Hints(PlanItem? current, string item) => HierarchyModule.ShipHintsOf(
+            () => streamBranch,
+            current?.Refs,
+            r => requestSlug?.Invoke(pool, team, r),
+            () => loggedCommits?.Invoke(pool, team, stream, item) ?? [],
+            (candidate, message) => errors?.Log("ship-check", $"{candidate} of {item}: {message}"));
+
+        return checks;
     }
 
     /// <summary>Gives each added item its work id (ah-work-items §3.2). A failure here never fails the append: the next reconcile assigns the id.</summary>
@@ -882,13 +941,13 @@ internal sealed class ProgressRecords(IFileReader files, IClock clock, IHierarch
         }
     }
 
-    public PlanWriteResult RecordPlan(string pool, string team, string stream, string by, IReadOnlyList<PlanInput> events, string? session = null) =>
-        stream.StartsWith('_') ? new PlanWriteResult(false, 0, "reserved-stream: names that start with _ are not streams", null) : Record(pool, team, stream, by, session, events, import: false);
+    public PlanWriteResult RecordPlan(string pool, string team, string stream, string by, IReadOnlyList<PlanInput> events, string? session = null, string? cwd = null) =>
+        stream.StartsWith('_') ? new PlanWriteResult(false, 0, "reserved-stream: names that start with _ are not streams", null) : Record(pool, team, stream, by, session, events, import: false, cwd: cwd);
 
-    public PlanWriteResult RecordChecklist(string pool, string team, string stream, string by, IReadOnlyList<PlanInput> events, string? session = null) =>
+    public PlanWriteResult RecordChecklist(string pool, string team, string stream, string by, IReadOnlyList<PlanInput> events, string? session = null, string? cwd = null) =>
         stream.StartsWith('_') && stream != ProgressFormat.RunStream
             ? new PlanWriteResult(false, 0, "reserved-stream: only _run is a checklist stream", null)
-            : Record(pool, team, stream, by, session, events, import: false, bareDone: events.Any(static e => e.Event == "done" && e.Commits is not { Count: > 0 }));
+            : Record(pool, team, stream, by, session, events, import: false, bareDone: events.Any(static e => e.Event == "done" && e.Commits is not { Count: > 0 }), cwd);
 
     public PlanImportResult ImportPlan(string pool, string team, string stream, string by, string? session = null)
     {

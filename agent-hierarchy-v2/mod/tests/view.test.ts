@@ -1181,6 +1181,13 @@ test('sitrepSections: Completed, In progress and Up next first, the rest only wi
   ])
 })
 
+test('sitrepSections: an unshipped item (ah2-1194) is in its own Unshipped group after In progress, with its branch, and in no blocked or attention group', () => {
+  const u = { col: 'u', list: 'unshipped', total: 'unshipped_total', label: 'Unshipped', optional: true, folded: false }
+  const regions = [SR_REGIONS[0], SR_REGIONS[1], u, ...SR_REGIONS.slice(2)]
+  const body = { regions, unshipped_total: 1, unshipped: [{ key: 's:u', title: 'Export U', stream: 's', state: 'unshipped', work: null, branch: 'ah/export-u', since: NOW_SR - 60_000 }] }
+  expect(srTexts({ why: null, answered: true, teams: [{ name: 't', body }] }, 80).slice(2)).toEqual(['Completed 0', 'In progress 0', 'Unshipped 1', '  Export U · ah/export-u', 'Up next 0'])
+})
+
 test('sitrepSections: the three show at 0; negative: an empty other region is left out', () => {
   expect(srTexts({ why: null, answered: true, teams: [{ name: 't', body: { regions: SR_REGIONS } }] }, 60).slice(2)).toEqual(['Completed 0', 'In progress 0', 'Up next 0'])
 })

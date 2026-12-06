@@ -52,7 +52,7 @@ counted.
 
 ## Planning a stream with `ah progress item`
 
-Plan each stream with `ah progress item`: `add` what is planned, `start` at dispatch, `done --commit <sha>` at merge, `drop`
+Plan each stream with `ah progress item`: `add` what is planned, `start` at dispatch, `done --commit <sha>` once the commits are on the release branch, `drop`
 what is abandoned. The checklist is rendered from it; do not edit the Checklist block by hand. A stale stream means a report
 is newer than the plan.
 

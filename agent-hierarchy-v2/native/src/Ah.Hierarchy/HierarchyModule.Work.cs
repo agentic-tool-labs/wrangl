@@ -150,6 +150,10 @@ public static partial class HierarchyModule
     public static bool WorkCommitLogged(Func<string, object?[], IReadOnlyList<object?[]>> query, string dir, string sha) =>
         Work.CommitLogged(query, Backlog.DirKey(dir), sha);
 
+    /// <summary>A12.2 candidate 4: the commits <c>work_log</c> recorded for a checklist item, or for backlog item <paramref name="item"/> when <paramref name="team"/> is null.</summary>
+    public static IReadOnlyList<string> WorkLoggedCommits(Func<string, object?[], IReadOnlyList<object?[]>> query, string dir, string? team, string? stream, string item) =>
+        Work.LoggedCommits(query, Backlog.DirKey(dir), team ?? string.Empty, team is null ? Backlog.Stream : stream ?? string.Empty, item);
+
     /// <summary>Whether <paramref name="kind"/> only contains work: never handed out as next, and closed by hand only.</summary>
     public static bool WorkIsContainerKind(string? kind) => ProgressFormat.IsContainerKind(kind);
 

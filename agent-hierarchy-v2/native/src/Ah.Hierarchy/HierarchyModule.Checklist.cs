@@ -1043,6 +1043,11 @@ public static partial class HierarchyModule
         bool Carried(string rev) => isAncestor(rev, sha) && !isAncestor(rev, priorTip);
         bool Contains(ChecklistEntry e)
         {
+            if (e.Item.State == PlanStates.Unshipped)
+            {
+                return UnshippedCarried(e.Item, isAncestor, sha, priorTip);
+            }
+
             if (e.Item.State is PlanStates.Reported or PlanStates.InReview or PlanStates.Approved && e.Item.Commits is [.., var reported])
             {
                 return !NothingToShip(e.Item) && Carried(reported);
@@ -1078,6 +1083,12 @@ public static partial class HierarchyModule
             if (e.Item.State is PlanStates.Done or PlanStates.Dropped || (failed && AutoCloseHeld(e.Item)))
             {
                 return false;
+            }
+
+            if (e.Item.State == PlanStates.Unshipped)
+            {
+                // A10.1: a ship never rewrites an item that stays unshipped, and a failed gate closes nothing, so it gets no note either
+                return !failed && UnshippedCarried(e.Item, isAncestor, sha, null);
             }
 
             if (e.Item.State is PlanStates.Reported or PlanStates.InReview or PlanStates.Approved && e.Item.Commits is [.., var reported])
@@ -1124,6 +1135,20 @@ public static partial class HierarchyModule
     /// or is blocked, and still owes that whatever its work did. A manual close (<c>checklist done</c>/<c>set</c>) does not ask.
     /// </summary>
     private static bool AutoCloseHeld(PlanItem item) => item.State is PlanStates.WaitingUser or PlanStates.WaitingOrch or PlanStates.Blocked;
+
+    /// <summary>
+    /// Whether a ship of <paramref name="sha"/> carries an <c>unshipped</c> item (spec unshipped-tracking A10.1 as fixed by A12.3: T1 only): its record lists every
+    /// commit it counts, its branch still stands at the record's tip, and every listed commit is an ancestor of <paramref name="sha"/> (for a ledger row, not all of
+    /// <paramref name="priorTip"/>). An empty list (an <c>unverified</c> record), a detached HEAD or a moved branch carries nothing; content matches (T2, T3) wait for
+    /// the periodic check. The tip test is ancestry both ways, which only one commit passes. The <c>done</c> this allows is classified again on write.
+    /// </summary>
+    private static bool UnshippedCarried(PlanItem item, Func<string, string, bool> isAncestor, string sha, string? priorTip) =>
+        item.Unshipped is { Unshipped: [_, ..] held, Tip.Length: > 0 } record
+        && record.Count == held.Count
+        && item.Branch is { Length: > 0 } branch && !branch.StartsWith("detached:", StringComparison.Ordinal)
+        && isAncestor("refs/heads/" + branch, record.Tip) && isAncestor(record.Tip, "refs/heads/" + branch)
+        && held.All(c => isAncestor(c, sha))
+        && !(priorTip is not null && held.All(c => isAncestor(c, priorTip)));
 
     /// <summary>The note an automatic close of <paramref name="cause"/> leaves on a held item instead of closing it.</summary>
     /// <remarks>The row carries its cause, so on a waiting_user item it lands in the trail only and the question stays the note.</remarks>

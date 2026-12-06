@@ -337,12 +337,13 @@ export const STYLE = {
     waitingOrch: { glyph: '◐', color: null, word: 'waiting for the orchestrator', tone: 'idle', rank: 5 },
     idle: { glyph: '○', color: null, word: 'idle', tone: 'idle', rank: 6 },
     held: { glyph: '‖', color: null, word: 'Held', tone: 'idle', rank: 6 },
+    unshipped: { glyph: '‖', color: null, word: 'unshipped', tone: 'idle', rank: 6 },
     done: { glyph: '✓', color: 'success', word: 'done', tone: 'ok', rank: 7 },
     ended: { glyph: '×', color: null, word: 'ended', tone: 'idle', rank: 8 },
     unknown: { glyph: '?', color: null, word: 'unknown', tone: 'idle', rank: 9 },
   },
   from: {
-    working: 'working', idle: 'idle', blocked: 'needsYou', needs_you: 'needsYou', ended: 'ended', waiting_user: 'needsYou', waiting_orch: 'waitingOrch', stalled: 'stuck',
+    working: 'working', idle: 'idle', blocked: 'needsYou', needs_you: 'needsYou', ended: 'ended', waiting_user: 'needsYou', waiting_orch: 'waitingOrch', unshipped: 'unshipped', stalled: 'stuck',
     overdue: 'late', 'due-soon': 'dueSoon', reported: 'done', gone: 'ended', orphaned: 'ended', stale: 'ended', expired: 'ended',
   },
   tone: { bad: 'error', warn: 'warning', ok: 'success' },
@@ -1018,7 +1019,7 @@ export async function dirIdOf(dir: string): Promise<string> {
 /** The mod is read-only, so a question is answered in the web UI, opened by the band's View button. */
 export const ANSWER_IN_WEB = 'Answer these in the web UI: View → Web → Inbox.'
 
-const SITREP_STATE: Record<string, string> ={ not_started: 'not started', next: 'next', blocked: 'blocked', waiting_user: 'waiting on you', waiting_orch: 'waiting on Orchestrator', reported: 'reported, waiting on the Orchestrator', in_review: 'in review', approved: 'approved', done: 'done', dropped: 'dropped' }
+const SITREP_STATE: Record<string, string> ={ not_started: 'not started', next: 'next', blocked: 'blocked', waiting_user: 'waiting on you', waiting_orch: 'waiting on Orchestrator', reported: 'reported, waiting on the Orchestrator', in_review: 'in review', approved: 'approved', testing: 'testing', unshipped: 'unshipped', done: 'done', dropped: 'dropped' }
 const millis = (v: unknown): number | null => (typeof v === 'number' && v > 0 ? v : null)
 
 /** One Sitrep row as its lines: the title (or a ship or merge record's words), which is all a region shows, then what its detail adds: the note and the row's facts. */
@@ -1047,7 +1048,8 @@ function sitrepRow(r: Record<string, unknown>, col: string, now: number): { tone
     : backlog || millis(r.queued_since) === null ? ''
     : stalled ? facts(`stalled ${ago(millis(r.queued_since))}`, `no owner, ${takers} idle`)
     : facts(`waiting ${ago(millis(r.queued_since))}`, takers > 0 ? '' : `no idle ${str(r.role) || 'member'}`)
-  const lines: { tone: Tone; text: string; indent: number }[] = [{ tone: stalled ? 'bad' : 'work', text: str(r.title), indent: 0 }]
+  // an unshipped row (ah2-1194 A9.3) names its branch on its title line, the only line a region shows
+  const lines: { tone: Tone; text: string; indent: number }[] = [{ tone: stalled ? 'bad' : 'work', text: facts(str(r.title), col === 'u' ? str(r.branch) : ''), indent: 0 }]
   if (str(r.note) !== '') lines.push({ tone: 'idle', text: str(r.note), indent: 2 })
   lines.push({ tone: 'idle', text: facts(col === 'm' ? (r.work === 'with_lead' ? 'Report in' : 'No one on it') : '', state, where, lane, who, when), indent: 2 })
   return lines

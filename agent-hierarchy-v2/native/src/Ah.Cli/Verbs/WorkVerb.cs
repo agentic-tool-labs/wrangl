@@ -27,7 +27,8 @@ internal static partial class WorkVerb
         "usage: ah work list [--state open|all|<state>] [--team t] [--holder m] [--under id|none] [--kind k] [--ready] [--blocked] [--limit 50] [--json] | show <id> [--log] [--json] | prefix [<new>] [--json]"
         + " | log <id> [--tail 20] [--since ms] [--body] [--all] [--json] | record [<id>] --type t --title s [--body-file -|--body s] | mine [--json]"
         + " | add <title> [--kind k] [--parent id] [--wave w] [--theme t] [--size s] [--body-file -|--body s] | set <id> [--title s] [--parent id|none] [--ext ref] [--url u] | link <a> (--blocked-by <b> | --blocks <b>) [--remove] | next [--under id] [--json]"
-        + " | attach <id> <path|url|msg:<id>> [--as need] [--title s] [--remove] | gate <id> [--need name [--review] [--title s] [--remove]]... [--decider user|team] [--ask] [--json] | export [--since ms] [--json] | done <id> [--commit sha]... [--note text] [--json]   (all take [--cwd dir] [--by name])";
+        + " | attach <id> <path|url|msg:<id>> [--as need] [--title s] [--remove] | gate <id> [--need name [--review] [--title s] [--remove]]... [--decider user|team] [--ask] [--json] | export [--since ms] [--json] | done <id> [--commit sha]... [--note text] [--json]"
+        + " | unshipped [--branch B] [--item id] [--json] | hold <id> --branch B --why code[: text] --left text [--decider user|team] | drop <id> --note text [--abandon why --decided-by user|team [--answer q<k>]]   (all take [--cwd dir] [--by name])";
 
     private const int ListLimit = 50;
     private const int LineMax = 160;
@@ -45,6 +46,7 @@ internal static partial class WorkVerb
     private static readonly HashSet<string> Values = new(StringComparer.Ordinal)
     {
         "state", "team", "holder", "kind", "limit", "cwd", "by", "tail", "since", "type", "title", "body-file", "under", "parent", "wave", "theme", "size", "blocked-by", "blocks", "ext", "url", "note", "as", "decider",
+        "branch", "item", "why", "left", "abandon", "decided-by", "answer",
     };
 
     /// <summary>Who is asking: their team, the name entries are written under, the names a holder may hold them by, and their session.</summary>
@@ -666,6 +668,9 @@ internal static partial class WorkVerb
                     "gate" => Gate(),
                     "export" => Export(),
                     "done" => Done(),
+                    "unshipped" => Unshipped(),
+                    "hold" => Hold(),
+                    "drop" => Drop(),
                     _ => throw new WorkFailure(Usage, 2),
                 };
             }
@@ -791,7 +796,7 @@ internal static partial class WorkVerb
         {
             args["dir"] = dir;
             args["by"] = caller.By;
-            var result = g.Writer.Invoke("progress", HierarchyModule.BacklogWriteOp, JsonText.ToUtf8(args, 0), g.Hierarchy.Messages.PoolContext(dir), new StateCallOptions(OperationId: Guid.NewGuid().ToString("N")));
+            var result = BacklogWrite.Invoke(g.Writer, g.Hierarchy.Messages.PoolContext(dir), args, g.Runner, ahHome, stderr, BacklogWrite.RequestSlug(g.Hierarchy, dir));
             return result.Ok
                 ? JsonText.Parse(result.ResultJson.Span)
                 : throw new WorkFailure(result.Error ?? result.ErrorCode ?? "the write failed", result.ErrorCode == HierarchyModule.BacklogConflictCode ? 3 : 2);
@@ -858,6 +863,384 @@ internal static partial class WorkVerb
             }
 
             return 0;
+        }
+
+        /// <summary>The top of the git checkout <c>cwd</c> is in; null when it is in none.</summary>
+        private string? GitTop() =>
+            HierarchyModule.TreeGit(g.Runner, cwd, "rev-parse", "--show-toplevel") is { Ok: true } top && top.Stdout.Trim() is { Length: > 0 } path ? path : null;
+
+        /// <summary>Golden's ref and local name, or why it does not resolve (<c>golden-unresolved</c>, <c>release-ref-invalid</c>).</summary>
+        private (string? Ref, string? Local, string? Failure) Golden(string root)
+        {
+            var golden = HierarchyModule.ReleaseRef(g.Runner, root);
+            return golden.State switch
+            {
+                GoldenRefState.Valid => (golden.Ref, HierarchyModule.ReleaseBranchPart(g.Runner, root, golden.Ref!), null),
+                GoldenRefState.Invalid => (null, null, "release-ref-invalid"),
+                _ => (null, null, "golden-unresolved"),
+            };
+        }
+
+        /// <summary>The item's branch, from the one candidate list (A12.2): its record, its stream's branch, <c>ah/&lt;ref slug&gt;</c>, its logged commits, its newest commit.</summary>
+        private string? BranchOf(string root, WorkRow row, PlanItem plan, string? goldenLocal)
+        {
+            return HierarchyModule.ShipItemBranch(g.Runner, root, plan.Branch, ShipHints.Of(g, ahHome, dir, row, plan, (candidate, message) => stderr.WriteLine($"ah: note — {row.Item}: the {candidate} lookup failed ({message}); that branch candidate was skipped")), plan.Commits.Count > 0 ? plan.Commits[^1] : null, goldenLocal);
+        }
+
+        /// <summary>
+        /// <c>unshipped</c> (spec unshipped-tracking §3 read verb, §8): per local branch and detached work-tree HEAD, or the one <c>--branch</c>, or
+        /// the <c>--item</c>'s branch and recorded commits, the counts per tier, the unshipped commits, the open items holding it and its drift.
+        /// Writes nothing. Exit 1 when the checkout or golden cannot be read.
+        /// </summary>
+        private int Unshipped()
+        {
+            var root = GitTop() ?? throw new WorkFailure("unshipped: not a git checkout", 1);
+            var (golden, local, failure) = Golden(root);
+            if (golden is null)
+            {
+                if (Json)
+                {
+                    return WriteJson(new JsonObject { ["failure"] = failure ?? "golden-unresolved" }, 1);
+                }
+
+                throw new WorkFailure($"unshipped: integration branch {failure}", 1);
+            }
+
+            var board = Board();
+            var heads = new List<ShipHead>();
+            ShipBranch? recorded = null;
+            if (F("item") is { } itemText)
+            {
+                var row = RowOf(itemText);
+                var plan = ViewOf(row).Plan ?? throw new WorkFailure($"{itemText} is gone", 1);
+                if (BranchOf(root, row, plan, local) is { } itemBranch)
+                {
+                    heads.Add(new ShipHead(itemBranch, itemBranch, null));
+                }
+
+                recorded = HierarchyModule.ClassifyCommits(g.Runner, root, golden, plan.Commits, TimeSpan.FromSeconds(30));
+            }
+            else if (F("branch") is { } branch)
+            {
+                heads.Add(new ShipHead(branch, branch, null));
+            }
+            else
+            {
+                heads.AddRange(HierarchyModule.ShipHeads(g.Runner, root, local) ?? throw new WorkFailure("unshipped: git could not list the branches", 1));
+            }
+
+            var prefix = Read(q => HierarchyModule.WorkPrefix(q, dir), null) ?? "w";
+            var list = new JsonArray();
+            foreach (var head in heads)
+            {
+                list.Add(HeadJson(root, golden, head, board, prefix));
+            }
+
+            var result = new JsonObject { ["golden"] = golden, ["heads"] = list };
+            if (recorded is not null)
+            {
+                result["recorded"] = CommitsJson(recorded.Commits);
+                result["recorded_failure"] = recorded.Failure is { } rf ? rf : JsonValue.Null;
+            }
+
+            if (Json)
+            {
+                return WriteJson(result, 0);
+            }
+
+            foreach (var h in list)
+            {
+                stdout.Write(HeadText(h));
+            }
+
+            if (recorded is not null)
+            {
+                stdout.Write($"recorded: {string.Join(", ", recorded.Commits.Select(static c => $"{Short(c.Sha)} {Tier(c.Tier)}"))}{(recorded.Failure is { } f ? $" (failed: {f})" : string.Empty)}\n");
+            }
+
+            return 0;
+        }
+
+        private static string Short(string sha) => sha.Length > 7 ? sha[..7] : sha;
+
+        private static string Tier(ShipTier tier) => tier.ToString().ToLowerInvariant();
+
+        private static JsonArray CommitsJson(IEnumerable<ShipCommit> commits)
+        {
+            var list = new JsonArray();
+            foreach (var c in commits)
+            {
+                var o = new JsonObject { ["sha"] = c.Sha, ["subject"] = c.Subject, ["tier"] = Tier(c.Tier) };
+                if (c.Twin is { } twin)
+                {
+                    o["twin"] = twin;
+                }
+
+                list.Add(o);
+            }
+
+            return list;
+        }
+
+        /// <summary>One head classified: counts, the commits that are not shipped (T4 listed, never clearing), the open items naming it, and its drift when it has unshipped commits.</summary>
+        private JsonObject HeadJson(string root, string golden, ShipHead head, WorkBoard board, string prefix)
+        {
+            var b = HierarchyModule.ClassifyBranch(g.Runner, root, golden, head.Tip, TimeSpan.FromSeconds(30));
+            var counts = new JsonObject();
+            foreach (var tier in Enum.GetValues<ShipTier>())
+            {
+                counts[Tier(tier)] = b.Commits.Count(c => c.Tier == tier);
+            }
+
+            var unshipped = b.Commits.Where(static c => !HierarchyModule.ShipCovered(c.Tier)).ToList();
+            var items = new JsonArray();
+            foreach (var v in board.Items.Where(v => v.Plan is { State: not ("done" or "dropped") } p && (p.Branch == head.Branch || p.Unshipped?.Branch == head.Branch)))
+            {
+                items.Add(HierarchyModule.WorkId(prefix, v.Row.N));
+            }
+
+            var o = new JsonObject
+            {
+                ["branch"] = head.Branch,
+                ["tip"] = b.Tip,
+                ["worktree"] = head.Worktree is { } wt ? wt : JsonValue.Null,
+                ["counts"] = counts,
+                ["unshipped_count"] = unshipped.Count,
+                ["unshipped"] = CommitsJson(unshipped),
+                ["duplicates"] = CommitsJson(b.Commits.Where(static c => c.Tier is ShipTier.Cherry or ShipTier.Present or ShipTier.Twin)),
+                ["items"] = items,
+                ["failure"] = b.Failure is { } f ? f : JsonValue.Null,
+            };
+            if (unshipped.Count > 0 && b.Failure is null)
+            {
+                var drift = HierarchyModule.ShipDriftOf(g.Runner, root, golden, head.Tip);
+                var files = new JsonArray();
+                foreach (var file in drift.Files)
+                {
+                    files.Add(file);
+                }
+
+                var goldenCommits = new JsonArray();
+                foreach (var sha in drift.GoldenCommits)
+                {
+                    goldenCommits.Add(sha);
+                }
+
+                var goldenItems = new JsonArray();
+                foreach (var v in board.Items.Where(v => v.Plan is { } p && p.Commits.Any(c => c.Length >= 7 && drift.GoldenCommits.Any(s => s.StartsWith(c, StringComparison.Ordinal)))))
+                {
+                    goldenItems.Add(HierarchyModule.WorkId(prefix, v.Row.N));
+                }
+
+                o["drift"] = new JsonObject
+                {
+                    ["behind"] = drift.Behind,
+                    ["ahead"] = unshipped.Count,
+                    ["conflict"] = drift.Conflict is { } c ? c : JsonValue.Null,
+                    ["files"] = files,
+                    ["golden_commits"] = goldenCommits,
+                    ["golden_items"] = goldenItems,
+                    ["failure"] = drift.Failure is { } df ? df : JsonValue.Null,
+                };
+            }
+
+            return o;
+        }
+
+        private static string HeadText(JsonValue h)
+        {
+            static string T(JsonValue v, string k) => v.Member(k) is { IsText: true } t ? t.AsString() : string.Empty;
+            static string N(JsonValue v, string k) => v.Member(k) is { IsNumber: true } n ? ((long)n.AsNumber()).ToString(CultureInfo.InvariantCulture) : "0";
+            static string Ids(JsonValue v, string k) => v.Member(k) is { IsArray: true } a ? string.Join(",", a.AsArray().Where(static x => x.IsText).Select(static x => x.AsString())) : string.Empty;
+            var counts = h.Member("counts")!.Value;
+            var sb = new StringBuilder($"{T(h, "branch")} {Short(T(h, "tip"))}: unshipped {N(h, "unshipped_count")}, duplicate {N(counts, "cherry")}+{N(counts, "present")}+{N(counts, "twin")}, unknown {N(counts, "unknown")}");
+            if (Ids(h, "items") is { Length: > 0 } items)
+            {
+                sb.Append("; items ").Append(items);
+            }
+
+            if (T(h, "failure") is { Length: > 0 } failure)
+            {
+                sb.Append("; failed: ").Append(failure);
+            }
+
+            sb.Append('\n');
+            if (h.Member("drift") is { IsMap: true } d)
+            {
+                var conflict = d.Member("conflict") is { IsBool: true } cb ? (cb.AsBool() ? "yes" : "no") : "?";
+                sb.Append($"  drift: behind {N(d, "behind")}, ahead {N(d, "ahead")}, conflict {conflict}");
+                if (Ids(d, "files") is { Length: > 0 } files)
+                {
+                    sb.Append("; files ").Append(files);
+                }
+
+                if (Ids(d, "golden_items") is { Length: > 0 } goldenItems)
+                {
+                    sb.Append("; golden items ").Append(goldenItems);
+                }
+
+                sb.Append('\n');
+            }
+
+            foreach (var c in h.Member("unshipped")!.Value.AsArray())
+            {
+                sb.Append($"  + {Short(T(c, "sha"))} {T(c, "subject")}{(T(c, "tier") == "unshipped" ? string.Empty : $" ({T(c, "tier")})")}\n");
+            }
+
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// <c>hold</c> (spec §4.3 set 2, Amendment 3 G5): writes <c>unship</c> with the §4.2 record for <c>--branch</c>, classified now. Git
+        /// unreadable → why <c>unverified: &lt;reason&gt;</c> and an empty tip, and the write still goes. Nothing unshipped on the branch → exit 1.
+        /// </summary>
+        private int Hold()
+        {
+            var row = RowOf(_words.Count > 1 ? _words[1] : throw new WorkFailure($"hold needs an id; {Usage}", 2));
+            var branch = F("branch") ?? throw new WorkFailure($"hold needs --branch; {Usage}", 2);
+            var why = F("why") ?? throw new WorkFailure($"hold needs --why; {Usage}", 2);
+            var left = F("left") ?? throw new WorkFailure($"hold needs --left; {Usage}", 2);
+            var id = IdOf(row.N);
+            var plan = ViewOf(row).Plan ?? throw new WorkFailure($"{id} is gone; nothing changed", 1);
+            var decider = F("decider") ?? plan.Unshipped?.Decider ?? "team";
+
+            // input errors, not "git unreadable": nothing is written (review iehx F1, F2)
+            var root = GitTop() ?? throw new WorkFailure("hold: not a git checkout; item unchanged", 1);
+            var head = branch.StartsWith("detached:", StringComparison.Ordinal)
+                ? HierarchyModule.TreeGit(g.Runner, branch["detached:".Length..], "rev-parse", "HEAD") is { Ok: true } at ? at.Stdout.Trim() : null
+                : branch.StartsWith('-') ? null : HierarchyModule.GitHeadOf(g.Runner, root, branch);
+            if (head is null)
+            {
+                throw new WorkFailure($"no branch {branch}; item unchanged", 1);
+            }
+
+            string? reason;
+            ShipBranch? b = null;
+            if (Golden(root) is { Ref: { } golden })
+            {
+                b = HierarchyModule.ClassifyBranch(g.Runner, root, golden, head, HierarchyModule.ShipBudget);
+                reason = b.Failure;
+            }
+            else
+            {
+                reason = Golden(root).Failure;
+            }
+
+            var held = b?.Commits.Where(static c => !HierarchyModule.ShipClears(c.Tier)).Select(static c => c.Sha).ToList() ?? [];
+            if (reason is null && held.Count == 0)
+            {
+                stderr.WriteLine($"ah work: nothing unshipped on {branch}; item unchanged");
+                return 1;
+            }
+
+            var record = reason is null
+                ? new UnshipRecord(branch, b!.Tip, [.. held.Take(50)], held.Count, why, left, decider, null, null)
+                : new UnshipRecord(branch, string.Empty, [], 0, "unverified: " + reason, left, decider, null, null);
+            if (row.IsBacklog)
+            {
+                _ = WriteBacklog(new JsonObject { ["item"] = row.Item, ["unship"] = HierarchyModule.UnshipJson(record) });
+            }
+            else if (g.Hierarchy.Progress.RecordChecklist(dir, row.Team, row.Stream, caller.By, [new PlanInput(row.Item, "unship") { Unshipped = record }]).Refused is { } refused)
+            {
+                throw new WorkFailure(refused, 2);
+            }
+
+            if (reason is not null)
+            {
+                stderr.WriteLine($"ah work: warning — git could not classify {branch} ({reason}); {id} is unshipped, unverified");
+            }
+
+            stdout.Write($"{id} unshipped ({branch}: {record.Count} commit(s), why {record.Why})\n");
+            return 0;
+        }
+
+        /// <summary>
+        /// <c>drop</c> (Amendment 3 G7): plain, routed as <c>done</c> is (a backlog row through <c>ah backlog drop</c>, a stream item through
+        /// <c>ah roster checklist set --state dropped</c>); with <c>--abandon</c>, a drop carrying the G6 abandonment record, written directly.
+        /// </summary>
+        private int Drop()
+        {
+            var text = _words.Count > 1 ? _words[1] : throw new WorkFailure($"drop needs an id; {Usage}", 2);
+            var note = F("note") ?? throw new WorkFailure($"drop needs --note; {Usage}", 2);
+            var row = RowOf(text);
+            var id = IdOf(row.N);
+            var plan = ViewOf(row).Plan ?? throw new WorkFailure($"{id} is gone; nothing changed", 1);
+            if (F("abandon") is not { } why)
+            {
+                if (F("decided-by") is not null || F("answer") is not null)
+                {
+                    throw new WorkFailure($"--decided-by and --answer go with --abandon; {Usage}", 2);
+                }
+
+                string[] by = F("by") is { } b ? ["--by", b] : [];
+                using var routed = new StringWriter(CultureInfo.InvariantCulture);
+                var code = row.IsBacklog
+                    ? BacklogVerb.Run(context ?? throw new WorkFailure("the services have not been composed", 70), ["drop", row.Item, "--note", note, "--cwd", cwd, .. by], routed, stderr)
+                    : CommandsModule.Registry.Verbs.Single(static v => v.Name == "roster").Run(
+                        ["checklist", "set", row.Stream + "/" + row.Item, "--state", "dropped", "--note", note, "--cwd", cwd, "--team", row.Team == "_default" ? Ah.Roster.RosterModule.DefaultTeamArg : row.Team],
+                        routed,
+                        stderr);
+                stdout.Write(routed.ToString());
+                return code;
+            }
+
+            var decidedBy = F("decided-by") switch
+            {
+                "user" => "user",
+                "team" => "team:" + caller.By,
+                _ => throw new WorkFailure($"--abandon needs --decided-by user|team; {Usage}", 2),
+            };
+            var answer = F("answer");
+            if (decidedBy == "user" && !AnsweredQuestion(answer))
+            {
+                throw new WorkFailure($"--decided-by user needs --answer <q<k>>: a parked question the user has answered ({answer ?? "none given"} is not)", 2);
+            }
+
+            var root = GitTop() ?? throw new WorkFailure("drop --abandon: not a git checkout; drop without --abandon instead", 2);
+            var (_, local, _) = Golden(root);
+            var branch = BranchOf(root, row, plan, local) ?? throw new WorkFailure($"drop --abandon: {id} has no branch to abandon; drop without --abandon instead", 2);
+            var tip = HierarchyModule.GitHeadOf(g.Runner, root, branch) ?? throw new WorkFailure($"drop --abandon: git could not read {branch}", 2);
+            var abandon = new AbandonRecord(why, decidedBy, answer, branch, tip);
+            if (row.IsBacklog)
+            {
+                _ = WriteBacklog(new JsonObject { ["item"] = row.Item, ["drop"] = note, ["abandon"] = HierarchyModule.AbandonJson(abandon) });
+            }
+            else if (g.Hierarchy.Progress.RecordChecklist(dir, row.Team, row.Stream, caller.By, [new PlanInput(row.Item, "drop", Note: note) { Abandon = abandon }]).Refused is { } refused)
+            {
+                throw new WorkFailure(refused, 2);
+            }
+
+            if (plan.Unshipped?.Decider == "user" && decidedBy != "user")
+            {
+                // Amendment 3 G6 (3): recorded and notified, never refused; the notice is one Needs-you question per item and tip
+                var ask = Ah.Watch.UnshippedQuestion.Abandoned(id, decidedBy, why, branch, tip);
+                var (storeDir, storeTeam) = UnshippedPark.AbandonStore(g, dir);
+                var (parked, _, parkError) = UnshippedPark.Park(g, storeDir, storeTeam, new UnshippedPark.Notice(ask.Key, ask.Header, ask.Text, ask.Options, ask.Default, ask.Class));
+                stderr.WriteLine($"ah work: note — {id} is decided by the user and was abandoned by {decidedBy}: {why}; {(parked is { } q ? "asked the user as " + q : "the question could not be parked: " + parkError)}");
+            }
+
+            stdout.Write($"{id} dropped, abandoned ({branch} at {tip[..7]}: {why})\n");
+            return 0;
+        }
+
+        /// <summary>Whether <paramref name="answer"/> names a parked question, in this dir's store or the caller's team's, that the user has answered.</summary>
+        private bool AnsweredQuestion(string? answer)
+        {
+            if (answer is null)
+            {
+                return false;
+            }
+
+            foreach (var home in new[] { dir, team is { } t ? g.Hierarchy.Messages.TeamHome(dir, null, t) : null }.OfType<string>().Where(static h => h.Length > 0).Distinct(StringComparer.Ordinal))
+            {
+                if (g.Io.Files.ReadAskLog(ParkedQuestions.PathIn(home)).TryLines(out var lines)
+                    && ParkedQuestions.Fold(string.Join('\n', lines)).FirstOrDefault(q => q.Id == answer) is { Open: false, AnsweredLabels.Count: > 0 })
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

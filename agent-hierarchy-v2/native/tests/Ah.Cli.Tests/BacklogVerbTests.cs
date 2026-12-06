@@ -122,7 +122,7 @@ public sealed class BacklogVerbTests : IDisposable
 
     private (int Code, string Out, string Err) AhAs(string by, params string[] args)
     {
-        var deps = new BacklogDeps(_graph.Writer, _graph.Hierarchy.Messages.PoolContext(_dir), _sandbox.AhHome, _dir, "git@github.com:o/r.git", by, DirItems: () => _dirItems);
+        var deps = new BacklogDeps(_graph.Writer, _graph.Hierarchy.Messages.PoolContext(_dir), _sandbox.AhHome, _dir, "git@github.com:o/r.git", by, DirItems: () => _dirItems, Runner: _graph.Runner);
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
         var code = BacklogVerb.Run(deps, args, stdout, stderr);

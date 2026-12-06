@@ -12,7 +12,7 @@ running team that has done a first job, in about ten minutes. Words you have not
   [What you need](../README.md#what-you-need).
 - A C toolchain for the build: the Xcode command line tools on macOS (`xcode-select --install`), or clang and the zlib
   development headers on Linux. The installer checks and prints the command for your system.
-- macOS or Linux. There is no Windows install.
+- macOS or Linux, or Windows 11 with WSL2 (beta; see [Windows with WSL2 and Herdr desktop](#windows-with-wsl2-and-herdr-desktop-beta)).
 - Optional: herdr, a terminal multiplexer for coding agents, so each member gets its own pane. Without it Wrangl uses
   tmux if a tmux server is running, and plain terminal windows otherwise.
 - Optional: [gitleaks](https://github.com/gitleaks/gitleaks).
@@ -64,7 +64,7 @@ Check the build. In a new terminal, or in Claude Code with a leading `!`:
 ahd --version
 ```
 
-It prints `ahd 2.0.100 (contract 1)`. If the terminal says `ahd` is not found, add the folder the installer printed (by
+It prints `ahd 2.0.101 (contract 1)`. If the terminal says `ahd` is not found, add the folder the installer printed (by
 default `~/.local/bin`) to your `PATH`.
 
 Optional: if you run `scripts/install.sh` yourself in a terminal, it can also add Claude Code allow rules so the
@@ -178,6 +178,86 @@ ah roster untrack --all --keep-sessions --commit
 - Wrangl installed and checked with `ah roster doctor --brief`.
 - A roster that says which roles you want.
 - A running team that has taken a job from brief to review.
+
+## Windows with WSL2 and Herdr desktop (beta)
+
+**Status: beta.** Wrangl is built and tested on macOS. One user reported it working on Windows 11 with WSL2 Ubuntu 22.04,
+after manual workarounds on 2.0.98. The fixes in 2.0.99 that remove those workarounds are not yet confirmed on Windows.
+If something here does not match what you see, please
+[open an issue](https://github.com/agentic-tool-labs/wrangl/issues) with the output of `ah roster doctor --brief`.
+
+### What runs where
+
+- **Inside WSL2:** Claude Code, `ah`, `ahd` and Wrangl itself. Follow steps 1 to 4 above in a WSL terminal. There is no
+  Windows build of Wrangl.
+- **On Windows:** the [Herdr desktop app](../herdr-desktop/README.md), which gives each member a pane and shows the
+  Wrangl sidebar. Install Herdr on Windows the usual way; `ah` looks for it in
+  `%LOCALAPPDATA%\Programs\herdr-app`.
+
+### Install
+
+1. In a WSL terminal, run the installer from step 3:
+
+   ```
+   curl -fsSL https://raw.githubusercontent.com/agentic-tool-labs/wrangl/main/install.sh | bash
+   ```
+
+   When it finds Windows Herdr, it prints `Windows Herdr found: ah will use <path>`. When you answer its questions at
+   the terminal, it then asks whether to add Wrangl to Herdr desktop (default no); with `--yes`, or without a
+   terminal, it only prints the command. Either way, the next step covers it.
+
+2. Add the Wrangl sidebar to Herdr. In a WSL terminal:
+
+   ```
+   ah herdr install
+   ```
+
+   In WSL this installs into the **Windows** Herdr folder, `<USERPROFILE>/.config/herdr-app`, not into your Linux
+   home, and prints the folder it used with `(Windows home)` after it. To install somewhere else, set `HERDR_APP_HOME`
+   to an absolute path first.
+
+3. In Herdr on Windows, open **Wrangl settings…** from the **…** menu and check **ah runs on**. Auto picks the one
+   Herdr machine, else WSL. If it does not say WSL, choose **WSL**.
+
+### What Wrangl does by itself
+
+- It finds `herdr-app.exe` under `%LOCALAPPDATA%\Programs\herdr-app` when no `herdr-app` is on your WSL `PATH`. A
+  `herdr-app` on `PATH` is used first.
+- It handles the machine prefix Herdr puts on ids when you ask from WSL (`wsl/t12`), so members get panes.
+- The sidebar runs `ah` and `ahd` through a shell that has `~/.local/bin` on `PATH`. You need no `sudo` links.
+- When a member could not get a pane, a spawn says so in one warning line, and the member still works.
+  `ah roster move <member> --new-tab` gives it a pane.
+
+### What you still do by hand
+
+- **The live Desk.** `ahd` opens its link to the sidebar only for a terminal you started, so Herdr on Windows cannot
+  start it. When Settings says so, run this once in a WSL terminal:
+
+  ```
+  ahd ui start --no-open
+  ```
+
+  Until then the Desk still works, but polls instead of streaming.
+- **WSL localhost forwarding.** If Settings shows `127.0.0.1:<port> not reachable from Windows`, WSL
+  localhost forwarding is off. The Desk keeps polling through `ah`.
+
+### Check it
+
+Inside a terminal in Herdr, run:
+
+```
+ah roster doctor --brief
+```
+
+The `herdr-app` line shows only in a Herdr terminal. `ok` means the app answers; when it names a prefix such as `wsl/`,
+`ah` is translating ids. A `warn` that says `members start with no pane` means `herdr-app` did not answer. Check that
+Herdr is running and installed under the usual folder, `%LOCALAPPDATA%\Programs\herdr-app`; when the `.exe` is missing
+there, the line names that folder. Or put `herdr-app` on your WSL `PATH`.
+
+### Known problems
+
+- A launch that fails can leave an empty tab in Herdr. Close it by hand.
+- The live Desk link is not automatic from Herdr on Windows (see above).
 
 ## Where next
 

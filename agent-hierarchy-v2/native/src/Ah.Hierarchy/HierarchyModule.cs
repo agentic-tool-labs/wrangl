@@ -898,6 +898,6 @@ public static partial class HierarchyModule
             ],
             new StatusRefresher(lib),
             stateCalls,
-            new ProgressRecords(environment.Files, environment.Clock, stateCalls, environment.Roster, lib.Core, environment.Errors, () => environment.Environment.HomeDirectory, environment.ProgressLogs, environment.ProgressDocs));
+            new ProgressRecords(environment.Files, environment.Clock, stateCalls, environment.Roster, lib.Core, environment.Errors, () => environment.Environment.HomeDirectory, environment.ProgressLogs, environment.ProgressDocs, environment.Runner, environment.NoGit, environment.RequestSlug, environment.LoggedCommits));
     }
 }

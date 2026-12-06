@@ -266,7 +266,7 @@ internal sealed class ChecklistDryRun(IReadOnlyList<JsonValue> ledger) : IHierar
 
     internal string? StateOf(string stream, string item) => ReadPlan(string.Empty, string.Empty, stream)?.Items.FirstOrDefault(i => i.Item == item)?.State;
 
-    public PlanWriteResult RecordChecklist(string pool, string team, string stream, string by, IReadOnlyList<PlanInput> events, string? session = null)
+    public PlanWriteResult RecordChecklist(string pool, string team, string stream, string by, IReadOnlyList<PlanInput> events, string? session = null, string? cwd = null)
     {
         foreach (var e in events)
         {
@@ -339,7 +339,7 @@ internal sealed class ChecklistDryRun(IReadOnlyList<JsonValue> ledger) : IHierar
     {
     }
 
-    public PlanWriteResult RecordPlan(string pool, string team, string stream, string by, IReadOnlyList<PlanInput> events, string? session = null) => new(false, 0, null, null);
+    public PlanWriteResult RecordPlan(string pool, string team, string stream, string by, IReadOnlyList<PlanInput> events, string? session = null, string? cwd = null) => new(false, 0, null, null);
 
     public PlanImportResult ImportPlan(string pool, string team, string stream, string by, string? session = null) => new(false, 0, [], null, null);
 }

@@ -42,7 +42,10 @@ public sealed class UiServiceVerbTests
         /// <summary>The start time each live fake process prints in the machine's local zone, the form older state files recorded.</summary>
         internal Dictionary<int, string> LocalStart { get; } = [];
 
-        internal int LeaseRequests { get; private set; }
+        /// <summary>The lease paths asked for, through either opener, in order.</summary>
+        internal List<string> LeasePaths { get; } = [];
+
+        internal int LeaseRequests => LeasePaths.Count;
 
         internal int ParentPid { get; set; } = 100;
 
@@ -73,18 +76,20 @@ public sealed class UiServiceVerbTests
                 StartingFinds++;
                 return Task.FromResult<string?>(Server.SocketPath);
             },
-            (socket, ct) =>
-            {
-                LeaseRequests++;
-                return PlatformModule.OpenHeldAsync(socket, "POST", "/v1/ui/lease", "test", TimeSpan.FromSeconds(10), ct);
-            },
+            (socket, ct) => Lease(socket, "/v1/ui/lease", ct),
             url =>
             {
                 Opened.Add(url);
                 return true;
             },
-            (socket, ct) => PlatformModule.OpenHeldAsync(socket, "POST", "/v1/ui/lease?service=1", "test", TimeSpan.FromSeconds(10), ct),
+            (socket, ct) => Lease(socket, "/v1/ui/lease?service=1", ct),
             _ => Task.FromResult(AhdRunning ? Server.SocketPath : null));
+
+        private Task<IHeldReply> Lease(string socket, string path, CancellationToken ct)
+        {
+            LeasePaths.Add(path);
+            return PlatformModule.OpenHeldAsync(socket, "POST", path, "test", TimeSpan.FromSeconds(10), ct);
+        }
 
         internal UiServiceVerb.ServiceSeams Service => new(
             _runDir,
@@ -164,6 +169,30 @@ public sealed class UiServiceVerbTests
         Assert.Equal(["http://127.0.0.1:4711/ui/"], rig.Opened);
         Assert.Contains("\"already_running\":false", rig.Out.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("Zm9vYmFy", File.ReadAllText(rig.StatePath), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task StartAsksForItsOwnShortLeaseThroughTheServiceOpener()
+    {
+        using var rig = new Rig();
+
+        Assert.Equal(0, await rig.RunAsync(true, "start", "--json"));
+
+        Assert.Equal(["/v1/ui/lease?service=1"], rig.LeasePaths);
+    }
+
+    [Fact]
+    public async Task StartWithNoServiceOpenerTakesThePlainLease()
+    {
+        // negative: the plain opener is still the fallback, as the holder's is
+        using var rig = new Rig();
+        var accepted = rig.Server.AcceptAsync();
+        var exit = UiServiceVerb.RunAsync(["start", "--json"], rig.Out, rig.Err, rig.Seams with { OpenServiceLease = null }, rig.Service, CancellationToken.None);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10));
+        await rig.Server.HoldAsync(Grant);
+
+        Assert.Equal(0, await exit.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(["/v1/ui/lease"], rig.LeasePaths);
     }
 
     [Fact]

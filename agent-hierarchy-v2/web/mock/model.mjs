@@ -206,15 +206,15 @@ export const servedStream = (s, teamBranch = null) => {
     : n("blocked") > 0 ? "blocked"
     : n("waiting_user") > 0 ? "waiting"
     : s.review_open === true ? "review"
-    : n("in_progress") > 0 || n("waiting_orch") > 0 || n("done") > 0 ? "in_progress"
+    : n("in_progress") > 0 || n("waiting_orch") > 0 || n("unshipped") > 0 || n("done") > 0 ? "in_progress"
     : "not_started";
-  const counts = Object.fromEntries(["done", "in_progress", "not_started", "next", "blocked", "waiting_user", "waiting_orch", "dropped"].map((k) => [k, n(k)]));
+  const counts = Object.fromEntries(["done", "in_progress", "unshipped", "not_started", "next", "blocked", "waiting_user", "waiting_orch", "dropped"].map((k) => [k, n(k)]));
   const total = Object.entries(counts).reduce((sum, [k, v]) => (k === "dropped" ? sum : sum + v), 0);
   return { owner: "", goal: "", state: "open", source: "checklist", as_of: 0, blockers: 0, warnings: 0, truncated: false, review_open: false, ...s, owner: s.owner ?? "", goal: s.goal ?? "", branch: s.branch ?? teamBranch ?? "", counts, total, status };
 };
 // The mock's mirror of PlanItemsLane.Placed, BacklogLane.BodyOf and QueueLane's order.
-const COLUMN_BY_STATE = { not_started: "next", next: "next", blocked: "stuck", waiting_orch: "progress", waiting_user: "waiting", in_review: "review", approved: "review" };
-const RANK_BY_STATE = { waiting_orch: 0, blocked: 1, waiting_user: 2, in_progress: 3, in_review: 4, testing: 5, approved: 6, next: 7, not_started: 7 };
+const COLUMN_BY_STATE = { not_started: "next", next: "next", blocked: "stuck", waiting_orch: "progress", waiting_user: "waiting", in_review: "review", approved: "review", unshipped: "unshipped" };
+const RANK_BY_STATE = { waiting_orch: 0, blocked: 1, waiting_user: 2, in_progress: 3, in_review: 4, testing: 5, approved: 6, unshipped: 7, next: 8, not_started: 8 };
 export const servedItems = (body, review, streamOwner = "") => ({
   ...body,
   items: body.items.map((i) => ({

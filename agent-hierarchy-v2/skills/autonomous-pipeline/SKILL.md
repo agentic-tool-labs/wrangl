@@ -323,7 +323,7 @@ a different counter.
 
 ## Completion gate
 
-Once every item is done and builds/tests are reported green, two steps in
+Once every item is done and builds/tests are reported green, three steps in
 order:
 
 1. **Reviewer: one adversarial review of the entire completed body of
@@ -333,8 +333,16 @@ order:
    reported, **not** on the build/test results themselves. The Architect has
    no `Bash` and cannot assert it observed a green build; "builds/tests
    green" is established by the Implementor or task-runner.
+3. **Unshipped check, once:** run `<ah> work unshipped --json`. Each head with
+   `unshipped_count` above 0 and an empty `items` list, or with a `failure`, is an
+   orphan. Per orphan head send one note to `orchestrator@<team>` carrying the
+   dismiss mail's data: `branch`, `worktree`, `tip`, `unshipped` (at most 50 shas),
+   `unshipped_count`, and `unverified` (the head's `failure`, when it has one), with
+   `<ah> msg send orchestrator@<team> --kind note --text "ah: unshipped orphans at run end: …"`
+   (`--ref <abs file>` when over 1000 characters). The unshipped watch's next pass
+   makes the items. Writes nothing else.
 
-**A plan run then sends its final message**, once both steps pass and its
+**A plan run then sends its final message**, once all three steps pass and its
 last push is made: the run's outcome, with the report "Decisions made on your
 behalf" and "Waiting for you" (`reference/decisions.md`); without `--stacked-prs` it opens no
 PR, so the report lives only here; with it, each PR body carries its item's decisions

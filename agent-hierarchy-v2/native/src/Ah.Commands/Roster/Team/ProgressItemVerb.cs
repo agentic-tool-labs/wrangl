@@ -108,7 +108,7 @@ internal static class ProgressItemVerb
         }
 
         var input = new PlanInput(item, sub, Flag("title"), commits.Count > 0 ? commits : null, Flag("branch"), issue, Flag("note"), Rank: rank, Area: Flag("area"), Holder: Flag("holder"), Role: Flag("role"), Todo: Flag("todo"), Ref: Flag("ref"));
-        var result = progress.RecordPlan(c.ProgressPool, c.ProgressTeam, stream, by, [input], c.Proved().SessionId);
+        var result = progress.RecordPlan(c.ProgressPool, c.ProgressTeam, stream, by, [input], c.Proved().SessionId, c.Cwd);
         if (result.Off)
         {
             throw new RosterFailure($"progress item {sub}: progress is off for {c.ProgressTeam}; nothing written");

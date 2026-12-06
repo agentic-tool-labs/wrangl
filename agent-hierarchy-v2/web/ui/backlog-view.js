@@ -8,8 +8,8 @@ import { extId } from "./item-log.js";
 // then key, as the daemon serves them; Rank numbers the whole list 1..n. A row expands to its outcome, issue link and ext ref.
 // Done and dropped items are not shown. The issue link is the one link; nothing here writes.
 
-const STATE = { not_started: "not started", next: "next", in_progress: "in progress", reported: "reported, waiting on the Orchestrator", in_review: "in review", testing: "testing", blocked: "blocked", waiting_user: "waiting on you", waiting_orch: "waiting on Orchestrator" };
-const STATE_CHIP = { in_progress: "st-in_progress", reported: "st-in_progress", in_review: "st-review", testing: "st-review", waiting_orch: "st-in_progress", blocked: "st-blocked", waiting_user: "st-blocked" };
+const STATE = { not_started: "not started", next: "next", in_progress: "in progress", reported: "reported, waiting on the Orchestrator", in_review: "in review", testing: "testing", unshipped: "unshipped", blocked: "blocked", waiting_user: "waiting on you", waiting_orch: "waiting on Orchestrator" };
+const STATE_CHIP = { in_progress: "st-in_progress", reported: "st-in_progress", in_review: "st-review", testing: "st-review", unshipped: "st-unshipped", waiting_orch: "st-in_progress", blocked: "st-blocked", waiting_user: "st-blocked" };
 
 // The outline of a backlog body: every open item in order with its rank over the whole list and its wave's label; null while not held.
 export function outlineOf(body) {

@@ -120,12 +120,13 @@ public static partial class HierarchyModule
         StaleStates.Contains(state) && lastActivityMs is { } last && nowMs - last > ChecklistStaleMs;
 
     /// <summary>
-    /// What an item's <c>work</c> is (spec ah-ui-focus §2), first match winning; null for one that is not open work (<c>not_started</c>, <c>next</c>, <c>done</c>, <c>dropped</c>).
+    /// What an item's <c>work</c> is (spec ah-ui-focus §2), first match winning; null for one that is not open work (<c>not_started</c>, <c>next</c>, <c>done</c>, <c>dropped</c>) and for an <c>unshipped</c> one, which is open but waits on a merge.
     /// Every count and column reads this: <c>waiting_you</c>, <c>working</c>, <c>stale</c>, <c>with_lead</c>, <c>blocked</c> or <c>no_one</c>. No <paramref name="live"/> means nobody is known to be running.
     /// </summary>
     public static string? ChecklistWork(string state, string? holder, IReadOnlyList<string>? refs, ChecklistLiveness? live, double? lastActivityMs, double nowMs)
     {
-        if (state is PlanStates.NotStarted or PlanStates.Next or PlanStates.Done or PlanStates.Dropped)
+        // ah2-1194 A9.2: an unshipped item is open but has no work value, so it is never stuck, stale, blocked or in attention
+        if (state is PlanStates.NotStarted or PlanStates.Next or PlanStates.Done or PlanStates.Dropped or PlanStates.Unshipped)
         {
             return null;
         }

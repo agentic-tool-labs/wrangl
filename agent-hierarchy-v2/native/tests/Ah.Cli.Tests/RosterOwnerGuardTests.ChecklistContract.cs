@@ -77,6 +77,22 @@ public sealed partial class RosterOwnerGuardTests
     }
 
     [Fact]
+    public void SetStateUnshippedIsRefusedNamingAhWorkHoldAndNegativeSetStateNextIsWritten()
+    {
+        TeamOwnedBy(Self);
+        _ = Run("checklist", "add", "Fix X", "--team", "tm");
+        var before = ReadLog(LogOf("_run"));
+
+        var unshipped = Run("checklist", "set", "fix-x", "--state", "unshipped", "--team", "tm");
+
+        Assert.NotEqual(0, unshipped.Code);
+        Assert.Contains("--state unshipped is not one of", unshipped.Stderr, StringComparison.Ordinal);
+        Assert.Contains("ah work hold sets it", unshipped.Stderr, StringComparison.Ordinal);
+        Assert.Equal(before, ReadLog(LogOf("_run")));
+        Assert.Equal(0, Run("checklist", "set", "fix-x", "--state", "next", "--team", "tm").Code);
+    }
+
+    [Fact]
     public void PlainPrintsTheTextLineForAddSetAndDoneAndShowPrintsTheListNotJson()
     {
         TeamOwnedBy(Self);

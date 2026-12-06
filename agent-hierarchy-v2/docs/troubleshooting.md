@@ -52,6 +52,7 @@ and exchange a message there. The installer builds on every platform; on one tha
 | Linux x64 or arm64 with glibc 2.29 or later (`linux-x64`, `linux-arm64`) | being brought up, not verified | prints one warning, then builds |
 | macOS, Intel (`osx-x64`) | being brought up, not verified | prints one warning, then builds |
 | Linux with musl (Alpine) | not supported | warns that the build is likely to fail, then builds |
+| Windows 11 with WSL2 (Ubuntu 22.04) and Herdr desktop | beta, not verified (it is Linux inside WSL) | prints the Linux warning, then builds; see [Windows with WSL2](getting-started.md#windows-with-wsl2-and-herdr-desktop-beta) |
 
 On a platform that is not verified the build may fail, and a program that builds may not work. The rebuild that runs
 in the background from Claude Code after a plugin update warns and builds the same way. `ah doctor` runs its checks

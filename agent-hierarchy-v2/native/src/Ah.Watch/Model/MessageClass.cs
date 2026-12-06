@@ -47,6 +47,7 @@ internal static partial class MessageClass
     private static readonly HashSet<string> NeedsYouEvents = new(StringComparer.Ordinal)
     {
         "user-ask", "member-blocked", "member-stuck", "member-stuck-escalated", "step-needs-user", "classifier-denied", "mail-unacked", "delivery-failed", "api-failed", "member-down",
+        "unshipped-branch",
     };
 
     private static readonly string[] MailWrappers = ["Another Claude session sent a message:", "The wrangl plugin sent a message:", "The ah2 plugin sent a message:"];

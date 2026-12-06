@@ -17,7 +17,7 @@ import { CHECKLIST_STATES, COLUMNS, DAY_MS, DONE_CAP, backlogId, boardOf, checkl
 
 const ageSince = (ms) => (now) => (ms > 0 ? ageText(ageOf({ as_of: ms }, {}, now)) : "—");
 
-const GLYPH = { done: "✓", in_progress: "◐", blocked: "⚠", waiting: "⚠", review: "◑", not_started: "○" };
+const GLYPH = { done: "✓", in_progress: "◐", blocked: "⚠", waiting: "⚠", review: "◑", not_started: "○", unshipped: "‖" };
 
 export { choose, cycle, prefOf };
 
@@ -132,7 +132,7 @@ const ItemTable = ({ s, cols, first, lastHead, target }) => html`<li class="pl-i
     </table>`}
 </li>`;
 
-const listHead = (h) => [`${h.open} open ${h.open === 1 ? "item" : "items"}`, h.blocked ? `${h.blocked} blocked` : null, h.waitingOrch ? `${h.waitingOrch} waiting-orch` : null, h.waitingYou ? `${h.waitingYou} waiting on you` : null, `${h.dispatched} dispatched`, `${h.queued} queued`].filter(Boolean).join(" · ");
+const listHead = (h) => [`${h.open} open ${h.open === 1 ? "item" : "items"}`, h.blocked ? `${h.blocked} blocked` : null, h.waitingOrch ? `${h.waitingOrch} waiting-orch` : null, h.waitingYou ? `${h.waitingYou} waiting on you` : null, h.unshipped ? `${h.unshipped} unshipped` : null, `${h.dispatched} dispatched`, `${h.queued} queued`].filter(Boolean).join(" · ");
 
 export class PlansView extends Live {
   stored = { plansGroup: readPref("plansGroup"), plansLayout: readPref("plansLayout"), plansChanges: readPref("plansChanges"), boardFinished: readPref("boardFinished") };
@@ -271,7 +271,7 @@ export class PlansView extends Live {
       lastHead: `Last sent to ${lastRoles.length === 1 ? lastRoles[0] : "role"}`,
       target: listTarget,
       missing: listMissing,
-      head: { open: listRows.length, blocked: count((r) => r.state === "blocked"), waitingOrch: count((r) => r.state === "waiting_orch"), waitingYou: count((r) => r.state === "waiting_user"), dispatched: count((r) => r.state === "in_progress"), queued: count((r) => r.state === "next" || r.state === "not_started") },
+      head: { open: listRows.length, blocked: count((r) => r.state === "blocked"), waitingOrch: count((r) => r.state === "waiting_orch"), waitingYou: count((r) => r.state === "waiting_user"), unshipped: count((r) => r.state === "unshipped"), dispatched: count((r) => r.state === "in_progress"), queued: count((r) => r.state === "next" || r.state === "not_started") },
       backlog: blRows,
       truncated: listTeams.some((t) => t.streams.some((x) => slices.get(itemsId(x))?.body.truncated === true)),
     } : null;

@@ -55,6 +55,11 @@ public sealed class TopologyReportEdgesTests
                 events = [.. events, "\"event\":\"done\""];
             }
 
+            if (state == "unshipped")
+            {
+                events = [.. events, "\"event\":\"done\"", "\"event\":\"unship\",\"unshipped\":{\"branch\":\"ah/a\",\"tip\":\"" + new string('a', 40) + "\",\"unshipped\":[\"" + new string('b', 40) + "\"],\"count\":1,\"why\":\"awaiting-merge\",\"left\":\"merge\",\"decider\":\"user\"}"];
+            }
+
             var rows = events.Select((e, i) => $"{{\"ts\":\"2026-11-19T01:0{i}:00Z\",\"stream\":\"s\",\"item\":\"a\",{e},\"by\":\"o@t\"}}");
             return JsonText.Parse($$"""{"streams":[{"stream":"s","offset":{{events.Length}},"length":{{events.Length}},"rows":[{{string.Join(',', rows)}}]}]}""");
         }
@@ -108,5 +113,13 @@ public sealed class TopologyReportEdgesTests
         Assert.Equal("r1", ItemOf(reported).Member("last_ref")!.Value.AsString());
         Assert.Empty(reported.Get(ProgressLane.LaneName, ProgressLane.KeyOf(Dir, Name))!.Value.Member("work_items")!.Value.AsArray());
         Assert.Null(ItemOf(With("done")).Member("last_ref"));
+    }
+
+    // ah2-1194 A9.2: an unshipped item is open work, so work_items lists it; negative: the reported row above is not listed
+    [Fact]
+    public void WorkItemsListsAnUnshippedItem()
+    {
+        var listed = Assert.Single(With("unshipped").Get(ProgressLane.LaneName, ProgressLane.KeyOf(Dir, Name))!.Value.Member("work_items")!.Value.AsArray());
+        Assert.Equal("unshipped", listed.Member("state")!.Value.AsString());
     }
 }

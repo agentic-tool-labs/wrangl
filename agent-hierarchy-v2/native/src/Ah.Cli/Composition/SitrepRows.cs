@@ -21,6 +21,7 @@ internal static class SitrepRows
     [
         ("c", "completed", "completed_total", "Completed", false, false),
         ("p", "in_progress", "in_progress_total", "In progress", false, false),
+        ("u", "unshipped", "unshipped_total", "Unshipped", true, false),
         ("n", "up_next", null, "Up next", false, false),
         ("w", "waiting_on_you", "waiting_on_you_total", "Waiting on you", true, false),
         ("b", "blocked", "blocked_total", "Blocked", true, false),
@@ -90,10 +91,11 @@ internal static class SitrepRows
             var folder = HierarchyModule.ProgressTeamOf(name);
             var closed = closedLanes.Contains(name);
 
-            // A closed lane is gone: what it finished still counts, what it left open shows nowhere and stays in its plan.
+            // A closed lane is gone: what it finished still counts, what it left open shows nowhere and stays in its plan,
+            // except an unshipped item (ah2-1194 A7.3): its commits are still off golden, so it stays in the Unshipped group.
             // ponytail: a member spawned into a closed lane reads open on its summary but stays out of here until the lane is reopened; pass liveness in if that shows up.
             items.AddRange(g.Checklists.Of(hierarchyDir, folder)
-                .Where(e => !closed || e.Item.State is "done" or "dropped")
+                .Where(e => !closed || e.Item.State is "done" or "dropped" or "unshipped")
                 .Select(e => new Item(name, LaneOf(laneOfTeam, e.Stream), e.Stream, e.Item)));
             if (!closed)
             {
@@ -262,6 +264,12 @@ internal static class SitrepRows
         var held = open.Where(static m => m.Work == "blocked").ToList();
         var stale = open.Where(static m => m.Work == "stale").ToList();
         var notMoving = open.Where(static m => m.Work is "with_lead" or "no_one" && m.Item.Plan.State is not ("in_review" or "approved")).ToList();
+        // ah2-1194 A9.3: an unshipped item has no work value (so it is in none of the groups above) and gets its own group
+        var unshipped = items.Where(static i => i.Plan.State == "unshipped")
+            .Select(i => (Item: i, Since: Ms(i.Plan.StateSince) ?? Ms(i.Plan.UpdatedAt), Last: LastActivity(i), Work: (string?)null))
+            .OrderByDescending(static m => m.Last ?? double.MinValue)
+            .ThenBy(m => KeyOf(m.Item.Stream, m.Item.Plan.Item), StringComparer.Ordinal)
+            .ToList();
         JsonArray Group(IEnumerable<(Item Item, double? Since, double? Last, string? Work)> group)
         {
             var array = new JsonArray();
@@ -289,6 +297,11 @@ internal static class SitrepRows
                 if (item.Plan.Answer is { } answer)
                 {
                     row["answer"] = answer;
+                }
+
+                if (item.Plan.State == "unshipped")
+                {
+                    row["branch"] = Text(item.Plan.Unshipped?.Branch);
                 }
 
                 array.Add(JsonValue.FromObject(row));
@@ -475,6 +488,8 @@ internal static class SitrepRows
             ["stale_total"] = stale.Count,
             ["waiting_on_you_total"] = (decisions?.Count ?? 0) + waitingItems.Count,
             ["not_moving_total"] = notMoving.Count,
+            ["unshipped_total"] = unshipped.Count,
+            ["unshipped"] = Group(unshipped),
             ["waiting_on_you"] = waitingRows,
             ["not_moving"] = notMovingRows,
             ["completed"] = completed,

@@ -51,9 +51,11 @@ test("the checklist lists open items only, waiting-orch first, then blocked, wai
   assert.deepEqual([withFields.role, withFields.todo, withFields.refs, withFields.stateSince, withFields.updatedAt, withFields.eta], ["implementor", "x", ["r1"], Date.parse("2026-10-21T12:00:00Z"), Date.parse("2026-10-21T12:05:00Z"), { refs: ["r1"] }]);
   const bare = rowsOf([streams[0]], () => [{ key: "1", title: "t", state: "blocked" }])[0];
   assert.deepEqual([bare.role, bare.todo, bare.refs, bare.stateSince, bare.updatedAt, bare.eta], [null, null, [], null, null, null]);
-  assert.deepEqual([...new Set(CHECKLIST_STATES.map((s) => s.glyph))].length, 8, "queued share a glyph; every other state has its own");
-  const after = rowsOf([streams[0]], () => ["next", "approved", "testing", "in_review", "in_progress"].map((state, i) => ({ key: String(i), title: "t", state }))).map((r) => r.state);
-  assert.deepEqual(after, ["in_progress", "in_review", "testing", "approved", "next"], "review, testing and approved rank after in progress, and before queued");
+  assert.deepEqual([...new Set(CHECKLIST_STATES.map((s) => s.glyph))].length, 9, "queued share a glyph; every other state has its own");
+  const after = rowsOf([streams[0]], () => ["next", "unshipped", "approved", "testing", "in_review", "in_progress"].map((state, i) => ({ key: String(i), title: "t", state }))).map((r) => r.state);
+  assert.deepEqual(after, ["in_progress", "in_review", "testing", "approved", "unshipped", "next"], "review, testing, approved and then unshipped rank after in progress, and before queued");
+  const unshipped = CHECKLIST_STATES.find((s) => s.state === "unshipped");
+  assert.deepEqual([unshipped.label, unshipped.glyph, unshipped.attn], ["unshipped", "‖", false], "unshipped is listed as open work, not an attention state (ah2-1194)");
 });
 
 test("a finished stream stays on the checklist only while it has open items, as checklist show lists it", () => {
@@ -68,9 +70,13 @@ test("the Checklist view lists the team's open items with owner and state by nam
   const rows = find(m.root, "tr.cl-row");
   const states = rows.map((r) => r.className.match(/st-(\w+)/)[1]);
   assert.equal(states[0], "waiting_orch", "waiting-orch comes first");
-  const rank = (s) => ["waiting_orch", "blocked", "waiting_user", "in_progress", "in_review", "approved", "next"].indexOf(s === "not_started" ? "next" : s);
+  const rank = (s) => ["waiting_orch", "blocked", "waiting_user", "in_progress", "in_review", "approved", "unshipped", "next"].indexOf(s === "not_started" ? "next" : s);
   assert.deepEqual(states.map(rank), states.map(rank).sort((a, b) => a - b), "ordered by state");
   assert.equal(states.includes("done") || states.includes("dropped"), false, "done and dropped items are not open");
+  const held = rows.find((r) => /\bst-unshipped\b/.test(r.className));
+  assert.ok(held, "the mock's unshipped item is listed as open work (ah2-1194)");
+  assert.match(text(held.all("td")[0]), /‖ unshipped/);
+  assert.doesNotMatch(held.all("td")[0].className, /\battn\b/, "unshipped is not an attention state");
   const first = rows[0];
   assert.match(text(first), /waiting-orch/);
   assert.match(first.all("td")[0].className, /\battn\b/, "an attention state is bold, not colour alone");
