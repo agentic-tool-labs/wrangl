@@ -32,7 +32,7 @@ internal static class HarnessCommand
     /// <summary>
     /// Whether <paramref name="pid"/> is a Claude harness session: the environment's harness pid, when it names one, is this pid;
     /// a session-pids row exists for it from its own start on; and its command is the harness. The cheapest tests run first and a
-    /// failed one ends the check.
+    /// failed one ends the check. <paramref name="seatHarness"/> stands in for the command test, asked only after it fails.
     /// </summary>
     public static bool IsSession(
         int pid,
@@ -40,7 +40,8 @@ internal static class HarnessCommand
         Func<int, DateTimeOffset?> startOf,
         Func<int, DateTimeOffset, bool> hasRowSince,
         Func<int, string?> commandOf,
-        Func<int, string?>? executableOf = null)
+        Func<int, string?>? executableOf = null,
+        Func<int, bool>? seatHarness = null)
     {
         if (!string.IsNullOrEmpty(claudePid) && claudePid != pid.ToString(System.Globalization.CultureInfo.InvariantCulture))
         {
@@ -52,7 +53,7 @@ internal static class HarnessCommand
             return false;
         }
 
-        return IsHarnessProcess(pid, commandOf, executableOf);
+        return IsHarnessProcess(pid, commandOf, executableOf) || seatHarness?.Invoke(pid) == true;
     }
 
     /// <summary>

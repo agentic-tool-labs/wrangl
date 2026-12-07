@@ -757,7 +757,7 @@ It runs the route's own body table and the bridge's answer core, so the line, th
 
 Stdout is the route's reply body: exit 0 `{ok, id, answers, decision, event_id | event_error}`; exit 2 the route's 400 `{error: "bad-request", detail}` or 409 `{refused: true, reason, detail}`; exit 1 an internal error, one line on stderr. No ahd is needed.
 
-**Who may run it:** the user, as the classifier proves for `decision answer` (a terminal, no harness on the line), or a process whose direct parent is `herdr-app` with no harness anywhere on its line. Anyone else, an agent in a Herdr terminal included, gets exit 3 `{refused: true, reason: "unproven", detail}` and nothing written. The residual of `decision answer` applies.
+**Who may run it:** any caller. Like the Desk bridge's `POST /ui/v1/answer` (adr-104), it is protected by the user's account, not by the caller's process line.
 
 #### Draft or accept a standing decision rule
 

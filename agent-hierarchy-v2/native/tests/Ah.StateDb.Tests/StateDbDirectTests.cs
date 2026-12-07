@@ -210,6 +210,40 @@ public sealed class StateDbDirectTests : IDisposable
         Assert.Equal("changed", reader.Query("SELECT team FROM sessions")[0][0]);
     }
 
+    /// <summary>ah2-1343: in ahd, a busy write whose recorded daemon is this process does not call itself hung and starts no heal.</summary>
+    [Fact]
+    public void ABusyDatabaseInTheDaemonItselfSaysAnotherWriterHoldsTheLockAndStartsNoHeal()
+    {
+        _ = Daemon();
+        Directory.CreateDirectory(Path.Join(_home, "run"));
+        File.WriteAllText(Path.Join(_home, "run", "ahd.json"), $"{{\"pid\":{Environment.ProcessId.ToString(CultureInfo.InvariantCulture)}}}");
+        var holder = Raw();
+        holder.Exec("BEGIN IMMEDIATE");
+        List<int> hung = [];
+        StateDbModule.OnDirectWriteHung(pid =>
+        {
+            hung.Add(pid);
+            return "ahd heal started (pid 31337)";
+        });
+        StateDbModule.MarkDaemonProcess(true);
+        DirectWriteResult<int> result;
+        try
+        {
+            result = Direct(100, 2).Write(tx => 0);
+        }
+        finally
+        {
+            StateDbModule.MarkDaemonProcess(false);
+            StateDbModule.OnDirectWriteHung(null);
+        }
+
+        Assert.False(result.Ok);
+        Assert.True(result.Busy);
+        Assert.Contains("another writer holds the write lock", result.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("may be hung", result.Message, StringComparison.Ordinal);
+        Assert.Empty(hung);
+    }
+
     [Fact]
     public void ABusyDatabaseWithNoDaemonRunningSaysSoAndNamesNoPid()
     {

@@ -538,6 +538,15 @@ internal static partial class MeshRoutes
             bound = true;
         }
 
+        // R1 (ah2-828, Jim 2026-12-06: warn, never refuse): a lead box registered by a process the team file does not record as its
+        // Orchestrator is registered as before, with a warning naming the pid and the box
+        if (boxes.FirstOrDefault(b => d.Mailbox.SplitAddress(b.Address)?.Name is "orchestrator" or "chief") is { } lead
+            && !(bound && pid is { } boundPid && IsRecordedOrchestrator(d, teamFile, boundPid)))
+        {
+            var notRecorded = $"pid {(pid is { } statedPid ? JsConvert.NumberToString(statedPid) : "(none)")} is not the team's recorded Orchestrator but registered {lead.Address}; a team's seat is taken with `ah roster checkin` and `ah roster create`";
+            warning = warning is null ? notRecorded : $"{warning}; {notRecorded}";
+        }
+
         // filled by the session side (ahd's env is not the session's); any other value is ignored and the stored one kept
         var flavour = Text(body, Ah.Core.Mux.HerdrFlavour.Field) is Ah.Core.Mux.HerdrFlavour.Tui or Ah.Core.Mux.HerdrFlavour.Core ? Text(body, Ah.Core.Mux.HerdrFlavour.Field) : null;
         var write = new RegistrationWrite(sessionId, boxes, teamFile, harness, pid, paneId, cwd, pidStart, bound, AhVersion: ahVersion, HerdrFlavour: flavour);
@@ -581,6 +590,13 @@ internal static partial class MeshRoutes
         var recorded = existing.Get("pid_start") is { IsText: true } r && r.AsString().Length > 0 ? r.AsString() : null;
         return new RegistrationHeld(pid, d.Processes.PidAlive((int)pid), recorded is null ? null : d.Binder.StartAs(pid, recorded));
     }
+
+    /// <summary>Whether <paramref name="teamFile"/> records <paramref name="pid"/>, with the start time it has now, as the team's Orchestrator.</summary>
+    private static bool IsRecordedOrchestrator(MailboxRouteDependencies d, string? teamFile, long pid) =>
+        teamFile is not null
+        && d.Roster.ReadTeamFileAt(teamFile).Member("orchestrator") is { IsMap: true } orchestrator
+        && orchestrator.Member("pid") is { IsNumber: true } recorded && recorded.AsNumber() == pid
+        && d.Binder.StartMatches(pid, orchestrator.Member("pid_start") is { IsText: true } start ? start.AsString() : null) == Ah.Core.Time.StartMatch.Same;
 
     /// <summary>A process start time as <c>ps -o lstart=</c> prints it under the C locale: short, printable, no control characters.</summary>
     private static bool PidStartShape(string text) =>

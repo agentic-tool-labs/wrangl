@@ -927,11 +927,11 @@ public sealed class MsgDecisionAnswerTests : IDisposable
 
     private string HierId() => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(_hierarchy)))[..8].ToLowerInvariant();
 
-    private (int Exit, string Out, string Err) UiAnswer(bool proven, string body)
+    private (int Exit, string Out, string Err) UiAnswer(string body)
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var exit = MsgVerb.Run(_context with { UiAnswerCaller = () => proven }, ["decision", "ui-answer", "--json", body, "--cwd", _sandbox.Root], stdout, stderr);
+        var exit = MsgVerb.Run(_context,["decision", "ui-answer", "--json", body, "--cwd", _sandbox.Root], stdout, stderr);
         return (exit, stdout.ToString(), stderr.ToString());
     }
 
@@ -941,7 +941,7 @@ public sealed class MsgDecisionAnswerTests : IDisposable
         OpenRun();
         _ = Run(Parked(), "decision", "add");
 
-        var (exit, stdout, stderr) = UiAnswer(true, $"{{\"dir\":\"{HierId()}\",\"team\":\"tm\",\"run\":\"{RunId}\",\"id\":\"d1\",\"choice\":\"b\"}}");
+        var (exit, stdout, stderr) = UiAnswer($"{{\"dir\":\"{HierId()}\",\"team\":\"tm\",\"run\":\"{RunId}\",\"id\":\"d1\",\"choice\":\"b\"}}");
 
         Assert.True(exit == 0, stderr + stdout);
         var reply = JsonText.Parse(stdout).AsObject();
@@ -956,24 +956,11 @@ public sealed class MsgDecisionAnswerTests : IDisposable
         OpenRun();
         _ = Run(Parked(), "decision", "add");
 
-        var (exit, stdout, _) = UiAnswer(true, $"{{\"dir\":\"{HierId()}\",\"team\":\"tm\",\"run\":\"20260101-000000-zzzz\",\"id\":\"d1\",\"choice\":\"b\"}}");
+        var (exit, stdout, _) = UiAnswer($"{{\"dir\":\"{HierId()}\",\"team\":\"tm\",\"run\":\"20260101-000000-zzzz\",\"id\":\"d1\",\"choice\":\"b\"}}");
 
         Assert.Equal(2, exit);
         var reply = JsonText.Parse(stdout).AsObject();
         Assert.Equal((true, "stale-run"), (reply["refused"].AsBool(), reply["reason"].AsString()));
-        Assert.Single(LogLines());
-    }
-
-    [Fact]
-    public void UiAnswerFromAnUnprovenCallerExits3AndWritesNothing()
-    {
-        OpenRun();
-        _ = Run(Parked(), "decision", "add");
-
-        var (exit, stdout, _) = UiAnswer(false, $"{{\"dir\":\"{HierId()}\",\"team\":\"tm\",\"run\":\"{RunId}\",\"id\":\"d1\",\"choice\":\"b\"}}");
-
-        Assert.Equal(3, exit);
-        Assert.Equal("unproven", JsonText.Parse(stdout).AsObject()["reason"].AsString());
         Assert.Single(LogLines());
     }
 
@@ -984,7 +971,7 @@ public sealed class MsgDecisionAnswerTests : IDisposable
         var support = new Ah.Daemon.UiAnswerSupport(_ => null, _ => throw new InvalidOperationException("not reached"));
 
         var routed = Ah.Daemon.DaemonModule.RunUiAnswer(support, System.Text.Encoding.UTF8.GetBytes(Bad));
-        var (exit, stdout, _) = UiAnswer(true, Bad);
+        var (exit, stdout, _) = UiAnswer(Bad);
 
         Assert.Equal((400, 2), (routed.Status, exit));
         Assert.Equal(JsonText.Stringify(routed.Reply!, 0), stdout.TrimEnd('\n'));

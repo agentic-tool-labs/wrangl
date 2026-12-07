@@ -248,8 +248,9 @@ internal sealed partial class MailboxHooks
         return TakeClaims(session, string.IsNullOrEmpty(toolUseId) ? null : toolUseId, targets, context);
     }
 
-    public string? PointerDuplicate(string? message, RequestContext context)
+    public string? PointerDuplicate(string? message, string? sessionId, RequestContext context, out bool owedRelay)
     {
+        owedRelay = false;
         if (string.IsNullOrEmpty(message) || !mailbox.CarrierSettingsFor(context).SingleCarrier)
         {
             return null;
@@ -288,12 +289,33 @@ internal sealed partial class MailboxHooks
         var exempt = hits.Where(h => relayed.Contains(h.Id)).Select(h => h.Token).ToHashSet(StringComparer.Ordinal);
         foreach (var h in hits.Where(h => !exempt.Contains(h.Token)))
         {
+            // ah2-1348: a relay this very session owes, sent without its marker, is told the exact line to send instead.
+            if (OwedRelay(h.BoxDir, h.BoxAddress, h.Entry, h.Id, sessionId, context) is { } send)
+            {
+                owedRelay = true;
+                return $"ah: entry {h.Id} is your relay to {h.BoxAddress}, but this message lacks its marker. "
+                    + $"Send exactly: SendMessage \"{Text(send, "text")}\" to {Text(send, "to")}";
+            }
+
             var (by, mode) = DeliveryOf(h.BoxDir, h.Entry, h.Id);
             return $"ah: entry {h.Id} carries {MsgPointer.Token(h.Token)} to {h.BoxAddress}; it is delivered by {by} (delivery: {mode}). "
                 + "Do not SendMessage it. If ah asks for a relay, it prints the exact message to send.";
         }
 
         return null;
+    }
+
+    /// <summary>The <c>sendmessage</c> the send line printed for an entry whose relay <paramref name="sessionId"/> owes now, else null.</summary>
+    private JsonObject? OwedRelay(string dir, string boxAddress, JsonObject entry, string id, string? sessionId, RequestContext context)
+    {
+        if (string.IsNullOrEmpty(sessionId) || mailbox.ReadClaim(dir, id) is not { } claim
+            || Text(claim, "carrier") != "relay" || Text(claim, "sender_session") != sessionId
+            || mailbox.ResolveAddress(boxAddress, context).Value is not { } to)
+        {
+            return null;
+        }
+
+        return mailbox.WithCarrier(new JsonObject(), entry, to, context.SocketDirectory).Get("sendmessage") is { IsMap: true } send ? send.AsObject() : null;
     }
 
     public string? SendDenial(string? message, string? sessionId, RequestContext context, out string? warning)

@@ -87,6 +87,54 @@ internal static class LaneDissolve
         return reverted;
     }
 
+    /// <summary>
+    /// ah2-1326 (adr-107): removes the spent lane child team of <paramref name="stream"/> of <paramref name="manager"/>: only when, on the doc
+    /// the removal reads, it is that lane's child, its workstream is dissolved, it has no member rows, it is not user-closed, and the
+    /// manager team has no member row named <paramref name="subOrchestrator"/>. Returns the removed team's name, or null; never throws, a
+    /// problem is one line in <paramref name="warnings"/>.
+    /// </summary>
+    internal static string? ClearSpent(RosterContext c, string dir, string manager, string stream, string? subOrchestrator, List<string> warnings)
+    {
+        var child = HierarchyModule.LaneChildName(manager, stream);
+        try
+        {
+            if (c.Services.Roster.ReadTeamRecord(dir, child).IsNull)
+            {
+                return null;
+            }
+
+            var removed = false;
+            c.Services.Hierarchy.StateCalls.UpdateTeam(
+                dir,
+                child,
+                doc =>
+                {
+                    removed = !doc.IsNull
+                        && IsLaneOf(doc, manager, stream)
+                        && doc.Member("workstream") is { IsMap: true } w && MemberPlanning.Text(w.Member("state")) == "dissolved"
+                        && (doc.Member("members") is not { IsArray: true } rows || rows.AsArray().Count == 0)
+                        && !TeamCloseVerb.UserClosed(doc)
+                        && ManagerReleased(c.Services.Roster.ReadTeamRecord(dir, manager), child, stream, subOrchestrator);
+                    return removed ? TeamFileOutcome.Clear() : null;
+                });
+            return removed ? child : null;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            warnings.Add($"the spent lane team {child} was not removed: {e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether the manager record holds no row of the lane's lead and no row rehomed from <paramref name="child"/> (run6 AM2.2), nor
+    /// (AM1.1, for rows rehomed before the stamp) a row of the stream: such a member may still be registered under the child file.
+    /// </summary>
+    private static bool ManagerReleased(JsonValue managerRecord, string child, string stream, string? subOrchestrator) =>
+        (subOrchestrator is not { Length: > 0 } so || RowNamed(managerRecord, so) is null)
+        && (managerRecord.Member("members") is not { IsArray: true } rows
+            || !rows.AsArray().Any(m => m.IsMap && (MemberPlanning.Text(m.Member("rehomed_from")) == child || MemberPlanning.Text(m.Member("stream")) == stream)));
+
     /// <summary>Whether <paramref name="record"/> is a team file that names the lane <paramref name="stream"/> of <paramref name="manager"/> as its parent.</summary>
     internal static bool IsLaneOf(JsonValue record, string manager, string stream) => HierarchyModule.IsLaneOf(record, manager, stream);
 
@@ -178,7 +226,7 @@ internal static class LaneDissolve
             }
 
             Tell(c, dir, name, manager, from, to, warnings);
-            c.Services.Hierarchy.StateCalls.UpdateTeam(
+            var copied = c.Services.Hierarchy.StateCalls.UpdateTeam(
                 dir,
                 managerFile,
                 doc =>
@@ -191,6 +239,9 @@ internal static class LaneDissolve
                     var fresh = RowNamed(c.Services.Roster.ReadTeamRecord(dir, child), name) ?? row;
                     var moving = fresh.AsObject().Clone();
                     _ = moving.Remove("lead");
+
+                    // run6 AM2.1: a rehomed row names its child, so ClearSpent keeps the file its live session may still be registered under
+                    moving["rehomed_from"] = child;
                     var next = new JsonArray();
                     foreach (var existing in doc.Member("members") is { IsArray: true } current ? current.AsArray() : [])
                     {
@@ -202,6 +253,14 @@ internal static class LaneDissolve
                     updated["members"] = next;
                     return TeamFileOutcome.Write(updated);
                 });
+
+            // ah2-1354: a row whose copy did not land in the manager stays in the child, so ClearSpent keeps the child
+            if (!copied.Changed)
+            {
+                warnings.Add($"{name}: its row was not copied into {manager}, so it stays in {child} and answers to orchestrator@{manager}");
+                continue;
+            }
+
             RemoveFromChild(c, dir, child, name);
             warnings.Add($"{name}: now listed in {manager}; a live session of it is registered under {child}, so dismiss and respawn it or let it register again before sending to {name}@{manager}");
             moved.Add(name);

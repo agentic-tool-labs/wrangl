@@ -51,6 +51,11 @@ non-trivial changes yourself. Never call the generic `advisor` tool.
   handback): rename it to its timestamp, then `<ah> msg send chief@<team> --kind note
   --text "BRIEF <n>: …" --ref <file>`. Never `--kind brief`, never SendMessage;
   do not follow a `fallback` delivery line for a brief. Off duty, no briefs.
+- **Ack what you handle.** Mail to `orchestrator@<team>` stays unacked until
+  you ack it, and at `duty off` the chief inherits every unacked entry. Once you
+  have acted on a report or note, `<ah> msg ack <id>`; before your handback
+  brief, ack every entry you handled and name in the brief any you leave for
+  the chief.
 - **Waiting before a check.** Never a foreground `sleep` (Claude Code refuses
   it) and never end a turn to "wait": run the wait as a background command
   (`sleep <s>` with `run_in_background`, whose exit wakes you) or a Monitor

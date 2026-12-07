@@ -164,7 +164,8 @@ public static partial class MeshModule
 
     /// <summary>
     /// Whether <paramref name="pid"/> is a Claude harness session: <paramref name="claudePid"/> (the environment's harness pid)
-    /// is unset or this pid, a session-pids row exists for it from its start on, and its command is the harness.
+    /// is unset or this pid, a session-pids row exists for it from its start on, and its command is the harness or, when that
+    /// fails, <paramref name="seatHarness"/> says the pid's check-in recorded a non-Claude harness.
     /// </summary>
     public static bool IsHarnessSession(
         int pid,
@@ -172,8 +173,9 @@ public static partial class MeshModule
         Func<int, DateTimeOffset?> startOf,
         Func<int, DateTimeOffset, bool> hasRowSince,
         Func<int, string?> commandOf,
-        Func<int, string?>? executableOf = null) =>
-        HarnessCommand.IsSession(pid, claudePid, startOf, hasRowSince, commandOf, executableOf);
+        Func<int, string?>? executableOf = null,
+        Func<int, bool>? seatHarness = null) =>
+        HarnessCommand.IsSession(pid, claudePid, startOf, hasRowSince, commandOf, executableOf, seatHarness);
 
     /// <summary>ah2-32: whether <paramref name="callerPid"/> calls from the session the user designated as admin. False when the database cannot be read.</summary>
     public static bool HoldsAdminGrant(IProcessTable table, int? callerPid, IHomeDocs? docs, string ahHome) => AdminGrant.Holds(table, callerPid, docs, ahHome);

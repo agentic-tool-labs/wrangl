@@ -10,8 +10,8 @@ public interface IStateDbTransaction
     IReadOnlyList<object?[]> Query(string sql, params object?[] args);
 }
 
-/// <summary>What a direct write did. <paramref name="DaemonPid"/> is the daemon recorded as running when the write gave up on a busy database.</summary>
-public sealed record DirectWriteResult<T>(bool Ok, T? Value, string Message, int? DaemonPid);
+/// <summary>What a direct write did. <paramref name="DaemonPid"/> is the daemon recorded as running when the write gave up on a busy database; <paramref name="Busy"/> is true when it gave up on one.</summary>
+public sealed record DirectWriteResult<T>(bool Ok, T? Value, string Message, int? DaemonPid, bool Busy = false);
 
 /// <summary>
 /// Writes the state database from the calling process when the daemon cannot take the write. It never migrates and never takes a

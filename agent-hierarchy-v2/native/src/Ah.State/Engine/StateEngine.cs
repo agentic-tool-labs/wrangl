@@ -287,7 +287,7 @@ internal sealed class StateEngine(
             DbOpStatus.Done => new StateResult(true, outcome.ResultJson.ToArray()),
             DbOpStatus.Redirect => null,
             DbOpStatus.Failed => Fail(outcome.ErrorCode ?? "op_failed", outcome.Error ?? $"{domain}.{spec.Name} failed"),
-            _ => Fail("op_failed", outcome.Error ?? $"{domain}.{spec.Name} was refused"),
+            _ => Fail(outcome.ErrorCode ?? "op_failed", outcome.Error ?? $"{domain}.{spec.Name} was refused"),
         };
     }
 

@@ -9,7 +9,7 @@ namespace Ah.Cli.Verbs;
 /// </summary>
 internal static class RulesVerb
 {
-    internal const string Usage = "usage: ah rules who-may-message <name@team> <name@team> [--slug <slug>] [--cwd <dir>] | ah rules next-step <event> | ah rules index | ah rules show <key> [--cwd <dir>]";
+    internal const string Usage = "usage: ah rules who-may-message <name@team> <name@team> [--slug <slug>] [--cwd <dir>] | ah rules next-step <event> | ah rules index | ah rules show <key> [--cwd <dir>] | ah rules directive [--cwd <dir>]";
 
     internal static int Run(CliContext context, IReadOnlyList<string> args, TextWriter stdout, TextWriter stderr)
     {
@@ -27,6 +27,7 @@ internal static class RulesVerb
             "who-may-message" => WhoMayMessage(context, rest, stdout, stderr),
             "index" => Index(rest, stdout, stderr),
             "show" => Show(context, rest, stdout, stderr),
+            "directive" => Directive(context, rest, stdout, stderr),
             _ => Fail(stderr, Usage + "\n" + RulesStoreVerb.Usage),
         };
     }
@@ -143,6 +144,59 @@ internal static class RulesVerb
 
         stdout.WriteLine(section);
         MarkRead(context, graph, keys[0], dir);
+        return 0;
+    }
+
+    /// <summary>
+    /// orch-seat S4: for an Orchestrator seat that is not Claude Code, the tool-mapping preamble, then exactly the text
+    /// <c>BuildOrchestratorDirective</c> returns for the cwd, then the index. Read-only; needs no seat. A subagent dispatch mode is warned
+    /// on stdout ahead of the preamble, and the config is left as it is.
+    /// </summary>
+    private static int Directive(CliContext context, List<string> rest, TextWriter stdout, TextWriter stderr)
+    {
+        string? cwd = null;
+        if (rest.Count == 2 && rest[0] == "--cwd")
+        {
+            cwd = rest[1];
+        }
+        else if (rest.Count != 0)
+        {
+            return Fail(stderr, Usage);
+        }
+
+        if (context.Services is not { } services)
+        {
+            stderr.WriteLine("ah rules: the services have not been composed");
+            return 70;
+        }
+
+        var graph = services.Value;
+        var dir = Path.GetFullPath(cwd ?? Directory.GetCurrentDirectory());
+        string text;
+        string index;
+        Ah.Core.Json.JsonObject resolved;
+        try
+        {
+            var sessionId = context.Env.GetVariable("CLAUDE_CODE_SESSION_ID") is { Length: > 0 } id ? id : null;
+            resolved = graph.Config.ResolveConfig(dir, new ResolveOptions(SessionId: sessionId));
+            var directive = ConfigModule.CreateDirectiveText(graph.Config, ConfigModule.CreateRoleContracts(graph.Config, graph.Io.Files, context.Env), () => graph.Roster);
+            text = directive.BuildOrchestratorDirective(resolved, graph.Config.HierarchyDir(dir));
+            index = directive.BuildOrchestratorIndex(resolved);
+        }
+        catch (IOException e)
+        {
+            stderr.WriteLine($"ah rules: {e.Message}");
+            return 1;
+        }
+
+        if (ConfigModule.DispatchMode(resolved) is "subagents" or "prefer-subagents")
+        {
+            stdout.WriteLine($"WARNING: dispatch is \"{ConfigModule.DispatchMode(resolved)}\" here; this seat needs \"peers\", and the directive below dispatches through `Agent`, which a seat outside Claude Code cannot run.");
+        }
+
+        stdout.WriteLine(Ah.Launch.LaunchModule.SeatPreamble);
+        stdout.WriteLine(text);
+        stdout.WriteLine(index);
         return 0;
     }
 

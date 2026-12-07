@@ -273,6 +273,17 @@ public static class StateDbModule
     /// </summary>
     public static void OnDirectWriteHung(Func<int, string?>? react) => Volatile.Write(ref s_directWriteHung, react);
 
+    // set once, by the daemon's composition root (DaemonComposition.Compose)
+    private static int s_daemonProcess;
+
+    /// <summary>
+    /// Tells this module whether this process is ahd. A busy direct write in ahd whose recorded daemon is this process then says
+    /// another writer holds the lock instead of calling itself hung, and starts no heal (ah2-1343). Unset: a command line or hook process.
+    /// </summary>
+    public static void MarkDaemonProcess(bool isDaemon) => Volatile.Write(ref s_daemonProcess, isDaemon ? 1 : 0);
+
+    internal static bool IsDaemonProcess => Volatile.Read(ref s_daemonProcess) == 1;
+
     internal static string? DirectWriteHung(int daemonPid)
     {
         try

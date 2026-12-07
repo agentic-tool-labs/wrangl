@@ -72,6 +72,25 @@ hook posttooluse-peer-resolve "$SENDJ"
 hook stop-peer-nudge "$(printf '{"session_id":"s-orch","cwd":"%s"}' "$PROJ")"
 check "once a SendMessage carrying the line is made, Stop passes" '! blocked'
 
+# ---------------------------------------------------------------- ah2-1348: a markerless copy of a relay the caller owes
+# (before the implementor's first prompt hook: a receiver that has pulled gets carrier prompt, not a relay)
+alltext() { node -e 'const w=v=>typeof v==="string"?v:v&&typeof v==="object"?Object.values(v).map(w).join("\n"):"";process.stdout.write(w(JSON.parse(process.argv[1])))' "$1" 2>/dev/null; }
+sendj() { node -e 'process.stdout.write(JSON.stringify({session_id:process.argv[2],cwd:process.argv[1],tool_name:"SendMessage",tool_use_id:process.argv[4],tool_input:{to:"tm-implementor",message:process.argv[3],notify_when_idle:true}}))' "$PROJ" "$1" "$2" "$3"; }
+OUT=$(as_session s-orch "$PLUGIN/bin/ah" msg new --to implementor --from orchestrator --slug owed-relay --title "Owed relay" --team tm --json --cwd "$PROJ" 2>/dev/null)
+IDO=$(jq_ "$OUT" "o.id")
+msg send tm-implementor@tm --ref "$IDO" --kind brief --session s-orch --id e-owed --json
+RLINE=$(jq_ "$OUT" "o.sendmessage.text"); RTO=$(jq_ "$OUT" "o.sendmessage.to")
+check "setup: the brief goes by relay, its marker last on the line" '[[ "$RLINE" == *" [ah-entry e-owed to tm-implementor@tm]" ]] && [ -n "$RTO" ]'
+CUT="${RLINE% \[ah-entry*}"
+hook pretooluse-mail-claim "$(sendj s-orch "$CUT" toolu_cut)"
+TXT=$(alltext "$OUT")
+check "(1348) the owing session's markerless copy is told the exact printed line and target" '[[ "$TXT" == *"Send exactly: SendMessage \"$RLINE\" to $RTO"* ]] && [[ "$TXT" == *"send the line above exactly as printed"* ]] && [[ "$TXT" != *"ah delivers this entry itself"* ]]'
+hook pretooluse-mail-claim "$(sendj s-impl "$CUT" toolu_cut2)"
+TXT=$(alltext "$OUT")
+check "(1348) negative: another session's markerless copy keeps the old denial" '[[ "$TXT" == *"Do not SendMessage it."* ]] && [[ "$TXT" == *"ah delivers this entry itself"* ]] && [[ "$TXT" != *"Send exactly"* ]]'
+hook pretooluse-mail-claim "$(sendj s-orch "$RLINE" toolu_line)"
+check "(1348) the line as printed then passes" '[ $RC = 0 ] && [[ "$OUT" != *deny* ]] && [[ "$OUT" != *"Send exactly"* ]]'
+
 # ---------------------------------------------------------------- who an entry is from
 msg send orchestrator@tm --text "reply" --session s-impl --id e-from-member --json
 check "a registered member's entry is from its own address" '[ $RC = 0 ] && [ "$(jq_ "$OUT" "o.entry.from")" = tm-implementor@tm ]'

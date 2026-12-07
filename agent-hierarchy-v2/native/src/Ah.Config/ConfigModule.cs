@@ -644,6 +644,9 @@ public static partial class ConfigModule
     /// <summary>Every built-in role in display order.</summary>
     public static IReadOnlyList<string> BuiltinRoles => ConfigRegistry.Roles;
 
+    /// <summary>The harnesses ah has code for.</summary>
+    public static IReadOnlyList<string> BuiltinHarnesses => ConfigRegistry.BuiltinHarnesses;
+
     /// <summary>The model a member of the built-in <paramref name="role"/> launches on when nothing names one; null when its members are asked.</summary>
     public static string? MemberDefaultModel(string role) => ConfigRegistry.MemberDefaultModel(role);
 

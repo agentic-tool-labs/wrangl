@@ -37,6 +37,10 @@ public static class CommandsModule
     public static IReadOnlyList<string> ReadyToDismiss(IRosterCliServices services, string hierarchyDir, string projectRoot, string team, IReadOnlyList<string> names) =>
         ReleaseGate.ReadyOf(services, hierarchyDir, projectRoot, team, names);
 
+    /// <summary>The seat harness (orch-seat A4.2) of <paramref name="pid"/> in a latest-roster list; null when it has none.</summary>
+    public static string? SeatHarnessOf(Ah.Core.Json.JsonArray latestRoster, int pid, Ah.Abstractions.IProcessTable table) =>
+        SeatHarness.Of(latestRoster, pid, table);
+
     /// <summary>The close core both daemon routes run: <c>{dir, team, by, reopen?, preview?, confirm_live?}</c>, answering the preview, the result or <c>{refused}</c>.</summary>
     public static Ah.Core.Json.JsonObject TeamClose(IRosterCliServices services, Ah.Core.Json.JsonObject input) => TeamCloseVerb.Apply(services, input);
 

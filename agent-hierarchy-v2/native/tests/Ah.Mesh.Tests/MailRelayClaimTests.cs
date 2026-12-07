@@ -113,6 +113,77 @@ public sealed class MailRelayClaimTests
 
     private static string Printed(JsonObject? sent) => sent!.Get("sendmessage")!.Value.Member("text")!.Value.AsString();
 
+    /// <summary>A brief entry br1 from s-a to b@tm whose ref is a request file; returns the sent result.</summary>
+    private static JsonObject Brief(MailClaimTests.Rig rig)
+    {
+        Directory.CreateDirectory(rig.Hierarchy + "/msgs");
+        var request = rig.Hierarchy + "/msgs/20260101-120000-abcd--b--task--request.md";
+        File.WriteAllText(request, "---\nid: 20260101-120000-abcd\ntype: request\nto: b\nfrom: a\nslug: task\n---\n");
+        var sent = rig.Fx.Mailbox.Send(new JsonObject { ["to"] = "b@tm", ["from"] = "a@tm", ["session_id"] = "s-a", ["id"] = "br1", ["ref"] = request, ["kind"] = "brief", ["cwd"] = rig.Hierarchy, ["hierarchy_dir"] = rig.Hierarchy });
+        Assert.True(sent.Ok, sent.Failure?.Message);
+        return sent.Value!;
+    }
+
+    /// <summary>The printed relay line with its entry marker cut off, as a truncated copy of the send line leaves it.</summary>
+    private static string Markerless(string line)
+    {
+        var at = line.LastIndexOf(" [ah-entry ", StringComparison.Ordinal);
+        Assert.True(at > 0, line);
+        return line[..at];
+    }
+
+    /// <summary>ah2-1348: a markerless copy of a relay the caller owes is told the exact printed line and target; that line then takes the claim.</summary>
+    [Fact]
+    public void AMarkerlessCopyOfARelayTheCallerOwesIsToldTheExactLine()
+    {
+        var rig = MailClaimTests.Create();
+        var send = Brief(rig).Get("sendmessage")!.Value;
+        var line = send.Member("text")!.Value.AsString();
+        var to = send.Member("to")!.Value.AsString();
+
+        var denial = rig.Fx.Hooks.PointerDuplicate(Markerless(line), "s-a", ContextOf(rig), out var owed);
+
+        Assert.True(owed);
+        Assert.Contains($"Send exactly: SendMessage \"{line}\" to {to}", denial, StringComparison.Ordinal);
+        Assert.Contains("[ah-entry br1 to b@tm]", denial, StringComparison.Ordinal);
+        Assert.DoesNotContain("Do not SendMessage it", denial, StringComparison.Ordinal);
+        Assert.Null(rig.Fx.Hooks.PointerDuplicate(line, "s-a", ContextOf(rig), out _));
+        Assert.False(rig.Fx.Hooks.ClaimRelay("s-a", "b@tm", line, ContextOf(rig), "toolu_1").Deny);
+        Assert.Equal("relay-claimed", State(rig, "br1"));
+    }
+
+    /// <summary>Negative: another session, an empty session, an expired relay lease, a claim already taken, or an acked (void) entry keeps the old denial.</summary>
+    [Theory]
+    [InlineData("other-session")]
+    [InlineData("empty-session")]
+    [InlineData("lease-over")]
+    [InlineData("claimed")]
+    [InlineData("acked")]
+    public void AMarkerlessCopyNotOwedByTheCallerKeepsTheOldDenial(string variant)
+    {
+        var rig = MailClaimTests.Create();
+        var line = Printed(Brief(rig));
+        var session = variant switch { "other-session" => "s-b", "empty-session" => string.Empty, _ => "s-a" };
+        if (variant == "lease-over")
+        {
+            Elapse(rig, TimeSpan.FromSeconds(181));
+        }
+        else if (variant == "claimed")
+        {
+            Assert.False(rig.Fx.Hooks.ClaimRelay("s-a", "b@tm", line, ContextOf(rig), "toolu_1").Deny);
+        }
+        else if (variant == "acked")
+        {
+            _ = rig.Fx.Mailbox.AckIds(rig.BoxB, ["br1"], "prompt-hook");
+        }
+
+        var denial = rig.Fx.Hooks.PointerDuplicate(Markerless(line), session, ContextOf(rig), out var owed);
+
+        Assert.False(owed);
+        Assert.StartsWith("ah: entry br1 carries ", denial, StringComparison.Ordinal);
+        Assert.Contains("Do not SendMessage it.", denial, StringComparison.Ordinal);
+    }
+
     /// <summary>ah2-483 A1: the relay ah printed, sent after the fallback delivered the entry, is answered done and takes no claim.</summary>
     [Fact]
     public void ThePrintedRelayOfAnEntryDeliveredMeanwhileIsAnsweredDoneAndSendsNothing()

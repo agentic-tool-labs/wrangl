@@ -4,6 +4,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.106] - 2026-12-06
+
+Fixes from a sixth two-lane run on Windows with WSL. You can answer questions from the Herdr panel on WSL, wound-down lanes leave no empty team records, and a busy database no longer turns into errors.
+
+### Fixed
+- Answering a question from the Herdr Wrangl panel works on Windows with WSL. `ah msg decision ui-answer` accepts any caller, as the UI bridge already does (ah2-1341, adr-105).
+- `dismiss` measures a lane's unshipped commits against its stream's base, not the branch checked out in the main work tree (ah2-1342).
+- `stream-done`, and the dismiss of a lane's lead, remove the lane's team record once it is empty. A record is kept while any member that moved out of it may still be running (ah2-1326, adr-107).
+- If moving a lane member's row into the parent team fails, the row stays in the lane instead of being dropped from both (ah2-1354).
+- A deputy chief's start no longer logs a `no-lane-row` hook error (ah2-1330).
+- A busy mailbox database answers "busy" instead of a 500. The daemon's heartbeat skips a busy write, and the daemon no longer reports itself as "may be hung". Mesh routes answer a busy send, ack or withdraw with 423 and `Retry-After: 1` (ah2-1343).
+- When a message that carries a brief misses its `[ah-entry]` marker, the refusal now quotes the exact line to send (ah2-1348).
+
+### Changed
+- The deputy chief's instructions say to ack the lane reports it has handled, so they are not handed to the chief at `duty off` (ah2-1344, adr-106).
+- `POST /v1/register` of a team's `orchestrator@` or `chief@` box by a process other than the recorded Orchestrator succeeds with a warning in the reply. `ah roster checkin` warns about, and never refuses, an `--orchestrator-pid` that is not its ancestor (ah2-828).
+
+### Added
+- Built-in, non-Claude harnesses can check in as a team's seat with `ah roster checkin --harness --session`, and `ah rules directive` prints the seat directive (ah2-834, ah2-835).
+
 ## [2.0.105] - 2026-12-06
 
 Fixes from a fifth two-lane run on Windows with WSL, plus several items from the backlog. Plain `dismiss` now works at the end of a run, status shows each dispatch's current state, and the Herdr sidebar can open the Desk.

@@ -159,6 +159,21 @@ public sealed class LaneLeaderStartTests
         Assert.Equal(!marked, scene.Rig.Errors.Records.Any(r => r.Message.Contains("no-lane-row", StringComparison.Ordinal)));
     }
 
+    /// <summary>ah2-1330: a deputy-chief start that no stream names logs no no-lane-row and still registers its box; negative: a sub-orchestrator in the same state still logs it.</summary>
+    [Theory]
+    [InlineData("deputy-chief", "wrangl:deputy-chief", false)]
+    [InlineData("sub-orchestrator", "wrangl:sub-orchestrator", true)]
+    public void ADeputyChiefStartThatNoStreamNamesLogsNoLaneRowOnlyForALaneLead(string role, string agentType, bool logged)
+    {
+        var scene = Build(role: role, soStreamOwner: "someone-else");
+        var registered = 0;
+
+        _ = Start(scene, agentType: agentType, onRegister: _ => registered++);
+
+        Assert.Equal(logged, scene.Rig.Errors.Records.Any(r => r.Message.Contains("no-lane-row", StringComparison.Ordinal)));
+        Assert.True(registered > 0);
+    }
+
     // ---------------------------------------------------------------- 1d: the row stamp
 
     [Theory]

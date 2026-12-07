@@ -207,7 +207,9 @@ internal static partial class CleanClose
             return (null, entry);
         }
 
-        var unshipped = Ah.Hierarchy.HierarchyModule.Unshipped(c.Services.Launch!.Processes, tree);
+        // ah2-1342: a stream member is measured against its stream's base, not the branch the main checkout happens to be on
+        var streamBase = stream.Length > 0 ? MemberPlanning.Text(c.Services.Launch!.Streams.StreamsOf(subject.Team).Get(stream)?.Member("base")) : null;
+        var unshipped = Ah.Hierarchy.HierarchyModule.Unshipped(c.Services.Launch!.Processes, tree, streamBase);
         if (unshipped is { Kind: Ah.Hierarchy.UnshippedKind.Commits } commits
             && c.Services.LocalOnly(c.Cwd, MemberPlanning.Text(subject.Team.Member("team")) ?? c.TeamFile))
         {

@@ -942,12 +942,17 @@ internal static class SessionStart
                 }
 
                 soBoxes = advisory.Callers.RegisterCaller(soRequest);
-                var laneChild = LaneChildEnsure.Run(c, soBoxes, cwd, dir, sessionId, ppid);
-                laneChildRefusal = laneChild?.Refusal;
-                laneChildAdoptedFrom = laneChild?.AdoptedFrom;
-                if (laneChild is { Created: true })
+
+                // ah2-1330: the deputy-chief is orchestrate-class but runs no lane, so it has no child team to ensure.
+                if (laneRole != Ah.Config.ConfigModule.DeputyChiefRole)
                 {
-                    soBoxes = advisory.Callers.RegisterCaller(soRequest);
+                    var laneChild = LaneChildEnsure.Run(c, soBoxes, cwd, dir, sessionId, ppid);
+                    laneChildRefusal = laneChild?.Refusal;
+                    laneChildAdoptedFrom = laneChild?.AdoptedFrom;
+                    if (laneChild is { Created: true })
+                    {
+                        soBoxes = advisory.Callers.RegisterCaller(soRequest);
+                    }
                 }
 
                 registered = soBoxes.Count > 0;

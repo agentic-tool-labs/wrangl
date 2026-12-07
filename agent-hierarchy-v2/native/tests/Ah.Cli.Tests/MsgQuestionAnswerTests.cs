@@ -126,7 +126,7 @@ public sealed class MsgQuestionAnswerTests : IDisposable
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var exit = MsgVerb.Run(Context(_graph) with { UiAnswerCaller = () => true }, ["decision", "ui-answer", "--json", json, "--cwd", _sandbox.Root], stdout, stderr);
+        var exit = MsgVerb.Run(Context(_graph), ["decision", "ui-answer", "--json", json, "--cwd", _sandbox.Root], stdout, stderr);
         return (exit, stdout.ToString(), stderr.ToString());
     }
 

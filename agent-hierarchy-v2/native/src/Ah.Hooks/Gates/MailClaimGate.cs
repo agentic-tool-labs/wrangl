@@ -32,9 +32,9 @@ internal static class MailClaimGate
         var to = toolInput.Get("to") is { IsText: true } t ? t.AsString() : string.Empty;
         try
         {
-            if (advisory.MailboxHooks.PointerDuplicate(message, advisory.Callers.RequestContext(c.Cwd())) is { } duplicate)
+            if (advisory.MailboxHooks.PointerDuplicate(message, c.Input.Text("session_id"), advisory.Callers.RequestContext(c.Cwd()), out var owed) is { } duplicate)
             {
-                return Bounce(c, duplicate);
+                return owed ? Bounce(c, duplicate, "send the line above exactly as printed, with notify_when_idle: true.") : Bounce(c, duplicate);
             }
 
             // ah2-483 R2: the relay ah printed, for an entry delivered meanwhile, is answered as done: nothing is sent, no NOT DONE, no retry.
@@ -64,6 +64,6 @@ internal static class MailClaimGate
         }
     }
 
-    private static HookOutcome Bounce(GateContext c, string reason) =>
-        SoftGate.Bounce(c, "mail-claim", reason, "ah delivers this entry itself; do not SendMessage it.", retryPasses: true);
+    private static HookOutcome Bounce(GateContext c, string reason, string fix = "ah delivers this entry itself; do not SendMessage it.") =>
+        SoftGate.Bounce(c, "mail-claim", reason, fix, retryPasses: true);
 }

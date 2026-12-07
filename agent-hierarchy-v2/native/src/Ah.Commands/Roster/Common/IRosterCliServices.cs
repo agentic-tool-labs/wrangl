@@ -204,6 +204,18 @@ public interface IRosterOwnerProof
     /// <summary>Whether <paramref name="pid"/> is an ancestor of the calling process; null when the process table cannot say.</summary>
     bool? IsAncestor(int pid) => null;
 
+    /// <summary>
+    /// Whether <paramref name="pid"/> is the calling process or one of its ancestors, alive, with a start time readable now: the
+    /// registration binder's test. Null when this proof cannot tell.
+    /// </summary>
+    bool? BindsAsAncestor(int pid) => null;
+
+    /// <summary>
+    /// Whether no process from the calling process up to pid 1 runs the Claude harness: true when the whole line was read and none
+    /// does, false when one does, null when the line could not be read to its end or this proof cannot tell.
+    /// </summary>
+    bool? NoClaudeOnLine() => null;
+
     /// <summary>The live registrations of <paramref name="pid"/>: for each box address it holds, the start time and session the registration recorded. None when this proof cannot tell.</summary>
     IReadOnlyList<OwnerRegistration> RegistrationsOf(int pid) => [];
 

@@ -83,9 +83,10 @@ public interface IMailboxHooks
     /// marker naming the entry, and a mailbox entry of any box has that path as its ref (compared with symbolic links resolved):
     /// ah delivers that entry itself, so the message is a second carrier of it. Every token of the message is checked. A required
     /// relay carries the marker of its own entry, so it is never this check's. Null when every entry the tokens match is named by
-    /// a marker, when no token matches an entry, and with single-carrier delivery switched off.
+    /// a marker, when no token matches an entry, and with single-carrier delivery switched off. When the entry is a relay
+    /// <paramref name="sessionId"/> owes now, the text instead names the exact SendMessage to make and <paramref name="owedRelay"/> is true.
     /// </summary>
-    string? PointerDuplicate(string? message, RequestContext context);
+    string? PointerDuplicate(string? message, string? sessionId, RequestContext context, out bool owedRelay);
 
     /// <summary>
     /// The text to give the model when <paramref name="message"/> carries the <c>[ah-entry …]</c> marker of an entry no relay is owed

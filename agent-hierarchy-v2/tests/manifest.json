@@ -1553,6 +1553,20 @@
     "reads_source": false
   },
   {
+    "name": "test-ahd-seat-e2e",
+    "kind": "contract",
+    "libs": [],
+    "covers": [
+      "native/src/Ah.Commands/Roster/Read/CheckinVerb.cs",
+      "native/src/Ah.Commands/Roster/Common/SeatHarness.cs",
+      "native/src/Ah.Mesh/Mail/MailDue.cs",
+      "native/src/Ah.Mesh/Mail/MailDoorbell.cs"
+    ],
+    "units": [],
+    "lane": "full",
+    "reads_source": false
+  },
+  {
     "name": "test-sessionend-roster",
     "kind": "contract",
     "libs": [],

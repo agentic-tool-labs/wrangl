@@ -54,14 +54,16 @@ public static partial class HierarchyModule
 
     /// <summary>
     /// Why the tree holds work that is not on a non-backup <c>origin</c> ref, or null when every commit of its HEAD is. With no <c>origin</c>,
-    /// shipped is judged against the local main line (<see cref="MainLine"/>). Reads the refs as they are, never fetches; a git error or
+    /// shipped is judged against <paramref name="baseBranch"/> when it names a local branch (ah2-1342: a stream member against its stream's
+    /// base), else against the local main line (<see cref="MainLine"/>). Reads the refs as they are, never fetches; a git error or
     /// anything unreadable is not clean.
     /// </summary>
-    public static (string Text, UnshippedKind Kind)? Unshipped(IProcessRunner runner, string tree)
+    public static (string Text, UnshippedKind Kind)? Unshipped(IProcessRunner runner, string tree, string? baseBranch = null)
     {
         if (!TreeGit(runner, tree, "config", "--get", "remote.origin.url").Ok)
         {
-            if (MainLine(runner, tree) is not { } branch)
+            var onBase = baseBranch is { Length: > 0 } && GitHeadOf(runner, tree, baseBranch) is not null ? baseBranch : null;
+            if ((onBase ?? MainLine(runner, tree)) is not { } branch)
             {
                 return ("no origin remote and no local main line: cannot tell if shipped", UnshippedKind.Unknown);
             }
