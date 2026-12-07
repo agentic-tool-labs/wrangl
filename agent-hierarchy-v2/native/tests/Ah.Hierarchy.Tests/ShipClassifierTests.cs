@@ -180,8 +180,9 @@ public sealed class ShipClassifierTests : IDisposable
         var listed = HierarchyModule.ClassifyCommits(Runner, _repo, "main", [baseSha, merge], TimeSpan.FromSeconds(30));
         Assert.Null(listed.Failure);
         Assert.Equal(ShipTier.Shipped, TierOf(listed, baseSha));
-        // A7.2: the -X theirs remerge conflicts, so the merge's own content is undecidable and the branch adds to golden: unknown, held
-        Assert.Equal(ShipTier.Unknown, TierOf(listed, merge));
+        // A7.2 as amended by check-fixes (ah2-1244): the remerge conflicts, and the merge is judged by its resolution; -X theirs took golden's
+        // side of every conflict, so golden holds the resolved lines with their context: present
+        Assert.Equal(ShipTier.Present, TierOf(listed, merge));
         Assert.Equal(ShipTier.Unshipped, TierOf(listed, c["plain"]));
         Assert.Equal(ShipTier.Twin, TierOf(listed, c["twin"]));
         Assert.Equal(ShipTier.Cherry, TierOf(listed, c["cherry"])); // the expansion still runs T2 (re-review F1)
@@ -196,8 +197,8 @@ public sealed class ShipClassifierTests : IDisposable
         var onGolden = Git("rev-parse", "HEAD");
         Assert.Equal(ShipTier.Shipped, TierOf(HierarchyModule.ClassifyCommits(Runner, _repo, "main", [onGolden], TimeSpan.FromSeconds(30)), onGolden));
 
-        // the branch listing holds the merge only as its own content (A7.2), and it does not clear
-        Assert.All(HierarchyModule.ClassifyBranch(Runner, _repo, "main", "feat", TimeSpan.FromSeconds(30)).Commits.Where(x => x.Sha == merge), x => Assert.False(HierarchyModule.ShipClears(x.Tier)));
+        // the branch listing holds the merge only as its own content (A7.2): its resolution, golden's side, is on golden (check-fixes, ah2-1244)
+        Assert.Equal(ShipTier.Present, Assert.Single(HierarchyModule.ClassifyBranch(Runner, _repo, "main", "feat", TimeSpan.FromSeconds(30)).Commits, x => x.Sha == merge).Tier);
     }
 
     [Fact]
@@ -429,5 +430,89 @@ public sealed class ShipClassifierTests : IDisposable
             Git("add", "-A");
             Git("commit", "-q", "--no-edit");
         }
+    }
+
+    /// <summary>
+    /// check-fixes (ah2-1244, A7.2 step 3 as amended): a conflicted merge is judged by its resolution against golden, while golden has moved on
+    /// elsewhere so the whole-branch test conflicts. (e) the resolution on golden → Present; (f) one resolved line not on golden → Unshipped;
+    /// (g) the remerge failing (exit 128), or exit 1 with no tree id or with its output cut → the undecidable path (Unknown here).
+    /// </summary>
+    [Fact]
+    public void AConflictedMergeIsJudgedByItsResolutionAndNegativeAFailedRemergeIsUndecidable()
+    {
+        var b = Git("rev-parse", "HEAD");
+
+        // (e) e1 and e2 conflict on a.txt line 6; the merge resolves it; golden makes the same resolution and moves on on a.txt line 1
+        Conflicted("e", "a.txt", 6, ["e resolved"], 1);
+        Edit("a.txt", 6, "e resolved");
+        Commit("golden takes the resolution");
+
+        // (f) the same on c.txt, but the resolution also changes line 9 and golden takes only line 8
+        Conflicted("f", "c.txt", 8, ["f resolved", "f extra"], 1);
+        Edit("c.txt", 8, "f resolved");
+        Commit("golden takes half the resolution");
+
+        Assert.Equal(ShipTier.Present, MergeOf(Runner, "ce").Tier);
+        Assert.Equal(ShipTier.Unshipped, MergeOf(Runner, "cf").Tier);
+
+        // (g) the remerge of the parents fails, or exits 1 with no tree id or cut output: undecidable, and the whole-branch test conflicts
+        var golden = Git("rev-parse", "main");
+        var remergeTree = RemergeTree(Git("rev-parse", "ce^1"), Git("rev-parse", "ce^2"));
+        Assert.Equal(ShipTier.Unknown, MergeOf(Remerge(golden, new ProcessResult(128, null, false, false, default, Encoding.UTF8.GetBytes("fatal: x"))), "ce").Tier);
+        Assert.Equal(ShipTier.Unknown, MergeOf(Remerge(golden, new ProcessResult(1, null, false, false, Encoding.UTF8.GetBytes("not a tree\n"), default)), "ce").Tier);
+        Assert.Equal(ShipTier.Unknown, MergeOf(Remerge(golden, new ProcessResult(1, null, false, true, Encoding.UTF8.GetBytes(remergeTree + "\n"), default)), "ce").Tier);
+
+        // the nearest match: exit 1 whose output is whole and starts with the tree id is judged, as with the real runner
+        Assert.Equal(ShipTier.Present, MergeOf(Remerge(golden, new ProcessResult(1, null, false, false, Encoding.UTF8.GetBytes(remergeTree + "\n"), default)), "ce").Tier);
+
+        // merge-tree exits 1 on the conflict, so it is read here without the exit-0 assert of Git()
+        string RemergeTree(string p1, string p2) =>
+            Encoding.UTF8.GetString(Runner.Run(new ProcessRequest(["git", "-C", _repo, "merge-tree", "--write-tree", p1, p2], Timeout: TimeSpan.FromSeconds(30))).Stdout.Span).Split('\n')[0];
+
+        ShipCommit MergeOf(IProcessRunner runner, string branch) =>
+            HierarchyModule.ClassifyBranch(runner, _repo, "main", branch, TimeSpan.FromSeconds(30)).Commits.Single(c => c.Subject.StartsWith("Merge", StringComparison.Ordinal));
+
+        // branches <p>1 and <p>2 from b change <file> line <line> two ways, and <p>1 also line <other>; c<p> merges <p>2 into <p>1 with <resolved>;
+        // golden then changes line <other> its own way, so the branch no longer merges cleanly into golden
+        void Conflicted(string p, string file, int line, string[] resolved, int other)
+        {
+            Git("checkout", "-q", "-b", p + "1", b);
+            Edit(file, line, p + "1");
+            Edit(file, other, p + "1 extra");
+            Commit(p + "1 work");
+            Git("checkout", "-q", "-b", p + "2", b);
+            Edit(file, line, p + "2");
+            Commit(p + "2 work");
+            Git("checkout", "-q", "-b", "c" + p, p + "1");
+            _ = Runner.Run(new ProcessRequest(
+                ["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-C", _repo, "merge", "-q", "--no-ff", "--no-commit", p + "2"],
+                Environment: new Dictionary<string, string?> { ["GIT_CONFIG_GLOBAL"] = "/dev/null", ["GIT_CONFIG_SYSTEM"] = "/dev/null" },
+                Timeout: TimeSpan.FromSeconds(30)));
+            var lines = File.ReadAllLines(Path.Combine(_repo, file)).ToList();
+            var start = lines.FindIndex(static l => l.StartsWith("<<<<<<<", StringComparison.Ordinal));
+            var end = lines.FindIndex(static l => l.StartsWith(">>>>>>>", StringComparison.Ordinal));
+            lines.RemoveRange(start, end - start + 1);
+            lines.Insert(start, resolved[0]);
+            for (var i = 1; i < resolved.Length; i++)
+            {
+                lines[start + i] = resolved[i];
+            }
+
+            File.WriteAllText(Path.Combine(_repo, file), string.Join('\n', lines) + "\n");
+            Git("add", "-A");
+            Git("commit", "-q", "--no-edit");
+            Git("checkout", "-q", "main");
+            Edit(file, other, "golden " + p);
+            Commit("golden moves on " + p);
+        }
+    }
+
+    /// <summary>The real runner, except that the remerge of a merge's two parents (a merge-tree not naming golden) returns <paramref name="result"/>.</summary>
+    private static FakeRemerge Remerge(string golden, ProcessResult result) => new(golden, result);
+
+    private sealed class FakeRemerge(string golden, ProcessResult result) : IProcessRunner
+    {
+        public ProcessResult Run(ProcessRequest request) =>
+            request.Argv.Contains("merge-tree") && !request.Argv.Contains(golden) ? result : Runner.Run(request);
     }
 }

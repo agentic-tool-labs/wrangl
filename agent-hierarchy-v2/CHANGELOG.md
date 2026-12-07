@@ -4,6 +4,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.104] - 2026-12-06
+
+The unshipped check stops reopening shipped work, members respawned under an old name read live again, and a fourth two-lane run's rough edges are gone.
+
+### Fixed
+- The periodic unshipped check judges an item that has its own commits by those commits alone. A stale branch that happened to contain a shipped commit had reopened 623 shipped items as unshipped; the check now clears them on its next pass. If git cannot find one of an item's commits, the item is judged by its record and branch as before (ah2-1278).
+- A member respawned under a name an earlier session used reads live again, even when the machine's clock went back and the old record carries a later time. A closed session never holds the name and never reads live, and the Herdr panel sees a session end without a daemon restart. Plain `dismiss` works again for such members (ah2-1282).
+- The Herdr panel's chief and sub-orchestrator rows open their panes on Windows with WSL, where Herdr names terminals with a `wsl/` prefix (ah2-1272).
+- A stream reopened fresh under an old name no longer lists the old run's exchanges in status (ah2-1283).
+- Closing one of two open requests on a checklist item leaves the item as it was, with a note; it used to park the whole item (ah2-1284).
+- On WSL, the "mod is older than the plugin" notice reads the Windows home that `ah herdr install` wrote, not a stale Linux copy (ah2-1285).
+- A conflicted merge is judged by how its conflict was resolved, and a branch with a merge still in progress is not reported as "git cannot classify" (ah2-1244).
+- Lane sessions no longer ask the daemon for a status it does not serve (ah2-1241).
+- `ah roster checklist set --state` and `show --state` accept hyphenated state names such as `in-progress` (ah2-1284).
+
+### Added
+- `ah work unshipped --recheck` lists, for every unshipped item, whether the check would clear it or keep it, and writes nothing.
+- The unshipped branch question names the exact `ah work hold` and `ah work drop` commands for its branch (ah2-1286).
+
+### Changed
+- The agent-team skill passes its content check again.
+
 ## [2.0.103] - 2026-12-06
 
 Needs-you questions are readable in full, members get panes on machines where the Herdr app does not answer, and a third two-lane run's rough edges are gone.

@@ -544,6 +544,24 @@ internal static class StreamVerbs
         return !Git(c, ["-C", root, "rev-parse", "--verify", "--quiet", $"refs/heads/{branch}"]).Ok;
     }
 
+    /// <summary>lane-run4 S2 (H): the ids of every exchange, open or answered, whose request names <paramref name="child"/> as its team.</summary>
+    private static List<string> PriorExchanges(RosterContext c, string dir, string child)
+    {
+        var ids = new List<string>();
+        var core = c.Services.Hierarchy.Core;
+        using var shared = core.ShareMsgReads();
+        foreach (var e in c.Services.Hierarchy.Messages.ListExchangesAllTeams(dir))
+        {
+            if (e.Member("id") is { IsText: true } id && e.Member("request")?.Member("path") is { IsText: true } path
+                && MemberPlanning.Text(core.ReadMsgFile(path.AsString()).Member("fm")?.Member("team")) == child)
+            {
+                ids.Add(id.AsString());
+            }
+        }
+
+        return ids;
+    }
+
     internal static int Open(RosterContext c)
     {
         if (c.Services.Launch is null)
@@ -821,9 +839,15 @@ internal static class StreamVerbs
         // ah2-523: until the record is written, a failure removes what this call made (its work tree, branch and tab)
         try
         {
+            // lane-run4 S2 (H): a fresh start records the old run's exchanges of the lane's child team, which status leaves out
+            if (freshFrom is not null && c.TeamFile is { Length: > 0 } manager)
+            {
+                record["prior_exchanges"] = Strings(PriorExchanges(c, dir, HierarchyModule.LaneChildName(manager, name)));
+            }
+
             if (transport == "herdr" && record.Get("tab_id") is { IsTruthy: true })
             {
-                snap = StreamSupport.HerdrSnapshot(c, warnings);
+                snap =StreamSupport.HerdrSnapshot(c, warnings);
                 var made = StreamSupport.EnsureStreamTab(c, record, openLabel, rootCwd, snap.Tabs);
                 if (made.TabId is not null)
                 {

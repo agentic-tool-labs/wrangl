@@ -432,11 +432,20 @@ public static partial class HierarchyModule
     /// <summary>
     /// The Orchestrator closed <paramref name="requestId"/> (superseded or abandoned, which is not finished work): the linked item waits on the
     /// Orchestrator to be marked done or dispatched again, with <paramref name="reason"/> in its note. A done or dropped item, or no linked item, writes nothing; an item in
-    /// review or approved keeps its state and records only the todo.
+    /// review or approved keeps its state and records only the todo. While <paramref name="requestOpen"/> says another ref of the item is still open, nothing is written.
     /// </summary>
-    public static string? ChecklistOnClose(IHierarchyProgress progress, string pool, string team, string requestId, string? itemId, string by, string? session, string? reason = null, string? at = null)
+    public static string? ChecklistOnClose(IHierarchyProgress progress, string pool, string team, string requestId, string? itemId, string by, string? session, string? reason = null, string? at = null, Func<string, bool>? requestOpen = null)
     {
         ArgumentNullException.ThrowIfNull(progress);
+
+        // another request of the item is still out: the item keeps its state, and a note with the close cause covers the close for the board audit, as a withdraw's does
+        if (requestOpen is not null && LinkedItem(progress, pool, team, requestId, itemId, out var linked) is null && linked is not null
+            && (linked.Item.Refs ?? []).Any(r => r != requestId && requestOpen(r)))
+        {
+            return ChecklistRules.IsOpen(linked.Item)
+                ? ChecklistWriteCaused(progress, pool, team, linked, by, session, ChecklistCauseClose, requestId, at, new PlanInput(linked.Item.Item, "note", Note: $"request {requestId} closed; another request is open"))
+                : null;
+        }
 
         // a review closed with no verdict: the work is reported again, waiting on the Orchestrator
         if (LinkedItem(progress, pool, team, requestId, itemId, out var entry) is null && entry is not null && ReviewOpenOn(entry.Item, requestId))

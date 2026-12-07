@@ -280,7 +280,7 @@ public static class LivenessRules
     /// </summary>
     public static bool HoldsClaim(LivenessVerdict verdict, DateTimeOffset? lastLifeAt, DateTimeOffset now) =>
         verdict == LivenessVerdict.Live
-        || (verdict == LivenessVerdict.Unknown && lastLifeAt is { } life && (now - life).TotalSeconds < FreshSeconds);
+        || (verdict == LivenessVerdict.Unknown && lastLifeAt is { } life && (now - (life > now ? now : life)).TotalSeconds < FreshSeconds);
 
     /// <summary>
     /// Whether the observer, in this same pass, reads the start of its own parent, a pid that is neither itself nor pid 1. Only an observer
@@ -323,8 +323,9 @@ public static class LivenessRules
 
     private const int FutureSlackSeconds = 120;
 
+    // ah2-1282: a sign of life later than now (a clock that went back) counts as now, so it never makes a fresh observation stale
     private static bool NotOlderThanLife(LivenessEvidence e, DateTimeOffset? at) =>
-        at is { } instant && (e.LastLifeAt is not { } life || instant >= life);
+        at is { } instant && (e.LastLifeAt is not { } life || instant >= (life > e.Now ? e.Now : life));
 
     private static (LivenessVerdict Verdict, string Why) ByPid(LivenessEvidence e, string? recordedStart)
     {

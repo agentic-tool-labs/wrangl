@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using Ah.Abstractions;
 using Ah.Core.Json;
 using Ah.Core.Time;
+using Ah.Hierarchy;
 using Ah.TestKit;
 
 namespace Ah.Mesh.Tests;
@@ -104,6 +105,75 @@ public sealed class PidRunningSeamTests
         Assert.Equal("exact", seam.ForMember("imp", "tm", [near, exact])?.SessionId);
         Assert.Null(seam.ForMember("imp", "tm", [near]));
         Assert.Null(seam.ForMember("imp", "tm", [Reg("empty", [])]));
+    }
+
+    private static JsonObject AddressReg(string session, int pid, DateTimeOffset at, bool ended = false)
+    {
+        var row = new JsonObject { ["session_id"] = session, ["pid"] = pid, ["pid_start"] = Start, ["at"] = at.ToString("O"), ["addresses"] = new JsonArray { "x@t" } };
+        if (ended)
+        {
+            row["ended"] = true;
+        }
+
+        return row;
+    }
+
+    private static IMemberLiveness Seam() => MeshModule.CreateMemberLiveness(DispatchProxy.Create<IMailbox, EmptyMailbox>(), Processes, Processes, () => null);
+
+    [Fact]
+    public void ALaterStampedEndedRegistrationLosesToTheLiveOneAndNegativeTwoLiveRowsStillGoByNewestAt()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var ended = AddressReg("old", 102, now.AddMinutes(80), ended: true);
+        var live = AddressReg("new", 101, now);
+        var seam = Seam();
+
+        // ah2-1282 run 4: the ended row's at is 80 min ahead of the live one's
+        var picked = seam.ForMember("x", "t", [ended, live]);
+        Assert.Equal("new", picked?.SessionId);
+        Assert.True(picked?.Live);
+        Assert.Equal("new", seam.ForMember("x", "t", [live, ended])?.SessionId);
+
+        // negative: two live rows naming the address, the later at still wins within the rank
+        var later = AddressReg("later", 101, now.AddMinutes(1));
+        Assert.Equal("later", seam.ForMember("x", "t", [live, later])?.SessionId);
+        // negative: only ended rows name it, at still orders them
+        Assert.Equal("old", seam.ForMember("x", "t", [ended, AddressReg("older", 102, now, ended: true)])?.SessionId);
+        // negative: a row without the field is not ended, so two such rows go by at as before (errs toward today)
+        Assert.Equal("old", seam.ForMember("x", "t", [AddressReg("old", 102, now.AddMinutes(80)), live])?.SessionId);
+    }
+
+    [Fact]
+    public void ALiveRegistrationStampedInTheFutureWithItsPidRunningReadsLive()
+    {
+        var future = AddressReg("future", 101, DateTimeOffset.UtcNow.AddMinutes(80));
+
+        Assert.True(Seam().ForMember("x", "t", [future])?.Live);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(80)]
+    public void AnEndedRegistrationWhosePidIsAliveIsNotLiveNotProvenDeadAndHoldsNoClaim(int aheadMinutes)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var closed = Seam().ForMember("x", "t", [AddressReg("closed", 101, now.AddMinutes(aheadMinutes), ended: true)]);
+
+        Assert.NotNull(closed);
+        Assert.False(closed.Live);
+        Assert.False(closed.ProvenDead);
+        Assert.True(closed.Ended);
+        Assert.False(closed.HoldsClaim(now));
+        Assert.Equal("its session was closed (registration ended)", closed.Why);
+    }
+
+    [Fact]
+    public void AnEndedRowHoldsNoClaimAndNegativeANotEndedUnknownRowTenMinutesOldStillHolds()
+    {
+        var now = DateTimeOffset.UtcNow;
+        Assert.True(new MemberRegistrationLiveness("s", false, "unknown", now.AddMinutes(-10)).HoldsClaim(now));
+        Assert.False(new MemberRegistrationLiveness("s", false, "unknown", now.AddMinutes(-10), Ended: true).HoldsClaim(now));
+        Assert.True(new MemberRegistrationLiveness("s", true, "live").HoldsClaim(now));
     }
 
     [Fact]

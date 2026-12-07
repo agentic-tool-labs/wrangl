@@ -331,16 +331,27 @@ export function teamScope(teams, pin) {
 // and so never labelled; a gone or stale member serves no pane), else, E3 (docs/herdr-desktop/evidence.md), the one live
 // terminal labelled ah.name=<member>; null otherwise. On a herdr machine `target` (target-model.js), ah's pane id is the address with
 // the machine's prefix stripped; the address returned is the one terminals() gave.
+// ah2-1272: on a WSL target ah's pane ids are bare (HerdrCore takes herdr-app's `wsl/` off) while terminals() gives `wsl/t12`, and the
+// mod cannot know the machine's name: a pane matches the one prefixed address that ends in it, counted over every terminal whatever
+// its state (a gone wsl/t1 beside a live box/t1 matches nothing), and only when that one is live. There a bare pane never matches an
+// unprefixed address (a Windows-side t1 is not wsl/t1). A lane's lead row that took a Sub-Orchestrator's place (soOnce `as`) is also
+// found by that member's label, which is the parent's member name, not "orchestrator". Labels go before the suffix, so a row a label
+// found before keeps its terminal; the chief has none and resolves by the suffix.
 export function terminalFinder(terms, target = null) {
+  const wsl = target?.kind === "wsl";
   const live = new Map();
   const byName = new Map();
+  const bare = new Map();
+  const once = (map, k, v) => map.set(k, map.has(k) ? null : v);
   for (const term of terms) {
+    const slash = term.address?.indexOf("/") ?? -1;
+    if (wsl && slash > 0) once(bare, term.address.slice(slash + 1), term.state === "live" ? term.address : null);
     if (term.state !== "live") continue;
-    live.set(paneOf(target, term.address), term.address);
+    if (!wsl) live.set(paneOf(target, term.address), term.address);
     const n = term.labels?.["ah.name"];
-    if (n) byName.set(n, byName.has(n) ? null : term.address);
+    if (n) once(byName, n, term.address);
   }
-  return (mb) => live.get(mb.pane) ?? byName.get(mb.name) ?? null;
+  return (mb) => live.get(mb.pane) ?? byName.get(mb.name) ?? (mb.as ? byName.get(mb.as) : null) ?? bare.get(mb.pane) ?? null;
 }
 
 // A team header's counts: needs you first, then working and blocked; zeros say nothing.

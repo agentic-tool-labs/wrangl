@@ -55,16 +55,43 @@ public sealed class StatusLaneOwnersTests
         }
     }
 
-    internal sealed class Source(Dictionary<string, string> teams, Func<JsonArray>? resources = null, IReadOnlyList<JsonValue>? sessionRows = null) : IStatusSource
+    // lane-run4 S2 (H): after a fresh stream-open, the lane's status lists none of the exchange ids recorded on its parent's stream row,
+    // and still lists a new one whose id sorts before them (a set, not an order) and the manager's own. The negative: with no recorded
+    // set (the reopen path), the old exchange is listed as today.
+    [Theory]
+    [InlineData(",\"prior_exchanges\":[\"20261201-000000-old1\"]", false)]
+    [InlineData("", true)]
+    public void AFreshLaneListsNoneOfTheRecordedOldExchanges(string prior, bool oldListed)
+    {
+        static JsonValue Open(string id, string team) =>
+            JsonText.Parse($$$"""{"id":"{{{id}}}","open":true,"to":"implementor","fm":{"team":"{{{team}}}","created":"2026-12-01T00:00:00+00:00"}}""");
+        var src = new Source(
+            new()
+            {
+                ["top"] = "{\"orchestrator\":{\"pid\":1,\"session_id\":\"o-top\"},\"members\":[],\"streams\":{\"s1\":{\"state\":\"open\",\"sub_orchestrator\":\"so-1\"" + prior + "}}}",
+                ["lane"] = """{"orchestrator":{"pid":2,"session_id":"o-so1"},"members":[],"parent":{"team":"top","stream":"s1"}}""",
+            },
+            exchanges: [Open("20261201-000000-old1", "lane"), Open("20261101-000000-new1", "lane"), Open("20261201-000000-top1", "top")]);
+
+        var status = HierLib.ComputeStatusFrom(src, "/d", 1_780_000_000_000, "/d");
+        List<string> Ids(string team) =>
+            [.. status["teams"].AsArray().Single(t => t.Member("team")!.Value.AsString() == team).Member("dispatches")!.Value.AsArray().Select(static d => d.Member("id")!.Value.AsString())];
+
+        List<string> expected = oldListed ? ["20261101-000000-new1", "20261201-000000-old1"] : ["20261101-000000-new1"];
+        Assert.Equal(expected, Ids("lane").Order(StringComparer.Ordinal));
+        Assert.Equal(["20261201-000000-top1"], Ids("top"));
+    }
+
+    internal sealed class Source(Dictionary<string, string> teams, Func<JsonArray>? resources = null, IReadOnlyList<JsonValue>? sessionRows = null, JsonArray? exchanges = null) : IStatusSource
     {
         public IReadOnlyList<string> TeamNames(string dir) => [.. teams.Keys];
         public JsonValue TeamRecord(string dir, string? team) => team is not null && teams.TryGetValue(team, out var doc) ? JsonText.Parse(doc) : JsonValue.Null;
         public bool Orphaned(JsonValue team) => false;
         public JsonArray Roster(string dir) => [];
         public IReadOnlyList<JsonValue> SessionRows(string dir) => sessionRows ?? [];
-        public JsonArray Exchanges(string dir) => [];
+        public JsonArray Exchanges(string dir) => exchanges ?? [];
         public JsonArray Gates(string dir) => [];
-        public JsonValue RequestFm(JsonValue exchange) => new JsonObject();
+        public JsonValue RequestFm(JsonValue exchange) => exchange.Member("fm") is { IsMap: true } fm ? fm : new JsonObject();
         public (string? Title, string? Source) Title(JsonValue exchange) => (null, null);
         public double? ResponseMtime(string path) => null;
         public string? ResponseStatus(string path) => null;

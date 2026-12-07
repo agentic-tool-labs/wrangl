@@ -21,6 +21,9 @@ internal static partial class HerdrVerb
     private const string LayoutRel = "layouts/wrangl.json";
     private const string OldLayoutRel = "layouts/ah2.json";
 
+    /// <summary>Under the ah home: the mod home the last install wrote to, which the SessionStart notice reads (same path as <c>HerdrModNotice.RecordRel</c>).</summary>
+    internal const string RecordRel = "state/herdr-app-home";
+
     internal static int Run(CliContext context, IReadOnlyList<string> args, TextWriter stdout, TextWriter stderr)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -205,6 +208,12 @@ internal static partial class HerdrVerb
             }
 
             Prune(mod, marker);
+
+            // ah2-1285: SessionStart's mod notice cannot ask WSL for the Windows profile, so it reads the home recorded here.
+            var record = Path.Combine(context.Env.AhHome, RecordRel.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(record)!);
+            File.WriteAllText(record + ".tmp", home + "\n");
+            File.Move(record + ".tmp", record, overwrite: true);
             stdout.WriteLine($"ah herdr: installed into {shown}; switch with layout.switch wrangl (ctrl-shift-l)");
             return 0;
         }

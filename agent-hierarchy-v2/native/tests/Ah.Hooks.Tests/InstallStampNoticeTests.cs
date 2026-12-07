@@ -55,7 +55,7 @@ public sealed class InstallStampNoticeTests
 
     private sealed class Rig
     {
-        public Rig(string contract = "1", bool withScript = true, string? spawnDepth = null, bool withPlugin = true)
+        public Rig(string contract = "1", bool withScript = true, string? spawnDepth = null, bool withPlugin = true, bool herdrAppHomeSet = false)
         {
             Sandbox = UnitSandbox.Create();
             Home = Sandbox.Root + "/ah";
@@ -77,6 +77,11 @@ public sealed class InstallStampNoticeTests
             if (spawnDepth is not null)
             {
                 variables["AH_SPAWN_DEPTH"] = spawnDepth;
+            }
+
+            if (herdrAppHomeSet)
+            {
+                variables["HERDR_APP_HOME"] = Sandbox.Home + "/.config/herdr-app";
             }
 
             var env = new FakeEnvironment(variables, withPlugin ? new PluginInfo(PluginRoot, "wrangl", PluginVersion, contract) : null);
@@ -599,5 +604,46 @@ public sealed class InstallStampNoticeTests
         File.Delete(dir);
         Directory.CreateDirectory(dir);
         Assert.Empty(HooksModule.HerdrModLines(rig.Services, PluginVersion));
+    }
+
+    private const string OlderLine = "the Wrangl mod in herdr desktop is older than the plugin (0.1.0 < 0.2.0); run `ah herdr install` to update it";
+
+    // ah2-1285: WSL, installed to the Windows home, with a stale copy in the Linux home.
+    private static string RecordWindowsHome(Rig rig)
+    {
+        WriteHerdrMarker(rig, "0.1.0\nmods/ah2/index.html sha256 ab\n");
+        var windows = rig.Sandbox.Root + "/mnt-c-users-jim/.config/herdr-app";
+        Directory.CreateDirectory(windows + "/mods/ah2");
+        File.WriteAllText(windows + "/mods/ah2/.ah2-owned", "0.2.0\nmods/ah2/index.html sha256 ab\n");
+        Directory.CreateDirectory(rig.Home + "/state");
+        File.WriteAllText(rig.Home + "/state/herdr-app-home", windows + "\n");
+        return windows;
+    }
+
+    [Fact]
+    public void TheRecordedHomeWinsOverAStaleLinuxCopy()
+    {
+        var rig = new Rig();
+        RecordWindowsHome(rig);
+
+        Assert.Empty(HooksModule.HerdrModLines(rig.Services, PluginVersion));
+    }
+
+    [Fact]
+    public void ARecordedHomeThatIsGoneFallsBackToTheLinuxHome()
+    {
+        var rig = new Rig();
+        Directory.Delete(RecordWindowsHome(rig), recursive: true);
+
+        Assert.Equal([OlderLine], HooksModule.HerdrModLines(rig.Services, PluginVersion));
+    }
+
+    [Fact]
+    public void ASetHerdrAppHomeWinsOverTheRecordedHome()
+    {
+        var rig = new Rig(herdrAppHomeSet: true);
+        RecordWindowsHome(rig);
+
+        Assert.Equal([OlderLine], HooksModule.HerdrModLines(rig.Services, PluginVersion));
     }
 }

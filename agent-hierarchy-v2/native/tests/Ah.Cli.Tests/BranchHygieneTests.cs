@@ -1574,7 +1574,18 @@ public sealed class BranchHygieneTests : IDisposable
         var tip = Commit(other, "other.txt", "other\n", "other: one more");
         Git(Project, "branch", "-f", "other", tip);
         Git(Project, "worktree", "remove", other);
+        PlantRequest("20261201-000000-old1", "proj-feat");
+        PlantRequest("20261201-000000-top1", "proj");
         return tip;
+    }
+
+    /// <summary>A request in the hierarchy's pool, tagged <paramref name="team"/>, written as a file and stored.</summary>
+    private void PlantRequest(string id, string team)
+    {
+        _ = Ah.TestKit.TestMsgStore.Plant(
+            _sandbox.AhHome,
+            Path.Combine(Hier, "msgs", $"{id}--implementor--t1--request.md"),
+            $"---\nid: {id}\ntype: request\nto: implementor\nfrom: orchestrator\nslug: t1\nparent: null\nreason: null\neta: small\nto_name: null\nfrom_name: null\nteam: {team}\ncreated: 2026-12-01T00:00:00+00:00\n---\n\n## [0] tldr\n- x\n");
     }
 
     [Fact]
@@ -1598,6 +1609,8 @@ public sealed class BranchHygieneTests : IDisposable
         Assert.Null(row.Get("verdict"));
         Assert.Null(row.Get("archived_ref"));
         Assert.NotEqual("2026-10-29T10:00:00-04:00", row["opened"].AsString());
+        // lane-run4 S2 (H): the lane child's old exchanges are recorded; the manager's own are not
+        Assert.Equal(["20261201-000000-old1"], Texts(row.Get("prior_exchanges")));
     }
 
     [Fact]
@@ -1632,6 +1645,7 @@ public sealed class BranchHygieneTests : IDisposable
         Assert.Equal("main", At(result, "stream", "base"));
         Assert.Equal(main, Git(Project, "rev-parse", "refs/heads/feat"));
         Assert.Equal("merged-into:main", StreamRecord("feat")["verdict"].AsString());
+        Assert.Null(StreamRecord("feat").Get("prior_exchanges"));  // lane-run4 S2: a reopen records nothing
     }
 
     [Fact]
@@ -1662,6 +1676,7 @@ public sealed class BranchHygieneTests : IDisposable
         Assert.True(result["reopened"].AsBool());
         Assert.Equal("main", At(result, "stream", "base"));
         Assert.Contains(Texts(result.Get("warnings")), w => w.StartsWith("--base other ignored", StringComparison.Ordinal));
+        Assert.Null(StreamRecord("feat").Get("prior_exchanges"));  // lane-run4 S2: a reopen records nothing
     }
 
     [Fact]

@@ -153,7 +153,7 @@ public static partial class HierarchyModule
                     dry, pool, team, request.Id, request.Item is { } named && !IsBacklogId(named) ? named : null, acked.Body, AtOf(at), by, null, Slug, Parent, Worker, out _),
                 ChecklistEventWithdraw when request is not null => () => ChecklistOnEvent(dry, pool, team, new ChecklistEvent(ChecklistEventWithdraw, at, request.Id, by) { ItemId = request.Item, RequestOpen = r => OpenAt(requestOf(r), at) }, by, null),
                 ChecklistCauseDone when request is not null && ResponseAt(request, at) is { } done => () => ChecklistOnDone(dry, pool, team, request.Id, request.Item, (done.Body ?? string.Empty).Trim(), by, null, at),
-                ChecklistCauseClose when request is not null && ResponseAt(request, at) is { } closed => () => ChecklistOnClose(dry, pool, team, request.Id, request.Item, by, null, closed.ClosedReason, at),
+                ChecklistCauseClose when request is not null && ResponseAt(request, at) is { } closed => () => ChecklistOnClose(dry, pool, team, request.Id, request.Item, by, null, closed.ClosedReason, at, r => OpenAt(requestOf(r), at)),
                 ChecklistCauseRework when request is not null && factRows.Select(static r => ProgressFormat.PlanText(r, "holder")).FirstOrDefault(static h => h is not null) is { } worker =>
                     () => ChecklistOnRework(dry, pool, team, request.Id, request.Item, request.ToName ?? string.Empty, worker, (request.ToName ?? "reviewer") + "@" + team, null, at),
                 ChecklistCauseOrchMessage => () => AnswerWaitingItems(dry, pool, team, factRef.Split(' ')[0], by, null, factRef.Contains(' ', StringComparison.Ordinal) ? factRef[(factRef.IndexOf(' ', StringComparison.Ordinal) + 1)..] : "sendmessage", at),

@@ -1929,9 +1929,11 @@ const SITREP_REGIONS = [
   { col: 'p', list: 'in_progress', total: 'in_progress_total', label: 'In progress', optional: false, folded: false },
   { col: 'n', list: 'up_next', total: null, label: 'Up next', optional: false, folded: false },
 ]
-const sitrepRig = async ($: any, on: any, rows: unknown[]) => {
-  const w = world({ id: vectors.work.sessionId, defaultTab: true, panes: [{ id: 'ah-status', title: 'Hierarchy', isShown: true, isFocused: false, isPlaced: true }], files: { [FILE]: { text: JSON.stringify({ ...JSON.parse(fixtures.work), owners: [] }), mtimeMs: 1 } } })
+const sitrepRig = async ($: any, on: any, rows: unknown[], over: Partial<World> = {}, files: World['files'] = {}) => {
+  const w = world({ id: vectors.work.sessionId, defaultTab: true, panes: [{ id: 'ah-status', title: 'Hierarchy', isShown: true, isFocused: false, isPlaced: true }], files: { [FILE]: { text: JSON.stringify({ ...JSON.parse(fixtures.work), owners: [] }), mtimeMs: 1 }, ...files }, ...over })
   w.files[SITREP_HOME + '/session-marks/' + w.id] = { text: 'x', mtimeMs: 1 }
+  // The dir of every status request, in order.
+  const statusDirs: string[] = []
   stage(on, w)
   const clock = mock.clock(on, { now: Date.parse(vectors.work.now) })
   const views: string[] = []
@@ -1943,6 +1945,7 @@ const sitrepRig = async ($: any, on: any, rows: unknown[]) => {
     if (e.url.includes('/v1/due')) return new Promise(() => {})
     if (e.url.includes('/v1/inspect/registrations')) return reply({ registrations: rows })
     if (e.url.includes('/v1/status')) {
+      statusDirs.push(new URL(e.url).searchParams.get('dir')!)
       if (!decodeURIComponent(e.url).includes('dir=' + TEAM_DIR + '&')) return reply({ error: { code: 'not_found' } }, 404)
       statusAsks++
       return reply({ rev: 2, doc: JSON.parse(fixtures.work) })
@@ -1954,8 +1957,29 @@ const sitrepRig = async ($: any, on: any, rows: unknown[]) => {
   await start($, w, 'terminal')
   await clock.advance(30000)
   const drawn = JSON.stringify(await (await $.ui.mount({ plugin: 'wrangl', surface: 'terminal', component: 'Pane', requestId: 'ah-status', props: paneProps(), viewport: VIEWPORT })).drawn())
-  return { drawn, views, statusAsks }
+  return { drawn, views, statusAsks, statusDirs }
 }
+
+// A lane session: cwd in a linked work tree whose main checkout is /work/repo (ah2-1241).
+const LANE_WT = '/work/repo/.claude/worktrees/lane-a'
+const LANE_DIR = LANE_WT + '/.claude/ah2'
+const laneFiles: World['files'] = {
+  [LANE_WT + '/.git']: { text: 'gitdir: /work/repo/.git/worktrees/lane-a\n', mtimeMs: 1 },
+  '/work/repo/.git/worktrees/lane-a/commondir': { text: '../..\n', mtimeMs: 1 },
+}
+
+test('a lane work tree whose registration names another team dir never asks the daemon for its own dir (ah2-1241)', async ($, on) => {
+  // 30 s is 15 ticks
+  const { statusDirs } = await sitrepRig($, on, [{ session_id: vectors.work.sessionId, team_file: '/other/repo/.claude/ah2/teams/t.json' }], { cwd: LANE_WT + '/sub', git: [LANE_WT] }, laneFiles)
+  expect(statusDirs.length).toBeGreaterThan(0)
+  expect(statusDirs).toContain(REPO + '/.claude/ah2')
+  expect(statusDirs).not.toContain(LANE_DIR)
+})
+
+test('negative: a lane work tree whose registration names its own dir asks the daemon for it', async ($, on) => {
+  const { statusDirs } = await sitrepRig($, on, [{ session_id: vectors.work.sessionId, team_file: LANE_DIR + '/teams/t.json' }], { cwd: LANE_WT + '/sub', git: [LANE_WT] }, laneFiles)
+  expect(statusDirs).toContain(LANE_DIR)
+})
 
 test('Pane Sitrep: a lead in another repository than its team draws Completed, In progress, Up next from the daemon', async ($, on) => {
   const { drawn, views } = await sitrepRig($, on, [{ session_id: vectors.work.sessionId, team_file: '/other/repo/.claude/ah2/teams/t.json' }])

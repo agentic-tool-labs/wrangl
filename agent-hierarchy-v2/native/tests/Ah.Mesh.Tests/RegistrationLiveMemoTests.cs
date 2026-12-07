@@ -96,4 +96,44 @@ public sealed class RegistrationLiveMemoTests
             Assert.Equal([("s" + pid, (long)pid, Recorded)], store.Ended);
         }
     }
+
+    /// <summary>A database session store holding one session's document, live until <see cref="End"/> sets only its ended mark.</summary>
+    private sealed class OneSessionStore : ISessionAuthority
+    {
+        private readonly ReadOnlyMemory<byte> _doc = System.Text.Encoding.UTF8.GetBytes("{\"session_id\":\"s1\",\"address\":\"x@t\",\"addresses\":[\"x@t\"],\"at\":\"2026-01-01T12:00:00Z\"}");
+        private bool _ended;
+
+        public bool IsDatabase => true;
+
+        public void End() => _ended = true;
+
+        public long ChangeToken() => _ended ? 2 : 1;
+
+        public IReadOnlyList<KeyValuePair<string, ReadOnlyMemory<byte>>> ListStored() => _ended ? [] : [new("s1", _doc)];
+
+        public IReadOnlyList<KeyValuePair<string, ReadOnlyMemory<byte>>> ListEnded() => _ended ? [new("s1", _doc)] : [];
+
+        public SessionAuthorityResult Register(string registrationFile, string sessionId, Func<ReadOnlyMemory<byte>?, SessionDecision> decide) => new(false, "failed", "unused");
+
+        public SessionAuthorityResult Unregister(string registrationFile, string sessionId) => new(false, "failed", "unused");
+    }
+
+    [Fact]
+    public void EndingASessionMovesItsStampAndItsRowComesBackMarkedEndedAndNegativeALiveRowHasNoMark()
+    {
+        // ah2-1282 AM3.3: ending sets only ended_at, so the document (and a stamp hashed from it alone) would not move
+        var sandbox = UnitSandbox.Create();
+        var vars = new Dictionary<string, string> { ["HOME"] = sandbox.Home, ["AH_HOME"] = sandbox.Root + "/ah" };
+        var table = new CountingTable();
+        var store = new OneSessionStore();
+        var fx = MeshFixture.Create(vars, DateTimeOffset.Parse("2026-01-01T12:00:00.000Z", System.Globalization.CultureInfo.InvariantCulture), sandbox.Root, table: table, sessions: store);
+
+        var before = fx.Mailbox.StoredSessionStamps()!["s1"];
+        Assert.Null(Assert.Single(fx.Mailbox.EvidenceRegistrations()).Get("ended"));
+
+        store.End();
+
+        Assert.NotEqual(before, fx.Mailbox.StoredSessionStamps()!["s1"]);
+        Assert.True(Assert.Single(fx.Mailbox.EvidenceRegistrations()).Get("ended") is { IsBool: true } ended && ended.AsBool());
+    }
 }

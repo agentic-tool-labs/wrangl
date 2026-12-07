@@ -305,11 +305,15 @@ internal static class TreeData
         return best;
     }
 
-    /// <summary>The registration record that stands for the member: the latest <c>at</c>, the greater session id breaking a tie.</summary>
+    /// <summary>
+    /// The registration record that stands for the member: a not-ended one above every ended one (adr-96), then the latest <c>at</c>, the
+    /// greater session id breaking a tie.
+    /// </summary>
     public static LaneRecord? RegistrationOf(IRecordView records, TeamEntry team, string member)
     {
         LaneRecord? best = null;
         string? bestSession = null;
+        var bestEnded = false;
         foreach (var key in records.Keys(RegistrationLane.LaneName))
         {
             if (records.Get(RegistrationLane.LaneName, key) is not { IsAbsent: false } record || !Registers(record.Value, team, member))
@@ -317,10 +321,13 @@ internal static class TreeData
                 continue;
             }
 
-            if (best is null || record.AsOfMs > best.AsOfMs || (record.AsOfMs == best.AsOfMs && string.CompareOrdinal(key, bestSession) > 0))
+            var ended = record.Value.Member("ended") is { IsBool: true } e && e.AsBool();
+            if (best is null || (ended != bestEnded ? !ended
+                    : record.AsOfMs > best.AsOfMs || (record.AsOfMs == best.AsOfMs && string.CompareOrdinal(key, bestSession) > 0)))
             {
                 best = record;
                 bestSession = key;
+                bestEnded = ended;
             }
         }
 
@@ -1278,7 +1285,15 @@ internal static class SummaryData
         // Only the lane says a member is starting (the team slice carries no spawned_at), and an old reading of that errs towards unknown, so it is not bounded.
         var listed = Lists(lane?.Member("starting"), member);
         var starting = listed ? 0 : (int?)null;
-        return (Ah.Core.Time.LivenessRules.Settle(Ah.Core.Time.LivenessRules.Judge(evidence), LaneParts.Text(facts?.Member("panes") ?? JsonValue.Null, member), starting).Verdict, facts is null, listed);
+        var judged = Ah.Core.Time.LivenessRules.Judge(evidence);
+        // adr-96 (AM3.5): a closed session (an ended registration) is never live by its pid, as MemberLive reads it; its pid may still prove
+        // it dead, and a pane showing an agent (Settle, below) may still raise it to live, as the CLI path does
+        if (judged.Verdict == Ah.Core.Time.LivenessVerdict.Live && registration?.Member("ended") is { IsBool: true } ended && ended.AsBool())
+        {
+            judged = (Ah.Core.Time.LivenessVerdict.Unknown, judged.Why);
+        }
+
+        return (Ah.Core.Time.LivenessRules.Settle(judged, LaneParts.Text(facts?.Member("panes") ?? JsonValue.Null, member), starting).Verdict, facts is null, listed);
     }
 
     private static bool HeartbeatFresh(JsonValue? facts, string? session) => session is not null && Lists(facts?.Member("heartbeats"), session);

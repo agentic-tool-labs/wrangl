@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Ah.Core.Json;
 using Ah.Core.Text;
 using Ah.Hierarchy;
@@ -339,8 +340,26 @@ public static partial class TestMsgStore
     private static bool BrokenOnPurpose(string ahHome)
     {
         var db = Path.Join(ahHome, "state", "ah.db");
-        return File.Exists(db) && !File.ReadAllBytes(db).AsSpan().StartsWith("SQLite format 3"u8);
+        if (!File.Exists(db))
+        {
+            return false;
+        }
+
+        // ah2-1054: while a concurrent run writes ah.db, a FileStream open of it failed "being used by another process" on macOS,
+        // even with FileShare.ReadWrite | FileShare.Delete; the header is read through a plain open(2) instead
+        var fd = Open(db, 0);
+        if (fd < 0)
+        {
+            throw new IOException($"open failed for '{db}': errno {Marshal.GetLastPInvokeError()}");
+        }
+
+        using var handle = new Microsoft.Win32.SafeHandles.SafeFileHandle(fd, ownsHandle: true);
+        Span<byte> header = stackalloc byte[15];
+        return RandomAccess.Read(handle, header, 0) != header.Length || !header.SequenceEqual("SQLite format 3"u8);
     }
+
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int Open(string path, int flags);
 
     private static void ReplaceBody(string ahHome, string path)
     {

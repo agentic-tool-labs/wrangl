@@ -807,9 +807,9 @@ export const register: Register = (on, options) => {
       }
     }
 
-    // The daemon's document when it answers, else the file.
-    const read = async (file: string, h: Held) => {
-      if (!(await fromDaemon(file, h))) await load(file, h)
+    // The daemon's document when it answers, else the file. `ask` false reads the file only: a dir ahd does not serve.
+    const read = async (file: string, h: Held, ask = true) => {
+      if (!ask || !(await fromDaemon(file, h))) await load(file, h)
     }
 
     // The Sitrep: the daemon's `sitrep:` slice of each team the viewer owns that its `team-summary:` slice does not call closed, read as the web UI reads it, one long poll at a time
@@ -915,7 +915,9 @@ export const register: Register = (on, options) => {
         else {
           // The document of the pool the session works in comes first: its exchanges and dispatches are the ones
           // this session made. Only where it does not know the viewer is the main checkout's looked up.
-          await read(places.pool, poolHeld)
+          // ahd serves only the dirs of registered team files: a linked work tree's own dir is asked of it only when the
+          // session's registration names it (ah2-1241).
+          await read(places.pool, poolHeld, places.main === null || places.main === places.pool || registeredStatusFiles(JSON.stringify(link.row)).includes(places.pool))
           tried.push({ file: places.pool, h: poolHeld })
           if (!knows(poolHeld.doc, now, id) && places.main !== null) {
             await read(places.main, mainHeld)

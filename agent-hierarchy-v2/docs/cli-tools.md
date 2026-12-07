@@ -2539,6 +2539,7 @@ Exit 0 ok, 1 not found or nothing to show, 2 refused (several matches list their
 
 ```
 <ah> work unshipped [--branch <b> | --item <id>] [--json]
+<ah> work unshipped --recheck [--json]
 <ah> work hold <id> --branch <b> --why <code[: text]> --left <text> [--decider user|team]
 <ah> work drop <id> --note <text> [--abandon <why> --decided-by user|team [--answer q<k>]]
 ```
@@ -2586,6 +2587,8 @@ A commit counts as on golden when it is an ancestor of golden (`shipped`), has t
 - Not by the Backlog-Groomer, a parent closing, or a plain `done` that finds the work still off golden.
 
 **`ah work unshipped`** prints, per local branch and per detached work-tree HEAD (golden's own branch is skipped; archive and remote refs are not listed), or for the one `--branch`, or for the branch and recorded commits of `--item`: counts per class, the commits that are not on golden (`sha7 subject`, with the class when it is not plain `unshipped`), the open items that name the branch, and for a branch with unshipped commits its drift: how far golden is ahead (`behind`), whether merging would conflict, the files both sides changed and the items on golden that touched them. It reads git only and writes nothing. `--item` adds a `recorded:` line with the class of each recorded commit. A failed git call counts as `unknown`, which is unshipped. `--json` prints `{golden, heads: [{branch, tip, worktree, counts, unshipped_count, unshipped, duplicates, items, failure, drift}], recorded?, recorded_failure?}`; the counts are `shipped`, `cherry`, `present`, `twin`, `unshipped`, `unknown` and `merge`. It spends at most 30 seconds. Exit 1 when the directory is not a git checkout or golden cannot be resolved (`--json` then prints `{"failure": ...}`). `branch-sweep` calls it (with no `--target`) for its own count of unshipped commits and falls back to its plain `git cherry` count when `ah` is absent or fails; the fallback never counts fewer commits as unshipped.
+
+**`ah work unshipped --recheck`** is a dry run of the periodic check for every item in state `unshipped`: it makes the same decision per item as the next pass, and writes nothing. Per item it prints `<id> would clear` or `<id> stays`, the reason (`own commits on <golden>`, `recorded commits on <golden>` for an item with no own commit, `own commit <sha> not on <golden>`, `no own commit`, `user hold`, `unverified: <why>`, `check off: no git`), and the item's own commits with their class. `--json` prints `{golden, items: [{id, verdict, reason, own: [{sha, tier}]}]}`.
 
 **`ah work hold <id> --branch <b> --why <code> --left <text>`** makes the item `unshipped` on that branch, with a record built from git now: the tip and the commits not on golden. `--decider` is `user` or `team`; without it the item keeps its earlier decider, else `team`. Use `user` when the user said to hold the work, so the question about it is raised to the user and an agent's later abandonment is announced. Errors, all with nothing written: not a git checkout, or no such branch (exit 1); nothing unshipped on the branch (exit 1, `nothing unshipped on <b>; item unchanged`). When git cannot classify the branch the hold still succeeds, as `unverified`.
 

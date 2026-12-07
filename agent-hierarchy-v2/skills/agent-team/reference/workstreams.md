@@ -2,6 +2,15 @@
 
 `<ah>` = the `ah` command in your context's `ah CLI root` line (newest wins).
 
+Contents
+
+- Open
+- Status
+- Result
+- Close
+- A lane: staff it in the child team
+- Hand-back
+
 Use this when one stream is large enough to run as its own team. You stay the manager (the Orchestrator of team `<X>`); a
 sub-orchestrator runs the stream, owns the sub-team, and reports to you.
 
@@ -57,7 +66,7 @@ From then on the sub-orchestrator opens streams named `lane-stab-…` in its chi
 ## Hand-back
 
 A lane commits on its own lane branch (the one its brief names, recorded at `stream-open`) in its own lane work tree, and pushes
-only that branch, in the bare form of [push-regime.md § Push commands](../../autonomous-pipeline/reference/push-regime.md#push-commands),
+only that branch, in the bare form of `skills/autonomous-pipeline/reference/push-regime.md` § Push commands,
 with the lane tree as the working directory, after an item is signed off and committed. It checks `git branch --show-current`
 first; on another branch, or when the lane branch is the integration, default or release branch, it does not push. When the
 harness refuses its commit or push, it hands back. Its finished item (a `--part` fill, or the final charter fill) carries this
@@ -108,8 +117,8 @@ You land it in one turn:
    it (note that as FRICTION), append the attribution lines your own session gives (system reminder or the user's CLAUDE.md
    rule), then `git -C <tree> add -- <Files>` and `git -C <tree> commit -F <file>`. Local; no push yet.
 3. `Push:` not `none`: push in the canonical bare form of
-   [push-regime.md § Push commands](../../autonomous-pipeline/reference/push-regime.md#push-commands), run with the tree as the
+   `skills/autonomous-pipeline/reference/push-regime.md` § Push commands, run with the tree as the
    working directory, not `git -C`. Your own permission check judges it as it judges any push.
-4. Refused: [push-regime.md § When an outward action is refused](../../autonomous-pipeline/reference/push-regime.md#when-an-outward-action-is-refused)
+4. Refused: `skills/autonomous-pipeline/reference/push-regime.md` § When an outward action is refused
    applies unchanged. Never route it back to the lane or to any other session.
 5. Then dismiss or disband the lane as today; the tree is clean now, so a bare `dismiss` closes it. A lane that committed its own work was clean already; only a `Commit: uncommitted` hand-back gets `not-clean` if it is dismissed before this step. After the lane's last member is gone its team record stays, and `teams` lists it as orphaned; clear it with `<ah> roster reap --commit`.

@@ -45,6 +45,26 @@ public sealed record ShipDrift(int Behind, IReadOnlyList<string> Files, IReadOnl
 public sealed record ShipHead(string Branch, string Tip, string? Worktree);
 
 /// <summary>
+/// unshipped-repair (ah2-1278): the outcome of one item's periodic re-check (§6.2 step 4). <c>Off</c>: no git; <c>Unverified</c>: git could not
+/// classify; <c>Shipped</c>: nothing held (a done item is stamped, an unshipped one cleared); <c>Nothing</c>: an unshipped item with no
+/// branch and no commit classified, never cleared on nothing; <c>Held</c>: commits not on golden.
+/// </summary>
+public enum ShipRecheckKind
+{
+    Off,
+    Unverified,
+    Shipped,
+    Nothing,
+    Held,
+}
+
+/// <summary>
+/// One item's periodic re-check, shared by the watch's <c>Verify</c> and <c>ah work unshipped --recheck</c>: the outcome, the <c>ShipCheck</c>
+/// it read, the item's own commits, every commit classified, the held ones, and the reason in words.
+/// </summary>
+public sealed record ShipRecheck(ShipRecheckKind Kind, Ah.Core.Json.JsonObject Check, IReadOnlyList<string> Own, IReadOnlyList<ShipCommit> Tiers, IReadOnlyList<string> Held, string Reason);
+
+/// <summary>
 /// ah2-1194: the one classifier of "is this commit shipped" (spec unshipped-tracking §3, Amendment 2 G1). Read-only git; a temporary index
 /// for T3, never the repository's index or a work tree. The stream-done gate, the read verb, the write-path substitution and the watch all
 /// call these.
@@ -286,9 +306,15 @@ public static partial class HierarchyModule
     public static Ah.Core.Json.JsonObject ShipCheck(IProcessRunner? runner, string dir, PlanItem? current, IReadOnlyList<string> rowCommits, ShipBranchHints? hints, TimeSpan budget, bool noGit = false, string? workTree = null, string? cwd = null)
     {
         var clock = Stopwatch.StartNew();
-        // A16.1: an item held by 'ah work hold' or the periodic check keeps its branch and ids in the unshipped record; they count as recorded
-        var recordedShas = (current?.Commits ?? []).Concat(current?.Unshipped?.Unshipped ?? []).Concat(rowCommits).Distinct(StringComparer.Ordinal).ToList();
-        var check = new Ah.Core.Json.JsonObject { ["branch_input"] = current?.Branch is { } bi ? bi : Ah.Core.Json.JsonValue.Null, ["recorded"] = Shas(recordedShas) };
+        // unshipped-repair (ah2-1278, amends A12.2 and A16.1): an item with commits of its own is judged by them alone. The record's ids count
+        // beside them only when the user decided it; with no own commit, the record's ids and its branch decide (A16.1 as before)
+        var own = ShipOwnCommits(current, rowCommits, hints);
+        var logged = (current?.Commits.Count ?? 0) + rowCommits.Count == 0 ? own : [];
+        var record = current?.Unshipped?.Unshipped ?? [];
+        var counted = own.Count == 0 || current?.Unshipped?.Decider == "user" ? record : [];
+        var recordedShas = (current?.Commits ?? []).Concat(counted).Concat(rowCommits).Concat(logged).Distinct(StringComparer.Ordinal).ToList();
+        // every id the write names is listed, a team record's too, so the write path sees the item checked as a whole (ShipSubstitution.Covers)
+        var check = new Ah.Core.Json.JsonObject { ["branch_input"] = current?.Branch is { } bi ? bi : Ah.Core.Json.JsonValue.Null, ["recorded"] = Shas((current?.Commits ?? []).Concat(record).Concat(rowCommits).Concat(logged).Distinct(StringComparer.Ordinal)) };
 
         // Amendment 8: off only when the composition declares no git or the directory is in no repository; a missing runner is otherwise loud
         if (noGit || (runner is null && !GitAbove(dir)))
@@ -334,12 +360,22 @@ public static partial class HierarchyModule
         var goldenLocal = ReleaseBranchPart(timed, root, golden.Ref!);
         check["golden_ref"] = goldenLocal;
 
+        // unshipped-repair AM1.1: the own-commits rule holds only when git finds every own commit; a missing one may stand for rebased,
+        // unshipped work, so the item is then judged as if it had none (fold, record and row ids, and the branch, as before). AM1.2: the
+        // not-found mismatch is still reported below
+        if (own.Any(s => s.StartsWith('-') || RawGit(timed, root, null, null, Remaining(), "rev-parse", "--verify", "--quiet", "--end-of-options", s + "^{commit}").Exit == 1))
+        {
+            own = [];
+            recordedShas = [.. (current?.Commits ?? []).Concat(record).Concat(rowCommits).Distinct(StringComparer.Ordinal)];
+        }
+
         // A6.5: golden's own local branch is never the item's branch; such an item is judged by its recorded commits only
         var recordedBranch = current?.Branch ?? current?.Unshipped?.Branch;
         var branch = ShipItemBranch(timed, root, recordedBranch == goldenLocal ? null : recordedBranch, hints, recordedShas.Count > 0 ? recordedShas[^1] : null, goldenLocal);
         branch = branch == goldenLocal ? null : branch;
         check["branch"] = branch ?? string.Empty;
-        var onBranch = branch is null ? null : ClassifyBranch(timed, root, golden.Ref!, branch, Remaining());
+        // unshipped-repair: with own commits the branch only names the item's branch and tip; its other commits are not the item's
+        var onBranch = branch is null || own.Count > 0 ? null : ClassifyBranch(timed, root, golden.Ref!, branch, Remaining());
         if (onBranch?.Failure is { } branchFailure)
         {
             return Unverified(branchFailure);
@@ -369,9 +405,11 @@ public static partial class HierarchyModule
         }
 
         check["golden"] = recorded.GoldenSha;
-        check["tip"] = onBranch?.Tip ?? string.Empty;
+        check["tip"] = onBranch?.Tip ?? (branch is null ? null : GitHeadOf(timed, root, branch)) ?? string.Empty;
         check["branch_commits"] = Tiers(onBranch?.Commits ?? []);
         check["recorded_tiers"] = Tiers(recorded.Commits);
+        // the own commits the verdict used: empty when there were none, or when git could not find one of them (AM1.1)
+        check["own"] = Shas(own);
 
         // §4.4: predates-item, off-branch, per recorded commit that exists (not-found is above); a failed read adds nothing
         var added = DateTimeOffset.TryParse(current?.AddedAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : (DateTimeOffset?)null;
@@ -438,6 +476,70 @@ public static partial class HierarchyModule
 
             return list;
         }
+    }
+
+    /// <summary>
+    /// unshipped-repair (ah2-1278): an item's own commits, the fold's <see cref="PlanItem.Commits"/> and the write's <paramref name="rowCommits"/>;
+    /// when both are empty, the commits <c>work_log</c> recorded for it stand in.
+    /// </summary>
+    private static List<string> ShipOwnCommits(PlanItem? current, IReadOnlyList<string> rowCommits, ShipBranchHints? hints)
+    {
+        var own = (current?.Commits ?? []).Concat(rowCommits).Distinct(StringComparer.Ordinal).ToList();
+        return own.Count > 0 ? own : [.. (hints?.LoggedCommits ?? []).Distinct(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// §6.2 step 4: one item re-checked as the periodic pass does, by <see cref="ShipCheck"/> with no row commits (the record is read there).
+    /// Null for an item the pass never re-checks (a container or a gate). The one decision the watch's <c>Verify</c> and the dry run share.
+    /// </summary>
+    public static ShipRecheck? ShipRecheckOf(IProcessRunner runner, string dir, PlanItem plan, ShipBranchHints? hints)
+    {
+        if (WorkIsContainerKind(plan.Kind) || plan.Kind == WorkGateKind)
+        {
+            return null;
+        }
+
+        // A12.2 (A17.2): the record's branch stands in for the item's; a detached head is no branch. The one candidate list, never ah/<item id>
+        var recordBranch = plan.Unshipped?.Branch is { Length: > 0 } rb && !rb.StartsWith("detached:", StringComparison.Ordinal) ? rb : null;
+        var check = ShipCheck(runner, dir, plan with { Branch = plan.Branch ?? recordBranch }, [], hints, ShipBudget);
+        // the own commits ShipCheck judged by (none when one was missing, AM1.1); before it got that far, the item's own commits as recorded
+        List<string> own = check.Get("own") is { IsArray: true } judged
+            ? [.. judged.AsArray().Where(static s => s.IsText).Select(static s => s.AsString())]
+            : ShipOwnCommits(plan, [], hints);
+        var golden = check.Get("golden_ref") is { IsText: true } gr && gr.AsString().Length > 0 ? gr.AsString() : "the integration branch";
+        if (check.Get("off") is { IsTruthy: true })
+        {
+            return new ShipRecheck(ShipRecheckKind.Off, check, own, [], [], "check off: no git");
+        }
+
+        if (check.Get("unverified") is { IsText: true } why)
+        {
+            return new ShipRecheck(ShipRecheckKind.Unverified, check, own, [], [], "unverified: " + why.AsString());
+        }
+
+        var tiers = Tiers("branch_commits").Concat(Tiers("recorded_tiers")).ToList();
+        var held = tiers.Where(static c => !ShipClears(c.Tier)).Select(static c => c.Sha).Distinct(StringComparer.Ordinal).ToList();
+        if (held.Count == 0)
+        {
+            var resolved = check.Get("branch") is { IsText: true } b && b.AsString().Length > 0;
+            return plan.State != PlanStates.Done && tiers.Count == 0 && !resolved
+                ? new ShipRecheck(ShipRecheckKind.Nothing, check, own, tiers, held, "no own commit")
+                : new ShipRecheck(ShipRecheckKind.Shipped, check, own, tiers, held, own.Count > 0 ? $"own commits on {golden}" : $"recorded commits on {golden}");
+        }
+
+        var reason = held.FirstOrDefault(own.Contains) is { } mine ? $"own commit {mine[..Math.Min(7, mine.Length)]} not on {golden}"
+            : plan.Unshipped?.Decider == "user" ? "user hold"
+            : "no own commit";
+        return new ShipRecheck(ShipRecheckKind.Held, check, own, tiers, held, reason);
+
+        IEnumerable<ShipCommit> Tiers(string key) =>
+            check.Get(key) is { IsArray: true } list
+                ? list.AsArray().Where(static c => c.IsMap).Select(static c => new ShipCommit(
+                    c.Member("sha") is { IsText: true } s ? s.AsString() : string.Empty,
+                    string.Empty,
+                    c.Member("tier") is { IsText: true } t && Enum.TryParse<ShipTier>(t.AsString(), true, out var tier) ? tier : ShipTier.Unknown,
+                    c.Member("twin") is { IsText: true } tw ? tw.AsString() : null))
+                : [];
     }
 
     /// <summary>A runner whose every run is cut to what is left of one budget; once it is spent, runs return timed out without starting.</summary>
@@ -700,12 +802,12 @@ public static partial class HierarchyModule
     }
 
     /// <summary>One git run; <paramref name="indexDir"/>, when given, is the calling pass's own temp directory, whose <c>index</c> the run uses.</summary>
-    private static (bool Ok, int? Exit, string Stdout, string Detail) RawGit(IProcessRunner runner, string tree, string? indexDir, byte[]? stdin, TimeSpan timeout, params string[] argv)
+    private static (bool Ok, int? Exit, string Stdout, string Detail, bool Cut) RawGit(IProcessRunner runner, string tree, string? indexDir, byte[]? stdin, TimeSpan timeout, params string[] argv)
     {
         var index = indexDir is null ? null : Path.Combine(indexDir, "index");
         if (RawGitRefusal(index, argv, indexDir) is { } refused)
         {
-            return (false, -1, string.Empty, refused);
+            return (false, -1, string.Empty, refused, false);
         }
 
         string[] env = index is null
@@ -715,7 +817,7 @@ public static partial class HierarchyModule
         var result = runner.Run(new ProcessRequest([.. env, "git", "-C", tree, .. argv], WorkingDirectory: tree, Stdin: stdin ?? default(ReadOnlyMemory<byte>), Timeout: timeout));
         var stderr = Encoding.UTF8.GetString(result.Stderr.Span).Trim();
         // output cut at the runner's cap is not a full answer (a cut patch, a cut list): not Ok
-        return (result.ExitCode == 0 && !result.TimedOut && !result.Truncated, result.TimedOut ? null : result.ExitCode, Encoding.UTF8.GetString(result.Stdout.Span), result.TimedOut ? "budget" : result.Truncated ? "output truncated" : stderr);
+        return (result.ExitCode == 0 && !result.TimedOut && !result.Truncated, result.TimedOut ? null : result.ExitCode, Encoding.UTF8.GetString(result.Stdout.Span), result.TimedOut ? "budget" : result.Truncated ? "output truncated" : stderr, result.Truncated);
     }
 
     /// <summary>Why <see cref="RawGit"/> will not run <paramref name="argv"/> (with <paramref name="index"/>), or null when it may.</summary>
@@ -805,8 +907,11 @@ public static partial class HierarchyModule
             return null;
         }
 
-        /// <summary>A git run inside the budget; null (and <see cref="Failed"/> set to <c>budget</c>) when the budget is spent.</summary>
-        internal (bool Ok, string Stdout, string Failure)? Git(string? index, byte[]? stdin, params string[] argv)
+        /// <summary>
+        /// A git run inside the budget; null (and <see cref="Failed"/> set to <c>budget</c>) when the budget is spent. <c>Exit</c> is the exit
+        /// code of a run whose output is whole, null when it was cut.
+        /// </summary>
+        internal (bool Ok, string Stdout, string Failure, int? Exit)? Git(string? index, byte[]? stdin, params string[] argv)
         {
             var left = budget - _clock.Elapsed;
             if (left <= TimeSpan.Zero)
@@ -822,7 +927,7 @@ public static partial class HierarchyModule
                 return null;
             }
 
-            return (r.Ok, r.Stdout, $"git-error {r.Exit}");
+            return (r.Ok, r.Stdout, $"git-error {r.Exit}", r.Cut ? null : r.Exit);
         }
 
         internal string Subject(string sha) => Git(null, null, "log", "-1", "--format=%s", sha) is { Ok: true } s ? s.Stdout.Trim() : string.Empty;
@@ -952,16 +1057,19 @@ public static partial class HierarchyModule
         /// <summary>
         /// A7.2: the own content of merge <paramref name="merge"/> (not on golden). Null when the remerge of its two parents is clean and
         /// equals its tree (no own content: its commits decide). Otherwise a <see cref="ShipTier.Merge"/>-sha entry: <c>Present</c> when the
-        /// own content is on golden two-sided (T3), or when the merge is undecidable (conflicted remerge, octopus, failure) and
-        /// <paramref name="tip"/> merged into golden changes nothing; <c>Unshipped</c> for own content not on golden; else <c>Unknown</c>.
+        /// own content (the diff from the remerge tree, a conflicted one's with its markers, to the merge) is on golden two-sided (T3), or
+        /// when the merge is undecidable (octopus, failure) and <paramref name="tip"/> merged into golden changes nothing; <c>Unshipped</c>
+        /// for own content not on golden; else <c>Unknown</c>.
         /// </summary>
         internal ShipCommit? MergeOwn(string merge, string tip)
         {
             var subject = Subject(merge);
+            // check-fixes (ah2-1244, amends A7.2 step 3): merge-tree exits 1 on a conflict and still prints the remerge tree first
             if (Git(null, null, "log", "-1", "--format=%P%x00%T", merge) is { Ok: true } meta && meta.Stdout.Trim().Split('\0') is [var ps, var tree]
                 && ps.Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var first, var second]
-                && Git(null, null, "merge-tree", "--write-tree", first, second) is { Ok: true } remerge
-                && remerge.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is [var remergeTree, ..])
+                && Git(null, null, "merge-tree", "--write-tree", first, second) is { } remerge && (remerge.Ok || remerge.Exit == 1)
+                && remerge.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is [var remergeTree, ..]
+                && (remerge.Ok || (remergeTree.Length is 40 or 64 && remergeTree.All(char.IsAsciiHexDigit))))
             {
                 if (remergeTree == tree.Trim())
                 {
