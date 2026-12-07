@@ -4,6 +4,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.107] - 2026-12-07
+
+### Fixed
+- `ah roster quit` and `ah roster resume --hold` work again for a team whose snapshot is over 64 KiB. The daemon now accepts a team snapshot up to 4 MiB, the same as a whole-team record write. Before, both refused with "POST /v1/state/team/snapshot: body is … bytes; the limit is 65536", which left a quit team unable to resume. (ah2-1363)
+
 ## [2.0.106] - 2026-12-06
 
 Fixes from a sixth two-lane run on Windows with WSL. You can answer questions from the Herdr panel on WSL, wound-down lanes leave no empty team records, and a busy database no longer turns into errors.
