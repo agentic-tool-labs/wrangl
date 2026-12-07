@@ -29,7 +29,6 @@ internal sealed partial class MsgCommand
     private readonly bool _stdinIsTerminal;
     private readonly Func<Stream> _stdin;
     private readonly Func<DecisionCaller?>? _decisionCaller;
-    private readonly Func<bool>? _uiAnswerCaller;
 
     private string? _teamHome;
     private bool _defaultTeamExplicit;
@@ -52,7 +51,6 @@ internal sealed partial class MsgCommand
     {
         _env = context.Env;
         _decisionCaller = context.DecisionCaller;
-        _uiAnswerCaller = context.UiAnswerCaller;
         _graph = graph;
         _opts = opts;
         _cmd = cmd;

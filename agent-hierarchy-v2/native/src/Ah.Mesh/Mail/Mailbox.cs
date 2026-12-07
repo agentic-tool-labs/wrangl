@@ -734,8 +734,6 @@ internal sealed partial class Mailbox(
     /// <summary>A heartbeat is fresh while it is no older than this many poll intervals.</summary>
     internal const double HeartbeatFreshFactor = 3;
 
-    private static readonly string[] BuiltinHarnesses = ["claude", "codex", "claude-mod", "stub", "probe"];
-
     private static readonly RequestContext NoContext = new(string.Empty, string.Empty, string.Empty, string.Empty);
 
     [GeneratedRegex(@"\A[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant)]
@@ -1162,7 +1160,7 @@ internal sealed partial class Mailbox(
     private bool CustomLive(JsonObject r)
     {
         var harness = r.Get("harness") is { IsTruthy: true } h ? h : JsonValue.FromString("claude");
-        if (harness is { IsText: true } named && BuiltinHarnesses.Contains(named.AsString(), StringComparer.Ordinal))
+        if (harness is { IsText: true } named && Ah.Config.ConfigModule.BuiltinHarnesses.Contains(named.AsString(), StringComparer.Ordinal))
         {
             return false;
         }
@@ -1894,16 +1892,26 @@ internal sealed partial class Mailbox(
         return through;
     }
 
-    public void WriteHeartbeat(string dir, string adapter, string? sessionId, double pollMs) =>
-        Invoke(
-            "heartbeat",
-            new JsonObject
-            {
-                ["dir"] = dir,
-                ["adapter"] = adapter,
-                ["session_id"] = sessionId is null ? JsonValue.Null : sessionId,
-                ["poll_ms"] = pollMs,
-            });
+    /// <summary>Records a heartbeat. Best-effort (ah2-1343): a busy database writes nothing and the caller's next beat retries; any other failure throws.</summary>
+    public void WriteHeartbeat(string dir, string adapter, string? sessionId, double pollMs)
+    {
+        try
+        {
+            _ = Invoke(
+                "heartbeat",
+                new JsonObject
+                {
+                    ["dir"] = dir,
+                    ["adapter"] = adapter,
+                    ["session_id"] = sessionId is null ? JsonValue.Null : sessionId,
+                    ["poll_ms"] = pollMs,
+                });
+        }
+        catch (MailboxError e) when (e.Code == "busy")
+        {
+            // routine under load: not logged
+        }
+    }
 
     internal static string AckFile(string dir, string id) => NodePath.Join(dir, "acks", id);
 

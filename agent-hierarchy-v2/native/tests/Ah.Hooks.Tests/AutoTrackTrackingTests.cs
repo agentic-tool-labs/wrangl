@@ -45,7 +45,7 @@ public sealed class AutoTrackTrackingTests
 
         public IReadOnlyList<string> AckFromSendMessage(string? sessionId, string? recipient, string? message, RequestContext context) => throw new NotSupportedException();
 
-        public string? PointerDuplicate(string? message, RequestContext context) => throw new NotSupportedException();
+        public string? PointerDuplicate(string? message, string? sessionId, RequestContext context, out bool owedRelay) => throw new NotSupportedException();
 
         public string? SendDenial(string? message, string? sessionId, RequestContext context, out string? warning) => throw new NotSupportedException();
 

@@ -21,7 +21,11 @@ public sealed record CallerRequest(
     string? PaneId = null,
     string? TeamArg = null,
     bool TeamDefaultExplicit = false,
-    string? HerdrFlavour = null);
+    string? HerdrFlavour = null)
+{
+    /// <summary>The harness a new registration names when the session holds none: a non-Claude seat's, from its check-in row; null means <c>claude</c>.</summary>
+    public string? Harness { get; init; }
+}
 
 /// <summary>
 /// One of a caller's boxes. A box derived from the team files carries its team, member name and team file; one read from a
@@ -320,7 +324,7 @@ internal sealed class MailCallers(
                 request.SessionId,
                 boxes.Select(b => new BoxRef(b.Address, b.Dir)).ToList(),
                 TeamFile: boxes[0].TeamFile,
-                Harness: mailbox.ReadRegistration(request.SessionId)?.Get("harness") is { IsText: true } held ? held.AsString() : "claude",
+                Harness: mailbox.ReadRegistration(request.SessionId)?.Get("harness") is { IsText: true } held ? held.AsString() : request.Harness ?? "claude",
                 TeamFiles: boxes.Where(b => b.TeamFile is not null).ToDictionary(b => b.Address, b => b.TeamFile!),
                 Pid: request.Pid,
                 PaneId: request.PaneId,

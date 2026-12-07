@@ -450,6 +450,19 @@ internal static class DismissVerb
 
             DropClosedMember(c, dir, name, read, target, warnings, summary);
             var before = warnings.Count;
+
+            // ah2-1326: the verified close of a done stream's lead leaves its lane child spent
+            var streams = c.Services.Launch!.Streams.StreamsOf(team);
+            foreach (var ws in streams.Keys)
+            {
+                var row = streams.Get(ws);
+                if (MemberPlanning.Text(row?.Member("sub_orchestrator")) == name && MemberPlanning.Text(row?.Member("state")) == "done"
+                    && LaneDissolve.ClearSpent(c, dir, c.TeamFile ?? c.Services.Config.TeamPrefix(c.Cwd, null), ws, name, warnings) is { } removed)
+                {
+                    summary["lane_team_removed"] = removed;
+                }
+            }
+
             var (stopped, unverified) = StopVerb.StopMemberJobs(c, c.TeamFile, name, warnings);
             if (stopped.Count > 0)
             {

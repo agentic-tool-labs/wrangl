@@ -6,7 +6,7 @@ namespace Ah.Commands;
 internal static class CheckinVerb
 {
     private static readonly HashSet<string> Flags =
-        new(StringComparer.Ordinal) { "cwd", "team", "orchestrator-pid" };
+        new(StringComparer.Ordinal) { "cwd", "team", "orchestrator-pid", "harness", "session" };
 
     /// <summary>
     /// Re-registers the calling session mid-session: compares where it runs with where its team expects it, appends a fresh
@@ -18,8 +18,21 @@ internal static class CheckinVerb
         {
             if (!Flags.Contains(key))
             {
-                throw new RosterFailure($"checkin: unrecognized flag --{key} (use --team, --cwd, or --orchestrator-pid)");
+                throw new RosterFailure($"checkin: unrecognized flag --{key} (use --team, --cwd, --orchestrator-pid, --harness, or --session)");
             }
+        }
+
+        // orch-seat A4.3: the seat statement is the three flags together
+        var harnessFlag = c.Opts.Text("harness");
+        var sessionFlag = c.Opts.Text("session");
+        if (c.Opts.Has("session") && !c.Opts.Has("harness"))
+        {
+            throw new RosterFailure("checkin: --session is given only with --harness <name>");
+        }
+
+        if (c.Opts.Has("harness") && (harnessFlag is null || sessionFlag is null || c.Opts.Text("orchestrator-pid") is null))
+        {
+            throw new RosterFailure("checkin: --harness <name> needs --orchestrator-pid <pid> and --session <id>");
         }
 
         var dir = c.Dir;
@@ -34,6 +47,21 @@ internal static class CheckinVerb
         var sessionEnv = c.EnvText("CLAUDE_CODE_SESSION_ID");
         var herdrPane = Ah.Core.Mux.HerdrFlavour.SessionPaneId(c.EnvText);
         var pidText = JsConvert.NumberToString(pid);
+
+        // orch-seat A3.4: a statement that fails a test is not honoured, and the command runs as it does without one
+        string? seat = null;
+        if (harnessFlag is not null && sessionFlag is not null)
+        {
+            if (SeatRefusal(c, harnessFlag, sessionFlag, pid) is { } why)
+            {
+                c.Stderr.WriteLine($"ah: checkin: --harness {harnessFlag} is not honoured: {why}");
+            }
+            else
+            {
+                seat = harnessFlag;
+            }
+        }
+
         JsonValue? existing = null;
         string? adoptedBy = null;
 
@@ -43,13 +71,19 @@ internal static class CheckinVerb
             triedDirs.Add(mainDir);
         }
 
+        // orch-seat A5.1: with an honoured seat statement only a true refresh (a row of this pid with its start now) is adopted,
+        // and session, pane and owner adoption are skipped, so the harness branch writes the first record
+        var seatTable = seat is null ? null : services.Callers?.ProcessTable;
         for (var i = 0; i < triedDirs.Count && existing is null; i++)
         {
-            existing = RowForPid(services.Hierarchy.Roster.LatestRoster(triedDirs[i]), pid);
+            var rows = services.Hierarchy.Roster.LatestRoster(triedDirs[i]);
+            existing = seat is null
+                ? SeatHarness.RowOfPid(rows, pid)
+                : seatTable is null ? null : SeatHarness.SameStartRowOfPid(rows, (int)pid, seatTable);
             adoptedBy = existing is null ? null : i == 0 ? "pid" : "pid-main";
         }
 
-        if (existing is null && !c.TeamDefaultExplicit && services.Callers is { } owners)
+        if (existing is null && seat is null && !c.TeamDefaultExplicit && services.Callers is { } owners)
         {
             var owned = owners.OwnedTeams(c.Cwd, sessionEnv, (int)pid);
             if (owned.Count > 0 && (c.TeamArg is null || owned.Contains(RosterModule.TeamArgName(c.TeamArg), StringComparer.Ordinal)))
@@ -70,25 +104,37 @@ internal static class CheckinVerb
             }
         }
 
-        if (existing is null && sessionEnv is not null)
+        if (existing is null && seat is null && sessionEnv is not null)
         {
             existing = RowForDeadSession(c, triedDirs, sessionEnv);
             adoptedBy = existing is null ? null : "session";
         }
 
-        if (existing is null && herdrPane is not null)
+        if (existing is null && seat is null && herdrPane is not null)
         {
             existing = RowForPane(c, dir, herdrPane);
             adoptedBy = existing is null ? null : "pane";
         }
 
-        if (existing is null && sessionEnv is not null && c.EnvText(Ah.Mesh.MeshModule.MemberMarkerEnv) is null && c.EnvText("WRANGL_TEAM_FILE") is null)
+        if (existing is null && seat is null && sessionEnv is not null && c.EnvText(Ah.Mesh.MeshModule.MemberMarkerEnv) is null && c.EnvText("WRANGL_TEAM_FILE") is null)
         {
             // ah2-32: a session whose SessionStart never ran is not refused. It is the Orchestrator of its own implicit team (ah2-34),
             // which this creates when the folder's name is free, so the registration below has a mailbox to record.
             EnsureImplicitTeam(c, sessionEnv, pid);
             existing = new JsonObject { ["status"] = "up", ["role"] = "orchestrator", ["session_id"] = sessionEnv };
             adoptedBy = "late";
+        }
+
+        if (existing is null && seat is not null)
+        {
+            // orch-seat A4.1: the first record of a non-Claude seat, the session-pids row SessionStart writes; its team comes from `create`
+            if (OrchestratorSession.StartOf(c, pid) is null)
+            {
+                throw new RosterFailure($"checkin: cannot read the start time of pid {pidText}");
+            }
+
+            existing = new JsonObject { ["status"] = "up", ["role"] = "orchestrator", ["session_id"] = sessionFlag! };
+            adoptedBy = "harness";
         }
 
         if (existing is not { } record)
@@ -144,6 +190,15 @@ internal static class CheckinVerb
             rec["pid_start"] = pidStart;
         }
 
+        // orch-seat A4.2: the seat harness is written by the harness branch, and carried only from a row found by pid whose start is this pid's now
+        var harness = adoptedBy == "harness"
+            ? seat
+            : adoptedBy is "pid" or "pid-main" && services.Callers?.ProcessTable is { } table ? SeatHarness.OfRow(record, (int)pid, table) : null;
+        if (harness is not null)
+        {
+            rec["harness"] = harness;
+        }
+
         if (!resolved.IsNull)
         {
             rec["team"] = teamName;
@@ -171,6 +226,15 @@ internal static class CheckinVerb
             c.Stderr.WriteLine(
                 "ah: roster checkin is not implemented natively: the mailbox caller registration (the mesh client's RegisterCaller) is not provided");
             return 70;
+        }
+
+        if (adoptedBy == "harness")
+        {
+            // written with the roster row, after every refusal above, so a refused check-in leaves nothing behind
+            foreach (var rowDir in triedDirs)
+            {
+                services.Hierarchy.Status.AppendSessionPid(rowDir, JsonValue.FromString(sessionFlag!), JsonValue.FromNumber(pid));
+            }
         }
 
         services.Hierarchy.StateCalls.AppendRosterRecord(dir, rec);
@@ -266,17 +330,55 @@ internal static class CheckinVerb
         _ = services.Hierarchy.StateCalls.UpdateTeam(home, name, doc => doc.IsMap ? null : Ah.Hierarchy.StateCalls.TeamFileOutcome.Write(team));
     }
 
-    private static JsonValue? RowForPid(JsonArray rows, double pid)
+    /// <summary>
+    /// Why a seat statement (orch-seat A3.4: test 1, the stated pid's ancestry; test 2, the name and the session id) is not honoured,
+    /// or null when it is. A failed test only declines the statement; checkin itself never refuses a stated pid (ah2-832).
+    /// </summary>
+    private static string? SeatRefusal(RosterContext c, string harness, string session, double pid)
     {
-        foreach (var row in rows)
+        if (!c.Services.Config.IsHarnessName(JsonValue.FromString(harness)) || harness is "claude" or "claude-mod")
         {
-            if (row.Member("pid") is { IsNumber: true } p && p.AsNumber() == pid)
-            {
-                return row;
-            }
+            return "the name must match ^[a-z][a-z0-9-]{1,31}$ and not be claude or claude-mod";
         }
 
-        return null;
+        if (c.EnvText(Ah.Mesh.MeshModule.MemberMarkerEnv) is not null || c.EnvText("WRANGL_TEAM_FILE") is not null)
+        {
+            return "this shell carries a member marker";
+        }
+
+        // test 1: the stated pid's ancestry; a pid that fails it, or could not be tested (the binder failed), is not honoured
+        switch (c.Services.OwnerProof?.BindsAsAncestor((int)pid))
+        {
+            case false:
+                return "the stated pid is not this command's process or one above it";
+            case null:
+                return "the stated pid could not be tested";
+        }
+
+        switch (c.Services.OwnerProof?.NoClaudeOnLine())
+        {
+            case false:
+                return "a Claude process is on this command's line";
+            case null:
+                return "this command's process line could not be read";
+        }
+
+        var nearest = c.Proved().Nearest;
+        if (nearest.Kind == Ah.Mesh.NearestKind.Member)
+        {
+            return $"this command runs under member {nearest.Member}";
+        }
+
+        if (nearest.Kind == Ah.Mesh.NearestKind.Unavailable)
+        {
+            return "this command's process line could not be read";
+        }
+
+        var status = c.Services.Hierarchy.Status;
+        var dirs = new[] { c.Dir, c.MainDir }.Where(d => !string.IsNullOrEmpty(d)).Distinct(StringComparer.Ordinal);
+        return dirs.Any(d => status.SessionPidsOf(d!).Any(r => r.Key == session && r.Value != pid && c.PidAlive(r.Value)))
+            ? $"session {session} is recorded for another live process"
+            : null;
     }
 
     /// <summary>

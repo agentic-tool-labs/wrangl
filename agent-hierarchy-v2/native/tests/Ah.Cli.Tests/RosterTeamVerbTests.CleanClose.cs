@@ -1113,4 +1113,89 @@ public sealed partial class RosterTeamVerbTests
         Assert.False(Minted(plan));
         Assert.Contains("stream s1 is not done", CleanReasons(plan), StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// ah2-1342: no origin; <c>main</c> holds 4 commits branch <c>B</c> lacks; the main checkout is on B; the implementor of done stream s1
+    /// (row base <paramref name="baseName"/>, no base text when null) works in a tree at main's tip, plus <paramref name="laneCommits"/>
+    /// commits of its own on branch <c>lane</c>.
+    /// </summary>
+    private void ArrangeStreamOffMainCheckout(string? baseName, int laneCommits = 0)
+    {
+        ArrangeCleanRepo(pushedTo: null, withOrigin: false);
+        RealGit("branch", "-M", "main");
+        RealGit("branch", "B");
+        for (var i = 0; i < 4; i++)
+        {
+            File.WriteAllText(Path.Combine(Project, $"m{i}.txt"), "m");
+            RealGit("add", $"m{i}.txt");
+            RealGit("commit", "-q", "-m", $"main {i}");
+        }
+
+        RealGit("checkout", "-q", "B");
+        var tree = Path.Combine(_sandbox.Root, "lane-tree");
+        RealGit("worktree", "add", "-q", "-b", "lane", tree, "main");
+        for (var i = 0; i < laneCommits; i++)
+        {
+            File.WriteAllText(Path.Combine(tree, $"l{i}.txt"), "l");
+            RealGit("-C", tree, "add", $"l{i}.txt");
+            RealGit("-C", tree, "commit", "-q", "-m", $"lane {i}");
+        }
+
+        var row = baseName is null ? "{\"state\":\"done\"}" : $"{{\"state\":\"done\",\"base\":\"{baseName}\"}}";
+        WriteTeam(
+            "proj",
+            LiveTeamJson("tmux", CleanMember(Impl, "%1", "s1").Replace($"\"expected_root\":\"{Project}\"", $"\"expected_root\":\"{tree}\"", StringComparison.Ordinal))
+                .Replace("\"session_id\":null", $"\"session_id\":\"{OrchSession}\"", StringComparison.Ordinal).TrimEnd('}')
+            + ",\"streams\":{\"s1\":" + row + "}}");
+        PeerUp(Impl, "%1");
+        AskRelease("20261016-010000-aaaa");
+        Answer("20261016-010000-aaaa", StatusSection(ReadyLine(RealGit("-C", tree, "rev-parse", "HEAD"))));
+        CleanAnchor();
+    }
+
+    [Fact]
+    public void B1342AStreamMemberAtItsBaseTipIsCleanWhenTheMainCheckoutIsOnAnotherBranch()
+    {
+        ArrangeStreamOffMainCheckout("main");
+
+        var (_, plan, _) = PlanOne();
+        Assert.True(Minted(plan), CleanReasons(plan));
+
+        var (code, stdout, stderr) = Roster(["dismiss", Impl, "--team", "proj"]);
+        Assert.True(code == 0, stdout + stderr);
+        Assert.True(Killed("%1"));
+    }
+
+    [Fact]
+    public void B1342NegativeAStreamMemberWithCommitsNotOnItsBaseIsStillUnshipped()
+    {
+        ArrangeStreamOffMainCheckout("main", laneCommits: 1);
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains($"{Impl}: unshipped commits (1 not on main)", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void B1342NegativeAStreamRowWithNoBaseKeepsTheMainLine()
+    {
+        ArrangeStreamOffMainCheckout(null);
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains($"{Impl}: unshipped commits (4 not on B)", CleanReasons(plan), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void B1342NegativeABaseThatNoLongerExistsLocallyKeepsTheMainLine()
+    {
+        ArrangeStreamOffMainCheckout("gone");
+
+        var (_, plan, _) = PlanOne();
+
+        Assert.False(Minted(plan));
+        Assert.Contains($"{Impl}: unshipped commits (4 not on B)", CleanReasons(plan), StringComparison.Ordinal);
+    }
 }

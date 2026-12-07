@@ -139,7 +139,14 @@ internal sealed class RosterComposition(ServiceGraph graph, IClock clock, IAhEnv
     public string? BootAnchorProblem => PlatformModule.BootAnchorProblem();
 
     /// <summary>The mesh client's caller registration: resolves who the session is and records its registration.</summary>
-    public IRosterCallerRegistry? Callers => new CallerRegistry(graph.Callers, graph.Mailbox, PlatformModule.CreateProcessTable(graph.Runner));
+    public IRosterCallerRegistry? Callers => new CallerRegistry(graph.Callers, graph.Mailbox, PlatformModule.CreateProcessTable(graph.Runner), SeatHarnessOf);
+
+    /// <summary>The seat harness (orch-seat A4.2) of <paramref name="pid"/> in the hierarchy dirs of <paramref name="cwd"/>; null when it has none.</summary>
+    private string? SeatHarnessOf(string cwd, int pid, IProcessTable table) =>
+        new[] { graph.Config.HierarchyDir(cwd), graph.Config.MainHierarchyDir(cwd) }
+            .Where(d => !string.IsNullOrEmpty(d)).Distinct(StringComparer.Ordinal)
+            .Select(d => Ah.Commands.CommandsModule.SeatHarnessOf(graph.Hierarchy.Roster.LatestRoster(d!), pid, table))
+            .FirstOrDefault(h => h is not null);
 
     private IRosterScratch? _scratch;
 
@@ -301,6 +308,31 @@ internal sealed class RosterComposition(ServiceGraph graph, IClock clock, IAhEnv
             }
         }
 
+        public bool? BindsAsAncestor(int pid)
+        {
+            try
+            {
+                var binder = MeshModule.CreateRegistrationBinder(g.Io.Processes.PidAlive, _sessions.Table);
+                return binder.Binds(pid, binder.StartOf(pid), System.Environment.ProcessId);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                return null;
+            }
+        }
+
+        public bool? NoClaudeOnLine()
+        {
+            try
+            {
+                return MeshModule.CreateRegistrationBinder(g.Io.Processes.PidAlive, _sessions.Table).NoHarnessFrom(System.Environment.ProcessId);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                return null;
+            }
+        }
+
         public IReadOnlyList<OwnerRegistration> RegistrationsOf(int pid)
         {
             var found = new List<OwnerRegistration>();
@@ -388,7 +420,7 @@ internal sealed class RosterComposition(ServiceGraph graph, IClock clock, IAhEnv
         }
     }
 
-    private sealed class CallerRegistry(IMailCallers callers, IMailbox mailbox, IProcessTable processes) : IRosterCallerRegistry
+    private sealed class CallerRegistry(IMailCallers callers, IMailbox mailbox, IProcessTable processes, Func<string, int, IProcessTable, string?> seatHarness) : IRosterCallerRegistry
     {
         /// <summary>
         /// The addresses the session's registration holds after the claim, for this process: a claim with no session id writes
@@ -399,7 +431,7 @@ internal sealed class RosterComposition(ServiceGraph graph, IClock clock, IAhEnv
 
         public IReadOnlyList<string> Register(string cwd, string? sessionId, int pid, string? paneId, string? teamArg, bool teamDefaultExplicit, string? herdrFlavour)
         {
-            var resolved = callers.RegisterCaller(new CallerRequest(cwd, sessionId, pid, paneId, teamArg, teamDefaultExplicit, herdrFlavour));
+            var resolved = callers.RegisterCaller(new CallerRequest(cwd, sessionId, pid, paneId, teamArg, teamDefaultExplicit, herdrFlavour) { Harness = seatHarness(cwd, pid, processes) });
             if (string.IsNullOrEmpty(sessionId) || mailbox.ReadRegistration(sessionId) is not { } held
                 || held.Get("pid") is not { IsNumber: true } heldPid || heldPid.AsNumber() != pid)
             {

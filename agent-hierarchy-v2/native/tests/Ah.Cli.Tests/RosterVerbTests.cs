@@ -844,6 +844,125 @@ public sealed class RosterVerbTests : IDisposable
             $"tried pid in {Hierarchy}, session unset, pane unset\n", noRowErr);
     }
 
+    /// <summary>An owner proof whose process line holds the running CLI only.</summary>
+    private sealed class OwnLineProof(bool claudeOnLine = false, Ah.Mesh.NearestKind nearest = Ah.Mesh.NearestKind.None) : IRosterOwnerProof
+    {
+        private readonly SessionAncestorProof _inner = new(System.Environment.ProcessId);
+
+        public Ah.Mesh.OwnerProofResult Check(string dir, string? team) => _inner.Check(dir, team);
+
+        public OwnerActor Actor() => _inner.Actor();
+
+        public Ah.Mesh.NearestSession NearestAncestor(string dir, IReadOnlyList<string> rowDirs) =>
+            new(nearest, null, nearest == Ah.Mesh.NearestKind.Member ? "tm-dev" : null, System.Environment.ProcessId);
+
+        public bool? BindsAsAncestor(int pid) => pid == System.Environment.ProcessId;
+
+        public bool? NoClaudeOnLine() => !claudeOnLine;
+    }
+
+    // orch-seat A3.6: a seat statement that fails a test is not honoured: check-in runs as without it and says which test failed
+    [Theory]
+    [InlineData("claude", false, Ah.Mesh.NearestKind.None, "the name must match")]
+    [InlineData("codex-x", true, Ah.Mesh.NearestKind.None, "a Claude process is on this command's line")]
+    [InlineData("codex-x", false, Ah.Mesh.NearestKind.Member, "this command runs under member tm-dev")]
+    public void CheckinDoesNotHonourASeatStatementThatFailsATest(string name, bool claudeOnLine, Ah.Mesh.NearestKind nearest, string why)
+    {
+        _proof = new OwnLineProof(claudeOnLine, nearest);
+
+        var (code, _, stderr) = Roster(["checkin", "--orchestrator-pid", Self, "--harness", name, "--session", "seat-1"], callers: new RecordingCallers());
+
+        Assert.Equal(2, code);
+        Assert.Contains($"ah: checkin: --harness {name} is not honoured: {why}", stderr, StringComparison.Ordinal);
+        Assert.Contains("ah roster: checkin: no existing roster record", stderr, StringComparison.Ordinal);
+    }
+
+    // orch-seat A4.5: a seat row names its harness only while its pid_start is the pid's start now; negative: the start altered
+    [Fact]
+    public void ASeatRowWhosePidStartIsAlteredNamesNoHarness()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException();
+        }
+
+        var table = Ah.Platform.PlatformModule.CreateProcessTable(Ah.Platform.PlatformModule.CreateProcessRunner());
+        var self = Environment.ProcessId;
+        JsonArray Row(string start, string harness = "codex-x") => [new JsonObject { ["pid"] = self, ["pid_start"] = start, ["harness"] = harness }];
+
+        Assert.Null(Ah.Commands.CommandsModule.SeatHarnessOf(Row(table.StartTime(self)!, "claude-mod"), self, table)); // A5.2
+
+        Assert.Equal("codex-x", Ah.Commands.CommandsModule.SeatHarnessOf(Row(table.StartTime(self)!), self, table));
+        Assert.Null(Ah.Commands.CommandsModule.SeatHarnessOf(Row("Mon Jan  1 00:00:00 2001"), self, table));
+        Assert.Equal("codex-x", Ah.Commands.CommandsModule.SeatHarnessOf([.. Row("Mon Jan  1 00:00:00 2001"), .. Row(table.StartTime(self)!)], self, table)); // a reused pid's older row comes first
+    }
+
+    // orch-seat A5.1 (a): a stale row with the seat's pid number and another start is not adopted; the harness branch writes the first record
+    [Fact]
+    public void CheckinWithASeatStatementDoesNotAdoptAStaleRowOfItsPid()
+    {
+        _proof = new OwnLineProof();
+        SessionRow(",\"pid_start\":\"Mon Jan  1 00:00:00 2001\"");
+
+        var (code, stdout, stderr) = Roster(["checkin", "--orchestrator-pid", Self, "--harness", "codex-x", "--session", "seat-1"], callers: new RecordingCallers());
+
+        Assert.True(code == 0, stderr);
+        Assert.Equal("harness", Parse(stdout).AsObject()["adopted_by"].AsString());
+        Assert.Equal("seat-1", Parse(_sandbox.PeerLines(Hierarchy)[^1]).AsObject()["session_id"].AsString());
+    }
+
+    // orch-seat A4.1: negative of the theory above: a statement that passes every test writes the seat's first record
+    [Fact]
+    public void CheckinHonoursAValidSeatStatementWithTheFirstRecord()
+    {
+        _proof = new OwnLineProof();
+
+        var (code, stdout, stderr) = Roster(["checkin", "--orchestrator-pid", Self, "--harness", "codex-x", "--session", "seat-1"], callers: new RecordingCallers());
+
+        Assert.True(code == 0, stderr);
+        Assert.Equal("harness", Parse(stdout).AsObject()["adopted_by"].AsString());
+        var row = Parse(_sandbox.PeerLines(Hierarchy)[^1]).AsObject();
+        Assert.Equal(("codex-x", "seat-1"), (row["harness"].AsString(), row["session_id"].AsString()));
+    }
+
+    // ah2-832 (Jim 2026-12-03: warn only): a stated live pid off the command's line, with a proof that answers BindsAsAncestor false, is checked in with a warning; negative: an ancestor pid warns nothing
+    [Fact]
+    public void CheckinWarnsOnAStatedPidThatIsNotAboveTheCommandAndNeverRefuses()
+    {
+        var proof = new OwnLineProof();
+        _proof = proof;
+        var table = OperatingSystem.IsWindows()
+            ? throw new PlatformNotSupportedException()
+            : PlatformModule.CreateProcessTable(PlatformModule.CreateProcessRunner());
+        var parent = table.Ancestors(Environment.ProcessId)![0];
+        using var child = Process.Start(new ProcessStartInfo("sleep", "120") { UseShellExecute = false })
+            ?? throw new InvalidOperationException("sleep did not start");
+        try
+        {
+            Assert.False(proof.BindsAsAncestor(child.Id));
+            WritePeer(PeerJson(child.Id, "sess-c"));
+            WritePeer(PeerJson(parent, "sess-p"));
+            var childPid = child.Id.ToString(CultureInfo.InvariantCulture);
+            var warning = $"checkin: pid {childPid} is not an ancestor of this process; checked in anyway";
+
+            var (code, stdout, stderr) = Roster(["checkin", "--orchestrator-pid", childPid], callers: new RecordingCallers { ProcessTable = table });
+            var (ancestorCode, ancestorOut, ancestorErr) = Roster(
+                ["checkin", "--orchestrator-pid", parent.ToString(CultureInfo.InvariantCulture)], callers: new RecordingCallers { ProcessTable = table });
+
+            Assert.Equal(0, code);
+            Assert.Equal("ah: " + warning + "\n", stderr);
+            Assert.Equal(warning, Assert.Single(Parse(stdout).AsObject()["warnings"].AsArray()).AsString());
+            Assert.Equal(0, ancestorCode);
+            Assert.Equal(string.Empty, ancestorErr);
+            Assert.False(Parse(ancestorOut).AsObject().ContainsKey("warnings"));
+        }
+        finally
+        {
+            child.Kill();
+            child.WaitForExit();
+        }
+    }
+
     [Fact]
     public void CheckinCreatesTheRecordForAnOrchestratorThatOwnsTheTeam()
     {
@@ -920,7 +1039,7 @@ public sealed class RosterVerbTests : IDisposable
         var (teamCode, _, teamErr) = Roster(["checkin", "--orchestrator-pid", Self, "--team", "nosuch"]);
 
         Assert.Equal(2, flagCode);
-        Assert.Equal("ah roster: checkin: unrecognized flag --plan (use --team, --cwd, or --orchestrator-pid)\n", flagErr);
+        Assert.Equal("ah roster: checkin: unrecognized flag --plan (use --team, --cwd, --orchestrator-pid, --harness, or --session)\n", flagErr);
         Assert.Equal(2, teamCode);
         Assert.Equal("ah roster: checkin: no such team \"nosuch\"\n", teamErr);
     }

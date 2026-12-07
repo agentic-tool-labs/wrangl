@@ -22,7 +22,7 @@ public sealed class StopPeerNudgeReportTests
         public Ah.Mesh.RelayClaimDecision ClaimRelay(string? sessionId, string? recipient, string? message, Ah.Abstractions.RequestContext context, string? toolUseId = null) =>
             throw new NotSupportedException();
 
-        public string? PointerDuplicate(string? message, Ah.Abstractions.RequestContext context) => throw new NotSupportedException();
+        public string? PointerDuplicate(string? message, string? sessionId, Ah.Abstractions.RequestContext context, out bool owedRelay) => throw new NotSupportedException();
 
         public string? SendDenial(string? message, string? sessionId, Ah.Abstractions.RequestContext context, out string? warning) => throw new NotSupportedException();
 

@@ -82,7 +82,8 @@ internal sealed class SessionDirectory(ServiceGraph g) : IGateSessions
                 p => Ah.Core.Time.ProcessStart.TryParseUtc(Table.StartTime(p), out var started) ? started : null,
                 (p, since) => rowDirs.Distinct(StringComparer.Ordinal).Any(d => g.Hierarchy.Status.SessionsOfPid(d, p, since).Count > 0),
                 Table.Command,
-                p => ExecutableOf(g.Runner, p));
+                p => ExecutableOf(g.Runner, p),
+                p => rowDirs.Distinct(StringComparer.Ordinal).Any(d => Ah.Commands.CommandsModule.SeatHarnessOf(g.Hierarchy.Roster.LatestRoster(d), p, Table) is not null));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {

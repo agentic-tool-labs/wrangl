@@ -1119,7 +1119,16 @@ internal static class StreamVerbs
         var reverted = alreadyDone || dryRun
             ? []
             : LaneDissolve.Revert(c, dir, c.TeamFile ?? services.Config.TeamPrefix(c.Cwd, null), c.TeamFile, name, MemberPlanning.Text(prior.Member("sub_orchestrator")), laneWarnings);
+
+        // ah2-1326: the lead dismissed first leaves an empty dissolved child; a re-run clears one an earlier run kept
+        var laneRemoved = dryRun
+            ? null
+            : LaneDissolve.ClearSpent(c, dir, c.TeamFile ?? services.Config.TeamPrefix(c.Cwd, null), name, MemberPlanning.Text(prior.Member("sub_orchestrator")), warnings);
         var result = new JsonObject { ["done"] = true, ["already_done"] = alreadyDone };
+        if (laneRemoved is not null)
+        {
+            result["lane_team_removed"] = laneRemoved;
+        }
         if (dryRun)
         {
             result["dry_run"] = true;

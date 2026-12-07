@@ -515,7 +515,7 @@ internal sealed partial class Mailbox
     /// Adds the carrier decided at creation to a send's result, and replaces the delivery hint with the one that carrier needs: the
     /// SendMessage to make for a relay, nothing for the plugin prompt. A result for an entry with no claim record is unchanged.
     /// </summary>
-    private JsonObject WithCarrier(JsonObject described, JsonObject stored, ResolvedAddress to, string socketDirectory)
+    internal JsonObject WithCarrier(JsonObject described, JsonObject stored, ResolvedAddress to, string socketDirectory)
     {
         if (stored.Get("id") is not { IsText: true } id || ReadClaim(to.Dir, id.AsString()) is not { } claim
             || claim.Get("carrier") is not { IsText: true } carrier)

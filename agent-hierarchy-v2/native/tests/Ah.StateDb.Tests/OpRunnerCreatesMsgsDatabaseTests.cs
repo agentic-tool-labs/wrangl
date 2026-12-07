@@ -63,6 +63,30 @@ public sealed class OpRunnerCreatesMsgsDatabaseTests : IDisposable
     [Fact]
     public void NegativeAMessageRunnerKeepsItsThreeTries() => Assert.True(BusyMsUnderAHeldLock(StateDbModule.CreateOpRunner(_home)) >= 595);
 
+    /// <summary>ah2-1343: a write refused on a busy database carries the code <c>busy</c>; negative: a write refused for another reason carries none.</summary>
+    [Fact]
+    public void ABusyRefusalIsCodedBusyAndNegativeANewerSchemaRefusalIsNot()
+    {
+        Assert.Equal(DbOpStatus.Done, Run("msgs").Status);
+        using (var holder = SqliteConnection.Open(Db, SqliteOpenMode.ReadWrite, 1000))
+        {
+            holder.Exec("BEGIN IMMEDIATE");
+            var busy = StateDbModule.CreateOpRunner(_home, forHook: true).Run(new DbOpRequest("msgs", "op-b", "direct", _ => new OpResult(true, Encoding.UTF8.GetBytes("{\"ok\":true}"))));
+            holder.Exec("ROLLBACK");
+            Assert.Equal(DbOpStatus.Refused, busy.Status);
+            Assert.Equal("busy", busy.ErrorCode);
+        }
+
+        using (var raw = SqliteConnection.Open(Db, SqliteOpenMode.ReadWrite, 1000))
+        {
+            raw.Exec($"UPDATE meta SET value = '{StateDbModule.SchemaVersion + 1}' WHERE key = 'schema_version'");
+        }
+
+        var newer = Run("msgs");
+        Assert.Equal(DbOpStatus.Refused, newer.Status);
+        Assert.Null(newer.ErrorCode);
+    }
+
     private void LoseTheDatabase()
     {
         foreach (var suffix in new[] { string.Empty, "-wal", "-shm" })

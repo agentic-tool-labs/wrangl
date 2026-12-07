@@ -74,6 +74,7 @@ internal static class Layers
         ["Ah.Commands.CommandsModule.s_homeTrustServices"] = "set by the composition root before the trust verbs run; retired when the verbs are handed their dependencies",
         ["Ah.Cli.Program.s_realBinary"] = "ah2-22: set once, first thing in Main, so only the real binary (never a test host) installs the heal's direct-write trigger",
         ["Ah.StateDb.StateDbModule.s_directWriteHung"] = "ah2-22: set once by a command line process's composition root so a direct write that gave up on a busy database can start ahd heal; retired when the direct writers are handed their dependencies",
+        ["Ah.StateDb.StateDbModule.s_daemonProcess"] = "ah2-1343: set once by the daemon's composition root so a busy direct write in ahd says another writer holds the lock instead of calling itself hung; retired when the direct writers are handed their dependencies",
         ["Ah.StateDb.StateDbModule.s_sharedReads"] = "set by OpenPooledStores, which the daemon's composition calls once, so every read of its database reuses one bounded pool (b434); retired when each store is handed the pool",
         ["Ah.Commands.CommandsModule.s_rosterServices"] = "set by the composition root before a roster verb runs (tests re-set it; classes that do are in the RosterServices collection); retired when the verbs are handed their dependencies",
     };

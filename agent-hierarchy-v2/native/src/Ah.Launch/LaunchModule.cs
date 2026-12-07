@@ -7,6 +7,9 @@ public static class LaunchModule
 {
     public static ModuleRegistry Registry => GeneratedRegistry.Instance;
 
+    /// <summary>The tool-mapping preamble a non-Claude Orchestrator seat reads ahead of the directive (orch-seat S4).</summary>
+    public static string SeatPreamble => SeatPreambleText.Text;
+
     /// <inheritdoc cref="AhLaunch.Classify"/>
     public static AhLaunchResult ClassifyLaunch(IReadOnlyList<string> argv, AhLaunchExpectation expected) => AhLaunch.Classify(argv, expected);
 

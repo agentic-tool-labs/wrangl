@@ -93,7 +93,7 @@ internal sealed class StateDbOpRunner(IStateDbDirect direct, string? ahHome = nu
             StateDbAuthority.SettleAfter(ahHome);
         }
 
-        return written.Ok ? outcome! : new DbOpOutcome(DbOpStatus.Refused, default, written.Message);
+        return written.Ok ? outcome! : new DbOpOutcome(DbOpStatus.Refused, default, written.Message, written.Busy ? "busy" : null);
     }
 
     private DbOpOutcome Apply(IStateDbTransaction tx, DbOpRequest request, out bool armed)

@@ -16,3 +16,4 @@ tests/test-adr-backfill.sh
 docs/herdr-desktop/proposals
 docs/herdr-desktop/design-note.md
 docs/herdr-desktop/evidence.md
+reference

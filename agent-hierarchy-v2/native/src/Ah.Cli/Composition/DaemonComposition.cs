@@ -38,6 +38,7 @@ internal static class DaemonComposition
         if (InDaemon())
         {
             runner = new IdentityScrubbingRunner(runner);
+            Ah.StateDb.StateDbModule.MarkDaemonProcess(true);
         }
 
         (io, runner) = ViewTimingComposition.Instrument(io, runner, InDaemon() && Ah.Watch.WatchModule.ViewTimingIsOn(process.GetVariable(Ah.Watch.WatchModule.ViewTimingSwitch)));

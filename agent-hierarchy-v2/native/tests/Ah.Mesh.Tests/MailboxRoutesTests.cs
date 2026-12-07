@@ -875,6 +875,30 @@ public sealed class MailboxRoutesTests
         Assert.Equal(Self, recorded["pid"].AsNumber());
     }
 
+    // R1 (ah2-828, Jim 2026-12-06: warn, never refuse): a seat address registered by a pid the team does not record as its Orchestrator
+    // is registered with a warning naming the pid and box; negative: the recorded Orchestrator registers with no warning
+    [Fact]
+    public async Task ASeatAddressRegisteredByAnUnrecordedPidIsRegisteredWithAWarning()
+    {
+        var rig = new Rig();
+        rig.Pids.Owned.Add(Self);
+        var newTeam = rig.Fx.Roster.TeamPath(rig.Hierarchy, "t1");
+        var recordedRig = new Rig();
+        recordedRig.Pids.Owned.Add(Self);
+
+        var unrecorded = await rig.Call("POST /v1/register", body: Rig.RegisterBody("s2", "orchestrator@t1", rig.Fx.Mailbox.BoxDirFor(newTeam, "orchestrator"), harness: "claude", teamFile: newTeam, pid: Self));
+        var recorded = await recordedRig.Call("POST /v1/register", body: Rig.RegisterBody("s1", "orchestrator@tm", recordedRig.BoxOf("orchestrator"), harness: "claude", teamFile: recordedRig.TeamFile, pid: Self));
+
+        Assert.Equal(200, unrecorded.Status);
+        Assert.Equal(
+            $"pid {Self} is not the team's recorded Orchestrator but registered orchestrator@t1; a team's seat is taken with `ah roster checkin` and `ah roster create`",
+            unrecorded.Body.AsObject()["warning"].AsString());
+        Assert.Equal(["s2"], rig.Fx.Mailbox.AllRegistrations().Select(x => x["session_id"].AsString()).ToArray());
+        Assert.Equal(200, recorded.Status);
+        Assert.False(recorded.Body.AsObject().ContainsKey("warning"));
+        Assert.Equal(["s1"], recordedRig.Fx.Mailbox.AllRegistrations().Select(x => x["session_id"].AsString()).ToArray());
+    }
+
     // re-recorded for C4/C12: another pid is outside the caller's line, a pidless claim may only create, and a second session on the
     // same pid is pid_occupied; a pidless new session is still taken, unbound
     [Fact]

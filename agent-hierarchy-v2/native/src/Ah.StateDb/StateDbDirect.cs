@@ -139,10 +139,12 @@ internal sealed class StateDbDirect(string ahHome, DirectWriteOptions options) :
         var seconds = (int)Math.Round(waited.TotalSeconds, MidpointRounding.AwayFromZero);
         var pid = LiveDaemonPid(ahHome);
         var text = pid is { } p
-            ? $"database busy for {seconds.ToString(CultureInfo.InvariantCulture)} s; ahd pid {p.ToString(CultureInfo.InvariantCulture)} may be hung"
-                + (StateDbModule.DirectWriteHung(p) is { Length: > 0 } note ? "; " + note : string.Empty)
+            ? StateDbModule.IsDaemonProcess && p == Environment.ProcessId
+                ? $"database busy for {seconds.ToString(CultureInfo.InvariantCulture)} s; another writer holds the write lock"
+                : $"database busy for {seconds.ToString(CultureInfo.InvariantCulture)} s; ahd pid {p.ToString(CultureInfo.InvariantCulture)} may be hung"
+                    + (StateDbModule.DirectWriteHung(p) is { Length: > 0 } note ? "; " + note : string.Empty)
             : $"database busy for {seconds.ToString(CultureInfo.InvariantCulture)} s; another process holds the write lock and no ahd is running";
-        return new DirectWriteResult<T>(false, default, text, pid);
+        return new DirectWriteResult<T>(false, default, text, pid, Busy: true);
     }
 
     private static DirectWriteResult<T> Fail<T>(string message) => new(false, default, message, null);
