@@ -40,6 +40,7 @@ internal static class HookVerb
 
         var isGate = HooksModule.FailsClosed(name, gate);
         IHookErrorLog? errors = null;
+        string? sessionId = null;
         HookOutcome Body()
         {
             try
@@ -67,6 +68,8 @@ internal static class HookVerb
                     return HooksModule.GateInputUnusable(name, "unreadable", errors);
                 }
 
+                // ah2-1366: read before the services are built and the hook runs, so a hook that gives up names its session.
+                sessionId = SessionIdOf(stdin.Span);
                 return HooksModule.Run(new HookRun(name, gate, stdin, errors, bundle.Services));
             }
             catch (Exception e)
@@ -98,7 +101,7 @@ internal static class HookVerb
         var line = $"ah: the {name} hook gave up after {seconds} s and was skipped";
         try
         {
-            (errors ?? TryFallbackLog(fallbackLog))?.Log(new HookErrorRecord(name, line));
+            (errors ?? TryFallbackLog(fallbackLog))?.Log(new HookErrorRecord(name, line, SessionId: sessionId));
         }
         catch (Exception)
         {
@@ -144,6 +147,10 @@ internal static class HookVerb
         name = args.Length > 0 ? args[0] : string.Empty;
         return name.Length > 0 && name.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-');
     }
+
+    /// <summary>The event's <c>session_id</c> when it is a string, else null; a malformed event is null too.</summary>
+    internal static string? SessionIdOf(ReadOnlySpan<byte> stdin) =>
+        Ah.Core.Json.JsonText.TryParse(stdin, out var input) && input.IsMap && input.Member("session_id") is { IsText: true } sid ? sid.AsString() : null;
 
     private static IHookErrorLog? TryFallbackLog(Func<IHookErrorLog?>? fallback)
     {

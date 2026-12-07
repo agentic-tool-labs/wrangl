@@ -473,7 +473,7 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
         "user-ask" or "question-answered" => 1,
         "member-blocked" or "member-stuck" or "member-stuck-escalated" or "step-needs-user" or "classifier-denied" or "mail-unacked"
             or "delivery-failed" or "api-failed" or "member-down" or "resume" => 2,
-        "report-owed-advisory" => DigestRank,
+        "report-owed-advisory" or "duty-off" => DigestRank,
         _ => 4,
     };
 

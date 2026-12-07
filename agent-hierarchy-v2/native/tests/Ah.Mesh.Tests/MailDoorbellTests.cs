@@ -743,6 +743,18 @@ public sealed class MailDoorbellTests
         Assert.Null(rig.Decide(T0 + IMailCore.NoteUnreadMs).Ring);
     }
 
+    /// <summary>ah2-1393 S3: duty-off is a digest and does not ring an idle box into a turn; duty-on (negative) still rings it.</summary>
+    [Theory]
+    [InlineData("duty-off", false)]
+    [InlineData("duty-on", true)]
+    public void ADutyOffDoesNotRingAnIdleBoxAndNegativeADutyOnDoes(string ev, bool rings)
+    {
+        var rig = new Rig();
+        rig.Add("d1", T0, kind: "event", text: ev + ": x", ev: ev);
+
+        Assert.Equal(rings, rig.Decide(T0 + IMailCore.NoteUnreadMs).Ring is not null);
+    }
+
     /// <summary>ah2-1154 (S6): with no --from, a session holding dep@T and orchestrator@T sends as orchestrator@T; every other tie, and an explicit --from, as before.</summary>
     [Theory]
     [InlineData("dep@tm,orchestrator@tm", "tm", null, "orchestrator@tm")]

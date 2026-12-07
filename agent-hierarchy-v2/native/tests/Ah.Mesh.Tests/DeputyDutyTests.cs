@@ -302,10 +302,27 @@ public sealed class DeputyDutyTests
         JsonObject Entry(string id, string to) => new() { ["v"] = 1, ["id"] = id, ["kind"] = "note", ["from"] = "x", ["to"] = to, ["created"] = "2026-03-01T12:00:00+00:00", ["text"] = "hi", ["route"] = "fallback" };
         Assert.True(_fx.Mailbox.AppendEntry(orchestrator, Entry("o-1", "orchestrator@tm")).Ok);
         _ = _fx.Mailbox.AckIds(orchestrator, ["o-1"], "deputy");
-        Assert.True(_fx.Mailbox.AppendEntry(chief, Entry("c-1", "chief@tm")).Ok);
+        var escalation = Entry("c-1", "chief@tm");
+        escalation["from"] = "orchestrator@tm";
+        Assert.True(_fx.Mailbox.AppendEntry(chief, escalation).Ok);
 
         Assert.Equal("Deputy on duty (tm): 1 handled, 1 escalated, 1 waiting on you.", _fx.Mailbox.DeputyTally(ChiefSession));
         Assert.Null(_fx.Mailbox.DeputyTally(ChiefSession));
+    }
+
+    /// <summary>ah2-1395: a member's report sent straight to the chief is direct mail, not an escalation; the deputy's own note to the chief is escalated.</summary>
+    [Fact]
+    public void AMemberReportSentToTheChiefIsDirectNotEscalatedAndNegativeTheDeputysForwardIsEscalated()
+    {
+        Team(Self, GonePid);
+        RegisterDeputy(Self);
+        var chief = _fx.Mailbox.BoxDirFor(_teamFile, "chief");
+        Assert.True(_fx.Mailbox.WriteRegistration(new RegistrationWrite(ChiefSession, [new BoxRef("chief@tm", chief)], _teamFile, "claude", Self, PidStart: _fx.OwnStart, Bound: true)));
+        Assert.True(_fx.Mailbox.AppendEntry(chief, new JsonObject { ["v"] = 1, ["id"] = "c-1", ["kind"] = "report", ["from"] = "proj-probe8@tm", ["to"] = "chief@tm", ["created"] = "2026-03-01T12:00:00+00:00", ["text"] = "DONE", ["route"] = "fallback" }).Ok);
+        _ = _fx.Mailbox.AckIds(chief, ["c-1"], "chief");
+        Assert.True(_fx.Mailbox.AppendEntry(chief, new JsonObject { ["v"] = 1, ["id"] = "c-2", ["kind"] = "note", ["from"] = "orchestrator@tm", ["to"] = "chief@tm", ["created"] = "2026-03-01T12:00:00+00:00", ["text"] = "QUESTION: x", ["route"] = "fallback" }).Ok);
+
+        Assert.Equal("Deputy on duty (tm): 0 handled, 1 escalated, 1 sent to you directly, 1 waiting on you.", _fx.Mailbox.DeputyTally(ChiefSession));
     }
 
     /// <summary>ah2-885 S8: an entry the deputy has not acked since duty began adds a trailing clause, re-told as it changes, and is recorded on duty.tally.</summary>
@@ -385,8 +402,8 @@ public sealed class DeputyDutyTests
     /// </summary>
     [Theory]
     [InlineData("ahd", "event", "Deputy on duty (tm): 0 handled, 1 escalated, 1 alarm, 2 waiting on you.")]
-    [InlineData("tm-deputy", "event", "Deputy on duty (tm): 0 handled, 2 escalated, 2 waiting on you.")]
-    [InlineData("ahd", "note", "Deputy on duty (tm): 0 handled, 2 escalated, 2 waiting on you.")]
+    [InlineData("orchestrator@tm", "event", "Deputy on duty (tm): 0 handled, 2 escalated, 2 waiting on you.")]
+    [InlineData("ahd", "note", "Deputy on duty (tm): 0 handled, 1 escalated, 1 sent to you directly, 2 waiting on you.")]
     public void AnAhdEventIsAnAlarmAndNotAnEscalation(string from, string kind, string expected)
     {
         _ = TallyOfChiefNotes("2026-03-01T12:00:00+00:00", "QUESTION: x");

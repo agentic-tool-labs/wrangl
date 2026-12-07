@@ -609,6 +609,26 @@ public sealed class PlanTransitionTests
         Assert.False(HierarchyModule.ChecklistTransitions(reply, Board(BaseAt("abc1234"))).Single().Rows[0].AtBase);
     }
 
+    /// <summary>ah2-1396: a clean HEAD committed before the item was added is not its work; one committed after, no floor, or an unreadable time, is.</summary>
+    [Fact]
+    public void ACleanHeadOlderThanTheItemIsNoReportedWorkAndNegativeANewerOneIs()
+    {
+        var t = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        Func<string[], string?> Git(string? time) => args => args[0] switch
+        {
+            "status" => "",
+            "rev-parse" => "abc1234\n",
+            "log" when args is ["log", "-1", "--format=%ct", "HEAD"] => time,
+            _ => null,
+        };
+        var stamp = t.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n";
+
+        Assert.Null(HierarchyModule.ChecklistCleanHead(Git(stamp), t.AddSeconds(60)));
+        Assert.Equal("abc1234", HierarchyModule.ChecklistCleanHead(Git(stamp), t.AddSeconds(-60)));
+        Assert.Equal("abc1234", HierarchyModule.ChecklistCleanHead(Git(stamp), null));
+        Assert.Equal("abc1234", HierarchyModule.ChecklistCleanHead(Git(null), t.AddSeconds(60)));
+    }
+
     private static string WaitingUser => Row("2026-11-01T10:40:00Z", "a", "wait-user", ",\"note\":\"Which?\"");
 
     [Theory]

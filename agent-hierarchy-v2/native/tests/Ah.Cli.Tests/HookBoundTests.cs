@@ -36,6 +36,31 @@ public sealed class HookBoundTests
     }
 
     [Fact]
+    public void AHookThatGivesUpNamesTheSessionFromItsEvent()
+    {
+        // ah2-1366: building the services hangs, so the session id must already have been read from the event
+        var log = new Ah.TestKit.RecordingHookErrorLog();
+        var ctx = new CliContext(null!, null!, null!, "ah", string.Empty, null, 0, ReadStdin: () => "{\"session_id\":\"s-1366\"}"u8.ToArray());
+
+        HookVerb.Run(ctx, ["sessionstart"], new StringWriter(), new StringWriter(), compose: _ => new Ah.Cli.Composition.HookBundle(log, () =>
+        {
+            Thread.Sleep(TimeSpan.FromSeconds(30));
+            throw new InvalidOperationException("unreachable");
+        }), fallbackLog: () => null, bound: Short);
+
+        var row = Assert.Single(log.Records);
+        Assert.Contains("gave up", row.Message, StringComparison.Ordinal);
+        Assert.Equal("s-1366", row.SessionId);
+    }
+
+    [Theory]
+    [InlineData("{\"session_id\":7}")]
+    [InlineData("{\"sessionid\":\"s\"}")]
+    [InlineData("{\"session_id\":")]
+    public void AnEventWithoutAStringSessionIdNamesNoSession(string stdin) =>
+        Assert.Null(HookVerb.SessionIdOf(System.Text.Encoding.UTF8.GetBytes(stdin)));
+
+    [Fact]
     public void AHookThatFinishesInTimeIsNotReportedAsSkipped()
     {
         var (_, err, _) = Run(["job-track"], () => throw new InvalidOperationException("boom"));

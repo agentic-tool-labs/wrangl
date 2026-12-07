@@ -15,6 +15,7 @@ internal static class CliApp
     internal static int Run(
         string[] args, CliContext context, TextWriter stdout, TextWriter stderr, IReadOnlyList<ModuleRegistry> registries)
     {
+        args = CwdAfterVerb(args, stderr);
         if (Refused(args, context, stderr))
         {
             return 2;
@@ -50,6 +51,32 @@ internal static class CliApp
             stderr.WriteLine(line);
             return 1;
         }
+    }
+
+    /// <summary>
+    /// ah2-1397: <c>--cwd P</c> before the verb moves after it — to the end, or before the first later <c>--</c> — so every verb's own parser
+    /// sees it. A later <c>--cwd</c> (or <c>--cwd=…</c>) before the first <c>--</c> wins: the pre-verb pair is dropped with one stderr note.
+    /// Tokens after <c>--</c> belong to the child command and are never read. Anything else is unchanged.
+    /// </summary>
+    internal static string[] CwdAfterVerb(string[] args, TextWriter stderr)
+    {
+        var at = args.Length > 1 && args[0] == "ah" ? 1 : 0;
+        if (args.Length < at + 3 || args[at] != "--cwd")
+        {
+            return args;
+        }
+
+        var rest = args.Skip(at + 2).ToList();
+        var head = args.Take(at).ToList();
+        var dashes = rest.IndexOf("--");
+        if (rest.Take(dashes < 0 ? rest.Count : dashes).Any(static a => a == "--cwd" || a.StartsWith("--cwd=", StringComparison.Ordinal)))
+        {
+            stderr.WriteLine("ah: note — --cwd given before and after the verb; using the one after");
+            return [.. head, .. rest];
+        }
+
+        rest.InsertRange(dashes < 0 ? rest.Count : dashes, ["--cwd", args[at + 1]]);
+        return [.. head, .. rest];
     }
 
     /// <summary>

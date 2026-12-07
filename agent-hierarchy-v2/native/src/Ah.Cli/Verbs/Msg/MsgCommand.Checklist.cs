@@ -220,7 +220,7 @@ internal sealed partial class MsgCommand
             var member = FrontText(fm?.Member("to_name")) ?? FrontText(fm?.Member("to")) ?? "member";
             var item = FrontText(fm?.Member("item"));
             var role = FrontText(fm?.Member("to"));
-            var reported = HierarchyModule.ChecklistReplyIsDone(body, role) && HierarchyModule.ChecklistIsLinked(Hier.Progress, pool, team, requestId, item) ? ReportedWork(requestId) : null;
+            var reported = HierarchyModule.ChecklistReplyIsDone(body, role) && HierarchyModule.ChecklistIsLinked(Hier.Progress, pool, team, requestId, item) ? ReportedWork(requestId, HierarchyModule.ChecklistLinkedAddedAt(Hier.Progress, pool, team, requestId, item)) : null;
             if (HierarchyModule.ChecklistOnMemberReply(Hier.Progress, pool, team, requestId, item, member, role, body, _graph.Io.Clock.UtcNow, SessionId, RequestSlug, FrontText(fm?.Member("sha")), reported, RequestParent, RequestWorker) is { } problem)
             {
                 ChecklistNote(requestId, item, problem);
@@ -239,8 +239,11 @@ internal sealed partial class MsgCommand
         }
     }
 
-    /// <summary>Where a DONE report's work stands: its <c>--sha</c> when that names a commit, else HEAD of the report's cwd when that tree is clean. Null for a dirty tree, with one note; a failed status counts as dirty.</summary>
-    private string? ReportedWork(string requestId)
+    /// <summary>
+    /// Where a DONE report's work stands: its <c>--sha</c> when that names a commit, else HEAD of the report's cwd when that tree is clean and HEAD is not older than
+    /// <paramref name="addedAt"/>, the linked item's add time (ah2-1396; an older clean HEAD is null with no note). Null for a dirty tree, with one note; a failed status counts as dirty.
+    /// </summary>
+    private string? ReportedWork(string requestId, DateTimeOffset? addedAt)
     {
         var git = ConfigModule.CreateConventions(_graph.Runner, _graph.Io.Files, () => _env.HomeDirectory);
         var scope = new GitScope(_cwd);
@@ -249,13 +252,13 @@ internal sealed partial class MsgCommand
             return given;
         }
 
-        if (HierarchyModule.ChecklistCleanHead(args => git.TryGit(scope, args)) is { } head)
+        if (HierarchyModule.ChecklistCleanHead(args => git.TryGit(scope, args), addedAt) is { } head)
         {
             return head;
         }
 
-        // outside a repository there is nothing to name
-        if (git.TryGit(scope, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]) is null)
+        // outside a repository there is nothing to name; a clean tree whose HEAD predates the item is a quiet drop
+        if (git.TryGit(scope, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]) is null || git.TryGit(scope, ["status", "--porcelain"])?.Trim() is { Length: 0 })
         {
             return null;
         }

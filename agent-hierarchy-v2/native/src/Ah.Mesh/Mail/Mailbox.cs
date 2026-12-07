@@ -787,7 +787,9 @@ internal sealed partial class Mailbox(
                 continue;
             }
 
-            var since = roster.ReadTeamFileAt(teamFile).Member("duty")?.Member("since") is { IsText: true } s && Timestamps.TryParseMs(s.AsString(), out var ms) ? ms : 0;
+            var duty = roster.ReadTeamFileAt(teamFile).Member("duty");
+            var since = duty?.Member("since") is { IsText: true } s && Timestamps.TryParseMs(s.AsString(), out var ms) ? ms : 0;
+            var deputyName = duty?.Member("deputy") is { IsText: true } d ? d.AsString() : "";
             bool After(JsonValue e) => e.Member("created") is { IsText: true } c && Timestamps.TryParseMs(c.AsString(), out var at) && at >= since;
             var orchestratorDir = BoxDirFor(teamFile, "orchestrator");
             var orchestratorAcked = AckedIn(orchestratorDir);
@@ -815,12 +817,18 @@ internal sealed partial class Mailbox(
             var briefs = toChief.Count(r => IsBrief(r.Entry));
             var acts = toChief.Count(r => IsAct(r.Entry));
             var alarms = toChief.Count(r => IsAlarm(r.Entry));
-            var escalated = toChief.Count - briefs - acts - alarms;
+            // ah2-1395: only what the deputy sent is escalated; anything else in the chief's box was sent to the chief directly
+            bool FromDeputy(JsonValue e) => e.Member("from") is { IsText: true } f
+                && (f.AsString() == "orchestrator@" + team || (deputyName.Length > 0 && (f.AsString() == deputyName || f.AsString() == deputyName + "@" + team)));
+            var others = toChief.Where(r => !IsBrief(r.Entry) && !IsAct(r.Entry) && !IsAlarm(r.Entry)).ToList();
+            var escalated = others.Count(r => FromDeputy(r.Entry));
+            var direct = others.Count - escalated;
             var waiting = toChief.Count(r => !IsBrief(r.Entry) && !IsAct(r.Entry) && r.Entry.Member("id") is { IsText: true } id && !chiefAcked(id.AsString()));
             var briefClause = briefs switch { 0 => "", 1 => ", 1 brief", _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {briefs} briefs") };
             var actClause = acts switch { 0 => "", 1 => ", 1 act", _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {acts} acts") };
             var alarmClause = alarms switch { 0 => "", 1 => ", 1 alarm", _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {alarms} alarms") };
-            var counted = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Deputy on duty ({team}): {handled} handled, {escalated} escalated{briefClause}{actClause}{alarmClause}, {waiting} waiting on you.");
+            var directClause = direct switch { 0 => "", _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {direct} sent to you directly") };
+            var counted = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Deputy on duty ({team}): {handled} handled, {escalated} escalated{briefClause}{actClause}{alarmClause}{directClause}, {waiting} waiting on you.");
             lines.Add(counted + unreadClause);
             // the age is shown but never compared: the line is re-told only when a count changes
             compared.Add(unread.Count == 0 ? counted : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{counted} {unread.Count} unread"));

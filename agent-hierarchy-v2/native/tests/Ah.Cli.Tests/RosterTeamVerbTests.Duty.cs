@@ -156,6 +156,35 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal(("user", "awaiting-user: X"), (items["b"].Unshipped!.Decider, items["b"].Unshipped!.Why));
     }
 
+    /// <summary>ah2-1394: duty off leaves the deputy's reported and approved items as they are and hands back its in-progress one.</summary>
+    [Fact]
+    public void DutyOffLeavesTheDeputysReportedAndApprovedItemsAndNegativeHandsBackItsInProgressOne()
+    {
+        const string Deputy = "proj-deputy-chief";
+        WriteTeamWithDeputy(onDuty: true);
+        Assert.Null(JobGraph().Hierarchy.Progress.RecordChecklist(Hierarchy, "proj", "_run", "orchestrator@proj",
+        [
+            new PlanInput("r", "add", "R"), new PlanInput("r", "assign", Holder: Deputy), new PlanInput("r", "start"), new PlanInput("r", "report"),
+            new PlanInput("p", "add", "P"), new PlanInput("p", "assign", Holder: Deputy), new PlanInput("p", "start"), new PlanInput("p", "report"), new PlanInput("p", "approve"),
+            new PlanInput("a", "add", "A"), new PlanInput("a", "assign", Holder: Deputy), new PlanInput("a", "start"),
+        ]).Refused);
+        var before = DutyItems();
+
+        var (code, stdout, err) = Roster("duty", "off", "--team", "proj");
+
+        Assert.True(code == 0, stdout + err);
+        var handed = JsonText.Parse(stdout).Member("handed_over")!.Value.AsArray().Select(static k => k.AsString()).ToList();
+        var items = DutyItems();
+        Assert.Equal(["_run/a"], handed);
+        Assert.Equal(("waiting_orch", "orchestrator@proj"), (items["a"].State, items["a"].Holder));
+        Assert.Equal(("reported", Deputy), (items["r"].State, items["r"].Holder));
+        Assert.Equal(("approved", Deputy), (items["p"].State, items["p"].Holder));
+        foreach (var id in new[] { "r", "p" })
+        {
+            Assert.Equal((before[id].Todo, before[id].StateSince), (items[id].Todo, items[id].StateSince));
+        }
+    }
+
     /// <summary>§6: an item already waiting on the Orchestrator and held by the deputy changes holder, keeps its state and gets the take-over todo.</summary>
     [Fact]
     public void DutyOffMovesTheHolderOfAnItemAlreadyWaitingOnTheOrchestratorAndReplacesItsTodo()

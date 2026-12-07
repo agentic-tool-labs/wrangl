@@ -39,9 +39,11 @@ internal sealed partial class HierLib
 
             var recActivity = Member(rec, "activity");
             var activity = !rec.IsNull && recActivity is { IsText: true } ra && Array.IndexOf(Activities, ra.AsString()) >= 0 ? ra.AsString() : "unknown";
+            JsonValue? backgroundOpen = null;
             if (HierarchyModule.IdleOnBackgroundWorkUntil(rec, now) is { } until)
             {
                 activity = "working";
+                backgroundOpen = rec.Member("bg_open");
                 horizon?.At(until);
             }
 
@@ -78,6 +80,12 @@ internal sealed partial class HierLib
             if (permissionBlock && activity == "blocked")
             {
                 row["blocked_confirmed"] = HasScreenMark(rec, "screen_prompt_at");
+            }
+
+            // ah2-1393 S2: an optional key, written only when the member reads working because it is idle on its own background work
+            if (backgroundOpen is { } open)
+            {
+                row["background_open"] = open;
             }
 
             // ah2-856 Amendment 1: an optional key, written only when the member has a display name; a row without one is unchanged
