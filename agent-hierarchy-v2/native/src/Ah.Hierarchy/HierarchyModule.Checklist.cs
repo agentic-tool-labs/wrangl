@@ -180,8 +180,26 @@ public static partial class HierarchyModule
         return "report";
     }
 
-    /// <summary>Whether a reply says its work is finished: it opens with <c>DONE</c> and that line does not say more is coming.</summary>
-    public static bool ChecklistReplyIsDone(string? text) => FirstReplyLine(text) is var line && StartsWithTag(line, "DONE") && !MoreToCome().IsMatch(line);
+    /// <summary>
+    /// Whether a reply says its work is finished: it opens with <c>DONE</c> and that line does not say more is coming, or it is a
+    /// <see cref="IsPlainLaneReport"/> from <paramref name="role"/>. A null role reads the text alone.
+    /// </summary>
+    public static bool ChecklistReplyIsDone(string? text, string? role = null) =>
+        (FirstReplyLine(text) is var line && StartsWithTag(line, "DONE") && !MoreToCome().IsMatch(line)) || IsPlainLaneReport(text, role);
+
+    /// <summary>
+    /// A sub-orchestrator's plain report, which is its lane's last word and so reads as DONE (adr-110): no verdict, not a question or a STATUS,
+    /// not a partial <c>DONE</c> line, and no lead word that leaves something to answer (<see cref="AckSettlesReply"/>).
+    /// </summary>
+    private static bool IsPlainLaneReport(string? text, string? role) =>
+        role == "sub-orchestrator" && AckVerdictOf(text) == AckVerdict.None && ChecklistReplyKind(text) == "report" && !StartsWithTag(FirstReplyLine(text), "DONE") && AckSettlesReply(text);
+
+    /// <summary>The report a response makes: for one stacked from <c>--part</c> fills, the text after its last <c>## final · &lt;time&gt;</c> heading; otherwise all of it.</summary>
+    private static string? ReportText(string? text) =>
+        text is not null && FinalHeading().Matches(text) is { Count: > 0 } headings ? text[(headings[^1].Index + headings[^1].Length)..] : text;
+
+    [System.Text.RegularExpressions.GeneratedRegex("^## final · \\S+\\s*$", System.Text.RegularExpressions.RegexOptions.Multiline)]
+    private static partial System.Text.RegularExpressions.Regex FinalHeading();
 
     /// <summary>A <c>DONE</c> line about a part of the work, so not a finish: it names a step that is not the last (<c>step 1</c>, not <c>step 2 of 2</c>), or says work goes on.</summary>
     private static bool IsPartialDone(string line) => StartsWithTag(line, "DONE") && MoreToCome().IsMatch(line);
@@ -560,6 +578,7 @@ public static partial class HierarchyModule
     public static string? ChecklistOnAck(
         IHierarchyProgress progress, string pool, string team, string requestId, string? itemId, string? responseText, DateTimeOffset at, string by, string? session, Func<string, string?>? slugOfRequest, Func<string, string?>? parentOfRequest, Func<string, string?>? workerOfRequest, out bool noItem)
     {
+        responseText = ReportText(responseText);
         ArgumentNullException.ThrowIfNull(progress);
         noItem = false;
         if (LinkedItem(progress, pool, team, requestId, itemId, out var entry) is { } error)
@@ -666,6 +685,13 @@ public static partial class HierarchyModule
     private static void AckMoves(ChecklistEvent ev, IReadOnlyList<ChecklistEntry> entries, ChecklistEntry? own, Func<string, string?>? slugOfRequest, Action<ChecklistEntry, PlanInput[]> move)
     {
         var verdict = AckVerdictOf(ev.Text);
+        // the fill already read this report as finished (a lane's plain final, adr-110): the ack accepts what the item records
+        if (verdict == AckVerdict.None && own is { Item.State: PlanStates.Reported } && OwesAnswer(own.Item)
+            && own.Item.Refs is [.., var last] && last == ev.Ref && AckSettlesReply(ev.Text))
+        {
+            verdict = AckVerdict.Done;
+        }
+
         if (verdict == AckVerdict.None)
         {
             // a STATUS or a note moves nothing: an item that reply parked with an answer owed goes back to where it was
@@ -944,7 +970,7 @@ public static partial class HierarchyModule
 
                 break;
             // a late DONE leaves a newer dispatch alone, and its sha is not the work now under way
-            case ChecklistEventReply when own is not null && ChecklistReplyIsDone(ev.Text) && !DispatchedSince(own.Item, ev.Ref):
+            case ChecklistEventReply when own is not null && ChecklistReplyIsDone(ev.Text, ev.Role) && !DispatchedSince(own.Item, ev.Ref):
                 var records = ev.Sha is { Length: > 0 } reported && RecordsSha(own.Item, reported, ev.Role);
                 var review = new PlanInput(own.Item.Item, "report", Commits: records ? [ev.Sha!] : null) { AtBase = ev.Sha is { Length: > 0 } && !records };
                 Move(own, OwesUser(own.Item) ? [review] : [review, new PlanInput(own.Item.Item, "todo", Todo: $"answer {ev.Actor}: report")]);
@@ -982,6 +1008,7 @@ public static partial class HierarchyModule
         IHierarchyProgress progress, string pool, string team, string requestId, string? itemId, string member, string? role, string? text, DateTimeOffset at, string? session,
         Func<string, string?>? slugOfRequest, string? sha = null, string? reportedSha = null, Func<string, string?>? parentOfRequest = null, Func<string, string?>? workerOfRequest = null)
     {
+        text = ReportText(text);
         ArgumentNullException.ThrowIfNull(progress);
         if (ChecklistReplyKind(text) != "STATUS")
         {
@@ -1005,7 +1032,7 @@ public static partial class HierarchyModule
 
     /// <summary>Whether the transition table handles <paramref name="text"/> as a reply from a member of <paramref name="role"/>: a DONE report, or a reviewer's verdict, with or without the VERDICT line.</summary>
     public static bool ChecklistReplyIsEvent(string? text, string? role) =>
-        ChecklistReplyIsDone(text) || (role == "reviewer" && LedgerEvents.ReviewVerdict(FirstReplyLine(text)) is not null);
+        ChecklistReplyIsDone(text, role) || (role == "reviewer" && LedgerEvents.ReviewVerdict(FirstReplyLine(text)) is not null);
 
     /// <summary>Runs <see cref="ChecklistTransitions"/> for <paramref name="ev"/> over the team's checklist and appends the rows, each item through the one plan writer. The first refusal, or null.</summary>
     public static string? ChecklistOnEvent(

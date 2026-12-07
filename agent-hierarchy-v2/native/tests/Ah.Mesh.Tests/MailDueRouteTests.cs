@@ -130,12 +130,24 @@ public sealed class MailDueRouteTests
     }
 
     [Fact]
-    public async Task APeersPlainNoteWakesNoIdleMemberAndWaitsInItsDigest()
+    public async Task APeersPlainNoteIsHandedToAnIdleMemberAtItsNextPoll()
     {
         var rig = new Rig();
         rig.AppendFromPeer("n1", "note", "news");
 
         var r = await rig.Get(Rig.Query(Rig.Input()));
+
+        Assert.Equal(["n1"], Ids(r.Body));
+    }
+
+    [Fact]
+    public async Task NegativeAPeersPlainNoteToABusyMemberWaitsInItsDigest()
+    {
+        var rig = new Rig();
+        rig.AppendFromPeer("n1", "note", "news");
+        var busy = Rig.Input().Replace("\"busy_at\":null", "\"busy_at\":" + Now.ToString("R", CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+        var r = await rig.Get(Rig.Query(busy, wait: 0));
         var bell = MeshModule.CreateMailDoorbell(rig.Fx.Mailbox, rig.Fx.Core, rig.Fx.Files, rig.Fx.Environment, null);
 
         Assert.Empty(Ids(r.Body));

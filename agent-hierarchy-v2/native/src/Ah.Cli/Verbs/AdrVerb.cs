@@ -340,6 +340,32 @@ internal static class AdrVerb
     /// </summary>
     internal static string? Waiting(string ahHome, string dirKey)
     {
+        var rows = WaitingRows(ahHome, dirKey);
+        if (rows is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var text = new StringBuilder($"ADRs waiting on you ({rows.Count}), until settled: park the question with ah adr ask <id> (the user's answer on Needs-you settles it), or the user runs in their own terminal: ah adr settle <id> accepted|rejected; ah adr list --waiting shows them.");
+        foreach (var row in rows.Take(WaitingMax))
+        {
+            _ = text.Append(CultureInfo.InvariantCulture, $"\n- {Id(row.N)} {row.Title}");
+        }
+
+        if (rows.Count > WaitingMax)
+        {
+            _ = text.Append(CultureInfo.InvariantCulture, $"\n+{rows.Count - WaitingMax} more");
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>One proposed ADR waiting on the user, as <see cref="WaitingRows"/> reads it.</summary>
+    internal readonly record struct WaitingAdr(long N, string? Title, long CreatedMs);
+
+    /// <summary>The ADRs in <paramref name="dirKey"/> waiting on the user (<see cref="WaitingSql"/>), newest first; null when the store cannot be read.</summary>
+    internal static List<WaitingAdr>? WaitingRows(string ahHome, string dirKey)
+    {
         if (StateDbModule.OpenReader(ahHome).Reader is not { } reader)
         {
             return null;
@@ -347,34 +373,16 @@ internal static class AdrVerb
 
         using (reader)
         {
-            List<object?[]> rows;
             try
             {
-                rows = [.. reader.Query($"SELECT n, title FROM adrs WHERE hier_dir = ?1 AND {WaitingSql} ORDER BY n DESC", dirKey)];
+                return [.. reader.Query($"SELECT n, title, created_ms FROM adrs WHERE hier_dir = ?1 AND {WaitingSql} ORDER BY n DESC", dirKey)
+                    .Select(static r => new WaitingAdr((long)r[0]!, r[1] as string, r[2] as long? ?? 0))];
             }
             // the reader rethrows the store's own (internal) SqliteException, busy included: any store failure only drops this list, never the session's rules
             catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
             {
                 return null;
             }
-
-            if (rows.Count == 0)
-            {
-                return null;
-            }
-
-            var text = new StringBuilder($"ADRs waiting on you ({rows.Count}), until settled: park the question with ah adr ask <id> (the user's answer on Needs-you settles it), or the user runs in their own terminal: ah adr settle <id> accepted|rejected; ah adr list --waiting shows them.");
-            foreach (var row in rows.Take(WaitingMax))
-            {
-                _ = text.Append(CultureInfo.InvariantCulture, $"\n- {Id((long)row[0]!)} {row[1]}");
-            }
-
-            if (rows.Count > WaitingMax)
-            {
-                _ = text.Append(CultureInfo.InvariantCulture, $"\n+{rows.Count - WaitingMax} more");
-            }
-
-            return text.ToString();
         }
     }
 

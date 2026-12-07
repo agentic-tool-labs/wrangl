@@ -443,6 +443,25 @@ public sealed class AutoTrackTests
         Assert.DoesNotContain(unlinked.Writer.Arguments, a => a.Contains("wait-orch", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("implementor")]
+    [InlineData("sub-orchestrator")]
+    public void NegativeAPlainReplyPairedToALinkedRequestIsNeverReportedEvenFromALaneLead(string to)
+    {
+        // a sub-orchestrator's agent type never takes the reply path, so the reply is paired as an implementor and filed as the request's role
+        var rig = MemberRig("p1");
+        var request = LinkedRequest(rig, "stab");
+        var c = Ctx(rig, "orchestrator", "merged a and b", agentType: "wrangl:implementor");
+        var plan = AutoTrack.Classify(c, out _);
+        Assert.NotNull(plan?.RequestPath);
+        File.WriteAllText(request, File.ReadAllText(request).Replace("\nto: implementor\n", $"\nto: {to}\n", StringComparison.Ordinal));
+
+        _ = AutoTrack.File(c, plan with { Role = to });
+
+        Assert.Contains(rig.Writer.Arguments, static a => a.Contains("wait-orch", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Writer.Arguments, static a => a.Contains("\"event\":\"report\"", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ADoneReplyRecordsHeadOnlyFromACleanTreeAndNegativeAnUntrackedFileRecordsNone()
     {

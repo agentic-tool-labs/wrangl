@@ -55,13 +55,31 @@ internal sealed partial class MsgCommand
         var files = _graph.Io.Files;
         _ = ParkedQuestions.MatchRecorded(files, Hier.StateCalls, dir);
         // per-dir-files-to-db §6c G5: one read; a store that cannot be read lists none
+        var asked = new HashSet<long>();
         foreach (var q in ParkedQuestions.Fold(files.ReadAskLog(path).TryLines(out var lines) ? string.Join('\n', lines) : string.Empty).Where(q => q.Open))
         {
+            if (q.Source == ParkedQuestions.AdrAskSource && q.Adr is { } adr)
+            {
+                _ = asked.Add(adr);
+            }
+
             var options = new JsonArray();
             options.AddRange(q.Labels.Select(static l => (JsonValue)l));
-            var row = WaitingRow("question", q.Id, q.Header, options, null, q.At, $"ah msg decision answer {q.Id} \"{(q.Labels.Count > 0 ? q.Labels[0] : "<label>")}\"{TeamFlag}");
+            var row = WaitingRow("question", q.Id, q.Header, options, null, q.At, $"ah msg decision answer {q.Id} \"{ParkedQuestions.AnswerLabel(q)}\"{TeamFlag}");
             row["default"] = ParkedQuestions.DefaultText(q.Default);
             rows.Add(row);
+        }
+
+        // ADRs are per hier dir, whatever --team is; an asked one is listed once, as its q<k> (b195)
+        foreach (var adr in AdrVerb.WaitingRows(_env.AhHome, HierarchyModule.WorkDirKey(BacklogVerb.DirOf(_graph, _cwd))) ?? [])
+        {
+            if (asked.Contains(adr.N))
+            {
+                continue;
+            }
+
+            var id = AdrVerb.Id(adr.N);
+            rows.Add(WaitingRow("adr", id, adr.Title ?? string.Empty, ["accepted", "rejected"], null, Ah.Core.Time.Timestamps.ToIsoString(DateTimeOffset.FromUnixTimeMilliseconds(adr.CreatedMs)), $"ah adr settle {id} accepted|rejected"));
         }
 
         if (_opts.Has("json"))

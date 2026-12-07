@@ -594,7 +594,8 @@ internal sealed class BareHost(ServiceGraph g, StallHost stall, Func<IReadOnlyLi
     /// <summary>One write of <see cref="ApplyUnshipped(IReadOnlyList{UnshippedWrite})"/>: the item or question id it wrote; throws when it was refused.</summary>
     private string? ApplyUnshipped(UnshippedWrite w)
     {
-        const string By = "orchestrator";
+        // ah2-1383: the check is the actor of its own writes, under the one name its questions carry
+        const string By = Verbs.UnshippedPark.Source;
         string Backlog(JsonObject args)
         {
             args["dir"] = w.Dir;
@@ -616,7 +617,7 @@ internal sealed class BareHost(ServiceGraph g, StallHost stall, Func<IReadOnlyLi
 
         void Checklist(PlanInput input)
         {
-            if (g.Hierarchy.Progress.RecordChecklist(w.Dir, w.Team, w.Stream, $"{By}@{w.Team}", [input]).Refused is { } refused)
+            if (g.Hierarchy.Progress.RecordChecklist(w.Dir, w.Team, w.Stream, By, [input]).Refused is { } refused)
             {
                 throw new InvalidOperationException(refused);
             }

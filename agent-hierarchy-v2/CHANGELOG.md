@@ -4,6 +4,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.108] - 2026-12-07
+
+### Changed
+- When three or more unshipped branches all sit on one branch other than golden, the unshipped check asks one question, whether to set `ah.releaseRef` to that branch, instead of one question per branch; their items stay done until it is answered. A pipeline run sets `ah.releaseRef` to its run branch at start when none is set. (ah2-1380)
+- A lane lead's plain final report reads as DONE when it is filed, and the ack accepts it, so an acked lane item reads `reported` and closes at ship instead of going back to `dispatched`. A report filed in `--part`s is judged by its final section. (ah2-1364)
+- A `--decider user` hold covers the branch tip it was taken at: the unshipped check asks again only when the tip moves. (ah2-1358)
+- `ah roster checkin --harness` creates the project hierarchy folder, as SessionStart does for Claude, and `ah roster disband` mails a leave notice to each self-registered member it cannot close. (ah2-873, ah2-874)
+- Mail to an idle member wakes it at once: a plain note is handed over at its next poll, a note in an idle Orchestrator box rings, and a lane lead always holds its member box, so a brief to its member name reaches it (ah2-1345, ah2-1215).
+- A member may switch a tree it added under `.claude/worktrees/`, and a lane lead its stream's tree, without approval, under the same clean, nothing-unpushed, not-forced rule as a tree in its tmp. A tree it adds is recorded in its team row's `added_trees` (ah2-1372).
+- `ah msg decision list --waiting` also lists proposed ADRs waiting on you that nobody has asked about yet (`kind: "adr"`, answered with `ah adr settle`); an asked ADR still shows once, as its `q<k>`. It is the one CLI listing of Needs-you, and the usage text now names it. (ah2-1381)
+- `ah msg decision list` with no open run and no `--run` lists the team's own log (`run: team-<t>`) instead of failing. (ah2-1381)
+
+### Fixed
+- The suggested `ah msg decision answer` line names the question's default option, else its "(Recommended)" option, else a `<label>` placeholder. It used to name the first option, so an unshipped-branch question suggested "Merge it". (ah2-1367)
+- A periodic flip to unshipped is logged under `ah:unshipped`, not the orchestrator; `ah work drop --abandon` closes an item whose commit is gone or was never recorded; a DONE report whose item is already done no longer asks for a ship merge and QA. (ah2-1383, ah2-1384, ah2-1385)
+- The `ah CLI root` line names the plugin install `ah` actually runs (the one `~/.local/bin/ah` and the install stamp name), with its version and its `docs/cli-tools.md`, not the plugin cache the session's hooks started from. A session whose hooks predate this fix keeps the old line until it is restarted. (ah2-1382)
+- `ah work --help`, `ah work -h` and `ah work help` print the usage, one verb form per line, on stdout, exit 0. (ah2-1382)
+
 ## [2.0.107] - 2026-12-07
 
 ### Fixed

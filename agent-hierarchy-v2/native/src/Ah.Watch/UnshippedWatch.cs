@@ -28,6 +28,9 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
     /// <summary>How many passes an item may read <c>unverified</c> before the repo's one question is parked (§4.7).</summary>
     internal const int UnverifiedPasses = 2;
 
+    /// <summary>ah2-1380: how many orphan asks one other branch must cover before they become one integration-ref question.</summary>
+    internal const int IntegrationRefAsks = 3;
+
     /// <summary>One pass at a time across the bare-watch sweep and the housekeeping plan, so two passes never add the same orphan's item twice.</summary>
     private static readonly Lock PassGate = new();
 
@@ -125,7 +128,11 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             : null;
 
     /// <summary>A branch or HEAD the pass will ask about once its item writes are applied.</summary>
-    private sealed record Ask(string Branch, string Tip, IReadOnlyList<ShipCommit> Unshipped, IReadOnlyList<DirItem> Holders, int? AddedAt, string Why, string Left);
+    /// <remarks>
+    /// <paramref name="Orphan"/>: a <c>steps-after-close</c> or <c>found-by-check</c> ask, which the integration-ref question may cover (ah2-1380);
+    /// <paramref name="Flips"/>: the indices in the pass's writes of a <c>steps-after-close</c> ask's Unship writes, held back with the ask.
+    /// </remarks>
+    private sealed record Ask(string Branch, string Tip, IReadOnlyList<ShipCommit> Unshipped, IReadOnlyList<DirItem> Holders, int? AddedAt, string Why, string Left, bool Orphan = false, IReadOnlyList<int>? Flips = null);
 
     /// <summary>
     /// One repository's pass. <paramref name="repo"/> (the common dir's path) keys every stamp and question; git runs in the main checkout; facts come
@@ -200,6 +207,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         var asks = new List<Ask>();
         var touched = new HashSet<DirItem>();
         var unclassified = new List<(string Branch, string Failure)>();
+        var commitSets = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var head in heads)
         {
             var b = Classify(runner, root, goldenRef, goldenSha, head.Tip);
@@ -220,6 +228,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             }
 
             episodes.Clear(failedKey);
+            commitSets[head.Branch] = b.Commits.Select(static c => c.Sha).ToHashSet(StringComparer.Ordinal);
 
             // orphan detection counts T1–T4 as not unshipped (§3)
             var unshipped = b.Commits.Where(static c => !HierarchyModule.ShipCovered(c.Tier)).ToList();
@@ -232,6 +241,12 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             var holders = Holding(items, head.Branch);
             if (holders.Count > 0)
             {
+                // spec hold-stops-unshipped §3.3: the user's hold covers the tip it was taken at; a moved tip asks again
+                if (holders.Any(v => v.Plan.State == "unshipped" && v.Plan.Unshipped is { Decider: "user", HeldTip: { Length: > 0 } heldTip } && heldTip == head.Tip))
+                {
+                    continue;
+                }
+
                 // held (INV-1 a), in any dir of the repository: asked about only when the user decides it (§6.3)
                 if (holders.FirstOrDefault(static v => v.Plan.Unshipped?.Decider == "user") is { } decided)
                 {
@@ -254,13 +269,15 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             {
                 // E13, Q2: commits after an item closed reopen it as unshipped
                 const string left = "commits found on the branch after the item closed";
+                var flips = new List<int>();
                 foreach (var v in done)
                 {
+                    flips.Add(writes.Count);
                     writes.Add(Placed(UnshippedWriteKind.Unship, v) with { Record = Record(head.Branch, b.Tip, held, "steps-after-close", left, v.Plan.Unshipped?.Decider == "user" ? "user" : "team", null, null) });
                     _ = touched.Add(v);
                 }
 
-                asks.Add(new Ask(head.Branch, b.Tip, unshipped, done, null, "steps-after-close", left));
+                asks.Add(new Ask(head.Branch, b.Tip, unshipped, done, null, "steps-after-close", left, Orphan: true, Flips: flips));
                 continue;
             }
 
@@ -271,9 +288,11 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
                 Stream: HierarchyModule.BacklogStream,
                 Title: $"Unshipped branch {head.Branch}: {unshipped.Count} commits, no item",
                 Record: Record(head.Branch, b.Tip, held, "found-by-check", found, "user", null, null)));
-            asks.Add(new Ask(head.Branch, b.Tip, unshipped, [], writes.Count - 1, "found-by-check", found));
+            asks.Add(new Ask(head.Branch, b.Tip, unshipped, [], writes.Count - 1, "found-by-check", found, Orphan: true));
         }
 
+        // Amendment 1: before Verify, which only appends; a held ask's items stay in touched, so Verify neither flips nor stamps them
+        AskIntegrationRef(main, repo, goldenRef, goldenLocal, commitSets, answered, asks, writes);
         var unverified = Verify(runner, repo, goldenSha, items, touched, writes);
         var applied = writes.Count == 0 ? [] : host.ApplyUnshipped(writes);
         foreach (var ask in asks)
@@ -295,6 +314,71 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
                 "Leave it",
                 "soon"));
         }
+    }
+
+    /// <summary>
+    /// ah2-1380 (S1a): the head X whose commit set holds the tips of the most orphan asks on other branches (ties: the larger set, then the ordinal
+    /// name; golden's local branch is never X). When X covers at least <see cref="IntegrationRefAsks"/> and its question is unanswered, those asks
+    /// and X's own orphan ask are not asked, none of their writes (AddItem, steps-after-close Unship) is applied, and one integration-ref question
+    /// is parked. Runs before Verify, so the held items stay touched and stay done this pass. No git: the sets are the classified heads' golden..tip
+    /// commits.
+    /// </summary>
+    private void AskIntegrationRef(RepoDir main, string repo, string goldenRef, string? goldenLocal, Dictionary<string, HashSet<string>> commitSets, HashSet<string> answered, List<Ask> asks, List<UnshippedWrite> writes)
+    {
+        var orphans = asks.Where(static a => a.Orphan).ToList();
+        var best = commitSets.Where(s => s.Key != goldenLocal)
+            .Select(s => (X: s.Key, Set: s.Value, Covered: orphans.Where(a => a.Branch != s.Key && s.Value.Contains(a.Tip)).ToList()))
+            .OrderByDescending(static c => c.Covered.Count).ThenByDescending(static c => c.Set.Count).ThenBy(static c => c.X, StringComparer.Ordinal)
+            .FirstOrDefault();
+        var key = $"unshipped:{repo}:integration-ref:{best.X}";
+        if (best.Covered is not { Count: >= IntegrationRefAsks } covered || answered.Contains(key))
+        {
+            return;
+        }
+
+        var x = best.X;
+        // Amendment 1: a held ask holds back every write of its pass, its AddItem and its Unship flips, X's own orphan ask included
+        var held = covered.Concat(orphans.Where(a => a.Branch == x)).ToList();
+        _ = asks.RemoveAll(held.Contains);
+        var dropped = held.SelectMany(static a => (a.AddedAt is { } at ? [at] : Array.Empty<int>()).Concat(a.Flips ?? [])).ToHashSet();
+        var moved = new Dictionary<int, int>();
+        var kept = new List<UnshippedWrite>();
+        for (var i = 0; i < writes.Count; i++)
+        {
+            if (!dropped.Contains(i))
+            {
+                moved[i] = kept.Count;
+                kept.Add(writes[i]);
+            }
+        }
+
+        writes.Clear();
+        writes.AddRange(kept);
+        for (var i = 0; i < asks.Count; i++)
+        {
+            if (asks[i].AddedAt is { } at)
+            {
+                asks[i] = asks[i] with { AddedAt = moved[at] };
+            }
+        }
+
+        var names = covered.Select(static a => a.Branch).ToList();
+        var lines = names.Take(10).ToList();
+        if (names.Count > 10)
+        {
+            lines.Add($"… and {names.Count - 10} more");
+        }
+
+        var set = $"git config {HierarchyModule.ReleaseRefKey} {x}";
+        lines.Add(set);
+        Park(main, [], new UnshippedQuestion(
+            key,
+            "Unshipped check: integration branch looks wrong",
+            $"{names.Count} branches with work not on {goldenRef} are all on {x}; {goldenRef} is {best.Set.Count} commit(s) behind {x}. If {x} is where work integrates, set it: {set}.",
+            [$"Set {HierarchyModule.ReleaseRefKey} to {x}", "Leave it"],
+            "Leave it",
+            "soon",
+            string.Join("\n", lines)));
     }
 
     /// <summary>
@@ -401,7 +485,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             var heldBy = branch.Length == 0 ? null : Holding(items, branch).FirstOrDefault(h => h != v)?.Id;
             writes.Add(Placed(UnshippedWriteKind.Unship, v) with
             {
-                Record = Record(branch, tip, held, "awaiting-merge", left, plan.Unshipped?.Decider == "user" ? "user" : "team", heldBy ?? plan.Unshipped?.HeldBy, mismatches),
+                Record = Record(branch, tip, held, "awaiting-merge", left, plan.Unshipped?.Decider == "user" ? "user" : "team", heldBy ?? plan.Unshipped?.HeldBy, mismatches, plan.Unshipped?.Decider == "user" ? plan.Unshipped.HeldTip : null),
             });
         }
 
@@ -572,8 +656,8 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
 
     private static UnshippedWrite Placed(UnshippedWriteKind kind, DirItem v) => new(kind, v.Dir, v.View.Row.Team, v.View.Row.Stream, v.View.Row.Item);
 
-    private static UnshipRecord Record(string branch, string tip, List<string> held, string why, string left, string decider, string? heldBy, IReadOnlyList<string>? mismatches) =>
-        new(branch, tip, [.. held.Take(50)], held.Count, why, left, decider, heldBy, mismatches is { Count: > 0 } ? [.. mismatches.Take(9)] : null);
+    private static UnshipRecord Record(string branch, string tip, List<string> held, string why, string left, string decider, string? heldBy, IReadOnlyList<string>? mismatches, string? heldTip = null) =>
+        new(branch, tip, [.. held.Take(50)], held.Count, why, left, decider, heldBy, mismatches is { Count: > 0 } ? [.. mismatches.Take(9)] : null, heldTip);
 }
 
 /// <summary>What one write of an unshipped pass does (spec unshipped-tracking Amendment 3 A3.2).</summary>

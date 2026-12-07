@@ -408,8 +408,9 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
             {
                 var entryRank = RankOf(entry, box.Address);
                 // ah2-879: a note in an orchestrator@ box is backstopped after NoteUnreadMs; a chief@ box keeps the long limit (adr-51).
+                // ah2-1345: for the ring decision of an idle session that note is backstopped at once, so it rings in the quiet window.
                 var limit = Text(entry, "kind") == "note" && box.Address.StartsWith(OrchestratorPrefix, StringComparison.Ordinal)
-                    ? IMailCore.NoteUnreadMs
+                    ? idle ? 0 : IMailCore.NoteUnreadMs
                     : IMailCore.DoorbellRemindCapMs;
                 items.Add(new Item(Backstopped(entryRank, [entry], now, limit), "entry", box.Dir, box.Address, [entry], null, entryRank == DigestRank));
             }

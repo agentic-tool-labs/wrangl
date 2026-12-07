@@ -1,7 +1,7 @@
 {
   "kind": "cli",
   "id": "list-empty",
-  "about": "decision list with no pipeline run prints none",
+  "about": "decision list with no pipeline run falls back to the empty team log",
   "tree": "wire-tm",
   "env": {},
   "cwd": "<ROOT:proj>",
@@ -14,9 +14,9 @@
     "stdin": null
   },
   "expect": {
-    "stdout": "",
-    "stderr": "msg.mjs: decision list: no open pipeline-run-anchor exchange for this team — no pipeline run is live — pass --run <anchor id> for a finished run\n",
-    "exit": 2,
+    "stdout": "{\"run\":\"team-default\",\"path\":\"<ROOT:proj>/.claude/ah2/pipeline/team-default/decisions.jsonl\",\"decisions\":[],\"skipped\":0}\n",
+    "stderr": "",
+    "exit": 0,
     "tree_diff": {
       "added": [],
       "removed": [],

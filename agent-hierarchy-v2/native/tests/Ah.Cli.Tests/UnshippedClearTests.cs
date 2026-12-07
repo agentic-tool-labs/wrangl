@@ -228,4 +228,35 @@ public sealed class UnshippedClearTests : IDisposable
         Assert.Null(problem);
         Assert.Equal(("done", "unshipped"), (Item("x").State, Item("old").State));
     }
+
+    // ah2-1383 S2: the periodic check's host writes name the check, not the Orchestrator, as their actor
+    [Fact]
+    public void TheChecksOwnWritesNameAhUnshippedAsTheActor()
+    {
+        Repo();
+        Add("x");
+        var host = new BareHost(_graph, new StallHost(_graph, _sandbox.AhHome, () => true, () => null));
+        var feat = Git("rev-parse", "feat");
+        var record = new UnshipRecord("feat", feat, [feat], 1, "steps-after-close", "the merge", "team", null, null);
+
+        var applied = host.ApplyUnshipped(
+        [
+            new Ah.Watch.UnshippedWrite(Ah.Watch.UnshippedWriteKind.Unship, _dir, "tm", "_run", "x", record),
+            new Ah.Watch.UnshippedWrite(Ah.Watch.UnshippedWriteKind.AddItem, _dir, Stream: HierarchyModule.BacklogStream, Title: "Unshipped branch feat", Record: record),
+        ]);
+
+        Assert.All(applied, static a => Assert.Null(a.Error));
+        var checklist = (Progress.PlanLogText(_dir, "tm", "_run") ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries)[^1];
+        Assert.Contains("ah:unshipped", checklist, StringComparison.Ordinal);
+        Assert.DoesNotContain("orchestrator", checklist, StringComparison.Ordinal);
+
+        var context = new Ah.Cli.CliContext(_graph.Environment, new RecordingExec(), new FakeRunner(), "ah", _sandbox.Executable("install/ah"), _sandbox.Home, 501, null, new Lazy<ServiceGraph>(_graph));
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        Assert.Equal(0, Ah.Cli.Verbs.WorkVerb.Run(context, ["show", applied[1].Id!, "--log", "--cwd", _cwd], stdout, stderr));
+        var log = stdout.ToString();
+        Assert.Matches(@"state +created +\(ah:unshipped\)", log);
+        Assert.Matches(@"state +unshipped +\(ah:unshipped\)", log);
+        Assert.DoesNotContain("orchestrator", log, StringComparison.Ordinal);
+    }
 }

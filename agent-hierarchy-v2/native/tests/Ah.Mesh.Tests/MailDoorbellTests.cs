@@ -713,14 +713,25 @@ public sealed class MailDoorbellTests
     }
 
     [Fact]
-    public void ANoteInAnOrchestratorBoxRingsAnIdleSessionOnceItIsFiveMinutesUnread()
+    public void ANoteInAnOrchestratorBoxRingsAnIdleSessionInTheQuietWindow()
     {
         var rig = new Rig();
         rig.Add("n1", T0, kind: "note", text: "fyi");
 
-        // nearest non-match: one minute short of the limit
-        Assert.Null(rig.Decide(T0 + 240_000).Ring);
-        Assert.NotNull(rig.Decide(T0 + IMailCore.NoteUnreadMs).Ring);
+        // ah2-1345: rung at newest + quiet, not after five minutes; nearest non-match: one second short of the quiet window
+        Assert.Null(rig.Decide(T0 + IMailCore.DoorbellQuietMs - 1000).Ring);
+        Assert.NotNull(rig.Decide(T0 + IMailCore.DoorbellQuietMs).Ring);
+    }
+
+    [Fact]
+    public void NegativeANoteInAnOrchestratorBoxDoesNotRingABusySessionAndStaysADigest()
+    {
+        var rig = new Rig();
+        rig.Add("n1", T0, kind: "note", text: "fyi");
+        var now = T0 + IMailCore.DoorbellQuietMs;
+
+        Assert.Null(rig.Decide(now, busyAt: now - 1000).Ring);
+        Assert.Single(rig.Bell.DigestEntries(Session, now));
     }
 
     [Fact]

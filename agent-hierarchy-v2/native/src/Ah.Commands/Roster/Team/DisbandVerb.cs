@@ -49,6 +49,41 @@ internal static class DisbandVerb
 
     // ---------------------------------------------------------------- --close
 
+    /// <summary>
+    /// b460: mails a leave notice to each <c>mail</c>-route member of <paramref name="healed"/> that is not in <paramref name="closable"/>:
+    /// one ah did not launch, so it cannot close it. Sent before the reconcile, while the member's row still resolves its address.
+    /// The addresses reached; a refused send is left out and never fails the disband.
+    /// </summary>
+    private static JsonArray TellUnclosable(RosterContext c, string dir, IReadOnlyList<JsonValue> healed, IReadOnlyList<JsonValue> closable)
+    {
+        var told = new JsonArray();
+        var closed = closable.Select(m => MemberPlanning.Text(m.Member("name"))).ToHashSet(StringComparer.Ordinal);
+        var teamName = WorkTreeAssignment.TeamOf(c);
+        var stamp = c.Services.Clock.UtcNow.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var member in healed)
+        {
+            if (MemberPlanning.Text(member.Member("route")) != "mail" || MemberPlanning.Text(member.Member("name")) is not { } name || closed.Contains(name))
+            {
+                continue;
+            }
+
+            var reached = c.Services.EventMail?.SendEvent(
+                c.Cwd,
+                dir,
+                $"disband:{teamName}:{name}:{stamp}",
+                Ah.Mesh.DeliveryLadder.TeamDisbandedEvent,
+                $"ah: team {teamName} was disbanded by its orchestrator. Stop now: start nothing new, send nothing more to this team, and end your session.",
+                new JsonObject { ["member"] = name, ["team"] = teamName },
+                [$"{name}@{teamName}"]) ?? [];
+            foreach (var address in reached)
+            {
+                told.Add(address);
+            }
+        }
+
+        return told;
+    }
+
     private static int Close(RosterContext c, string dir)
     {
         var launch = c.Services.Launch!;
@@ -154,6 +189,7 @@ internal static class DisbandVerb
         TeardownSupport.GateClose(c, "disband", release.Closable, CleanSubject(dir, team, release));
         var snapshot = TeardownSupport.AutoSnapshot(c, dir, warnings);
         var verified = TeardownSupport.CloseAndVerify(c, release.Closable, transport, warnings);
+        var told = TellUnclosable(c, dir, healed, set.Closable);
         var reconciled = teardown.ReconcileAfterClose(dir, team, verified.Results, c.Services.Roster.TeamPath(dir, c.TeamFile), context);
         foreach (var x in read.Extra)
         {
@@ -192,6 +228,7 @@ internal static class DisbandVerb
         }
 
         summary["snapshot"] = snapshot;
+        summary["told"] = told;
         summary["results"] = ResultsOf(verified);
         summary["not_closable"] = set.NotClosable;
         summary["team_files"] = read.Files;

@@ -5,9 +5,9 @@ namespace Ah.Hooks.Tests;
 /// <summary>The soft-gate channel, one row per rule: the bad call bounces once, the fixed call passes, and the bad call never loops.</summary>
 public sealed partial class HooksHostTests
 {
-    private static Rig SoftRig(Dictionary<string, string>? env = null)
+    private static Rig SoftRig(Dictionary<string, string>? env = null, Ah.Abstractions.IProcessTable? processTable = null)
     {
-        var rig = new Rig(env);
+        var rig = new Rig(env, processTable: processTable);
         rig.Writer.Executing = rig.Services.Hierarchy.StateDomains.Where(d => d.Name == "gates").ToList();
         return rig;
     }
@@ -1342,9 +1342,10 @@ public sealed partial class HooksHostTests
     /// The gate's git runs through a real process runner.
     /// </summary>
     private static (Rig Rig, Func<GateServices> Services) OwnTreeRig(
-        bool ownTmp = true, Action<string, JsonObject, JsonObject>? rows = null, Func<Rig, Ah.Abstractions.IProcessRunner, Ah.Abstractions.IProcessRunner>? runner = null)
+        bool ownTmp = true, Action<string, JsonObject, JsonObject>? rows = null, Func<Rig, Ah.Abstractions.IProcessRunner, Ah.Abstractions.IProcessRunner>? runner = null,
+        Ah.Abstractions.IProcessTable? processTable = null)
     {
-        var rig = SoftRig(new() { ["WRANGL_TEAM_FILE"] = "/x/team.json" });
+        var rig = SoftRig(new() { ["WRANGL_TEAM_FILE"] = "/x/team.json" }, processTable);
         var root = rig.Sandbox.Root;
         Directory.CreateDirectory(root + "/proj/.git");
         var src = root + "/src";
@@ -1505,5 +1506,133 @@ public sealed partial class HooksHostTests
         Assert.True(IsDenied(outcome));
         Assert.Contains("switching this member's tree or branch is the Orchestrator's call.", Reason(outcome), StringComparison.Ordinal);
         Assert.Equal("worktree", Assert.Single(SoftRows(rig, "bounce")).Member("rule")!.Value.AsString());
+    }
+
+    /// <summary>Rewrites team <c>tm</c> with <paramref name="edit"/> applied to member <paramref name="member"/>'s row.</summary>
+    private static void EditRow(Rig rig, string member, Action<JsonObject> edit)
+    {
+        var path = rig.Services.Roster.TeamPath(HierDir(rig), "tm");
+        var doc = JsonText.Parse(File.ReadAllText(path)).AsObject().Clone();
+        var members = new JsonArray();
+        foreach (var row in doc.Get("members")!.Value.AsArray())
+        {
+            var next = row.AsObject().Clone();
+            if (next.Get("name") is { IsText: true } n && n.AsString() == member)
+            {
+                edit(next);
+            }
+
+            members.Add(next);
+        }
+
+        doc["members"] = members;
+        File.WriteAllBytes(path, JsonText.ToUtf8(doc, 0));
+    }
+
+    /// <summary>
+    /// ah2-1372: a clean linked tree of <c>src</c> at <c>src/&lt;under&gt;/&lt;name&gt;</c>; with <paramref name="recordIn"/> its real path is
+    /// the <c>added_trees</c> of that member's row (impl-1 is this session; impl-2 another member).
+    /// </summary>
+    private static string AddedTree(Rig rig, string name, string? recordIn, string under = ".claude/worktrees")
+    {
+        var root = rig.Sandbox.Root;
+        var tree = root + "/src/" + under + "/" + name;
+        GitIn(root + "/src", "worktree", "add", "-q", "--detach", tree, "HEAD");
+        if (recordIn is not null)
+        {
+            EditRow(rig, recordIn, row => row["added_trees"] = new JsonArray { Ah.Core.Text.PathGuard.RealPath(tree, strict: true)! });
+        }
+
+        return tree;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMembersSwitchOfACleanTreeItAddedUnderClaudeWorktreesPassesAndBouncesOnceTheEntryIsGone(bool tmp)
+    {
+        // with no usable tmp (`none (…)`) the added tree is still the member's own: case 3 needs no tmp
+        var (rig, services) = OwnTreeRig(ownTmp: tmp, rows: (_, own, _) =>
+        {
+            if (!tmp)
+            {
+                own["tmp"] = "none (no scratch)";
+            }
+        });
+        var tree = AddedTree(rig, "x", "impl-1");
+        var command = "git -C " + tree + " switch --detach HEAD";
+
+        Assert.Equal(string.Empty, Text(rig.Run("pretooluse-chain", BashAs(string.Empty, command), services: services)));
+        Assert.Empty(SoftRows(rig));
+
+        // the assertion can fail: with the entry gone the same switch bounces with today's text
+        EditRow(rig, "impl-1", row => row["added_trees"] = new JsonArray());
+        var outcome = rig.Run("pretooluse-chain", BashAs(string.Empty, command), services: services);
+        Assert.True(IsDenied(outcome));
+        Assert.Contains("switching this member's tree or branch is the Orchestrator's call.", Reason(outcome), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("forced")]
+    [InlineData("other-members-record")]
+    [InlineData("recorded-outside-claude-worktrees")]
+    [InlineData("malformed-record")]
+    public void NegativeASwitchOfAnAddedTreeTheMemberDoesNotOwnCleanBouncesWithTheSameText(string shape)
+    {
+        var (rig, services) = OwnTreeRig();
+        var tree = shape switch
+        {
+            "other-members-record" => AddedTree(rig, "y", "impl-2"),
+            "recorded-outside-claude-worktrees" => AddedTree(rig, "z", "impl-1", under: "wt"),
+            "malformed-record" => AddedTree(rig, "x", null),
+            _ => AddedTree(rig, "x", "impl-1"),
+        };
+        if (shape == "malformed-record")
+        {
+            EditRow(rig, "impl-1", row => row["added_trees"] = new JsonArray { 7, "src/.claude/worktrees/x" });
+        }
+
+        var command = "git -C " + tree + (shape == "forced" ? " switch -f --detach HEAD" : " switch --detach HEAD");
+        var outcome = rig.Run("pretooluse-chain", BashAs(string.Empty, command), services: services);
+
+        Assert.True(IsDenied(outcome));
+        Assert.Contains("switching this member's tree or branch is the Orchestrator's call.", Reason(outcome), StringComparison.Ordinal);
+        Assert.Equal("worktree", Assert.Single(SoftRows(rig, "bounce")).Member("rule")!.Value.AsString());
+    }
+
+    /// <summary>
+    /// ah2-1372 Part A: this session (no recorded tmp) leads lane <c>mgr-ws1</c> when <paramref name="leads"/>, by the owner process proof;
+    /// manager <c>mgr</c> records <c>ws1</c>'s work tree <c>src/lane1</c> and <c>ws2</c>'s <c>src/lane2</c>, both clean.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "lane1", false)]
+    [InlineData(true, "lane2", true)]
+    [InlineData(false, "lane1", true)]
+    public void ALaneLeadWithNoTmpSwitchesOnlyItsOwnCleanStreamTreeWithNoApproval(bool leads, string target, bool bounces)
+    {
+        var (rig, services) = OwnTreeRig(ownTmp: false, processTable: new AutoTrackTests.OwnerTable());
+        var root = rig.Sandbox.Root;
+        foreach (var lane in new[] { "lane1", "lane2" })
+        {
+            GitIn(root + "/src", "worktree", "add", "-q", "--detach", root + "/src/" + lane, "HEAD");
+        }
+
+        var dir = HierDir(rig);
+        File.WriteAllText(
+            rig.Services.Roster.TeamPath(dir, "mgr"),
+            "{\"version\":1,\"orchestrator\":{\"session_id\":\"sess-mgr\"},\"members\":[],\"streams\":{\"ws1\":{\"state\":\"open\",\"worktree\":\"" + root + "/src/lane1\"},"
+            + "\"ws2\":{\"state\":\"open\",\"worktree\":\"" + root + "/src/lane2\"}}}");
+        File.WriteAllText(
+            rig.Services.Roster.TeamPath(dir, "mgr-ws1"),
+            "{\"version\":1,\"orchestrator\":{\"pid\":" + (leads ? AutoTrackTests.OwnerPid : 99) + ",\"pid_start\":\"" + AutoTrackTests.OwnerStart + "\"},\"members\":[],"
+            + "\"parent\":{\"team\":\"mgr\",\"stream\":\"ws1\"}}");
+
+        var outcome = rig.Run("pretooluse-chain", BashAs(string.Empty, "git -C " + root + "/src/" + target + " switch --detach HEAD"), services: services);
+
+        Assert.Equal(bounces, IsDenied(outcome));
+        if (!bounces)
+        {
+            Assert.Equal(string.Empty, Text(outcome));
+        }
     }
 }

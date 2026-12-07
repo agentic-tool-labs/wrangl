@@ -220,7 +220,7 @@ internal sealed partial class MsgCommand
             var member = FrontText(fm?.Member("to_name")) ?? FrontText(fm?.Member("to")) ?? "member";
             var item = FrontText(fm?.Member("item"));
             var role = FrontText(fm?.Member("to"));
-            var reported = HierarchyModule.ChecklistReplyIsDone(body) && HierarchyModule.ChecklistIsLinked(Hier.Progress, pool, team, requestId, item) ? ReportedWork(requestId) : null;
+            var reported = HierarchyModule.ChecklistReplyIsDone(body, role) && HierarchyModule.ChecklistIsLinked(Hier.Progress, pool, team, requestId, item) ? ReportedWork(requestId) : null;
             if (HierarchyModule.ChecklistOnMemberReply(Hier.Progress, pool, team, requestId, item, member, role, body, _graph.Io.Clock.UtcNow, SessionId, RequestSlug, FrontText(fm?.Member("sha")), reported, RequestParent, RequestWorker) is { } problem)
             {
                 ChecklistNote(requestId, item, problem);

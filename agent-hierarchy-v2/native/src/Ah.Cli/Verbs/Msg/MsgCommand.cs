@@ -2056,10 +2056,13 @@ internal sealed partial class MsgCommand
                         return 0;
                     }
 
-                    throw _out.Fail($"decision list: {JsConvert.ToJsString(anchorError)} — pass --run <anchor id> for a finished run");
+                    // no open run: the team's own log, the one decision add writes to outside a run
+                    run = TeamDecisionRun();
                 }
-
-                run = JsConvert.ToJsString(anchor["id"]);
+                else
+                {
+                    run = JsConvert.ToJsString(anchor["id"]);
+                }
             }
 
             var path = Hier.Decisions.DecisionLogPath(dir, run);
@@ -2105,7 +2108,7 @@ internal sealed partial class MsgCommand
         }
 
         throw _out.Fail(
-            $"usage: {DecisionAddUsage} | decision answer <id> --choice <a|b|c|d|other:<text>> [--team <name>] | decision list [--team <name>] [--run <anchor id>] [--item <slug>] [--summary] | decision list --line (--run <anchor id> | --since <instant> [--until <instant>])");
+            $"usage: {DecisionAddUsage} | decision answer <id> --choice <a|b|c|d|other:<text>> [--team <name>] | decision list [--team <name>] [--run <anchor id>] [--item <slug>] [--summary] | decision list --waiting [--team <name>] [--json] | decision list --line (--run <anchor id> | --since <instant> [--until <instant>])");
     }
 
     private const string DecisionAddUsage = "ah msg decision add [--team <name>] [--json '<object>' | --input <path>] (one JSON object from the argument or the file, else stdin)";

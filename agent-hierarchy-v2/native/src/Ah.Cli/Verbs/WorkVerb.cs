@@ -30,6 +30,15 @@ internal static partial class WorkVerb
         + " | attach <id> <path|url|msg:<id>> [--as need] [--title s] [--remove] | gate <id> [--need name [--review] [--title s] [--remove]]... [--decider user|team] [--ask] [--json] | export [--since ms] [--json] | done <id> [--commit sha]... [--note text] [--json]"
         + " | unshipped [--branch B] [--item id] [--recheck] [--json] | hold <id> --branch B --why code[: text] --left text [--decider user|team] | drop <id> --note text [--abandon why --decided-by user|team [--answer q<k>]]   (all take [--cwd dir] [--by name])";
 
+    /// <summary><see cref="Usage"/> one verb form per line, with the trailing note on its own line.</summary>
+    private static string Help()
+    {
+        var note = Usage.LastIndexOf("   (", StringComparison.Ordinal);
+        // a " | " inside parentheses (link's --blocked-by | --blocks) is an alternative within one form, not a new form
+        var forms = System.Text.RegularExpressions.Regex.Split(Usage[..note], @" \| (?![^(]*\))");
+        return string.Join('\n', [forms[0], .. forms.Skip(1).Select(static f => "  ah work " + f), Usage[(note + 3)..]]) + "\n";
+    }
+
     private const int ListLimit = 50;
     private const int LineMax = 160;
     private const int ShowMax = 4096;
@@ -525,6 +534,12 @@ internal static partial class WorkVerb
 
     internal static int Run(CliContext context, string[] args, TextWriter stdout, TextWriter stderr)
     {
+        if (args.Contains("--help") || args.Contains("-h") || (args.Length > 0 && args[0] == "help"))
+        {
+            stdout.Write(Help());
+            return 0;
+        }
+
         if (context.Services is not { } services)
         {
             stderr.WriteLine("ah work: the services have not been composed");
@@ -1179,9 +1194,13 @@ internal static partial class WorkVerb
                 return 1;
             }
 
+            // spec hold-stops-unshipped §3.2: an explicit --decider user covers the tip classified now; no --decider keeps the earlier held tip
+            var heldTip = F("decider") is { } explicitDecider
+                ? explicitDecider == "user" && reason is null ? b!.Tip : null
+                : plan.Unshipped?.HeldTip;
             var record = reason is null
-                ? new UnshipRecord(branch, b!.Tip, [.. held.Take(50)], held.Count, why, left, decider, null, null)
-                : new UnshipRecord(branch, string.Empty, [], 0, "unverified: " + reason, left, decider, null, null);
+                ? new UnshipRecord(branch, b!.Tip, [.. held.Take(50)], held.Count, why, left, decider, null, null, heldTip)
+                : new UnshipRecord(branch, string.Empty, [], 0, "unverified: " + reason, left, decider, null, null, heldTip);
             if (row.IsBacklog)
             {
                 _ = WriteBacklog(new JsonObject { ["item"] = row.Item, ["unship"] = HierarchyModule.UnshipJson(record) });
@@ -1211,6 +1230,20 @@ internal static partial class WorkVerb
             var row = RowOf(text);
             var id = IdOf(row.N);
             var plan = ViewOf(row).Plan ?? throw new WorkFailure($"{id} is gone; nothing changed", 1);
+            int PlainDrop(string noteText)
+            {
+                string[] by = F("by") is { } b ? ["--by", b] : [];
+                using var routed = new StringWriter(CultureInfo.InvariantCulture);
+                var code = row.IsBacklog
+                    ? BacklogVerb.Run(context ?? throw new WorkFailure("the services have not been composed", 70), ["drop", row.Item, "--note", noteText, "--cwd", cwd, .. by], routed, stderr)
+                    : CommandsModule.Registry.Verbs.Single(static v => v.Name == "roster").Run(
+                        ["checklist", "set", row.Stream + "/" + row.Item, "--state", "dropped", "--note", noteText, "--cwd", cwd, "--team", row.Team == "_default" ? Ah.Roster.RosterModule.DefaultTeamArg : row.Team],
+                        routed,
+                        stderr);
+                stdout.Write(routed.ToString());
+                return code;
+            }
+
             if (F("abandon") is not { } why)
             {
                 if (F("decided-by") is not null || F("answer") is not null)
@@ -1218,16 +1251,7 @@ internal static partial class WorkVerb
                     throw new WorkFailure($"--decided-by and --answer go with --abandon; {Usage}", 2);
                 }
 
-                string[] by = F("by") is { } b ? ["--by", b] : [];
-                using var routed = new StringWriter(CultureInfo.InvariantCulture);
-                var code = row.IsBacklog
-                    ? BacklogVerb.Run(context ?? throw new WorkFailure("the services have not been composed", 70), ["drop", row.Item, "--note", note, "--cwd", cwd, .. by], routed, stderr)
-                    : CommandsModule.Registry.Verbs.Single(static v => v.Name == "roster").Run(
-                        ["checklist", "set", row.Stream + "/" + row.Item, "--state", "dropped", "--note", note, "--cwd", cwd, "--team", row.Team == "_default" ? Ah.Roster.RosterModule.DefaultTeamArg : row.Team],
-                        routed,
-                        stderr);
-                stdout.Write(routed.ToString());
-                return code;
+                return PlainDrop(note);
             }
 
             var decidedBy = F("decided-by") switch
@@ -1244,8 +1268,27 @@ internal static partial class WorkVerb
 
             var root = GitTop() ?? throw new WorkFailure("drop --abandon: not a git checkout; drop without --abandon instead", 2);
             var (_, local, _) = Golden(root);
-            var branch = BranchOf(root, row, plan, local) ?? throw new WorkFailure($"drop --abandon: {id} has no branch to abandon; drop without --abandon instead", 2);
-            var tip = HierarchyModule.GitHeadOf(g.Runner, root, branch) ?? throw new WorkFailure($"drop --abandon: git could not read {branch}", 2);
+            var branch = BranchOf(root, row, plan, local);
+            var tip = branch is null ? null : HierarchyModule.GitHeadOf(g.Runner, root, branch);
+            var recorded = false;
+            if (branch is null || tip is null)
+            {
+                // ah2-1384: no branch or no readable tip; the newest commit the item records stands in, and with none git holds nothing to record
+                if (RecordedTip(root, plan) is not { } sha)
+                {
+                    // Amendment 2 A2.3: the answered question, when given, rides in the note beside the why; A2.2: the line only when the drop stuck
+                    var code = PlainDrop($"{note}; abandoned: {why}{(answer is null ? string.Empty : $" (answer {answer})")}");
+                    if (code == 0 && ViewOf(row).Plan?.State == "dropped")
+                    {
+                        stdout.Write($"{id} dropped; the abandon had no commit to record\n");
+                    }
+
+                    return code;
+                }
+
+                (branch, tip, recorded) = ("detached:" + sha[..7], sha, true);
+            }
+
             var abandon = new AbandonRecord(why, decidedBy, answer, branch, tip);
             if (row.IsBacklog)
             {
@@ -1265,8 +1308,30 @@ internal static partial class WorkVerb
                 stderr.WriteLine($"ah work: note — {id} is decided by the user and was abandoned by {decidedBy}: {why}; {(parked is { } q ? "asked the user as " + q : "the question could not be parked: " + parkError)}");
             }
 
-            stdout.Write($"{id} dropped, abandoned ({branch} at {tip[..7]}: {why})\n");
+            stdout.Write(recorded ? $"{id} dropped, abandoned (no branch; recorded commit {tip[..7]}: {why})\n" : $"{id} dropped, abandoned ({branch} at {tip[..7]}: {why})\n");
             return 0;
+        }
+
+        /// <summary>
+        /// ah2-1384: the newest full sha the item records, its held shas first (newest last), then its commits; a sha that is not 40-hex is
+        /// resolved once with <c>rev-parse --verify</c> and skipped when it does not resolve. Null when none.
+        /// </summary>
+        private string? RecordedTip(string root, PlanItem plan)
+        {
+            foreach (var sha in (plan.Unshipped?.Unshipped ?? []).Reverse().Concat(plan.Commits.Reverse()))
+            {
+                if (sha.Length == 40 && sha.All(char.IsAsciiHexDigitLower))
+                {
+                    return sha;
+                }
+
+                if (HierarchyModule.TreeGit(g.Runner, root, "rev-parse", "--verify", "--quiet", sha + "^{commit}") is { Ok: true } r && r.Stdout.Trim() is { Length: 40 } full)
+                {
+                    return full;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>Whether <paramref name="answer"/> names a parked question, in this dir's store or the caller's team's, that the user has answered.</summary>

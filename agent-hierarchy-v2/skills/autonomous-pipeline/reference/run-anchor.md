@@ -68,11 +68,24 @@ Write the anchor in two steps:
    or ship: while it is there, attempt none and carry on with local work. It is never removed
    during the run, and `<reason>` names the refused command and why.
 
+   `Release ref: <run branch> (set by this run)` is an optional line, written at bootstrap
+   step 6 only when this run set `ah.releaseRef` to its run branch because it was unset and the
+   run branch is not the repo's default branch. Without the line, the run never touches
+   `ah.releaseRef`.
+
 **Leave this exchange open for the life of the run — never `SendMessage`
 it, and never close it until the run finishes.** A finished run closes it: a
 plan run after § Completion gate, an issue run at its end of run. The slug
 `pipeline-run-anchor` is reserved: no work-item slug may produce it, or the
 collision would silently add 1 to that item's round count.
+
+## Closing the anchor
+
+When the anchor is closed, and it has a `Release ref:` line: if
+`git config --get ah.releaseRef` still prints that branch, run
+`git config --unset ah.releaseRef` and say so in one line of the close
+notification. If the value was changed meanwhile, leave it. An `--adopt` close
+of a finished anchor (§ Before writing a new one) does the same unset.
 
 ## Finding it again
 
@@ -121,6 +134,6 @@ Then ask once with `AskUserQuestion`, header "Old run", naming the anchor's
 id, age and branch: "Close the finished run's anchor?", "Yes" first, then
 "No". On yes, close it in one step,
 `<ah> msg new --type response --req <its request path> --from orchestrator --body-file - --cwd <root>`
-with a one-line body saying it was closed by an `--adopt` run, then write the
-new anchor. On no, no answer, or when either check fails or cannot be run
+with a one-line body saying it was closed by an `--adopt` run, unset its
+release ref as § Closing the anchor says, then write the new anchor. On no, no answer, or when either check fails or cannot be run
 (the branch is gone, more than one anchor), halt as above.

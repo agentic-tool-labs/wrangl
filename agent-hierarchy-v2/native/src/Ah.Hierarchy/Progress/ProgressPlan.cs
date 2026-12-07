@@ -97,7 +97,8 @@ public sealed record PlanItem(
 /// <summary>
 /// What an <c>unship</c> row carries (spec unshipped-tracking §4.2, Amendment 2 G3): the branch and its 40-hex tip, the unshipped shas (the
 /// first 50, oldest first, with <c>Count</c> the full number), why (a code, or <c>code: text</c>), what is left, who decides, the work id
-/// holding the branch, and the recorded-commit mismatches.
+/// holding the branch, and the recorded-commit mismatches. <c>HeldTip</c> (spec hold-stops-unshipped §3.1) is the branch tip a
+/// <c>hold --decider user</c> was taken at; only that verb sets it, and the unshipped check stays quiet while the branch tip equals it.
 /// </summary>
 public sealed record UnshipRecord(
     string Branch,
@@ -108,7 +109,8 @@ public sealed record UnshipRecord(
     string Left,
     string Decider,
     string? HeldBy,
-    IReadOnlyList<string>? Mismatches);
+    IReadOnlyList<string>? Mismatches,
+    string? HeldTip = null);
 
 /// <summary>
 /// The abandonment record a <c>drop</c> row carries under <c>abandon</c> (Amendment 3 G6): why, who decided (<c>user</c> or
@@ -747,7 +749,8 @@ internal static partial class ProgressFormat
             Text(r, "left") ?? string.Empty,
             Text(r, "decider") ?? string.Empty,
             Text(r, "held_by"),
-            List("mismatches"));
+            List("mismatches"),
+            Text(r, "held_tip"));
     }
 
     /// <summary>The <c>unshipped</c> object of <paramref name="r"/>, as an <c>unship</c> row and a backlog doc carry it.</summary>
@@ -773,6 +776,11 @@ internal static partial class ProgressFormat
         if (r.Mismatches is { Count: > 0 } m)
         {
             o["mismatches"] = Strs(m);
+        }
+
+        if (r.HeldTip is { Length: > 0 } heldTip)
+        {
+            o["held_tip"] = heldTip;
         }
 
         return o;

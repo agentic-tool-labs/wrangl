@@ -67,6 +67,8 @@ public sealed class RosterVerbTests : IDisposable
 
         public HierarchyServices Hierarchy => graph.Hierarchy;
 
+        public IHierarchyBootstrap? Bootstrap => graph.Bootstrap;
+
         public IAhEnvironment Environment => environment;
 
         public IClock Clock => clock;
@@ -923,6 +925,20 @@ public sealed class RosterVerbTests : IDisposable
         Assert.Equal("harness", Parse(stdout).AsObject()["adopted_by"].AsString());
         var row = Parse(_sandbox.PeerLines(Hierarchy)[^1]).AsObject();
         Assert.Equal(("codex-x", "seat-1"), (row["harness"].AsString(), row["session_id"].AsString()));
+    }
+
+    // b459: an honoured seat in a repo with no hierarchy dir gets the dir a Claude session's start-up hook makes
+    [Fact]
+    public void CheckinOfAnHonouredSeatCreatesAMissingHierarchyDir()
+    {
+        _proof = new OwnLineProof();
+        Directory.Delete(Hierarchy, recursive: true);
+
+        var (code, _, stderr) = Roster(["checkin", "--orchestrator-pid", Self, "--harness", "codex-x", "--session", "seat-1"], callers: new RecordingCallers());
+
+        Assert.True(code == 0, stderr);
+        Assert.True(Directory.Exists(Path.Combine(Hierarchy, "specs")));
+        Assert.True(File.Exists(Path.Combine(Hierarchy, ".gitignore")));
     }
 
     // ah2-832 (Jim 2026-12-03: warn only): a stated live pid off the command's line, with a proof that answers BindsAsAncestor false, is checked in with a warning; negative: an ancestor pid warns nothing

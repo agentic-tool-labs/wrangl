@@ -1599,6 +1599,37 @@ public sealed partial class RosterTeamVerbTests : IDisposable
         Assert.DoesNotContain(_runner.Calls, argv => argv.Contains("kill-pane"));
     }
 
+    private sealed class DisbandMail : IRosterEventMail
+    {
+        public List<(string EventName, IReadOnlyList<string> Recipients)> Sent { get; } = [];
+
+        public IReadOnlyList<string> SendEvent(string cwd, string hierarchyDir, string id, string eventName, string text, JsonObject data, IReadOnlyList<string> recipients)
+        {
+            Sent.Add((eventName, recipients));
+            return recipients;
+        }
+    }
+
+    // b460: disband --close mails the leave notice to a self-registered member it cannot close; negative: the pane member it closes gets none
+    [Fact]
+    public void DisbandCloseTellsASelfRegisteredMemberToLeaveAndNotAMemberItCloses()
+    {
+        const string Members = "{\"role\":\"implementor\",\"name\":\"proj-implementor\",\"route\":\"peer\",\"transport_id\":\"%1\",\"model\":\"sonnet\"},"
+            + "{\"role\":\"seat\",\"name\":\"proj-seat\",\"route\":\"mail\",\"kind\":\"custom\",\"harness\":\"codex-x\"}";
+        WriteTeam("proj", LiveTeamJson("tmux", Members));
+        var token = TokenOf(Roster("disband", "--ignore-release", "--team", "proj").Stdout);
+        var mail = new DisbandMail();
+        _eventMail = mail;
+
+        var (code, stdout, stderr) = Roster("disband", "--close", "--confirm", "--ignore-release", "--plan-token", token, "--team", "proj");
+
+        Assert.True(code == 0, stderr);
+        var (eventName, recipients) = Assert.Single(mail.Sent);
+        Assert.Equal(DeliveryLadder.TeamDisbandedEvent, eventName);
+        Assert.Equal(["proj-seat@proj"], recipients);
+        Assert.Equal("[\"proj-seat@proj\"]", JsonText.Stringify(JsonText.Parse(stdout).Member("told")!.Value, 0));
+    }
+
     [Fact]
     public void DisbandCloseNamesTheSnapshotItWroteAndThePlanWritesNone()
     {

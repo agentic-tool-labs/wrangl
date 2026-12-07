@@ -188,7 +188,7 @@ internal static partial class SoftRules
     }
 
     /// <summary>The simple commands of the Bash call; null for another tool or a line the lexer cannot classify.</summary>
-    private static IReadOnlyList<ShellCommand>? Shell(GateContext c) =>
+    internal static IReadOnlyList<ShellCommand>? Shell(GateContext c) =>
         c.ToolName() == "Bash" && c.Command() is { } command ? ShellScan.Commands(command) : null;
 
     private static bool IsAh(IReadOnlyList<string> argv, string group) =>
@@ -419,8 +419,9 @@ internal static partial class SoftRules
     /// <summary>
     /// ah2-1108: <see cref="MemberOfSession"/>'s name with the team record it names a row of, read only when asked (an up row's
     /// <c>name</c> is found without reading one; its <c>team</c>, at its <c>team_home</c>, is that record, and none when it has no team).
+    /// ah2-1372: the source also names the home and team the record was read at, so a write lands in that one record.
     /// </summary>
-    private static (string Name, Func<JsonValue?> Record)? SessionMember(GateContext c)
+    internal static (string Name, Func<MemberRecord?> Source)? SessionMember(GateContext c)
     {
         try
         {
@@ -430,7 +431,9 @@ internal static partial class SoftRules
             var home = up.Member("team_home") is { IsText: true } h && h.AsString().Length > 0 ? h.AsString() : dir;
             if (up.Member("name") is { IsText: true } name)
             {
-                return Found(name.AsString(), () => up.Member("team") is { IsText: true } upTeam ? c.Services.Roster.ReadTeamRecord(home, upTeam.AsString()) : (JsonValue?)null);
+                return Found(name.AsString(), () => up.Member("team") is { IsText: true } upTeam
+                    ? new MemberRecord(home, upTeam.AsString(), c.Services.Roster.ReadTeamRecord(home, upTeam.AsString()))
+                    : null);
             }
 
             if (up.Member("team") is not { IsText: true } team)
@@ -444,7 +447,12 @@ internal static partial class SoftRules
                         .Where(m => m.Member("session_id") is { IsText: true } s && s.AsString() == session)
                         .Select(m => m.Member("name") is { IsText: true } n ? n.AsString() : null)
                         .FirstOrDefault(n => n is not null)
-                    : null, () => attributed.Member("team"));
+                    : null, () => attributed.Member("team") is { } attributedRecord
+                        ? new MemberRecord(
+                            attributed.Member("home") is { IsText: true } attributedHome && attributedHome.AsString().Length > 0 ? attributedHome.AsString() : dir,
+                            attributed.Member("teamName") is { IsText: true } attributedName ? attributedName.AsString() : null,
+                            attributedRecord)
+                        : null);
             }
 
             var record = c.Services.Roster.ReadTeamRecord(home, team.AsString());
@@ -466,7 +474,7 @@ internal static partial class SoftRules
                             && up.Member("pid_start") is { IsText: true } upStart && rowStart.AsString() == upStart.AsString()))
                     && paneRow.Member("name") is { IsText: true } byPane
                     ? byPane.AsString()
-                    : null), () => record);
+                    : null), () => new MemberRecord(home, team.AsString(), record));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -474,8 +482,11 @@ internal static partial class SoftRules
             return null;
         }
 
-        static (string, Func<JsonValue?>)? Found(string? name, Func<JsonValue?> record) => name is null ? null : (name, record);
+        static (string, Func<MemberRecord?>)? Found(string? name, Func<MemberRecord?> record) => name is null ? null : (name, record);
     }
+
+    /// <summary>The team record a member's row was found in, with the home and team (the default team when null) it was read at.</summary>
+    internal sealed record MemberRecord(string Home, string? Team, JsonValue Record);
 
     /// <summary>
     /// ah2-562 V10: the work tree recorded for this session's member: its team row's <c>expected_root</c>, else the team's. The row is found
@@ -567,7 +578,13 @@ internal static partial class SoftRules
     /// by a path, and git's own options before the subcommand (<c>-C dir</c>, <c>-c k=v</c>, <c>--git-dir</c>, <c>--work-tree</c> …).
     /// A <c>sh -c</c> string needs nothing here: <see cref="ShellScan.Commands"/> already lists the commands inside it.
     /// </summary>
-    internal static string? GitSubcommand(IReadOnlyList<string> argv)
+    internal static string? GitSubcommand(IReadOnlyList<string> argv) => GitSubcommandIndex(argv) is var i and >= 0 ? argv[i] : null;
+
+    /// <summary>
+    /// The index in <paramref name="argv"/> of the git subcommand <see cref="GitSubcommand"/> names, or -1. Each of git's own options that
+    /// takes a value is passed to <paramref name="option"/> with that value (ah2-1372: the added-tree record reads the <c>-C</c> dirs).
+    /// </summary>
+    internal static int GitSubcommandIndex(IReadOnlyList<string> argv, Action<string, string>? option = null)
     {
         var i = 0;
         if (argv.Count > 0 && Path.GetFileName(argv[0]) == "env")
@@ -583,18 +600,23 @@ internal static partial class SoftRules
 
         if (i >= argv.Count || Path.GetFileName(argv[i]) != "git")
         {
-            return null;
+            return -1;
         }
 
         for (i++; i < argv.Count && argv[i].StartsWith('-'); i++)
         {
             if (argv[i] is "-C" or "-c" or "--git-dir" or "--work-tree" or "--namespace" or "--config-env" or "--super-prefix" or "--exec-path")
             {
+                if (i + 1 < argv.Count)
+                {
+                    option?.Invoke(argv[i], argv[i + 1]);
+                }
+
                 i++;
             }
         }
 
-        return i < argv.Count ? argv[i] : null;
+        return i < argv.Count ? i : -1;
     }
 
     /// <summary>
@@ -611,7 +633,7 @@ internal static partial class SoftRules
     private static readonly System.Buffers.SearchValues<char> AlphaNumerics =
         System.Buffers.SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789");
 
-    private static readonly System.Buffers.SearchValues<char> ExpandingChars = System.Buffers.SearchValues.Create("$`*?[{~");
+    internal static readonly System.Buffers.SearchValues<char> ExpandingChars = System.Buffers.SearchValues.Create("$`*?[{~");
 
     /// <summary>
     /// b474: whether every switch carries <c>-C &lt;absolute dir&gt;</c> whose real path lies outside the member's work tree (the checkout at or
@@ -652,20 +674,30 @@ internal static partial class SoftRules
 
     /// <summary>
     /// ah2-1108: whether every switch moves a tree this member owns, clean and with nothing unpushed, with no option that forces or
-    /// discards: the plain form outside the member's work tree, its top (real path) strictly inside the member's own recorded
-    /// <c>tmp</c>, no operation in progress, and the dismiss release proof clean with every dirt counted. False on any failure or error.
+    /// discards: the plain form outside the member's work tree, its top (real path) one the member owns (see <see cref="OwnsTree"/>),
+    /// no operation in progress, and the dismiss release proof clean with every dirt counted. False on any failure or error.
+    /// A lane lead whose session cwd is its stream tree is inside its own checkout, so <see cref="PlainSwitchOutside"/> still refuses
+    /// a switch there: switching one's own checkout is out of scope (ah2-1372); the trees admitted are the ones beside it.
     /// </summary>
     private static bool OwnCleanTrees(GateContext c, List<ShellCommand> switches)
     {
         try
         {
-            if (switches.Count == 0 || c.Services.Advisory?.Runner is not { } inner || SwitchRoot(c) is not { } root || OwnTmp(c) is not { } tmp)
+            if (switches.Count == 0 || c.Services.Advisory?.Runner is not { } inner || SwitchRoot(c) is not { } root)
             {
                 return false;
             }
 
+            // ah2-1372: a null tmp disables only the tmp case; a lane lead or a member with no recorded tmp still owns its other trees.
+            var own = OwnRows(c);
+            var tmp = OwnTmp(own);
+            var lane = TeamCommands.SessionLaneTree(c) is { } t && Path.IsPathRooted(t) && Ah.Core.Text.PathGuard.RealPath(t, strict: true) is { } realLane
+                ? realLane.TrimEnd('/')
+                : null;
+            var added = AddedTrees(own);
             var runner = new BudgetRunner(inner, c.Services.Clock);
-            return switches.All(cmd => PlainSwitchOutside(root, cmd) is { } real && !ForcesSwitch(cmd) && OwnCleanTree(c, runner, real, tmp));
+            return switches.All(cmd => PlainSwitchOutside(root, cmd) is { } real && !ForcesSwitch(cmd)
+                && OwnCleanTree(c, runner, real, tree => OwnsTree(c, tree, tmp, lane, added)));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -675,13 +707,19 @@ internal static partial class SoftRules
         }
     }
 
+    /// <summary>This member's name (<see cref="MemberOfSession"/>'s) with the <c>members</c> of the team record it was found in; null when none.</summary>
+    private static (string Name, JsonValue Members)? OwnRows(GateContext c) =>
+        SessionMember(c) is ({ } name, var recordOf) && recordOf() is { Record: var record } && record.Member("members") is { IsArray: true } members
+            ? (name, members)
+            : null;
+
     /// <summary>
     /// The real path of this member's recorded <c>tmp</c>: its row (by <see cref="MemberOfSession"/>'s name) in the team record it was
     /// found in holds an absolute path, not <c>none (…)</c>, that no other member's row records. Null otherwise.
     /// </summary>
-    private static string? OwnTmp(GateContext c)
+    private static string? OwnTmp((string Name, JsonValue Members)? own)
     {
-        if (SessionMember(c) is not ({ } name, var recordOf) || recordOf() is not { } record || record.Member("members") is not { IsArray: true } members)
+        if (own is not ({ } name, var members))
         {
             return null;
         }
@@ -704,16 +742,110 @@ internal static partial class SoftRules
 
     private static readonly string[] InProgressMarkers = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "index.lock"];
 
+    /// <summary>ah2-1372: the member-row field listing the real paths of the trees the member added under <c>.claude/worktrees/</c>, newest last.</summary>
+    internal const string AddedTreesField = "added_trees";
+
+    /// <summary>ah2-1372: how many <see cref="AddedTreesField"/> entries a row keeps; the oldest goes first (the record is bounded, ah2-1363).</summary>
+    internal const int AddedTreesKept = 32;
+
     /// <summary>
-    /// Whether the tree at <paramref name="dir"/> has its top strictly inside <paramref name="tmp"/>, no operation in progress, and is clean
+    /// ah2-1372: whether the member owns the tree whose real top is <paramref name="tree"/>: strictly inside its <paramref name="tmp"/>,
+    /// equal to its lane's stream tree <paramref name="lane"/>, or in its added-trees record and under <c>&lt;repo&gt;/.claude/worktrees/</c>.
+    /// </summary>
+    private static bool OwnsTree(GateContext c, string tree, string? tmp, string? lane, IReadOnlyCollection<string> added) =>
+        (tmp is not null && tree != tmp.TrimEnd('/') && Ah.Core.Text.PathGuard.Within(tmp, tree))
+        || (lane is not null && tree == lane)
+        || (added.Contains(tree) && UnderRepoWorktrees(c, tree));
+
+    /// <summary>
+    /// ah2-1372: the absolute paths in this member's row's <see cref="AddedTreesField"/>; empty when the row or the field is missing or
+    /// malformed. An entry that is no absolute path is skipped. It reads no file.
+    /// ponytail: a recorded tree removed and re-added at the same path by someone else is still admitted for this member while its row
+    /// lives. Upgrade path: record the tree's <c>&lt;common&gt;/worktrees/&lt;id&gt;</c> gitdir and compare it as well.
+    /// </summary>
+    private static HashSet<string> AddedTrees((string Name, JsonValue Members)? own) =>
+        own is ({ } name, var members)
+        && members.AsArray().FirstOrDefault(m => m.Member("name") is { IsText: true } n && n.AsString() == name) is { IsMap: true } row
+        && row.Member(AddedTreesField) is { IsArray: true } list
+            ? [.. list.AsArray().Where(static e => e.IsText).Select(static e => e.AsString().TrimEnd('/')).Where(static p => p.Length > 0 && Path.IsPathRooted(p))]
+            : [];
+
+    /// <summary>
+    /// ah2-1372: the team record <paramref name="doc"/> with <paramref name="tree"/> appended to the <see cref="AddedTreesField"/> of member
+    /// <paramref name="name"/>'s row, the newest <see cref="AddedTreesKept"/> kept. Null (no change) when the path is already listed, the row
+    /// is gone, or the row now records another session than <paramref name="session"/> (so a row still holding a stale session id records
+    /// nothing until its session id is stamped again). Every other row is kept as it was.
+    /// </summary>
+    internal static Ah.Hierarchy.StateCalls.TeamFileOutcome? WithAddedTree(JsonValue doc, string name, string session, string tree)
+    {
+        if (!doc.IsMap || doc.AsObject().Get("members") is not { IsArray: true } rows)
+        {
+            return null;
+        }
+
+        var members = new JsonArray();
+        var changed = false;
+        foreach (var row in rows.AsArray())
+        {
+            if (changed || !row.IsMap || row.Member("name") is not { IsText: true } n || n.AsString() != name)
+            {
+                members.Add(row);
+                continue;
+            }
+
+            if (row.Member("session_id") is { IsText: true } held && held.AsString().Length > 0 && held.AsString() != session)
+            {
+                return null;
+            }
+
+            var listed = row.Member(AddedTreesField) is { IsArray: true } list ? list.AsArray().ToList() : [];
+            if (listed.Any(e => e.IsText && e.AsString().TrimEnd('/') == tree))
+            {
+                return null;
+            }
+
+            listed.Add(JsonValue.FromString(tree));
+            var kept = new JsonArray();
+            foreach (var entry in listed.Skip(Math.Max(0, listed.Count - AddedTreesKept)))
+            {
+                kept.Add(entry);
+            }
+
+            var next = row.AsObject().Clone();
+            next[AddedTreesField] = kept;
+            members.Add(next);
+            changed = true;
+        }
+
+        if (!changed)
+        {
+            return null;
+        }
+
+        var copy = doc.AsObject().Clone();
+        copy["members"] = members;
+        return Ah.Hierarchy.StateCalls.TeamFileOutcome.Write(copy);
+    }
+
+    /// <summary>
+    /// ah2-1372: whether the real path <paramref name="tree"/> lies strictly under <c>&lt;repo&gt;/.claude/worktrees/</c>, where
+    /// <c>&lt;repo&gt;</c> is the main work tree of the repository holding it, read from the file system with no git call.
+    /// </summary>
+    internal static bool UnderRepoWorktrees(GateContext c, string tree) =>
+        c.Services.Config.CheckoutRoot(tree) is { } repo
+        && Ah.Core.Text.PathGuard.RealPath(Path.Join(repo, ".claude", "worktrees"), strict: true) is { } worktrees
+        && tree != worktrees.TrimEnd('/') && Ah.Core.Text.PathGuard.Within(worktrees, tree);
+
+    /// <summary>
+    /// Whether the tree at <paramref name="dir"/> has a top the member <paramref name="owns"/>, no operation in progress, and is clean
     /// with nothing unpushed by the dismiss proof (no member-dirt filter).
     /// </summary>
-    private static bool OwnCleanTree(GateContext c, IProcessRunner runner, string dir, string tmp)
+    private static bool OwnCleanTree(GateContext c, IProcessRunner runner, string dir, Func<string, bool> owns)
     {
         // The toplevel, not the dir: a dir in tmp that is no repo resolves upward to whatever repo holds it.
         if (Ah.Hierarchy.HierarchyModule.TreeGit(runner, dir, "rev-parse", "--show-toplevel") is not { Ok: true } top
             || Ah.Core.Text.PathGuard.RealPath(top.Stdout.Trim(), strict: true) is not { } tree
-            || tree == tmp.TrimEnd('/') || !Ah.Core.Text.PathGuard.Within(tmp, tree)
+            || !owns(tree.TrimEnd('/'))
             || Ah.Hierarchy.HierarchyModule.TreeGit(runner, dir, "rev-parse", "--git-dir") is not { Ok: true } gitDir
             || gitDir.Stdout.Trim() is not { Length: > 0 } gitPath)
         {

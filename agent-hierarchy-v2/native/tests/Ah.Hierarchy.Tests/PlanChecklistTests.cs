@@ -1264,6 +1264,57 @@ public sealed class PlanTransitionTests
         return (p, rig.Pool, () => p.ReadPlan(rig.Pool, "tm", "_run")!.Items.Single());
     }
 
+    private const string Part1 = "## part 1 · 2026-12-07T11:00:00-05:00\n";
+
+    private const string Final = "\n\n## final · 2026-12-07T11:10:00-05:00\n";
+
+    [Theory]
+    [InlineData("Lane done: merged a, b, c")]
+    [InlineData(Part1 + "STATUS merging" + Final + "lane merged a and b")]
+    public void ALanesPlainFinalReportIsReportedAndItsAckKeepsItReported(string text)
+    {
+        var (p, pool, a) = Dispatched();
+        var at = DateTimeOffset.UtcNow;
+
+        Assert.Null(HierarchyModule.ChecklistOnMemberReply(p, pool, "tm", Req, null, "tm-lane", "sub-orchestrator", text, at, null, static _ => null, reportedSha: "abc1234"));
+        Assert.Equal(("reported", "answer tm-lane: report"), (a().State, a().Todo));
+        Assert.Equal("abc1234", a().Commits![^1]);
+
+        Assert.Null(HierarchyModule.ChecklistOnAck(p, pool, "tm", Req, null, text, at, "orchestrator@tm", null, null, null, null, out _));
+        Assert.Equal("reported", a().State);
+        Assert.True(string.IsNullOrEmpty(a().Todo));
+        Assert.DoesNotContain("acked report", a().Note ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("implementor", "Lane done: merged a, b, c", "in_progress", "acked report")]
+    [InlineData("sub-orchestrator", "STATUS two of three merged", "in_progress", "acked STATUS")]
+    [InlineData("sub-orchestrator", "DONE step 1 of 3", "in_progress", "acked report")]
+    [InlineData("sub-orchestrator", "ABORTED the merge of b", "waiting_orch", null)]
+    [InlineData("sub-orchestrator", "VERDICT DONE step 1 of 3", "waiting_orch", null)]
+    [InlineData("sub-orchestrator", Part1 + "merged a" + Final + "BLOCKED lane-x: b needs a decision", "waiting_orch", "BLOCKED lane-x: b needs a decision")]
+    [InlineData("implementor", Part1 + "DONE a merged" + Final + "BLOCKED on b", "waiting_orch", "BLOCKED on b")]
+    public void NegativeAPlainReportReadsAsDoneOnlyFromALanesFinalWord(string role, string text, string state, string? note)
+    {
+        var (p, pool, a) = Dispatched();
+        var at = DateTimeOffset.UtcNow;
+
+        Assert.Null(HierarchyModule.ChecklistOnMemberReply(p, pool, "tm", Req, null, "tm-member", role, text, at, null, static _ => null, reportedSha: "abc1234"));
+        Assert.Equal("waiting_orch", a().State);
+
+        Assert.Null(HierarchyModule.ChecklistOnAck(p, pool, "tm", Req, null, text, at, "orchestrator@tm", null, null, null, null, out _));
+        Assert.Equal(state, a().State);
+        if (note is not null)
+        {
+            Assert.Equal(note, a().Note);
+        }
+
+        if (state == "waiting_orch")
+        {
+            Assert.False(string.IsNullOrEmpty(a().Todo));
+        }
+    }
+
     [Fact]
     public void AnAnswerUserTodoSurvivesALaterReplyWhileTheItemStillMoves()
     {

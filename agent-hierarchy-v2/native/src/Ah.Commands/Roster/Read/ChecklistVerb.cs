@@ -269,7 +269,7 @@ internal static partial class ChecklistVerb
             {
                 var text = read.Member("text") is { IsText: true } stored ? stored.AsString() : string.Empty;
                 var body = text.StartsWith("---", StringComparison.Ordinal) && text.IndexOf("\n---", 3, StringComparison.Ordinal) is var end and > 0 ? text[(end + 4)..] : text;
-                responses.Add(new ChecklistAuditResponse(Time(F(rfm, "created")), body, F(rfm, "closed") == "true", F(rfm, "closed_reason"), F(rfm, "withdrawn") == "true"));
+                responses.Add(new ChecklistAuditResponse(Time(F(rfm, "created")), body, F(rfm, "closed") == "true", F(rfm, "closed_reason"), F(rfm, "withdrawn") == "true", F(rfm, "partial") == "true"));
             }
 
             return new ChecklistAuditRequest(id, Time(F(fm, "created")), F(fm, "to"), F(fm, "to_name"), F(fm, "from"), F(fm, "slug"), F(fm, "sha"), F(fm, "item"), F(fm, "parent"), responses);

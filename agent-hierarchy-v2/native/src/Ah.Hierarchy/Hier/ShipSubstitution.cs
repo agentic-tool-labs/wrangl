@@ -126,7 +126,9 @@ internal static class ShipSubstitution
             userHold?.Left ?? Clip($"{ev} requested{(note is { Length: > 0 } ? ": " + note : string.Empty)}{leftMore}", ProgressFormat.MaxLeft),
             current?.Unshipped?.Decider == "user" ? "user" : "team",
             current?.Unshipped?.HeldBy,
-            mismatches is { Count: > 0 } ? [.. mismatches.Take(ProgressFormat.MaxMismatches)] : null);
+            mismatches is { Count: > 0 } ? [.. mismatches.Take(ProgressFormat.MaxMismatches)] : null,
+            // spec hold-stops-unshipped §3.2: the user's held tip carries over; the current tip never becomes it
+            current?.Unshipped?.Decider == "user" ? current.Unshipped.HeldTip : null);
         var unship = row.Clone();
         unship["event"] = "unship";
         unship["unshipped"] = ProgressFormat.UnshipJson(record);

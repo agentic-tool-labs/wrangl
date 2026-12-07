@@ -49,6 +49,52 @@ public sealed class SessionStartInstallStampTests
     }
 
     [Fact]
+    public void TheCliRootLineNamesTheStableInstallAndFallsBackWhenItsManifestIsGone()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // ah2-1382: own root A (the session's hooks), stable install B (what `ah` runs)
+        var plugins = Directory.CreateTempSubdirectory("ah-cliroot-");
+        try
+        {
+            var a = Directory.CreateDirectory(Path.Combine(plugins.FullName, "A")).FullName;
+            var b = Directory.CreateDirectory(Path.Combine(plugins.FullName, "B")).FullName;
+            Directory.CreateDirectory(Path.Combine(a, ".claude-plugin"));
+            File.WriteAllText(Path.Combine(a, ".claude-plugin", "plugin.json"), """{"version":"1.0.0"}""");
+            Directory.CreateDirectory(Path.Combine(b, ".claude-plugin"));
+            File.WriteAllText(Path.Combine(b, ".claude-plugin", "plugin.json"), """{"version":"2.0.0"}""");
+            Directory.CreateDirectory(Path.Combine(b, "bin"));
+            File.WriteAllText(Path.Combine(b, "bin", "ah"), "#!/bin/sh\n");
+            var rig = new HooksHostTests.Rig(pluginRoot: a, bare: true);
+            var link = Path.Combine(Directory.CreateDirectory(Path.Combine(rig.Sandbox.Home, ".local", "bin")).FullName, "ah");
+            File.CreateSymbolicLink(link, Path.Combine(b, "bin", "ah"));
+            var home = rig.Services.Environment.AhHome;
+            Directory.CreateDirectory(home);
+            File.WriteAllText(home + "/install.json", JsonText.Stringify(new JsonObject { ["plugin_root"] = b }, 0));
+
+            var line = rig.Services.Config.CliRootLine();
+
+            Assert.StartsWith("ah CLI root (v2.0.0): ", line, StringComparison.Ordinal);
+            Assert.Contains("/B — roster:", line, StringComparison.Ordinal);
+            Assert.Contains("/B/docs/cli-tools.md", line, StringComparison.Ordinal);
+
+            // nearest non-match: the link and stamp are still valid, but B's manifest cannot be read
+            File.Delete(Path.Combine(b, ".claude-plugin", "plugin.json"));
+            var fallback = rig.Services.Config.CliRootLine();
+
+            Assert.StartsWith($"ah CLI root (v1.0.0): {a} — roster:", fallback, StringComparison.Ordinal);
+            Assert.Contains($"{a}/docs/cli-tools.md", fallback, StringComparison.Ordinal);
+        }
+        finally
+        {
+            plugins.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void NegativeASubagentSessionChecksNoStamp()
     {
         var (text, host) = Start(agentId: "agent-1");

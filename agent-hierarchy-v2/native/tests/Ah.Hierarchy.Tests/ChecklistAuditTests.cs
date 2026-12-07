@@ -46,6 +46,30 @@ public sealed class ChecklistAuditTests
         Assert.Equal(before, (Log(), Ledger()));
     }
 
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "reported")]
+    public void NegativeAnAckOfALanesPartReportDoesNotReadItAsDone(bool partial, string? expected)
+    {
+        var rig = HierarchyReadOpsTests.Make();
+        var p = rig.Services.Progress;
+        var dispatch = new PlanCause(HierarchyModule.ChecklistCauseDispatch, Req, T0);
+        Assert.Null(p.RecordChecklist(rig.Pool, "tm", "_run", "orchestrator@tm", [
+            new PlanInput("a", "add", "Lane A", At: T0) { Cause = new PlanCause(HierarchyModule.ChecklistCauseVerb, "add", T0) },
+            new PlanInput("a", "assign", Holder: "tm-lane", At: T0) { Cause = dispatch },
+            new PlanInput("a", "start", At: T0) { Cause = dispatch },
+            new PlanInput("a", "ref", Ref: Req, At: T0) { Cause = dispatch },
+            new PlanInput("a", "note", Note: "acked a part", At: T1) { Cause = new PlanCause(HierarchyModule.ChecklistEventAck, Req, T1) },
+        ]).Refused);
+        ChecklistAuditRequest? RequestOf(string id) => id == Req
+            ? new ChecklistAuditRequest(Req, T0, "sub-orchestrator", "tm-lane", "orchestrator", "lane-a", null, "_run/a", null, [new ChecklistAuditResponse(T1, "merged a", false, null, false, partial)])
+            : null;
+
+        var (_, disagree) = HierarchyModule.ChecklistAudit(p, rig.Pool, "tm", ["_run"], stream => p.PlanLogText(rig.Pool, "tm", stream), RequestOf);
+
+        Assert.Equal(expected, disagree.SingleOrDefault()?.Expected);
+    }
+
     [Fact]
     public void AReplyOrAckWithNoResponseAtOrBeforeItStandsAsRecordedAndDoesNotDisagree()
     {
