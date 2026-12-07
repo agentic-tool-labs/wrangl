@@ -82,6 +82,16 @@ public sealed class HerdrVerbTests : IDisposable
         var home = Path.Combine(user, ".config", "herdr-app");
         Assert.True(File.Exists(Path.Combine(home, "layouts", "wrangl.json")), err);
         Assert.Contains($"installed into {home} (Windows home);", _stdout.ToString(), StringComparison.Ordinal);
+        Assert.Equal(home + "\n", File.ReadAllText(Path.Combine(_sandbox.AhHome, "state", "herdr-app-home")));
+    }
+
+    [Fact]
+    public void ARefusedInstallRecordsNoHome()
+    {
+        Directory.CreateDirectory(Path.Combine(HerdrHome, "mods", "ah2"));
+
+        Assert.Equal(1, Run("install").Code);
+        Assert.False(File.Exists(Path.Combine(_sandbox.AhHome, "state", "herdr-app-home")));
     }
 
     [Fact]

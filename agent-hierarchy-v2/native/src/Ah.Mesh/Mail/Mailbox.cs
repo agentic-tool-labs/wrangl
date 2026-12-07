@@ -1089,8 +1089,11 @@ internal sealed partial class Mailbox(
 
     public IReadOnlyList<string>? StoredSessionIds() => sessions is { IsDatabase: true } store ? [.. store.ListStored().Select(static row => row.Key)] : null;
 
+    // adr-96: an ended row's stamp is marked, so ending a session (which sets only ended_at) moves its stamp and the watcher rereads it
     public IReadOnlyDictionary<string, string>? StoredSessionStamps() => sessions is { IsDatabase: true } store
-        ? store.ListStored().Concat(store.ListEnded()).ToDictionary(static row => row.Key, static row => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(row.Value.Span)), StringComparer.Ordinal)
+        ? store.ListStored().Select(static row => (row.Key, Stamp: Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(row.Value.Span))))
+            .Concat(store.ListEnded().Select(static row => (row.Key, Stamp: "ended:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(row.Value.Span)))))
+            .ToDictionary(static row => row.Key, static row => row.Stamp, StringComparer.Ordinal)
         : null;
 
     public double? RegistrationWrittenMs(string sessionId) =>
@@ -1202,6 +1205,11 @@ internal sealed partial class Mailbox(
         }
 
         List<JsonObject> ended = [.. store.ListEnded().Select(row => RegistrationOf(ParseOrNull(Utf8Text.Decode(row.Value.Span)))).OfType<JsonObject>()];
+        // adr-96: each row is parsed fresh here, so stamping it touches no shared row; a live row carries no field
+        foreach (var row in ended)
+        {
+            row["ended"] = true;
+        }
         lock (_jsonCacheGate)
         {
             _endedRegistrationRows = ended;

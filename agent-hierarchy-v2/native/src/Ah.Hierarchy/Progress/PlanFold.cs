@@ -36,6 +36,9 @@ internal sealed class PlanFold : IPlanFold
     private readonly List<string> _order = [];
     private readonly Dictionary<string, PlanItem> _items = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _beforeHold = new(StringComparer.Ordinal);
+
+    /// <summary>The note each item's last <c>wait-orch</c> row wrote; a <c>start</c> out of waiting_orch clears the item's note only while it is still that one.</summary>
+    private readonly Dictionary<string, string> _parkNote = new(StringComparer.Ordinal);
     private readonly List<PlanChange> _changes = [];
     private int _unknown;
     private int _seq;
@@ -117,12 +120,20 @@ internal sealed class PlanFold : IPlanFold
             return;
         }
 
+        var parkNote = _parkNote.GetValueOrDefault(item);
+        if (eventName is "start" or "wait-orch")
+        {
+            _ = _parkNote.Remove(item);
+        }
+
         var next = eventName switch
         {
             // a failing verdict sends the work back, so its DONE no longer stands; a dispatch's start, such as a reviewer's, leaves it
+            // a start out of waiting_orch drops the note the park wrote; any other note stays
             "start" => Move(current, PlanStates.InProgress) with
             {
                 StartedAt = ts,
+                Note = current.State == PlanStates.WaitingOrch && parkNote is not null && current.Note == parkNote ? null : current.Note,
                 ReportedDone = current.ReportedDone && ProgressFormat.PlanText(row, "note")?.StartsWith(HierarchyModule.ReworkNote, StringComparison.Ordinal) != true,
             },
             "done" => Move(current, PlanStates.Done) with
@@ -183,7 +194,7 @@ internal sealed class PlanFold : IPlanFold
                 AskedBy = by.Length > 0 ? by : null,
                 HeldNote = null,
             },
-            "wait-orch" => Hold(current, PlanStates.WaitingOrch, ProgressFormat.PlanText(row, "note")) with { Answer = ProgressFormat.PlanText(row, "answer") ?? current.Answer },
+            "wait-orch" => ParkNote(item, Hold(current, PlanStates.WaitingOrch, ProgressFormat.PlanText(row, "note")) with { Answer = ProgressFormat.PlanText(row, "answer") ?? current.Answer }, ProgressFormat.PlanText(row, "note")),
             "role" => current with { Role = ProgressFormat.PlanText(row, "role") ?? current.Role },
             "todo" => current with { Todo = ProgressFormat.PlanText(row, "todo") is { } todo ? (todo.Length == 0 ? null : todo) : current.Todo },
             "ref" => ProgressFormat.PlanText(row, "ref") is { } reference && !(current.Refs ?? []).Contains(reference, StringComparer.Ordinal)
@@ -277,6 +288,17 @@ internal sealed class PlanFold : IPlanFold
         }
 
         return item with { State = state, Note = note ?? item.Note };
+    }
+
+    /// <summary>Records the note a <c>wait-orch</c> row wrote, when it wrote one, and returns <paramref name="parked"/>.</summary>
+    private PlanItem ParkNote(string item, PlanItem parked, string? note)
+    {
+        if (note is not null)
+        {
+            _parkNote[item] = note;
+        }
+
+        return parked;
     }
 
     /// <summary>An <c>unblock</c>: a held item returns to the state before the first hold; any other item is left as it is.</summary>

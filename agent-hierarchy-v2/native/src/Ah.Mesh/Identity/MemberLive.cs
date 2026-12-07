@@ -40,6 +40,7 @@ internal sealed class MemberLive(IMailbox mailbox, IProcessTable table, IProcess
         var address = $"{memberName}@{team}";
         JsonObject? newest = null;
         var newestAt = string.Empty;
+        var newestEnded = false;
         foreach (var registration in registrations)
         {
             if (!Names(registration, address))
@@ -48,10 +49,12 @@ internal sealed class MemberLive(IMailbox mailbox, IProcessTable table, IProcess
             }
 
             var at = registration.Get("at") is { IsText: true } text ? text.AsString() : string.Empty;
-            if (newest is null || IsLater(at, newestAt))
+            var ended = Ended(registration);
+            if (newest is null || Outranks(ended, at, newestEnded, newestAt))
             {
                 newest = registration;
                 newestAt = at;
+                newestEnded = ended;
             }
         }
 
@@ -66,7 +69,10 @@ internal sealed class MemberLive(IMailbox mailbox, IProcessTable table, IProcess
         var (live, why, provenDead) = Judge(newest, written, proof);
         var pidGone = !live && !provenDead && !proof && Judge(newest, written, true).ProvenDead;
         var cwd = newest.Get("cwd") is { IsText: true } recorded && recorded.AsString().Length > 0 ? recorded.AsString() : null;
-        return new MemberRegistrationLiveness(session, live, why, written, cwd, provenDead, pidGone);
+        // adr-96: a closed session is never live; its pid may still prove it dead
+        return newestEnded
+            ? new MemberRegistrationLiveness(session, false, provenDead ? why : "its session was closed (registration ended)", written, cwd, provenDead, pidGone, Ended: true)
+            : new MemberRegistrationLiveness(session, live, why, written, cwd, provenDead, pidGone);
     }
 
     public bool PidIdentityLive(int pid, string? recordedStart) =>
@@ -219,6 +225,16 @@ internal sealed class MemberLive(IMailbox mailbox, IProcessTable table, IProcess
         // A command line unlike the harness never proves the session gone: a native install's real binary, a re-exec, a symlink-resolving launcher or `exec -a` all make a live session look so.
         return MeshModule.IsHarnessCommand(command) ? null : new IdentityProblem("is not a harness session", false);
     }
+
+    /// <summary>
+    /// The one pick of the registration that speaks for an address (ah2-1282): a live (not ended) row outranks every ended row, and
+    /// <c>at</c> orders only within a rank, so an ended row stamped later by a clock that went back never hides a live one.
+    /// </summary>
+    internal static bool Outranks(bool ended, string at, bool otherEnded, string otherAt) =>
+        ended != otherEnded ? !ended : IsLater(at, otherAt);
+
+    /// <summary>Whether the registration is an ended one: <see cref="IMailbox.EvidenceRegistrations"/> stamps <c>ended</c> on those; a row without it is not ended.</summary>
+    private static bool Ended(JsonObject registration) => registration.Get("ended") is { IsBool: true } e && e.AsBool();
 
     /// <summary>Whether instant <paramref name="at"/> is after <paramref name="than"/>; text that is not an ISO instant falls back to ordinal order.</summary>
     internal static bool IsLater(string at, string than) =>

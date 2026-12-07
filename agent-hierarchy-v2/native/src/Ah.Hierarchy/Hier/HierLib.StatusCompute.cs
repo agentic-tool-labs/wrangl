@@ -313,6 +313,29 @@ internal sealed partial class HierLib
         }
     }
 
+    /// <summary>
+    /// lane-run4 S2 (H): the exchange ids a fresh <c>stream-open</c> recorded on the parent's stream row of the lane team <paramref name="team"/>:
+    /// the old run's, which its dispatches leave out. Empty for a team with no parent.
+    /// </summary>
+    private static HashSet<string> PriorExchanges(IStatusSource src, string dir, JsonValue team)
+    {
+        var hidden = new HashSet<string>(StringComparer.Ordinal);
+        var parent = Member(team, "parent");
+        if (TextOf(Member(parent, "team")) is { } parentTeam && TextOf(Member(parent, "stream")) is { } stream
+            && Member(Member(Member(src.TeamRecord(dir, parentTeam), "streams"), stream), "prior_exchanges") is { IsArray: true } ids)
+        {
+            foreach (var id in ids.AsArray())
+            {
+                if (id.IsText)
+                {
+                    hidden.Add(id.AsString());
+                }
+            }
+        }
+
+        return hidden;
+    }
+
     private static JsonArray DescribeDispatches(
         IStatusSource src,
         List<(JsonValue E, JsonValue Fm, double? ReportedMs)> candidates,
@@ -321,7 +344,8 @@ internal sealed partial class HierLib
         JsonArray members,
         JsonArray gates,
         double nowMs,
-        StatusHorizon? horizon)
+        StatusHorizon? horizon,
+        HashSet<string> hidden)
     {
         var items = new List<(JsonObject Item, double SentMs, int Severity)>();
         foreach (var (e, fm, reportedMs) in candidates)
@@ -332,6 +356,10 @@ internal sealed partial class HierLib
             }
 
             var id = Member(e, "id").AsString();
+            if (hidden.Contains(id))
+            {
+                continue;
+            }
             JsonValue sentAt = origins.TryGetValue(id, out var o) && !o.IsNull ? o : Or(fm.Member("created"), JsonValue.Null);
             var sentMs = double.NaN;
             if (!(sentAt is { IsText: true } sa && Timestamps.TryParseMs(sa.AsString(), out sentMs)))
@@ -612,7 +640,7 @@ internal sealed partial class HierLib
                 var members = DescribeMembers(src, dir, t, roster, key, now, horizon);
                 Ah.Core.Time.PhaseTrace.End("status.describe-members", membersStart);
                 var dispatchesStart = Ah.Core.Time.PhaseTrace.Begin();
-                var dispatches = DescribeDispatches(src, candidates, origins!, keyValue, members, gates, now, horizon);
+                var dispatches = DescribeDispatches(src, candidates, origins!, keyValue, members, gates, now, horizon, PriorExchanges(src, dir, t));
                 Ah.Core.Time.PhaseTrace.End("status.describe-dispatches", dispatchesStart);
                 NoteLastReports(members, dispatches);
                 allMembers.AddRange(members);

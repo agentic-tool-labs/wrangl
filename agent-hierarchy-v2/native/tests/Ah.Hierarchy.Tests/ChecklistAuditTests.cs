@@ -125,6 +125,39 @@ public sealed class ChecklistAuditTests
         Assert.Equal(("a", "in_progress", "reported", $"missed reply {Req}"), (finding.Id, finding.Stored, finding.Expected, finding.Why));
     }
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public void AClosedRefReplaysAsUnchangedWhileAnotherRefOfTheItemIsOpen(bool otherAnswered, int disagreements)
+    {
+        var rig = HierarchyReadOpsTests.Make();
+        var p = rig.Services.Progress;
+        PlanCause Dispatch(string req) => new(HierarchyModule.ChecklistCauseDispatch, req, T0);
+
+        // c has two briefs; the mover closes the newer, ReqD, while ReqC is open: the item keeps its state and only a covering note is written
+        Assert.Null(p.RecordChecklist(rig.Pool, "tm", "_run", "orchestrator@tm", [
+            new PlanInput("c", "add", "Build C", At: T0) { Cause = new PlanCause(HierarchyModule.ChecklistCauseVerb, "add", T0) },
+            new PlanInput("c", "start", At: T0) { Cause = Dispatch(ReqC) },
+            new PlanInput("c", "ref", Ref: ReqC, At: T0) { Cause = Dispatch(ReqC) },
+            new PlanInput("c", "ref", Ref: ReqD, At: T0) { Cause = Dispatch(ReqD) },
+        ]).Refused);
+        Assert.Null(HierarchyModule.ChecklistOnClose(p, rig.Pool, "tm", ReqD, "_run/c", "orchestrator@tm", null, "superseded", T1, static r => r == ReqC));
+        Assert.Equal(("in_progress", $"request {ReqD} closed; another request is open"), (p.ReadPlan(rig.Pool, "tm", "_run")!.Items.Single().State, p.ReadPlan(rig.Pool, "tm", "_run")!.Items.Single().Note));
+        ChecklistAuditRequest? RequestOf(string id) => id switch
+        {
+            ReqC => new ChecklistAuditRequest(ReqC, T0, "implementor", "tm-implementor", "orchestrator", "build-c", null, "_run/c", null,
+                otherAnswered ? [new ChecklistAuditResponse(T0, null, true, "superseded", false)] : []),
+            ReqD => new ChecklistAuditRequest(ReqD, T0, "implementor", "tm-implementor", "orchestrator", "build-c", null, "_run/c", null, [new ChecklistAuditResponse(T1, null, true, "superseded", false)]),
+            _ => null,
+        };
+
+        var (count, disagree) = HierarchyModule.ChecklistAudit(p, rig.Pool, "tm", ["_run"], stream => p.PlanLogText(rig.Pool, "tm", stream), RequestOf);
+
+        // negative: with ReqC already closed, the close of ReqD parks the item, which the stored in_progress disagrees with
+        Assert.Equal(1, count);
+        Assert.True(disagree.Count == disagreements, string.Join("; ", disagree.Select(static d => $"{d.Expected}: {d.Why}")));
+    }
+
     [Fact]
     public void ALedgerShipCarryingAReportedShaWithNoShipRowIsAMissedShipAndOneThatDoesNotCarryItIsNot()
     {

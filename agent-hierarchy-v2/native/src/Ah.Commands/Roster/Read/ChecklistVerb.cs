@@ -116,7 +116,7 @@ internal static partial class ChecklistVerb
     private static int ShowFiltered(RosterContext c, IHierarchyProgress progress, IReadOnlyList<ChecklistEntry> entries, double nowMs)
     {
         IEnumerable<ChecklistEntry> shown = HierarchyModule.ChecklistShown(entries, all: true);
-        if (c.Opts.Text("state") is { } state)
+        if (c.Opts.Text("state")?.Replace('-', '_') is { } state)
         {
             shown = shown.Where(e => e.Item.State == state || HierarchyModule.ChecklistDisplayState(e.Item.State) == state);
         }
@@ -680,16 +680,17 @@ internal static partial class ChecklistVerb
         {
             // a hand-written state row is an override: the transition table's older events no longer move the item
             var manual = HierarchyModule.ChecklistManualCause(c.Services.Clock.UtcNow);
-            events.Add((state switch
+            // `-` and `_` spell the same state
+            events.Add((state.Replace('-', '_') switch
             {
                 "queued" or "next" => new PlanInput(id, "next"),
                 "dispatched" or "in_progress" => new PlanInput(id, "start"),
                 "in_review" => new PlanInput(id, "review"),
                 "reported" => new PlanInput(id, "report"),
                 "approved" => new PlanInput(id, "approve"),
-                "waiting-orch" or "waiting_orch" => new PlanInput(id, "wait-orch", Note: note ?? c.Opts.Text("todo") ?? "waiting on the Orchestrator"),
+                "waiting_orch" => new PlanInput(id, "wait-orch", Note: note ?? c.Opts.Text("todo") ?? "waiting on the Orchestrator"),
                 "blocked" => new PlanInput(id, "block", Note: note ?? throw new RosterFailure("checklist: --state blocked needs --note; nothing written")),
-                "waiting-user" or "waiting_user" => new PlanInput(id, "wait-user", Note: note ?? throw new RosterFailure("checklist: --state waiting-user needs --note; nothing written")) { Options = options.Count > 0 ? options : null },
+                "waiting_user" => new PlanInput(id, "wait-user", Note: note ?? throw new RosterFailure("checklist: --state waiting-user needs --note; nothing written")) { Options = options.Count > 0 ? options : null },
                 "dropped" => new PlanInput(id, "drop", Note: note),
                 "done" => throw new RosterFailure($"ah: done is not a state; run ah roster checklist done {id}; nothing written"),
                 _ => throw new RosterFailure($"checklist: --state {state} is not one of {StateList}; nothing written"),
@@ -785,7 +786,7 @@ internal static partial class ChecklistVerb
 
         var code = Write(c, progress, entry.Stream, id, "set", events, asked: c.Opts.Text("state"));
         Supersede(c, progress, auto, HierarchyModule.ChecklistKey(entry));
-        if (code == 0 && c.Opts.Text("state") is "dispatched" or "in_progress")
+        if (code == 0 && c.Opts.Text("state")?.Replace('-', '_') is "dispatched" or "in_progress")
         {
             foreach (var line in c.Services.WorkPastOpenGates(c.ProgressPool, c.ProgressTeam, HierarchyModule.ChecklistKey(entry), By(c), c.Proved().SessionId))
             {

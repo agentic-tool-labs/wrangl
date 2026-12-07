@@ -840,9 +840,10 @@ export default class Ah2 extends View {
     // Every row has the ring border, linked or not, so their columns line up.
     const row = this.ring(t, address || web ? Button.new(`m-${mb.key}`) : h_flex().id(`m-${mb.key}`), t.chrome)
       .flex_1().min_w(0).h(30).pl(4).pr(8).gap(6).flex().items_center().rounded(6).text_size(12.5)
-      .tooltip(`${full} · peer session${web ? " · herdr TUI · opens in the browser" : ""}`) // ah2-225 B4: told apart from a subagent row without colour
+      // ah2-225 B4: told apart from a subagent row without colour; ah2-1272: a row with no live terminal says so
+      .tooltip(`${full} · peer session${web ? " · herdr TUI · opens in the browser" : address ? "" : " · no pane to open"}`)
       .accessibility_label(web ? `${full}, peer session in herdr TUI. Open its page in the browser`
-        : address ? `${full}, peer session. Focus its terminal` : `${full}, peer session`)
+        : address ? `${full}, peer session. Focus its terminal` : `${full}, peer session. No pane to open`)
       .child(svg(roleIcon(mb.role)).size(14).flex_none().text_color(mb.role === "orchestrator" ? (crownOverride() ?? (lt ? "#8a6100" : "#e6b84a")) // ah2-274: the Orchestrator's crown is gold
           : laneHue(mb.role, mb.column, lt) ?? t.foreground)
         .when(mb.state === "gone" || mb.state === "unknown", (el) => el.opacity(0.4)))

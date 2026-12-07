@@ -415,6 +415,12 @@ internal sealed class RegistrationLane(IViewStateReader reader, string home) : I
             value["pid_proof"] = pidProof;
         }
 
+        // adr-96: an ended registration keeps its mark, so a live one outranks it in TreeData.RegistrationOf
+        if (r.Member("ended") is { IsBool: true } ended && ended.AsBool())
+        {
+            value["ended"] = true;
+        }
+
         return new LaneResult([]) { Record = new LaneRecord(JsonValue.FromObject(value), LaneParts.Ms(LaneParts.Text(r, "at"))) };
     }
 

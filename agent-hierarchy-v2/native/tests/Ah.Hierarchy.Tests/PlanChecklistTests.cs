@@ -1357,6 +1357,53 @@ public sealed class PlanTransitionTests
     }
 
     [Fact]
+    public void ACloseOfOneOfTwoOpenRefsLeavesTheItemAlone()
+    {
+        var (p, pool, a) = Dispatched(new PlanInput("a", "ref", Ref: LaterReview));
+
+        Assert.Null(HierarchyModule.ChecklistOnClose(p, pool, "tm", LaterReview, "_run/a", "orchestrator@tm", null, "superseded", requestOpen: r => r == Req));
+
+        Assert.Equal("in_progress", a().State);
+        Assert.Null(a().Todo);
+    }
+
+    [Fact]
+    public void NegativeACloseWhenTheOtherRefIsAnsweredStillParks()
+    {
+        var (p, pool, a) = Dispatched(new PlanInput("a", "ref", Ref: LaterReview));
+
+        Assert.Null(HierarchyModule.ChecklistOnClose(p, pool, "tm", LaterReview, "_run/a", "orchestrator@tm", null, "superseded", requestOpen: static _ => false));
+
+        Assert.Equal("waiting_orch", a().State);
+    }
+
+    [Fact]
+    public void AStartAfterACloseParkClearsTheCloseNote()
+    {
+        var (p, pool, a) = Dispatched();
+        Assert.Null(HierarchyModule.ChecklistOnClose(p, pool, "tm", Req, null, "orchestrator@tm", null, "superseded"));
+        Assert.StartsWith("closed", a().Note, StringComparison.Ordinal);
+
+        Assert.Null(p.RecordChecklist(pool, "tm", "_run", "orchestrator@tm", [new PlanInput("a", "start")]).Refused);
+
+        Assert.Equal(("in_progress", (string?)null), (a().State, a().Note));
+    }
+
+    [Fact]
+    public void NegativeAStartKeepsANoteTheParkDidNotWrite()
+    {
+        var (p, pool, a) = Dispatched(new PlanInput("a", "note", Note: "keep me"));
+        Assert.Null(p.RecordChecklist(pool, "tm", "_run", "orchestrator@tm", [new PlanInput("a", "start")]).Refused);
+        Assert.Equal("keep me", a().Note);
+
+        // a note written after the park is not the park's
+        Assert.Null(HierarchyModule.ChecklistOnClose(p, pool, "tm", Req, null, "orchestrator@tm", null, "superseded"));
+        Assert.Null(p.RecordChecklist(pool, "tm", "_run", "orchestrator@tm", [new PlanInput("a", "note", Note: "mine"), new PlanInput("a", "start")]).Refused);
+
+        Assert.Equal(("in_progress", "mine"), (a().State, a().Note));
+    }
+
+    [Fact]
     public void NegativeACloseDoesNotSendAReviewItemBack()
     {
         var (p, pool, a) = Dispatched(new PlanInput("a", "review"));

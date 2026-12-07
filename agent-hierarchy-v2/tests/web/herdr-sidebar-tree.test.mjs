@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { sidebarModel, teamTree, treeRows, teamTotals, teamScope, soOnce, memberClick } from "../../herdr-desktop/mods/ah2/model.js";
+import { sidebarModel, teamTree, treeRows, teamTotals, teamScope, soOnce, memberClick, terminalFinder } from "../../herdr-desktop/mods/ah2/model.js";
 import { cardStyle, rowMark, memberPageLink } from "../../herdr-desktop/mods/ah2/graph-model.js";
 import { isActive } from "../../herdr-desktop/mods/ah2/flow-model.js";
 
@@ -264,4 +264,67 @@ test("a team served as tui is marked; a tui member opens its page unlooked-up, a
 test("off duty, or a duty naming no member of the team, the tree is as before", () => {
   const before = [["orchestrator", 0, [["ah2-deputy-chief", 1, []], ["implementor", 1, []], ["reviewer", 1, []], ["lane-a", 1, [["orchestrator", 2, []]]]]]];
   for (const duty of [null, "d1/ah2/@gone"]) assert.deepEqual(teamTree(sidebarModel(dutyTeam(duty), NOW).teams[0]).map(dutyShape), before);
+});
+
+// ah2-1272: the chief's row and a lane's lead row (a tied Sub-Orchestrator) carry no ah.name label of their own name, so they reach
+// their terminal by the pane id ah serves. On WSL that id is bare (t5) while herdr-app's terminals() says wsl/t5.
+const clickTeam = (panes) => {
+  const at = (pane, m) => (pane ? { ...m, pane_id: pane } : m);
+  const lane = summary("pantry-api", { "member:d1/pantry-api/@orchestrator": at(panes.lead, live("idle")), "member:d1/pantry-api/coder": at("t6", live("working")) }, "pantry");
+  const parent = summary("pantry", { "member:d1/pantry/@orchestrator": at(panes.chief, live("working")), "member:d1/pantry/pantry-so-api": at(panes.so, live("working")) });
+  const s = slicesOf(parent, lane).set("topology:d1/pantry", { id: "topology:d1/pantry", body: { nodes: { live_paths: { "member:d1/pantry/pantry-so-api": "/t/d1/pantry-api/m/%40orchestrator" } } } });
+  const [root] = teamTree(soOnce(sidebarModel(s, NOW).teams, s)[0]);
+  const lead = root.children[0].children[0];
+  return { chief: root, lead, coder: lead.children.find((n) => n.name === "coder") };
+};
+const term = (address, name) => ({ address, state: "live", labels: name ? { "ah.name": name } : {} });
+const PREFIXED = [term("wsl/t1"), term("wsl/t5", "pantry-so-api"), term("wsl/t6", "coder")];
+const WSL = { kind: "wsl", distro: null, auto: true };
+const focusOf = (row, terms, target) => memberClick(row, terminalFinder(terms, target))?.focus ?? null;
+
+test("on a WSL target the chief's row focuses its wsl/-prefixed terminal by its bare pane id", () => {
+  const { chief, coder } = clickTeam({ chief: "t1", lead: "t5", so: "t5" });
+  assert.equal(chief.label, "orchestrator");
+  assert.equal(focusOf(chief, PREFIXED, WSL), "wsl/t1");
+  assert.equal(focusOf(coder, PREFIXED, WSL), "wsl/t6", "a lane member still focuses by its label");
+  // bare ids, this computer: unchanged
+  assert.equal(focusOf(chief, [term("t1"), term("t5")], { kind: "local" }), "t1");
+});
+
+test("on a WSL target a lane's lead row (the tied Sub-Orchestrator) focuses its wsl/-prefixed terminal", () => {
+  const { lead } = clickTeam({ chief: "t1", lead: "t5", so: "t5" });
+  assert.equal(lead.label, "pantry-so-api");
+  // unlabelled, so only the bare pane id can find it
+  assert.equal(focusOf(lead, [term("wsl/t1"), term("wsl/t5")], WSL), "wsl/t5");
+});
+
+test("a lane's lead row with no served pane is found by the Sub-Orchestrator's own label", () => {
+  const { lead } = clickTeam({ chief: "t1", lead: null, so: null });
+  assert.equal(focusOf(lead, [term("t9", "pantry-so-api")], { kind: "local" }), "t9");
+  assert.equal(focusOf(lead, PREFIXED, WSL), "wsl/t5");
+});
+
+test("a row with no live terminal is not a click target, and a prefix is never guessed", () => {
+  const { chief, lead } = clickTeam({ chief: "t1", lead: "t5", so: "t5" });
+  assert.equal(memberClick(chief, terminalFinder([term("wsl/t2")], WSL)), null, "no terminal: no click");
+  assert.equal(focusOf(chief, [term("wsl/t1"), term("ubu/t1")], WSL), null, "two machines end in t1: neither is picked");
+  assert.equal(focusOf(chief, [term("box/t1")], { kind: "local" }), null, "off WSL a prefixed terminal is another machine's");
+  assert.equal(focusOf(lead, [term("t5", "someone-else")], { kind: "local" }), "t5");
+});
+
+// ah2-1272 review: the no-guess rule holds against terminals that are not live, Windows-side ones, and rows a label already found
+test("on WSL a bare pane counts every prefixed terminal whatever its state: a gone wsl/t1 beside a live box/t1 matches nothing", () => {
+  const { chief } = clickTeam({ chief: "t1", lead: "t5", so: "t5" });
+  assert.equal(focusOf(chief, [{ ...term("wsl/t1"), state: "finished" }, term("box/t1")], WSL), null);
+});
+
+test("on WSL a bare pane never matches an unprefixed (Windows-side) terminal", () => {
+  const { chief } = clickTeam({ chief: "t1", lead: "t5", so: "t5" });
+  assert.equal(focusOf(chief, [term("t1"), term("wsl/t1")], WSL), "wsl/t1");
+  assert.equal(focusOf(chief, [term("t1")], WSL), null);
+});
+
+test("on WSL a row its label finds keeps that terminal over a pane suffix", () => {
+  const { coder } = clickTeam({ chief: "t1", lead: "t5", so: "t5" });
+  assert.equal(focusOf(coder, [term("wsl/t6"), term("wsl/t8", "coder")], WSL), "wsl/t8");
 });

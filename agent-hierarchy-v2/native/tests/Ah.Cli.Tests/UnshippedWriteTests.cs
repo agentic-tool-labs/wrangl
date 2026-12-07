@@ -285,6 +285,20 @@ public sealed class UnshippedWriteTests : IDisposable
         Assert.Contains("shipped: ancestor", TeamItem("y").Note, StringComparison.Ordinal);
     }
 
+    // unshipped-repair AM1.1: one own commit git cannot find, beside one on golden, drops the own-commits rule: the branch decides
+    [Fact]
+    public void AM11AFoundOwnCommitOnGoldenBesideAMissingOneLetsTheBranchDecide()
+    {
+        var golden = Repo();
+        const string Gone = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        var progress = _graph.Hierarchy.Progress;
+        Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("y", "add", "Do y"), new PlanInput("y", "review", Branch: "feat")]).Refused);
+        var done = progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("y", "done", Commits: [golden, Gone])]);
+        Assert.Null(done.Refused);
+        Assert.Equal("unshipped", TeamItem("y").State);
+        Assert.Contains("not-found:" + Gone, TeamItem("y").Unshipped!.Mismatches!);
+    }
+
     // 10qo F2: queueing a new item is not moving work back (§5 E2); the negative: moving a started item back is classified
     [Fact]
     public void ANewItemQueuedOnAnUnshippedBranchStaysNextAndNegativeAStartedOneMovedBackIsHeld()
@@ -309,7 +323,8 @@ public sealed class UnshippedWriteTests : IDisposable
         Commit("b.txt", "unpushed\n", "local only");
         var progress = _graph.Hierarchy.Progress;
         Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("g", "add", "G"), new PlanInput("g", "review", Branch: "main"), new PlanInput("h", "add", "H"), new PlanInput("h", "review", Branch: "feat")]).Refused);
-        Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("g", "done", Commits: [golden]), new PlanInput("h", "done", Commits: [golden])]).Refused);
+        // unshipped-repair (ah2-1278): h records no commit of its own, so its branch decides; with an own commit on golden it would read done
+        Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("g", "done", Commits: [golden]), new PlanInput("h", "done")]).Refused);
         Assert.Equal("done", TeamItem("g").State);
         Assert.Equal("unshipped", TeamItem("h").State);
     }
@@ -328,6 +343,136 @@ public sealed class UnshippedWriteTests : IDisposable
         Git("merge", "-q", "--no-edit", "feat");
         Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("x", "done")]).Refused);
         Assert.Equal("done", TeamItem("x").State);
+    }
+
+    /// <summary>The <see cref="Repo"/> checkout plus <c>stale</c>, cut from golden after the golden commit A, with one commit X not on golden.</summary>
+    private (string A, string X) StaleRepo()
+    {
+        var a = Repo();
+        Git("checkout", "-q", "-b", "stale");
+        var x = Commit("x.txt", "x\n", "stale work");
+        Git("checkout", "-q", "main");
+        return (a, x);
+    }
+
+    private JsonObject Check(IReadOnlyList<string> commits, UnshipRecord? record = null, ShipBranchHints? hints = null) =>
+        HierarchyModule.ShipCheck(_graph.Runner, _dir, new PlanItem("i", "I", record is null ? "done" : "unshipped", "2000-01-01T00:00:00Z", null, null, commits, null, null, null) { Unshipped = record }, [], hints, HierarchyModule.ShipBudget);
+
+    private static List<string> Shas(JsonObject check, string key) => [.. check.Get(key)!.Value.AsArray().Select(static c => c.Member("sha")!.Value.AsString())];
+
+    private static List<string> Held(JsonObject check) =>
+        [.. check.Get("branch_commits")!.Value.AsArray().Concat(check.Get("recorded_tiers")!.Value.AsArray())
+            .Where(static c => !HierarchyModule.ShipClears(Enum.Parse<ShipTier>(c.Member("tier")!.Value.AsString(), true))).Select(static c => c.Member("sha")!.Value.AsString())];
+
+    // unshipped-repair (ah2-1278): an item with commits of its own is judged by them alone, never by a branch that merely contains them
+    [Fact]
+    public void AnOwnCommitOnGoldenIsDoneThoughAStaleBranchHoldingItHasUnshippedWork()
+    {
+        var (a, _) = StaleRepo();
+        var check = Check([a]);
+        Assert.Null(check.Get("unverified"));
+        Assert.Equal("stale", check.Get("branch")!.Value.AsString());
+        Assert.Empty(Shas(check, "branch_commits"));
+        Assert.Empty(Held(check));
+
+        // the write path: a done is written done, no unship
+        Assert.Equal(0, Backlog("add", "One", "--cwd", _cwd).Code);
+        var done = Backlog("done", "b1", "--commit", a, "--cwd", _cwd);
+        Assert.True(done.Code == 0, done.Err);
+        Assert.DoesNotContain("unshipped", done.Err, StringComparison.Ordinal);
+        Assert.Equal("done", BacklogItem("b1").State);
+    }
+
+    // the negatives: an own commit off golden holds; of mixed own commits only the one off golden holds
+    [Fact]
+    public void NegativeAnOwnCommitOffGoldenHoldsAndOfMixedOwnCommitsOnlyTheOneOffGolden()
+    {
+        var (a, x) = StaleRepo();
+        Assert.Equal([x], Held(Check([x])));
+        Assert.Equal([x], Held(Check([a, x])));
+        Assert.Empty(Shas(Check([a, x]), "branch_commits"));
+    }
+
+    // logged commits stand in for own commits only when the fold and the write record none
+    [Fact]
+    public void LoggedCommitsStandInForNoOwnCommitsAndNegativeALoggedCommitOffGoldenHolds()
+    {
+        var (a, x) = StaleRepo();
+        var onGolden = Check([], hints: new ShipBranchHints(null, null, [a]));
+        Assert.Empty(Held(onGolden));
+        Assert.Empty(Shas(onGolden, "branch_commits"));
+        Assert.Equal([x], Held(Check([], hints: new ShipBranchHints(null, null, [x]))));
+    }
+
+    // A16.1 as amended: a user's record counts beside own commits; a team record does not, though the write still names its ids as classified
+    [Fact]
+    public void AUserRecordCountsBesideOwnCommitsAndNegativeATeamRecordDoesNot()
+    {
+        var (a, x) = StaleRepo();
+        UnshipRecord Rec(string decider) => new("stale", x, [x], 1, "awaiting-merge", "left", decider, null, null);
+        Assert.Equal([x], Held(Check([a], Rec("user"))));
+
+        var team = Check([a], Rec("team"));
+        Assert.Empty(Held(team));
+        Assert.Contains(x, team.Get("recorded")!.Value.AsArray().Select(static s => s.AsString()));
+    }
+
+    // no own commit and no logged commit: the record and its branch decide, as before
+    [Fact]
+    public void NoOwnCommitIsJudgedByTheRecordAndItsBranchAsBefore()
+    {
+        var (_, x) = StaleRepo();
+        var check = Check([], new UnshipRecord("stale", x, [x], 1, "awaiting-merge", "left", "team", null, null));
+        Assert.Equal([x], Shas(check, "branch_commits"));
+        Assert.Contains(x, Held(check));
+    }
+
+    // the write path: a team hold clears once the own commit is on golden (Q2); negative: a user hold stays
+    [Fact]
+    public void ADoneOverATeamHoldClearsWhenTheOwnCommitIsOnGoldenAndNegativeAUserHoldStays()
+    {
+        var (a, _) = StaleRepo();
+        Assert.Equal(0, Backlog("add", "One", "--cwd", _cwd).Code);
+        Assert.Equal(0, Backlog("add", "Two", "--cwd", _cwd).Code);
+        foreach (var (id, decider) in new[] { ("b1", "team"), ("b2", "user") })
+        {
+            Assert.Equal(0, Backlog("done", id, "--commit", a, "--cwd", _cwd).Code);
+            var held = Work("hold", id, "--branch", "stale", "--why", "paused", "--left", "rework", "--decider", decider);
+            Assert.True(held.Code == 0, held.Err);
+            Assert.Equal("unshipped", BacklogItem(id).State);
+            Assert.Equal(0, Backlog("done", id, "--cwd", _cwd).Code);
+        }
+
+        Assert.Equal("done", BacklogItem("b1").State);
+        Assert.Equal("unshipped", BacklogItem("b2").State);
+    }
+
+    // the dry run lists what the next pass would do per item and writes nothing; negative: a user hold stays
+    [Fact]
+    public void TheRecheckDryRunListsWouldClearAndStaysAndWritesNothing()
+    {
+        var (a, _) = StaleRepo();
+        Assert.Equal(0, Backlog("add", "One", "--cwd", _cwd).Code);
+        Assert.Equal(0, Backlog("add", "Two", "--cwd", _cwd).Code);
+        foreach (var (id, decider) in new[] { ("b1", "team"), ("b2", "user") })
+        {
+            Assert.Equal(0, Backlog("done", id, "--commit", a, "--cwd", _cwd).Code);
+            Assert.Equal(0, Work("hold", id, "--branch", "stale", "--why", "paused", "--left", "rework", "--decider", decider).Code);
+        }
+
+        var before = (BacklogHistory("b1").Count, BacklogHistory("b2").Count);
+        var r = Work("unshipped", "--recheck", "--json");
+        Assert.True(r.Code == 0, r.Err);
+        var items = JsonText.Parse(r.Out).Member("items")!.Value.AsArray().ToDictionary(static i => i.Member("id")!.Value.AsString(), static i => i);
+        Assert.Equal(2, items.Count);
+        var one = items.Single(static i => i.Value.Member("verdict")!.Value.AsString() == "would clear").Value;
+        Assert.Equal("own commits on main", one.Member("reason")!.Value.AsString());
+        Assert.Equal("shipped", one.Member("own")!.Value.AsArray().Single().Member("tier")!.Value.AsString());
+        Assert.Equal("user hold", items.Single(static i => i.Value.Member("verdict")!.Value.AsString() == "stays").Value.Member("reason")!.Value.AsString());
+
+        Assert.Contains("would clear: own commits on main", Work("unshipped", "--recheck").Out, StringComparison.Ordinal);
+        Assert.Equal(before, (BacklogHistory("b1").Count, BacklogHistory("b2").Count));
+        Assert.Equal(("unshipped", "unshipped"), (BacklogItem("b1").State, BacklogItem("b2").State));
     }
 
     // A16.2: a held commit no branch holds is written unverified: no-branch, never a refused write

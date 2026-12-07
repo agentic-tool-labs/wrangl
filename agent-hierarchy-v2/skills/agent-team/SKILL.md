@@ -8,10 +8,10 @@ argument-hint: "[create [auto|manual]|spawn-one <role>|spawn-ad-hoc <role>|strea
 
 `<ah>` = the `ah` command in your context's `ah CLI root` line (newest wins).
 
-A **Team** is a live instance: real sessions, real panes, recorded in a team
-file under `.claude/ah2/teams/`. It is created FROM the roster, which is
-a template. This skill owns every process lifecycle operation — create, spawn,
-dismiss, disband, untrack, move, resync, adopt, reap — and writes only the team file.
+A **Team** is a live instance (real sessions and panes) recorded in a team
+file under `.claude/ah2/teams/`, created FROM the roster, a template. This skill
+owns every lifecycle operation (create, spawn, dismiss, disband, untrack, move,
+resync, adopt, reap) and writes only the team file.
 
 **It never edits the roster.** Changing WHO belongs on the roster is the
 `wrangl:agent-roster` skill's job (`init`/`add`/`edit`/`remove`), and those commands
@@ -20,10 +20,10 @@ owns a live team. To add a member to the RUNNING team, including one that
 diverges from the roster or a role the roster does not define, use
 `spawn-ad-hoc`.
 
-If a roster already exists and you just need a live Team — including at a
-worktree, which usually inherits the repo's existing roster — go straight to
-`create`. You do NOT need to add/edit/remove roster members first. Inspect the
-roster with `<ah> roster show --cwd <abs cwd>`.
+If a roster already exists and you just need a live Team (a worktree usually
+inherits the repo's roster), go straight to `create`. You need not
+add/edit/remove roster members first. Inspect the roster with
+`<ah> roster show --cwd <abs cwd>`.
 Roster levels and their resolution order are documented once, in the
 `wrangl:agent-roster` skill's § Levels.
 
@@ -37,8 +37,8 @@ When the request names (or clearly implies) ONE role, skip everything below:
 - Brief it with `<ah> msg new --to <role> --from <your role> --slug <slug> … --body-file <file>` (`--slug` is required and must match `[a-z0-9-]{1,32}`; an Orchestrator or Sub-Orchestrator must also give `--title "<few plain words, verb first>"` naming the outcome, e.g. 'Make UI slick'. The no-slugs, ids or file names rule is for the title only; an issue number is optional in brackets)
   (the brief's text goes in the same call), then run `<ah> msg send <address> --ref <id> --kind brief` and do exactly
   what its `delivery:` line says, and no more.
-- A subagent may spawn and brief a peer, but the reply is delivered to its
-  parent session, never to the subagent — so the subagent must not wait for it.
+- A subagent may spawn and brief a peer, but the reply goes to its
+  parent session, so the subagent must not wait for it.
 - When the user names the team, pass that name as `--team <name>`; it is the
   member-name prefix. Do not ask a PEER NAME CONFIRMATION for it.
 - If the launch itself fails (exit 2 with a launch error, not a structured
@@ -68,7 +68,7 @@ When the request names (or clearly implies) ONE role, skip everything below:
   the permission prompt is the user's confirmation.
 - "close", "kill", "shut down", "tear down", "get rid of" mean
   `dismiss`/`disband`; "leave it up", "just stop tracking it" mean `untrack`.
-  When the words are genuinely ambiguous, ask; do not pick.
+  If genuinely ambiguous, ask; do not pick.
 - A raw `herdr agent prompt` or `send-keys` to a non-Claude member is denied,
   so every key that reaches one is a relay. Never answer Yes or a granting
   option for a member on your own, and never type free text into a pane. The
@@ -160,23 +160,12 @@ It never selects a roster block; `create --roster <r>` does.
   `teams/<repo basename>.json`, never a shared `team.json`. A pre-existing
   `team.json` keeps working, named by its own members.
 
-**Owning more than one team.** Pass `--team` to every `<ah> roster` team verb
-and to `<ah> msg new`; a verb that names a member (`dismiss bar-reviewer`) takes
-the Team from the name. `<ah> msg list` covers every owned team and `--team`
-only narrows it. The default team is `--team @default`; in
-`<ah> roster teams --json` it is the row whose `name` is `null`.
+**Owning more than one team**: pass `--team` to every `<ah> roster` team verb and to `<ah> msg new`; the rest is in `reference/create.md` § Owning more than one team.
 
 - **Which Team?** When the user's words don't say ("disband the team"), ask one
   AskUserQuestion listing the owned Teams (`<ah> roster teams`, rows with
   `own: true`), multi-select when the request can cover several. Each disband
   keeps its own confirmation.
-- **A second Team**: a bare `create` that collides with another live
-  orchestrator's default Team refuses with a candidate name; see
-  `reference/create.md`. Every later step then needs the same `--team <name>`.
-- `<ah> msg new` / `<ah> msg list` also auto-resolve the active team from this
-  Team's own orchestrator process (`CLAUDE_PID`, matched against the recorded
-  `orchestrator.pid`); pass `--team <name>` whenever that may not fire, such as
-  tooling outside the orchestrator's own process.
 
 ## Command surface
 
@@ -229,7 +218,7 @@ Verbs that need no file:
 
 Before any push outside a pipeline run, follow `skills/autonomous-pipeline/reference/model-secret-scan.md` (chunked scan).
 
-To hand a whole workstream to a sub-orchestrator (its own sub-team, one status record, one green-lit close), follow `skills/agent-team/reference/workstreams.md`.
+To hand a whole workstream to a sub-orchestrator (its own sub-team, one status record, one green-lit close), follow `reference/workstreams.md`.
 
 ## Question tag
 

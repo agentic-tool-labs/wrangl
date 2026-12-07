@@ -210,7 +210,8 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
                 // read again next pass; a branch git keeps failing on is named in the repository's question, never left invisible
                 var count = (episodes.Entry(failedKey)?.Get("count") is { IsNumber: true } n ? (int)n.AsNumber() : 0) + 1;
                 episodes.Put(failedKey, new JsonObject { ["count"] = count });
-                if (count > UnverifiedPasses)
+                // check-fixes (ah2-1244): a branch the user is already asked about is not named again in "cannot classify"
+                if (count > UnverifiedPasses && !LiveEpisode(repo, head.Branch))
                 {
                     unclassified.Add((head.Branch, b.Failure));
                 }
@@ -273,7 +274,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             asks.Add(new Ask(head.Branch, b.Tip, unshipped, [], writes.Count - 1, "found-by-check", found));
         }
 
-        var unverified = Verify(runner, goldenSha, items, touched, writes);
+        var unverified = Verify(runner, repo, goldenSha, items, touched, writes);
         var applied = writes.Count == 0 ? [] : host.ApplyUnshipped(writes);
         foreach (var ask in asks)
         {
@@ -322,34 +323,31 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
     /// check. Done and on golden by T1–T3 → stamped (never read again); unshipped and on golden → <c>clear</c> (a done the pre-op check proves again);
     /// not on golden → <c>unship</c> (a done item, or an unverified record). Returns the items unverified for more than <see cref="UnverifiedPasses"/> passes.
     /// </summary>
-    private List<string> Verify(IProcessRunner runner, string goldenSha, List<DirItem> items, HashSet<DirItem> touched, List<UnshippedWrite> writes)
+    private List<string> Verify(IProcessRunner runner, string repo, string goldenSha, List<DirItem> items, HashSet<DirItem> touched, List<UnshippedWrite> writes)
     {
         var stuck = new List<string>();
         foreach (var v in items)
         {
             var plan = v.Plan;
-            if (touched.Contains(v) || HierarchyModule.WorkIsContainerKind(plan.Kind) || plan.Kind == "gate"
-                || !(plan.State == UnshippedState || (plan.State == "done" && episodes.Entry(VerifiedKey(v)) is null)))
+            if (touched.Contains(v) || !(plan.State == UnshippedState || (plan.State == "done" && episodes.Entry(VerifiedKey(v)) is null)))
             {
                 continue;
             }
 
-            // the record's branch and commits are not the fold's: an unshipped item is probed with them too, or it would read clear with nothing classified.
-            // A12.2 (A17.2): the one candidate list, from the hints the write path builds; never ah/<item id>
-            var recordShas = plan.Unshipped?.Unshipped.Where(s => !plan.Commits.Contains(s)).ToList() ?? [];
-            var recordBranch = plan.Unshipped?.Branch is { Length: > 0 } rb && !rb.StartsWith("detached:", StringComparison.Ordinal) ? rb : null;
-            var check = HierarchyModule.ShipCheck(runner, v.Dir, plan with { Branch = plan.Branch ?? recordBranch }, recordShas, host.UnshippedHints(v.Dir, v.View.Row, plan), HierarchyModule.ShipBudget);
+            // unshipped-repair (ah2-1278): the one per-item decision, shared with 'ah work unshipped --recheck'; ShipCheck reads the record itself
+            if (HierarchyModule.ShipRecheckOf(runner, v.Dir, plan, host.UnshippedHints(v.Dir, v.View.Row, plan)) is not { Kind: not ShipRecheckKind.Off } r)
+            {
+                continue;
+            }
+
+            var check = r.Check;
             var unverifiedKey = $"unshipped-unverified|{v.Dir}|{v.View.Row.N}";
-            if (check.Get("off") is { IsTruthy: true })
-            {
-                continue;
-            }
-
-            if (check.Get("unverified") is { IsText: true })
+            if (r.Kind == ShipRecheckKind.Unverified)
             {
                 var count = (episodes.Entry(unverifiedKey)?.Get("count") is { IsNumber: true } n ? (int)n.AsNumber() : 0) + 1;
                 episodes.Put(unverifiedKey, new JsonObject { ["count"] = count });
-                if (count > UnverifiedPasses)
+                // check-fixes (ah2-1244): an item whose record names a branch the user is already asked about is not named again
+                if (count > UnverifiedPasses && !(plan.Unshipped?.Branch is { Length: > 0 } askedBranch && LiveEpisode(repo, askedBranch)))
                 {
                     stuck.Add(v.Id);
                 }
@@ -358,25 +356,24 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             }
 
             episodes.Clear(unverifiedKey);
-            var tiers = Tiers(check, "branch_commits").Concat(Tiers(check, "recorded_tiers")).ToList();
-            var held = tiers.Where(static c => !HierarchyModule.ShipClears(c.Tier)).Select(static c => c.Sha).Distinct(StringComparer.Ordinal).ToList();
-            if (held.Count == 0)
+            var tiers = r.Tiers;
+            var held = r.Held.ToList();
+            if (r.Kind == ShipRecheckKind.Nothing)
             {
-                var resolved = check.Get("branch") is { IsText: true } rbr && rbr.AsString().Length > 0;
-                if (plan.State != "done" && tiers.Count == 0 && !resolved)
-                {
-                    // no branch resolved and no commit classified (a gone or detached branch, no shas): an unshipped item is never cleared on nothing
-                    continue;
-                }
+                // no branch resolved and no commit classified (a gone or detached branch, no shas): an unshipped item is never cleared on nothing
+                continue;
+            }
 
+            if (r.Kind == ShipRecheckKind.Shipped)
+            {
                 if (plan.State == "done")
                 {
                     episodes.Put(VerifiedKey(v), new JsonObject { ["golden"] = goldenSha });
                 }
                 else
                 {
-                    // the record's shas ride on the done, so the write path's own check classifies them again
-                    writes.Add(Placed(UnshippedWriteKind.Clear, v) with { Commits = recordShas });
+                    // unshipped-repair: the clear carries no commits, so a record's ids never become the fold's; the write path reads the record itself
+                    writes.Add(Placed(UnshippedWriteKind.Clear, v));
                 }
 
                 continue;
@@ -452,6 +449,13 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         {
             lines.Add($"mismatches: {string.Join(", ", mismatches)}");
         }
+
+        // lane-run4 K2 (S5): the commands that apply an answer, filled in; text only, nothing applies them
+        var item = ids.Count > 0 ? ids[0] : "<id>";
+        // a detached HEAD is no branch the hold can name: the placeholder stands in
+        var holdBranch = ask.Branch.StartsWith("detached:", StringComparison.Ordinal) ? "<branch>" : ask.Branch;
+        lines.Add($"keep it held: ah work hold {item} --branch {holdBranch} --why \"awaiting-user: <reason>\" --left \"<text>\" --decider user");
+        lines.Add($"abandon it: ah work drop {item} --note \"<text>\" --abandon \"<why>\" --decided-by user --answer <this question's id>");
 
         var conflict = drift.Failure is null && drift.Conflict is { } x ? (x ? "conflicts" : "no conflicts") : "conflicts unknown";
         var key = UnshippedQuestion.EpisodeKey(repo, ask.Branch, ask.Tip);
@@ -561,21 +565,15 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
 
     private static bool Open(string state) => state is not ("done" or "dropped");
 
+    /// <summary>Whether the user is being asked about <paramref name="branch"/>: its <c>unshipped|repo|branch</c> episode holds a question key.</summary>
+    private bool LiveEpisode(string repo, string branch) => episodes.Entry($"unshipped|{repo}|{branch}")?.Get("key") is { IsText: true };
+
     private static string VerifiedKey(DirItem v) => $"unshipped-verified|{v.Dir}|{v.View.Row.N}";
 
     private static UnshippedWrite Placed(UnshippedWriteKind kind, DirItem v) => new(kind, v.Dir, v.View.Row.Team, v.View.Row.Stream, v.View.Row.Item);
 
     private static UnshipRecord Record(string branch, string tip, List<string> held, string why, string left, string decider, string? heldBy, IReadOnlyList<string>? mismatches) =>
         new(branch, tip, [.. held.Take(50)], held.Count, why, left, decider, heldBy, mismatches is { Count: > 0 } ? [.. mismatches.Take(9)] : null);
-
-    private static IEnumerable<ShipCommit> Tiers(JsonObject check, string key) =>
-        check.Get(key) is { IsArray: true } list
-            ? list.AsArray().Where(static c => c.IsMap).Select(static c => new ShipCommit(
-                c.Member("sha") is { IsText: true } s ? s.AsString() : string.Empty,
-                string.Empty,
-                c.Member("tier") is { IsText: true } t && Enum.TryParse<ShipTier>(t.AsString(), true, out var tier) ? tier : ShipTier.Unknown,
-                c.Member("twin") is { IsText: true } tw ? tw.AsString() : null))
-            : [];
 }
 
 /// <summary>What one write of an unshipped pass does (spec unshipped-tracking Amendment 3 A3.2).</summary>

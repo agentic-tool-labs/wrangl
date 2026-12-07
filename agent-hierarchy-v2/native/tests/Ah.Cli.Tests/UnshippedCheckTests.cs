@@ -191,6 +191,24 @@ public sealed class UnshippedCheckTests : IDisposable
         Assert.Equal("unshipped", Assert.Single(Items()).Plan!.State);
     }
 
+    // unshipped-repair AM2.6: a done item never holds its branch; a commit on it naming no item is an orphan, found by the check
+    [Fact]
+    public void ABranchWhoseOnlyItemIsDoneGetsOneFoundItemAndOneQuestion()
+    {
+        Repo();
+        var golden = Git("rev-parse", "main");
+        var progress = _graph.Hierarchy.Progress;
+        Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("x", "add", "Do x"), new PlanInput("x", "review", Branch: "feat")]).Refused);
+        Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("x", "done", Commits: [golden])]).Refused);
+
+        Pass();
+
+        Assert.Equal("done", Assert.Single(Items(), static v => v.Row.Item == "x").Plan!.State);
+        var found = Assert.Single(Items(), static v => v.Row.Item != "x");
+        Assert.Equal(("feat", "found-by-check"), (found.Plan!.Unshipped!.Branch, found.Plan.Unshipped.Why));
+        Assert.Contains(":feat:", Key(Assert.Single(Parked())), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void S5bACommitNamingADoneItemMovesItToUnshippedAndNegativeAnUnknownIdMakesANewItem()
     {

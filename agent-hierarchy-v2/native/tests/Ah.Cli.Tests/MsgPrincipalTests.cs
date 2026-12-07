@@ -1364,6 +1364,36 @@ public sealed class MsgPrincipalTests : IDisposable
         Assert.Contains("item closed is done", why, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, "in_progress")]
+    [InlineData(true, "waiting_orch")]
+    public void AMsgCloseOfTheNewerOfTwoRequestsLeavesTheItemWhileTheOlderIsOpen(bool olderClosedFirst, string expected)
+    {
+        const string item = "twice";
+        const string older = "20261206-120101-aaaa";
+        const string newer = "20261206-120102-bbbb";
+        AsOrchestrator();
+        Assert.Null(_graph.Hierarchy.Progress.RecordChecklist(ChecklistPool, "tm", "_run", "orchestrator@tm", [new PlanInput(item, "add", "Twice")], "o").Refused);
+        foreach (var id in new[] { older, newer })
+        {
+            var (opened, openErr) = Run("new", "--type", "request", "--to", "implementor", "--from", "orchestrator", "--team", "tm", "--slug", "s", "--title", "Fix test titles", "--item", item, "--id", id, "--session", "o", "--body-file", BodyFile("## [1] goal\n- g\n## [5] acceptance\n- a\n"));
+            Assert.True(opened == 0, openErr);
+        }
+
+        // negative: with the older request already closed, the close of the newer parks the item, as today
+        if (olderClosedFirst)
+        {
+            var (o, oErr) = Run("close", older, "--reason", "superseded", "--session", "o");
+            Assert.True(o == 0, oErr);
+            Assert.Equal("in_progress", StateOf(ChecklistPool, item));
+        }
+
+        var (code, err) = Run("close", newer, "--reason", "superseded", "--session", "o");
+
+        Assert.True(code == 0, err);
+        Assert.Equal(expected, StateOf(ChecklistPool, item));
+    }
+
     private const string StepShip = "0123456789abcdef0123456789abcdef01234567";
 
     /// <summary>b525: item <c>step</c> dispatched under slug s, then closed by <c>checklist ship</c>.</summary>

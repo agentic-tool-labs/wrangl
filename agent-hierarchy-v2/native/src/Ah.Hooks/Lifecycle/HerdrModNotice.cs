@@ -27,12 +27,37 @@ internal static partial class HerdrModNotice
         return Path.Combine(env.HomeDirectory, ".config", "herdr-app");
     }
 
+    /// <summary>
+    /// The file under the ah home where <c>ah herdr install</c> records the mod home it wrote to, one absolute path line
+    /// (ah2-1285). <c>HerdrVerb.RecordRel</c> names the same path.
+    /// </summary>
+    internal const string RecordRel = "state/herdr-app-home";
+
+    /// <summary>
+    /// The home the notice reads: <c>$HERDR_APP_HOME</c> when set, else the home <c>ah herdr install</c> recorded while it still
+    /// exists (on WSL the Windows home, which a hook cannot resolve without a process), else <c>~/.config/herdr-app</c>.
+    /// </summary>
+    internal static string? Home(IAhEnvironment env, IFileReader files)
+    {
+        if (env.GetVariable("HERDR_APP_HOME") is not { Length: > 0 })
+        {
+            var record = NodePath.Join(env.AhHome, RecordRel);
+            if (files.Exists(record) && files.ReadText(record).Split('\n', 2)[0].TrimEnd('\r') is { Length: > 0 } recorded
+                && Path.IsPathRooted(recorded) && files.Exists(recorded))
+            {
+                return recorded;
+            }
+        }
+
+        return Home(env);
+    }
+
     /// <summary>The lines to add to the session context (zero or one).</summary>
     internal static IReadOnlyList<string> Lines(GateServices s, string pluginVersion)
     {
         try
         {
-            if (Home(s.Environment) is not { } home)
+            if (Home(s.Environment, s.Files) is not { } home)
             {
                 return [];
             }

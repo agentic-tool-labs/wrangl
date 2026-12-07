@@ -15,6 +15,7 @@ Contents
 - Step 4: Check in
 - Step 5: Commit
 - Create manual-mode layout
+- Owning more than one team
 
 ## Create
 
@@ -434,6 +435,22 @@ a transport that silently no-ops, a member that comes up under an unexpected
 name, anything the plan above doesn't cover — stop and report it upward
 rather than improvising; this area is an escalation candidate, not a place
 for invented judgment calls.
+
+## Owning more than one team
+
+Pass `--team` to every `<ah> roster` team verb
+and to `<ah> msg new`; a verb that names a member (`dismiss bar-reviewer`) takes
+the Team from the name. `<ah> msg list` covers every owned team and `--team`
+only narrows it. The default team is `--team @default`; in
+`<ah> roster teams --json` it is the row whose `name` is `null`.
+
+- **A second Team**: a bare `create` that collides with another live
+  orchestrator's default Team refuses with a candidate name (see
+  Second-Team collision, in Step 1). Every later step then needs the same `--team <name>`.
+- `<ah> msg new` / `<ah> msg list` also auto-resolve the active team from this
+  Team's own orchestrator process (`CLAUDE_PID`, matched against the recorded
+  `orchestrator.pid`); pass `--team <name>` whenever that may not fire, such as
+  tooling outside the orchestrator's own process.
 
 ## Question tag
 

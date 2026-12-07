@@ -20,12 +20,13 @@ public sealed record MsgTokenHit(string Word, string Type, string? Key, IReadOnl
 /// registration names is positively shown not to be the session; a not-live verdict without it is undecided, not dead.
 /// <paramref name="PidGone"/> is true when the registered pid is shown gone even though, with no proof the pid was the harness, that alone
 /// does not prove the session gone; another sign (a herdr pane with no agent) can then decide.
+/// <paramref name="Ended"/> is true when the registration is an ended one: its session was closed, so it is never live and holds no claim (adr-96).
 /// </summary>
-public sealed record MemberRegistrationLiveness(string SessionId, bool Live, string Why, DateTimeOffset? At = null, string? Cwd = null, bool ProvenDead = false, bool PidGone = false)
+public sealed record MemberRegistrationLiveness(string SessionId, bool Live, string Why, DateTimeOffset? At = null, string? Cwd = null, bool ProvenDead = false, bool PidGone = false, bool Ended = false)
 {
-    /// <summary>Whether the member still holds its claim at <paramref name="now"/>: it is live, or undecided with a registration written within the claim window.</summary>
+    /// <summary>Whether the member still holds its claim at <paramref name="now"/>: it is live, or undecided with a registration written within the claim window; an ended registration never does.</summary>
     public bool HoldsClaim(DateTimeOffset now) =>
-        Ah.Core.Time.LivenessRules.HoldsClaim(Live ? Ah.Core.Time.LivenessVerdict.Live : ProvenDead ? Ah.Core.Time.LivenessVerdict.ProvenDead : Ah.Core.Time.LivenessVerdict.Unknown, At, now);
+        !Ended && Ah.Core.Time.LivenessRules.HoldsClaim(Live ? Ah.Core.Time.LivenessVerdict.Live : ProvenDead ? Ah.Core.Time.LivenessVerdict.ProvenDead : Ah.Core.Time.LivenessVerdict.Unknown, At, now);
 }
 
 /// <summary>

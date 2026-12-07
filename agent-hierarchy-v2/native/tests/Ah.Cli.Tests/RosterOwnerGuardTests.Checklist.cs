@@ -46,6 +46,23 @@ public sealed partial class RosterOwnerGuardTests
     }
 
     [Fact]
+    public void SetAcceptsHyphenAndUnderscoreSpellingsOfStoredNames()
+    {
+        TwoStreamsWithItemA();
+
+        var inProgress = Run("checklist", "set", "s1/b", "--state", "in-progress", "--team", "tm", "--plain");
+        var underscore = Run("checklist", "set", "s1/b", "--state", "in_review", "--team", "tm", "--plain");
+        var hyphen = Run("checklist", "set", "s1/b", "--state", "in-review", "--team", "tm", "--plain");
+
+        Assert.True(inProgress.Code == 0, inProgress.Stderr);
+        Assert.Contains("dispatched", inProgress.Stdout, StringComparison.Ordinal);
+        Assert.Contains("`in-progress` is shown as `dispatched`", inProgress.Stderr, StringComparison.Ordinal);
+        Assert.Contains("in_review", underscore.Stdout, StringComparison.Ordinal);
+        Assert.True(hyphen.Code == 0, hyphen.Stderr);
+        Assert.Contains("in_review", hyphen.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SetEchoesTheAskedStateOnlyWhenItIsStoredUnderAnotherName()
     {
         TwoStreamsWithItemA();
@@ -184,6 +201,19 @@ public sealed partial class RosterOwnerGuardTests
         Assert.Equal(["old"], Ids(stale.Stdout));
         Assert.Equal(["b"], Ids(since.Stdout));
         Assert.Equal(["old"], Ids(both.Stdout));
+    }
+
+    [Fact]
+    public void AStateFilterTakesTheHyphenSpellingAndNotAnUnseparatedOne()
+    {
+        TwoStreamsWithItemA();
+        Assert.Equal(0, Run("checklist", "set", "s1/b", "--state", "in_review", "--team", "tm").Code);
+
+        var hyphen = Run("checklist", "show", "--state", "in-review", "--team", "tm", "--plain");
+        var unseparated = Run("checklist", "show", "--state", "inreview", "--team", "tm", "--plain");
+
+        Assert.Equal(["b"], Ids(hyphen.Stdout));
+        Assert.Empty(Ids(unseparated.Stdout));
     }
 
     [Fact]

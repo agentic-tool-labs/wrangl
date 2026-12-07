@@ -12,8 +12,11 @@ public sealed class LivenessPaneAndStartingTests
         string? paneWhy = null,
         int? starting = null,
         string observedStart = "2026-11-04T11:00:00Z",
-        TimeZoneInfo? zone = null) => new()
+        TimeZoneInfo? zone = null,
+        DateTimeOffset? lastLife = null,
+        DateTimeOffset? observedAt = null) => new()
     {
+        LastLifeAt = lastLife,
         LocalZone = zone ?? TimeZoneInfo.Local,
         Now = Now,
         MaxObservationAge = TimeSpan.FromSeconds(LivenessRules.ObservationAgeSeconds),
@@ -22,7 +25,7 @@ public sealed class LivenessPaneAndStartingTests
         RegistrationStart = "Wed Nov  4 11:00:00 2026",
         Observation = observation,
         ObservedStartUtc = observedStart,
-        ObservedAt = Now,
+        ObservedAt = observedAt ?? Now,
         ObserverCanSeeReference = true,
         Cmdline = HarnessCmdline.Harness,
         PaneAgentWhy = paneWhy,
@@ -34,6 +37,25 @@ public sealed class LivenessPaneAndStartingTests
     {
         Assert.Equal(LivenessVerdict.ProvenDead, LivenessRules.Judge(Registered(ProcessObservation.Absent)).Verdict);
         Assert.Equal((LivenessVerdict.Live, "pane"), LivenessRules.Judge(Registered(ProcessObservation.Absent, "pane")));
+    }
+
+    [Fact]
+    public void AFutureLastSignOfLifeCountsAsNowSoAGonePidIsProvenDeadAndNegativeAnObservationOlderThanAPastLifeIsStillUnknown()
+    {
+        // ah2-1282: a registration stamped 80 min ahead by a clock that went back
+        Assert.Equal(LivenessVerdict.ProvenDead, LivenessRules.Judge(Registered(ProcessObservation.Absent, lastLife: Now.AddMinutes(80))).Verdict);
+        // negative: a sign of life after the observation but not after now still makes that observation stale
+        Assert.Equal(
+            (LivenessVerdict.Unknown, "no usable observation of its process"),
+            LivenessRules.Judge(Registered(ProcessObservation.Absent, lastLife: Now.AddSeconds(-5), observedAt: Now.AddSeconds(-10))));
+    }
+
+    [Fact]
+    public void AFutureLastSignOfLifeHasAgeZeroForTheClaimAndNegativeAnOldOneLapses()
+    {
+        Assert.True(LivenessRules.HoldsClaim(LivenessVerdict.Unknown, Now.AddMinutes(80), Now));
+        Assert.True(LivenessRules.HoldsClaim(LivenessVerdict.Unknown, Now.AddMinutes(-10), Now));
+        Assert.False(LivenessRules.HoldsClaim(LivenessVerdict.Unknown, Now.AddSeconds(-LivenessRules.FreshSeconds), Now));
     }
 
     [Fact]

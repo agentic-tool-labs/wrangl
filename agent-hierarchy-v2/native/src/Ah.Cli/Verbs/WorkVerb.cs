@@ -28,7 +28,7 @@ internal static partial class WorkVerb
         + " | log <id> [--tail 20] [--since ms] [--body] [--all] [--json] | record [<id>] --type t --title s [--body-file -|--body s] | mine [--json]"
         + " | add <title> [--kind k] [--parent id] [--wave w] [--theme t] [--size s] [--body-file -|--body s] | set <id> [--title s] [--parent id|none] [--ext ref] [--url u] | link <a> (--blocked-by <b> | --blocks <b>) [--remove] | next [--under id] [--json]"
         + " | attach <id> <path|url|msg:<id>> [--as need] [--title s] [--remove] | gate <id> [--need name [--review] [--title s] [--remove]]... [--decider user|team] [--ask] [--json] | export [--since ms] [--json] | done <id> [--commit sha]... [--note text] [--json]"
-        + " | unshipped [--branch B] [--item id] [--json] | hold <id> --branch B --why code[: text] --left text [--decider user|team] | drop <id> --note text [--abandon why --decided-by user|team [--answer q<k>]]   (all take [--cwd dir] [--by name])";
+        + " | unshipped [--branch B] [--item id] [--recheck] [--json] | hold <id> --branch B --why code[: text] --left text [--decider user|team] | drop <id> --note text [--abandon why --decided-by user|team [--answer q<k>]]   (all take [--cwd dir] [--by name])";
 
     private const int ListLimit = 50;
     private const int LineMax = 160;
@@ -41,7 +41,7 @@ internal static partial class WorkVerb
     private const int DescriptionLogMax = 1024;
     private const string DescriptionHead = "description:\n";
 
-    private static readonly HashSet<string> Bools = new(StringComparer.Ordinal) { "json", "log", "all", "ready", "blocked", "remove", "ask" };
+    private static readonly HashSet<string> Bools = new(StringComparer.Ordinal) { "json", "log", "all", "ready", "blocked", "remove", "ask", "recheck" };
 
     private static readonly HashSet<string> Values = new(StringComparer.Ordinal)
     {
@@ -907,6 +907,11 @@ internal static partial class WorkVerb
             }
 
             var board = Board();
+            if (_flags.ContainsKey("recheck"))
+            {
+                return Recheck(golden, board);
+            }
+
             var heads = new List<ShipHead>();
             ShipBranch? recorded = null;
             if (F("item") is { } itemText)
@@ -958,6 +963,47 @@ internal static partial class WorkVerb
                 stdout.Write($"recorded: {string.Join(", ", recorded.Commits.Select(static c => $"{Short(c.Sha)} {Tier(c.Tier)}"))}{(recorded.Failure is { } f ? $" (failed: {f})" : string.Empty)}\n");
             }
 
+            return 0;
+        }
+
+        /// <summary>
+        /// unshipped-repair (ah2-1278): <c>unshipped --recheck</c>, the dry run. Every unshipped item re-checked by the periodic pass's own decision
+        /// (<see cref="HierarchyModule.ShipRecheckOf"/>): <c>would clear</c> or <c>stays</c>, its own commits with their tiers, and why. Writes nothing.
+        /// </summary>
+        private int Recheck(string golden, WorkBoard board)
+        {
+            var prefix = Read(q => HierarchyModule.WorkPrefix(q, dir), null) ?? "w";
+            var list = new JsonArray();
+            var lines = new StringBuilder();
+            foreach (var v in board.Items)
+            {
+                if (v.Plan is not { State: "unshipped" } plan
+                    || HierarchyModule.ShipRecheckOf(g.Runner, dir, plan, ShipHints.Of(g, ahHome, dir, v.Row, plan, (candidate, message) => stderr.WriteLine($"ah: note — {v.Row.Item}: the {candidate} lookup failed ({message}); that branch candidate was skipped"))) is not { } r)
+                {
+                    continue;
+                }
+
+                var id = HierarchyModule.WorkId(prefix, v.Row.N);
+                var verdict = r.Kind == ShipRecheckKind.Shipped ? "would clear" : "stays";
+                var own = new JsonArray();
+                var ownText = new List<string>();
+                foreach (var sha in r.Own)
+                {
+                    var tier = r.Tiers.FirstOrDefault(c => c.Sha.StartsWith(sha, StringComparison.Ordinal) || sha.StartsWith(c.Sha, StringComparison.Ordinal)) is { } c ? Tier(c.Tier) : "unclassified";
+                    own.Add(new JsonObject { ["sha"] = sha, ["tier"] = tier });
+                    ownText.Add($"{Short(sha)} {tier}");
+                }
+
+                list.Add(new JsonObject { ["id"] = id, ["verdict"] = verdict, ["reason"] = r.Reason, ["own"] = own });
+                lines.Append($"{id} {verdict}: {r.Reason}{(ownText.Count > 0 ? "; own " + string.Join(", ", ownText) : string.Empty)}\n");
+            }
+
+            if (Json)
+            {
+                return WriteJson(new JsonObject { ["golden"] = golden, ["items"] = list }, 0);
+            }
+
+            stdout.Write(lines.ToString());
             return 0;
         }
 

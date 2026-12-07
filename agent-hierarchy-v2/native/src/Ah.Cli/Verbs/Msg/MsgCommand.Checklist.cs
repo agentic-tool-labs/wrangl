@@ -496,7 +496,7 @@ internal sealed partial class MsgCommand
             var item = FrontText(fm?.Member("item"));
             var problem = reason == "done"
                 ? HierarchyModule.ChecklistOnDone(Hier.Progress, pool, team, requestId, item, note ?? string.Empty, by, SessionId, ProgressNow())
-                : HierarchyModule.ChecklistOnClose(Hier.Progress, pool, team, requestId, item, by, SessionId, reason, ProgressNow());
+                : HierarchyModule.ChecklistOnClose(Hier.Progress, pool, team, requestId, item, by, SessionId, reason, ProgressNow(), RequestOpen);
             if (problem is not null)
             {
                 ChecklistNote(requestId, FrontText(fm?.Member("item")), problem);

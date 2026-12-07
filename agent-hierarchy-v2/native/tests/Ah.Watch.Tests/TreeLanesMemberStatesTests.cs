@@ -82,6 +82,26 @@ public sealed partial class TreeLanesTests
         return Summary(model).Member("member_states")!.Value.Member(MemberId(model, member))!.Value.Member("pane_id") is { IsText: true } p ? p.AsString() : null;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEndedRegistrationWithItsPidAliveReadsNotLiveAndNegativeANotEndedOneReadsLive(bool ended)
+    {
+        // adr-96 (ah2-1282): a closed session is never live in the tree, so no pane is served for it
+        var reader = Truth();
+        reader.LivePids.AddRange([1, 42]);
+        if (ended)
+        {
+            reader.Registrations["s-dev"] = (Reg("s-dev", "dev@default", 42, "2026-06-01T10:05:00Z").Replace("\"addresses\":[", "\"ended\":true,\"addresses\":[", StringComparison.Ordinal), [TeamPath]);
+        }
+
+        var (model, _) = SeededWithActivity(reader);
+        using var owner = model;
+
+        var dev = SummaryData.Members(model.Records, TreeData.Teams(model.Records).Single(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()).Single(static m => m.Member == "dev");
+        Assert.Equal(ended ? Ah.Core.Time.LivenessVerdict.Unknown : Ah.Core.Time.LivenessVerdict.Live, dev.Verdict);
+    }
+
     private static TreeReader ChiefAndDeputy(bool onDuty, bool chiefRegistered = true)
     {
         var reader = FiveStates();
