@@ -23,6 +23,9 @@ public interface IRosterCliServices
 
     HierarchyServices Hierarchy { get; }
 
+    /// <summary>Makes a hierarchy directory's layout, as a Claude session's start-up hook does; null where none is composed (then nothing is made).</summary>
+    IHierarchyBootstrap? Bootstrap => null;
+
     IAhEnvironment Environment { get; }
 
     IClock Clock { get; }

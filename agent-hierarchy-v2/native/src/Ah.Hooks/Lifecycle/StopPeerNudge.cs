@@ -647,7 +647,7 @@ internal static partial class StopPeerNudge
                 }
             }
 
-            var atBaseByTeam = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var atBaseByTeam = new Dictionary<string, (HashSet<string> AtBase, HashSet<string> Closed)>(StringComparer.Ordinal);
             foreach (var e in exchanges)
             {
                 if (e.Member("request")?.Member("path") is not { IsText: true } requestPath
@@ -667,19 +667,27 @@ internal static partial class StopPeerNudge
 
                 // ah2-312 M3'': the checklist's report row says the DONE's sha is the item's base: nothing committed, nothing to QA
                 var team = HierarchyModule.ProgressTeamOf(rfm.Text("team"));
-                if (!atBaseByTeam.TryGetValue(team, out var atBase))
+                if (!atBaseByTeam.TryGetValue(team, out var known))
                 {
-                    atBase = atBaseByTeam[team] = HierarchyModule.ChecklistEntries(s.Hierarchy.Progress, ProgressPool.Of(s, c.Cwd()), team)
-                        .SelectMany(static e => e.Item.AtBaseRefs ?? []).ToHashSet(StringComparer.Ordinal);
+                    var entries = HierarchyModule.ChecklistEntries(s.Hierarchy.Progress, ProgressPool.Of(s, c.Cwd()), team);
+                    known = atBaseByTeam[team] = (
+                        entries.SelectMany(static e => e.Item.AtBaseRefs ?? []).ToHashSet(StringComparer.Ordinal),
+                        entries.Where(static e => e.Item.State is "done" or "dropped").Select(HierarchyModule.ChecklistKey).ToHashSet(StringComparer.Ordinal));
                 }
 
-                if (atBase.Contains(id.AsString()))
+                if (known.AtBase.Contains(id.AsString()))
                 {
                     continue;
                 }
 
                 var slug = slugText.AsString();
                 var item = ItemOf(rfm);
+                // ah2-1385: a done item passed the ship check, so its commits are on the integration branch; a dropped one needs no merge or QA
+                if (item is not null && known.Closed.Contains(item))
+                {
+                    continue;
+                }
+
                 // ah2-312 M1: the same checklist item counts whatever the QA request's slug; slug and ship branch stay as fallbacks
                 var filed = qaRequests.Any(q => ((item is not null && q.Item == item) || q.Slug == slug || q.Text.Contains("ah/ship/" + slug, StringComparison.Ordinal)) && (q.Ms is null || q.Ms >= responseMs));
                 if (!filed)

@@ -731,11 +731,32 @@ internal sealed partial class ConfigCore
         return version;
     }
 
+    /// <summary>The truthy <c>version</c> of <paramref name="root"/>'s <c>plugin.json</c>; null when it cannot be read or has none.</summary>
+    private JsonValue? StableVersion(string root)
+    {
+        try
+        {
+            return JsonText.Parse(files.ReadText(NodePath.Join(root, ".claude-plugin", "plugin.json"))).Member("version") is { IsTruthy: true } v ? v : (JsonValue?)null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The <c>ah CLI root:</c> line appended to every SessionStart injection.</summary>
     public string CliRootLine()
     {
+        // the root `ah` runs (the stable link + install stamp), not the plugin cache this session's hooks started from; a root whose manifest has no version is never named
         var root = PluginRoot;
-        return $"ah CLI root (v{JsConvert.ToJsString(PluginVersion())}): {root} — roster: `{CliCommand(CliTool.Roster)} <verb> --cwd <abs cwd>`, " +
+        var version = PluginVersion();
+        if (StableAhPluginDir() is { } stable && stable != root && StableVersion(stable) is { } stableVersion)
+        {
+            root = stable;
+            version = stableVersion;
+        }
+
+        return $"ah CLI root (v{JsConvert.ToJsString(version)}): {root} — roster: `{CliCommand(CliTool.Roster)} <verb> --cwd <abs cwd>`, " +
                $"messages: `{CliCommand(CliTool.Msg)} <verb> --cwd <abs cwd>` (verbs: {root}/docs/cli-tools.md)";
     }
 

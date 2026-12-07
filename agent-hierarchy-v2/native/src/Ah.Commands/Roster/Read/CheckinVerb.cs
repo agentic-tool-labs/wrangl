@@ -231,6 +231,15 @@ internal static class CheckinVerb
         if (adoptedBy == "harness")
         {
             // written with the roster row, after every refusal above, so a refused check-in leaves nothing behind
+            // b459: a seat's first check-in makes the hierarchy dir, as a Claude session's start-up hook does
+            if (services.Bootstrap is { } bootstrap)
+            {
+                foreach (var rowDir in triedDirs)
+                {
+                    bootstrap.EnsureHierarchyDir(rowDir);
+                }
+            }
+
             foreach (var rowDir in triedDirs)
             {
                 services.Hierarchy.Status.AppendSessionPid(rowDir, JsonValue.FromString(sessionFlag!), JsonValue.FromNumber(pid));

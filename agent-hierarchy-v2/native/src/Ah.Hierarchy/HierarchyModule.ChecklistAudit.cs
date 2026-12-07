@@ -4,8 +4,8 @@ using Ah.Core.Json;
 
 namespace Ah.Hierarchy;
 
-/// <summary>A response to a request, as the board audit replays it: when it was filed, its body, and whether it closed or withdrew the request.</summary>
-public sealed record ChecklistAuditResponse(string At, string? Body, bool Closed, string? ClosedReason, bool Withdrawn);
+/// <summary>A response to a request, as the board audit replays it: when it was filed, its body, whether it closed or withdrew the request, and whether it holds only <c>--part</c> reports.</summary>
+public sealed record ChecklistAuditResponse(string At, string? Body, bool Closed, string? ClosedReason, bool Withdrawn, bool Partial = false);
 
 /// <summary>A request an item refs, as the board audit reads it from the message store.</summary>
 public sealed record ChecklistAuditRequest(
@@ -182,8 +182,8 @@ public static partial class HierarchyModule
         {
             foreach (var response in requestOf(factRef)?.Responses ?? [])
             {
-                // only a member's report is a reply: a withdraw, or a close a close/done row covers, is its own fact (a close file cannot say whether a report preceded it)
-                if (!response.Withdrawn && !(response.Closed && (Covered(ChecklistCauseClose, factRef) || Covered(ChecklistCauseDone, factRef))))
+                // only a member's final report is a reply: a --part fill never moves the checklist, and a withdraw, or a close a close/done row covers, is its own fact (a close file cannot say whether a report preceded it)
+                if (!response.Partial && !response.Withdrawn && !(response.Closed && (Covered(ChecklistCauseClose, factRef) || Covered(ChecklistCauseDone, factRef))))
                 {
                     missed.Add((ChecklistEventReply, factRef, response.At));
                 }

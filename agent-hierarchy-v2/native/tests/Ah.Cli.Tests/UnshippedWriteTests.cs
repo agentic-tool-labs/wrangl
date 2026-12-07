@@ -170,6 +170,69 @@ public sealed class UnshippedWriteTests : IDisposable
         Assert.StartsWith("team:", row.Member("abandon")!.Value.Member("decided_by")!.Value.AsString(), StringComparison.Ordinal);
     }
 
+    // ah2-1384 S3 test 1: no branch resolves, so the abandon records the held sha as detached:<sha7>, and the next pass asks nothing
+    [Fact]
+    public void DropAbandonWithNoBranchRecordsTheHeldCommitAndTheNextPassAsksNothing()
+    {
+        Repo();
+        Git("branch", "-D", "feat");
+        Git("checkout", "-q", "-b", "wip");
+        var sha = Commit("w.txt", "wip\n", "wip");
+        Git("checkout", "-q", "main");
+        Git("branch", "-D", "wip");
+        Assert.Equal(0, Backlog("add", "One", "--cwd", _cwd).Code);
+        Assert.True(Write(new JsonObject { ["item"] = "b1", ["unship"] = HierarchyModule.UnshipJson(new UnshipRecord("gone", sha, [sha], 1, "awaiting-merge", "the merge", "team", null, null)) }).Ok);
+
+        var dropped = Work("drop", "b1", "--note", "gone", "--abandon", "superseded", "--decided-by", "team");
+
+        Assert.True(dropped.Code == 0, dropped.Err);
+        Assert.EndsWith($" dropped, abandoned (no branch; recorded commit {sha[..7]}: superseded)\n", dropped.Out, StringComparison.Ordinal);
+        var abandon = BacklogHistory("b1").Last(static r => r.Member("event")?.AsString() == "drop").Member("abandon")!.Value;
+        Assert.Equal(("detached:" + sha[..7], sha), (abandon.Member("branch")!.Value.AsString(), abandon.Member("tip")!.Value.AsString()));
+
+        var host = new Ah.Cli.Composition.BareHost(_graph, new Ah.Cli.Composition.StallHost(_graph, _sandbox.AhHome, () => true, () => null));
+        string? episodes = null;
+        Ah.Watch.WatchModule.CheckUnshipped(host, Ah.Watch.WatchModule.CreateAlarmEpisodes(() => episodes, t => episodes = t, () => DateTimeOffset.UtcNow), () => DateTimeOffset.UtcNow, [new Ah.Watch.StallTeam("tm", _dir, _cwd, "orchestrator@tm", "sess")]);
+        var home = _graph.Hierarchy.Messages.TeamHome(_dir, null, "tm") is { Length: > 0 } h ? h : _dir;
+        Assert.False(_graph.Io.Files.ReadAskLog(ParkedQuestions.PathIn(home)).TryLines(out var lines) && lines.Any(static l => l.Contains("\"parked\"", StringComparison.Ordinal)));
+    }
+
+    // ah2-1384 S3 test 2: no branch and no recorded commit: the abandon has nothing git holds, so the item is dropped as a plain drop
+    [Fact]
+    public void DropAbandonWithNoBranchAndNoCommitDropsTheItem()
+    {
+        Repo();
+        Assert.Equal(0, Backlog("add", "One", "--cwd", _cwd).Code);
+
+        var dropped = Work("drop", "b1", "--note", "gone", "--abandon", "superseded", "--decided-by", "team", "--answer", "q7");
+
+        Assert.True(dropped.Code == 0, dropped.Err);
+        Assert.Equal("dropped", BacklogItem("b1").State);
+        Assert.Contains("the abandon had no commit to record", dropped.Out, StringComparison.Ordinal);
+        var row = BacklogHistory("b1").Last(static r => r.Member("event")?.AsString() == "drop");
+        Assert.Null(row.Member("abandon"));
+        // Amendment 2 A2.3: the answer rides in the note beside the why
+        Assert.EndsWith("abandoned: superseded (answer q7)", row.Member("note")!.Value.AsString(), StringComparison.Ordinal);
+    }
+
+    // Amendment 2 A2.1: no branch and a recorded sha that resolves nowhere: the explicit abandon still leaves the item dropped
+    [Fact]
+    public void DropAbandonWithNoBranchAndAnUnresolvableCommitLeavesTheItemDropped()
+    {
+        Repo();
+        Git("branch", "-D", "feat");
+        Assert.Equal(0, Backlog("add", "One", "--cwd", _cwd).Code);
+        var done = Work("done", "b1", "--note", "x", "--commit", "deadbee");
+        Assert.True(done.Code == 0, done.Err);
+        Assert.NotEqual("dropped", BacklogItem("b1").State);
+
+        var dropped = Work("drop", "b1", "--note", "gone", "--abandon", "superseded", "--decided-by", "team");
+
+        Assert.True(dropped.Code == 0, dropped.Err);
+        Assert.Equal("dropped", BacklogItem("b1").State);
+        Assert.Contains("the abandon had no commit to record", dropped.Out, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void PlainDropRoutesLikeDoneAndNeedsANote()
     {
@@ -283,6 +346,27 @@ public sealed class UnshippedWriteTests : IDisposable
         b = TeamItem("b");
         Assert.Equal(("unshipped", "user"), (b.State, b.Unshipped!.Decider));
         Assert.StartsWith("unverified: ", b.Unshipped.Why, StringComparison.Ordinal);
+    }
+
+    // hold-stops-unshipped §3.2: a user's hold records the tip it covers; negative: a later done after a new commit moves tip, never held_tip
+    [Fact]
+    public void AUsersHoldRecordsItsHeldTipAndNegativeADoneAfterANewCommitKeepsTheOldOne()
+    {
+        Repo();
+        var progress = _graph.Hierarchy.Progress;
+        var held = Git("rev-parse", "feat");
+        Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("b", "add", "Do b")]).Refused);
+        var hold = Work("hold", "b", "--branch", "feat", "--why", "awaiting-user", "--left", "rework", "--decider", "user");
+        Assert.True(hold.Code == 0, hold.Err);
+        Assert.Equal((held, held), (TeamItem("b").Unshipped!.Tip, TeamItem("b").Unshipped!.HeldTip));
+
+        Git("checkout", "-q", "feat");
+        var moved = Commit("c.txt", "c\n", "more work");
+        Git("checkout", "-q", "main");
+        Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("b", "done", Note: "finished")]).Refused);
+
+        var b = TeamItem("b");
+        Assert.Equal(("unshipped", "user", moved, held), (b.State, b.Unshipped!.Decider, b.Unshipped.Tip, b.Unshipped.HeldTip));
     }
 
     [Fact]

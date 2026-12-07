@@ -196,6 +196,7 @@ internal sealed class MailCallers(
             ? new CallerBox(HierarchyModule.ChiefAddress(t.Team), mailbox.BoxDirFor(t.TeamFile, "chief"), t.Team, "chief", t.TeamFile)
             : new CallerBox(HierarchyModule.OrchestratorAddress(t.Team), mailbox.BoxDirFor(t.TeamFile, "orchestrator"), t.Team, "orchestrator", t.TeamFile)).ToList();
         boxes.AddRange(owned.Select(ChiefLeftover).OfType<CallerBox>().Where(c => boxes.All(b => b.Address != c.Address)).ToList());
+        member ??= owned.Select(LaneLeadBoxOf).OfType<CallerBox>().FirstOrDefault();
         if (member is not null && boxes.All(b => b.Address != member.Address))
         {
             boxes.Add(member);
@@ -266,6 +267,38 @@ internal sealed class MailCallers(
 
         var isDeputy = member?.Address == $"{named.AsString()}@{owned.Team}" || (!string.IsNullOrEmpty(sessionId) && deputy.SessionId == sessionId);
         return !isDeputy;
+    }
+
+    /// <summary>
+    /// ah2-1345: the lane lead's own member box, <c>&lt;name&gt;@&lt;manager&gt;</c>, derived from the owned team's <c>parent</c> link and the
+    /// manager record's <c>streams.&lt;stream&gt;.sub_orchestrator</c>. Null when the team has no parent, is not the stream's current child
+    /// team (<c>FindChildTeam</c>), the manager names no lead for the stream, or the stream is done.
+    /// </summary>
+    private CallerBox? LaneLeadBoxOf(OwnedTeam owned)
+    {
+        static string? Text(JsonValue? v) => v is { IsText: true } t && t.AsString().Length > 0 ? t.AsString() : null;
+
+        if (roster.ReadTeamFileAt(owned.TeamFile).Member("parent") is not { IsMap: true } parent
+            || Text(parent.Member("team")) is not { } manager || Text(parent.Member("stream")) is not { } stream)
+        {
+            return null;
+        }
+
+        var home = Ah.Roster.RosterModule.TeamFileHome(owned.TeamFile) ?? NodePath.Dirname(owned.TeamFile);
+        if (roster.FindChildTeam(home, manager, stream) != owned.Team)
+        {
+            // a stale lane team whose stream name was reused (adr-91): the manager's lead for that stream is not this team's
+            return null;
+        }
+
+        var file = roster.TeamPath(home, manager);
+        var row = roster.ReadTeamFileAt(file).Member("streams")?.Member(stream);
+        if (Text(row?.Member("sub_orchestrator")) is not { } name || Text(row?.Member("state")) == "done")
+        {
+            return null;
+        }
+
+        return new CallerBox($"{name}@{manager}", mailbox.BoxDirFor(file, name), manager, name, file);
     }
 
     /// <summary>The box of the member row the caller's pane belongs to, or null when no member row answers for it.</summary>

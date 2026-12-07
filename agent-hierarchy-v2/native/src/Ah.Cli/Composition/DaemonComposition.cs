@@ -211,7 +211,7 @@ internal static class DaemonComposition
         {
             if (Ah.Hierarchy.ParkedQuestions.IsTerminalOnly(question))
             {
-                terminalOnly = new JsonObject { ["refused"] = new JsonObject { ["reason"] = "answer_relay_reserved", ["detail"] = $"{id} ({question.Header}) can only be answered in a terminal: ah msg decision answer {id} \"{(question.Labels.Count > 0 ? question.Labels[0] : "<label>")}\"" } };
+                terminalOnly = new JsonObject { ["refused"] = new JsonObject { ["reason"] = "answer_relay_reserved", ["detail"] = $"{id} ({question.Header}) can only be answered in a terminal: ah msg decision answer {id} \"{Ah.Hierarchy.ParkedQuestions.AnswerLabel(question)}\"" } };
                 return null;
             }
 

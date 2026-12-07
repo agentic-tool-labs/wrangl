@@ -409,6 +409,65 @@ public sealed class UnshippedCheckTests : IDisposable
         Assert.Equal(UnshippedPark.AbandonKey(user, tip), Key(notice));
     }
 
+    // hold-stops-unshipped §3.3: the user's hold covers the tip it was taken at
+    [Fact]
+    public void AUsersHoldAtTheBranchTipIsNotAskedOverTwoPasses()
+    {
+        Repo();
+        var id = Add("Held");
+        Assert.Equal(0, Work("hold", id, "--branch", "feat", "--why", "awaiting-user", "--left", "x", "--decider", "user").Code);
+
+        Pass();
+        Pass();
+
+        Assert.Empty(Parked());
+    }
+
+    // §3.3 negative: a commit after the user's hold moves the tip off the held tip, so the branch is asked once
+    [Fact]
+    public void ACommitAfterAUsersHoldIsAskedExactlyOnce()
+    {
+        Repo();
+        var id = Add("Held");
+        Assert.Equal(0, Work("hold", id, "--branch", "feat", "--why", "awaiting-user", "--left", "x", "--decider", "user").Code);
+        Git("checkout", "-q", "feat");
+        var moved = Commit("c.txt", "c\n", "more work");
+        Git("checkout", "-q", "main");
+
+        Pass();
+        Pass();
+
+        Assert.EndsWith(":" + moved[..7], Key(Assert.Single(Parked())), StringComparison.Ordinal);
+    }
+
+    // §3.3 negative: a team hold is never asked (pins the existing behaviour)
+    [Fact]
+    public void ATeamHoldIsNotAsked()
+    {
+        Repo();
+        var id = Add("Held");
+        Assert.Equal(0, Work("hold", id, "--branch", "feat", "--why", "paused", "--left", "x", "--decider", "team").Code);
+
+        Pass();
+
+        Assert.Null(Item(id).Unshipped!.HeldTip);
+        Assert.Empty(Parked());
+    }
+
+    // §3.3 negative: a legacy user-decided record with no held tip is asked as before
+    [Fact]
+    public void ALegacyUserHoldWithoutAHeldTipIsAskedAsBefore()
+    {
+        Repo();
+        var tip = Git("rev-parse", "feat");
+        var record = new UnshipRecord("feat", tip, [tip], 1, "awaiting-user", "x", "user", null, null);
+        Assert.Null(_graph.Hierarchy.Progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("x", "add", "Do x"), new PlanInput("x", "unship") { Unshipped = record }]).Refused);
+
+        Pass();
+
+        Assert.EndsWith(":" + tip[..7], Key(Assert.Single(Parked())), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ABranchGitKeepsFailingOnIsNamedInTheRepositoryQuestionAfterTheLimitAndNegativeNotBefore()
     {
@@ -500,5 +559,128 @@ public sealed class UnshippedCheckTests : IDisposable
         // A17.3: the pass reads the store the verb parked in, so it does not ask again
         Pass();
         Assert.Single(Parked(), static l => Key(l).StartsWith("abandon:", StringComparison.Ordinal));
+    }
+
+    /// <summary>ah2-1380: <c>ah/pipeline-x</c> off main, merging each of <paramref name="branches"/> with a merge commit; main is checked out again after.</summary>
+    private void Pipeline(params string[] branches)
+    {
+        Git("checkout", "-q", "-b", "ah/pipeline-x", "main");
+        foreach (var b in branches)
+        {
+            Git("merge", "-q", "--no-ff", "--no-edit", b);
+        }
+
+        Git("checkout", "-q", "main");
+    }
+
+    /// <summary>A done item per name, each with one commit naming it on a branch of that name off main.</summary>
+    private List<string> DoneOn(params string[] branches)
+    {
+        var ids = new List<string>();
+        foreach (var b in branches)
+        {
+            var id = Add("Item " + b);
+            Assert.Equal(0, Work("done", id, "--note", "finished").Code);
+            Branch(b, $"work for {id}");
+            ids.Add(id);
+        }
+
+        return ids;
+    }
+
+    /// <summary>Records the user's answer to the parked question whose key ends with <paramref name="suffix"/>.</summary>
+    private void Answer(string suffix)
+    {
+        var id = Parked().Single(l => Key(l).EndsWith(suffix, StringComparison.Ordinal)).Member("id")!.Value.AsString();
+        var home = _graph.Hierarchy.Messages.TeamHome(_dir, null, "tm") is { Length: > 0 } h ? h : _dir;
+        ParkedQuestions.Answer(_graph.Hierarchy.StateCalls, home, id, "2026-12-07T12:00:00.000Z", ["Leave it"], "decision-answer", "ans:" + id);
+    }
+
+    // ah2-1380 S1 test 1: three item branches merged into one run branch are one integration-ref question; the done→unshipped flips stay
+    [Fact]
+    public void ThreeOrphanBranchesOnOneRunBranchAreOneIntegrationRefQuestionAndTheFlipsStay()
+    {
+        Repo();
+        Git("branch", "-D", "feat");
+        var ids = DoneOn("i1", "i2", "i3");
+        Pipeline("i1", "i2", "i3");
+
+        Pass();
+
+        var asked = Assert.Single(Parked());
+        Assert.EndsWith(":integration-ref:ah/pipeline-x", Key(asked), StringComparison.Ordinal);
+        var q = asked.Member("question")!.Value;
+        Assert.Equal("Unshipped check: integration branch looks wrong", q.Member("header")!.Value.AsString());
+        Assert.StartsWith("3 branches with work not on main are all on ah/pipeline-x; main is ", q.Member("question")!.Value.AsString(), StringComparison.Ordinal);
+        Assert.Equal(["i1", "i2", "i3", "git config ah.releaseRef ah/pipeline-x"], q.Member("detail")!.Value.AsString().Split('\n'));
+        // Amendment 1: a held ask's flips are held back too, so the items stay done, and X gets no new item
+        Assert.All(ids, id => Assert.Equal("done", Item(id).State));
+        Assert.Equal(3, Items().Count);
+
+        // the key names the branch, not its tip: a second pass parks nothing new and still flips nothing
+        Pass();
+        Assert.Single(Parked());
+        Assert.All(ids, id => Assert.Equal("done", Item(id).State));
+    }
+
+    // ah2-1380 S1 test 2 (negative): the same fixture with the question answered asks per branch as before
+    [Fact]
+    public void AnAnsweredIntegrationRefQuestionFallsBackToOneQuestionPerBranch()
+    {
+        Repo();
+        Git("branch", "-D", "feat");
+        var ids = DoneOn("i1", "i2", "i3");
+        Pipeline("i1", "i2", "i3");
+        Pass();
+        Answer(":integration-ref:ah/pipeline-x");
+
+        Pass();
+
+        Assert.All(ids, id => Assert.Equal("unshipped", Item(id).State));
+        var keys = Parked().Select(Key).ToList();
+        Assert.Single(keys, static k => k.Contains(":integration-ref:", StringComparison.Ordinal));
+        foreach (var b in new[] { "i1", "i2", "i3", "ah/pipeline-x" })
+        {
+            Assert.Single(keys, k => k.Contains($":{b}:", StringComparison.Ordinal));
+        }
+    }
+
+    // ah2-1380 negative: two covered orphan branches are below the threshold, so each is asked
+    [Fact]
+    public void TwoOrphanBranchesOnOneRunBranchAreStillAskedPerBranch()
+    {
+        Repo();
+        Git("branch", "-D", "feat");
+        DoneOn("i1", "i2");
+        Pipeline("i1", "i2");
+
+        Pass();
+
+        var keys = Parked().Select(Key).ToList();
+        Assert.DoesNotContain(keys, static k => k.Contains(":integration-ref:", StringComparison.Ordinal));
+        Assert.Single(keys, static k => k.Contains(":i1:", StringComparison.Ordinal));
+        Assert.Single(keys, static k => k.Contains(":i2:", StringComparison.Ordinal));
+    }
+
+    // ah2-1380: a covered orphan with no item adds no row; the orphan left outside keeps its own row as the header of its own question
+    [Fact]
+    public void ACoveredOrphanAddsNoItemAndAnUncoveredOrphanStillHoldsItsOwnQuestion()
+    {
+        Repo();
+        DoneOn("i1", "i2");
+        Branch("a-orphan", "work with no item");
+        Pipeline("a-orphan", "i1", "i2");
+
+        Pass();
+
+        Assert.DoesNotContain(Items(), static v => v.Plan!.Title.Contains("a-orphan", StringComparison.Ordinal));
+        var feat = Assert.Single(Items(), static v => v.Plan!.Title.Contains("branch feat", StringComparison.Ordinal));
+        var keys = Parked().Select(Key).ToList();
+        Assert.Equal(2, keys.Count);
+        Assert.Contains(keys, static k => k.EndsWith(":integration-ref:ah/pipeline-x", StringComparison.Ordinal));
+        var featAsk = Assert.Single(Parked(), static l => Key(l).Contains(":feat:", StringComparison.Ordinal));
+        using var reader = StateDbModule.OpenReader(_sandbox.AhHome).Reader!;
+        var prefix = HierarchyModule.WorkPrefix(reader.Query, _dir) ?? "w";
+        Assert.Equal(HierarchyModule.WorkId(prefix, feat.Row.N), featAsk.Member("question")!.Value.Member("header")!.Value.AsString());
     }
 }

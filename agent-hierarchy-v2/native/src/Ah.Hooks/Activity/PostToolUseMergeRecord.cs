@@ -17,6 +17,7 @@ internal static class PostToolUseMergeRecord
         PostToolUseLedgerRecord.Record(c);
         var relayed = PostToolUseRelayNotice.For(c);
         RecordMerge(c);
+        PostToolUseAddedTree.Record(c);
         return relayed ?? HookEmit.Silent;
     }
 

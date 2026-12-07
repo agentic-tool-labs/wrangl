@@ -779,7 +779,9 @@ It is refused, exit 2, with nothing logged: `rule-not-accepted` (proposed), `unk
 
 Run or no run: the open run's parked, unanswered decisions (`d<k>`), the team's waiting-user items that no open decision names (the same fold as the web list), and the open parked questions (`q<k>`; the web list leaves these out). One line each: kind, id, question or note, the lettered options with the default starred, age, and the command that answers it.
 
-`--json` prints `{waiting: [{kind: "decision"|"item"|"question", id, text, options, default?, since, answer_command}], total}`. Nothing waiting: `nothing waits on you` (`total: 0`), exit 0. Without `--waiting`, `decision list` is unchanged.
+It also lists proposed ADRs waiting on you that nobody has asked about yet (`adr-<n>`, options `accepted`/`rejected`), answered with `ah adr settle adr-<n> accepted|rejected`; an ADR already asked with `ah adr ask` shows once, as its `q<k>`.
+
+`--json` prints `{waiting: [{kind: "decision"|"item"|"question"|"adr", id, text, options, default?, since, answer_command}], total}`. Nothing waiting: `nothing waits on you` (`total: 0`), exit 0. This is the one CLI listing of everything on Needs-you.
 
 #### Answer a waiting-user item
 
@@ -797,7 +799,7 @@ Refused, exit 2, nothing written: `unknown-item`, `not-waiting`, `question-chang
 <ah> msg decision list --team <t> [--run <anchor id>] [--item <slug>] [--summary]
 ```
 
-The open run's log, or with `--run` that run's, open or closed: `{run, path, decisions, skipped}` in file order. Every valid line is listed with its `kind`; a line that won't parse (a torn last line) is skipped and counted.
+The open run's log, or with `--run` that run's, open or closed: `{run, path, decisions, skipped}` in file order. With no open run and no `--run`, it lists the team's own log (`run: team-<t>`). Every valid line is listed with its `kind`; a line that won't parse (a torn last line) is skipped and counted.
 
 `--summary` prints `{decided, flagged, parked, by_item, skipped, line}` instead, `line` reading e.g. `decisions: 7 decided (2 flagged), 1 waiting for you`; once a parked decision has been answered the summary also holds `answered` and `waiting` (parked lines with no answer) and `line` reads e.g. `decisions: 7 decided (2 flagged), 0 waiting for you, 1 answered`; lines of other kinds count nowhere.
 
@@ -2592,7 +2594,7 @@ A commit counts as on golden when it is an ancestor of golden (`shipped`), has t
 
 **`ah work unshipped --recheck`** is a dry run of the periodic check for every item in state `unshipped`: it makes the same decision per item as the next pass, and writes nothing. Per item it prints `<id> would clear` or `<id> stays`, the reason (`own commits on <golden>`, `recorded commits on <golden>` for an item with no own commit, `own commit <sha> not on <golden>`, `no own commit`, `user hold`, `unverified: <why>`, `check off: no git`), and the item's own commits with their class. `--json` prints `{golden, items: [{id, verdict, reason, own: [{sha, tier}]}]}`.
 
-**`ah work hold <id> --branch <b> --why <code> --left <text>`** makes the item `unshipped` on that branch, with a record built from git now: the tip and the commits not on golden. `--decider` is `user` or `team`; without it the item keeps its earlier decider, else `team`. Use `user` when the user said to hold the work, so the question about it is raised to the user and an agent's later abandonment is announced. Errors, all with nothing written: not a git checkout, or no such branch (exit 1); nothing unshipped on the branch (exit 1, `nothing unshipped on <b>; item unchanged`). When git cannot classify the branch the hold still succeeds, as `unverified`.
+**`ah work hold <id> --branch <b> --why <code> --left <text>`** makes the item `unshipped` on that branch, with a record built from git now: the tip and the commits not on golden. `--decider` is `user` or `team`; without it the item keeps its earlier decider, else `team`. Use `user` when the user said to hold the work: it records that the user decided, the check stays quiet about the branch at the tip it was held at, and it asks again when the branch gets new commits; an agent's later abandonment is announced. A hold without `--decider` keeps the earlier held tip. Errors, all with nothing written: not a git checkout, or no such branch (exit 1); nothing unshipped on the branch (exit 1, `nothing unshipped on <b>; item unchanged`). When git cannot classify the branch the hold still succeeds, as `unverified`.
 
 **`ah work drop <id> --note <text>`** drops an item. Without `--abandon` it routes as `done` does (`ah backlog drop` or `ah roster checklist set --state dropped`) and the same rule applies: unshipped work makes the result `unshipped`, why `drop-without-abandon`, with a warning that names the abandon form. **With `--abandon <why>`** it is an abandonment: the item is dropped and an abandonment record is written (the reason, who decided, the branch, and its tip as the recovery handle). `--decided-by user|team` is required; `user` needs `--answer q<k>`, the id of a parked question the user has answered (the record points at the user's word, not an agent's). `team` records the caller as the decider. It exits 2 and writes nothing when the directory is not a git checkout, when the item has no branch, or when git cannot read the tip; use a plain `drop` then. An abandonment of an item whose record says `decider: user`, made by `team`, is still written, never refused; the caller is told on stderr, and the periodic check raises a question to the user ("keep abandoned" or "restore") for it.
 

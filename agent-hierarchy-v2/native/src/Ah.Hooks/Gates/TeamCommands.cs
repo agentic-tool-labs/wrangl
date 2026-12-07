@@ -28,19 +28,46 @@ internal static class TeamCommands
     private static string Cwd(GateContext c, JsonObject resolved)
     {
         var s = c.Services;
-        var dir = s.Config.HierarchyDir(c.Cwd());
-        var team = OwnedTeam(resolved);
-        if (team is not null && s.Roster.ReadTeamRecord(dir, team).Member("parent") is { IsMap: true } parent)
+        if (LaneTree(c, resolved) is (true, var tree))
         {
-            var tree = parent.Member("team") is { IsText: true } manager && parent.Member("stream") is { IsText: true } stream
-                ? s.Roster.ReadTeamRecord(dir, manager.AsString()).Member("streams")?.Member(stream.AsString())?.Member("worktree")
-                : null;
-            return tree is { IsText: true } path && path.AsString().Length > 0 ? Ah.Core.CoreModule.QuoteShellWord(path.AsString()) : LaneTreePlaceholder;
+            return tree is not null ? Ah.Core.CoreModule.QuoteShellWord(tree) : LaneTreePlaceholder;
         }
 
         // <root>/.claude/ah2/teams/<team>.json, or <root>/.claude/ah2 when the session owns no team yet
+        var dir = s.Config.HierarchyDir(c.Cwd());
+        var team = OwnedTeam(resolved);
         var home = team is not null ? NodePath.Dirname(NodePath.Dirname(s.Roster.TeamPath(dir, team))) : s.Config.MainHierarchyDir(c.Cwd()) ?? dir;
         return Ah.Core.CoreModule.QuoteShellWord(NodePath.Dirname(NodePath.Dirname(home)));
+    }
+
+    /// <summary>
+    /// Whether this session leads a lane (its owned team names a parent stream) and, when it does, that stream's recorded work tree
+    /// (null when unset or empty): the owned team's <c>parent.team</c> / <c>parent.stream</c> → that manager team's
+    /// <c>streams.&lt;stream&gt;.worktree</c>. Reads team records only. ah2-1372: shared by <see cref="Cwd"/> and the own-tree switch pass.
+    /// </summary>
+    internal static (bool Lane, string? Tree) LaneTree(GateContext c, JsonObject resolved)
+    {
+        var s = c.Services;
+        var dir = s.Config.HierarchyDir(c.Cwd());
+        if (OwnedTeam(resolved) is not { } team || s.Roster.ReadTeamRecord(dir, team).Member("parent") is not { IsMap: true } parent)
+        {
+            return (false, null);
+        }
+
+        var tree = parent.Member("team") is { IsText: true } manager && parent.Member("stream") is { IsText: true } stream
+            ? s.Roster.ReadTeamRecord(dir, manager.AsString()).Member("streams")?.Member(stream.AsString())?.Member("worktree")
+            : null;
+        return (true, tree is { IsText: true } path && path.AsString().Length > 0 ? path.AsString() : null);
+    }
+
+    /// <summary>ah2-1372: this session's lane stream work tree as <see cref="LaneTree"/> finds it from the session's resolved config, or null.</summary>
+    internal static string? SessionLaneTree(GateContext c) => LaneTree(c, SessionConfig(c)).Tree;
+
+    /// <summary>The config resolved for this session (its owned teams included).</summary>
+    private static JsonObject SessionConfig(GateContext c)
+    {
+        var sessionKey = c.SessionKey();
+        return c.Services.Config.ResolveConfig(c.Cwd(), new ResolveOptions(SessionId: sessionKey != "__nosession__" ? sessionKey : null));
     }
 
     /// <summary>The first team this session owns, by name, or null.</summary>
@@ -78,8 +105,7 @@ internal static class TeamCommands
 
     private static JsonObject? Resolved(GateContext c)
     {
-        var sessionKey = c.SessionKey();
-        var resolved = c.Services.Config.ResolveConfig(c.Cwd(), new ResolveOptions(SessionId: sessionKey != "__nosession__" ? sessionKey : null));
+        var resolved = SessionConfig(c);
         return resolved.Get("enabled") is { IsTruthy: true } && IsOrchestrator(c, resolved) ? resolved : null;
     }
 

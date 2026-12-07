@@ -107,6 +107,30 @@ public sealed partial class WorkVerbTests : IDisposable
     private static List<string> Lines(string text) => [.. text.Split('\n', StringSplitOptions.RemoveEmptyEntries)];
 
     [Fact]
+    public void HelpPrintsOneVerbFormPerLineOnStdout()
+    {
+        foreach (var args in new[] { new[] { "--help" }, ["-h"], ["help"], ["list", "--help"] })
+        {
+            var (code, stdout, stderr) = Work(args);
+
+            Assert.Equal((0, string.Empty), (code, stderr));
+            var lines = Lines(stdout);
+            Assert.True(lines.Count > 5, stdout);
+            Assert.Contains(lines, static l => l.StartsWith("usage: ah work list", StringComparison.Ordinal));
+            Assert.Contains(lines, static l => l.Contains("ah work unshipped", StringComparison.Ordinal));
+            Assert.Contains(lines, static l => l.Contains("ah work link <a> (--blocked-by <b> | --blocks <b>) [--remove]", StringComparison.Ordinal));
+        }
+
+        // nearest non-match: "help" as a title, not the first word, adds an item
+        var added = Work("add", "help");
+        Assert.True(added.Code == 0, added.Err);
+        Assert.DoesNotContain("usage:", added.Out, StringComparison.Ordinal);
+        var bogus = Work("--bogus");
+        Assert.Equal(2, bogus.Code);
+        Assert.StartsWith("ah work: unrecognized flag --bogus; usage: ah work list", bogus.Err, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ANewBacklogRowIsRegisteredInItsOwnWriteAndAnEditIsNot()
     {
         Assert.Equal(0, Backlog("add", "First").Code);

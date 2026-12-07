@@ -112,6 +112,9 @@ public sealed partial record DeliveryLadder(
     /// <summary>The event <c>roster resume-member</c> mails the member it resumes (b456).</summary>
     public const string MemberResumedEvent = "member-resumed";
 
+    /// <summary>The event <c>roster disband --close</c> mails a member it cannot close, one ah did not launch (b460); a paused box still gets it.</summary>
+    public const string TeamDisbandedEvent = "team-disbanded";
+
     /// <summary>
     /// Whether an entry in the box at <paramref name="boxAddress"/> is on the ladder: everything not from the daemon, and the daemon's
     /// <see cref="LadderedDaemonEvents"/> to the boxes each is meant for. Its other entries, and everything it writes to the
@@ -179,7 +182,7 @@ public sealed partial record DeliveryLadder(
 
                 var entry = value.AsObject();
                 if (!IsLaddered(entry, box.Address, box.Member) || Mailbox.IsMemberDigestNote(JsonValue.FromObject(entry), box.Address, nowMs)
-                    || (memberPaused && Str(entry, "event") != MemberPausedEvent))
+                    || (memberPaused && Str(entry, "event") is not (MemberPausedEvent or TeamDisbandedEvent)))
                 {
                     continue;
                 }

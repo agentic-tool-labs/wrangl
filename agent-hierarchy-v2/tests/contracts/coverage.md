@@ -109,7 +109,7 @@ Every row has at least one case.
 | msg | sweep | 1 | 0 |  |
 | msg | roster | 1 | 0 |  |
 | msg | route (route peers --session <id>) | 1 | 2 | **gap: only refusals recorded** |
-| msg | decision (add|list) | 1 | 2 | **gap: only refusals recorded** |
+| msg | decision (add|list) | 1 | 0 |  |
 | msg | send | 2 | 0, 2 |  |
 | msg | inbox | 1 | 0 |  |
 | msg | ack | 1 | 1 | **gap: only refusals recorded** |

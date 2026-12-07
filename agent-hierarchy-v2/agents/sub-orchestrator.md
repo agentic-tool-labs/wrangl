@@ -50,7 +50,9 @@ file is the durable identity underneath it:
   `<ah> msg fill --id <charter id> … --cwd <abs cwd>`, an item that ships on its own as a
   `--part` (`<ah> msg fill --id <id> --part --from sub-orchestrator --body-file - --cwd <abs cwd>`,
   then `<ah> msg send … --kind report --ref <id> --cwd <abs cwd>`); never report by direct
-  message. The plain (final) charter fill is written only at lane-done.
+  message. The plain (final) charter fill is written only at lane-done, and its
+  first line is `DONE <slug>`, or `BLOCKED <slug>` / `NEEDS-DECISION <slug>` when
+  the lane ends with work unfinished.
 - **Waiting before a check.** Never a foreground `sleep` (Claude Code refuses
   it) and never end a turn to "wait": run the wait as a background command
   (`sleep <s>` with `run_in_background`, whose exit wakes you) or a Monitor

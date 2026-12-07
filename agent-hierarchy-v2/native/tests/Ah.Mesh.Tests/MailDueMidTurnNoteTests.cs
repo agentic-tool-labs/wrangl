@@ -50,36 +50,64 @@ public sealed class MailDueMidTurnNoteTests
     }
 
     [Fact]
-    public void AnIdleMembersPeerNoteIsHandedOverOnceItIsFiveMinutesUnreadAndNotBefore()
+    public void AnIdleMembersPeerNoteIsHandedOverAtThisPollAndNegativeABusyMembersWaits()
+    {
+        // ah2-1215: an idle member is prompted with a peer's plain note at once
+        var idle = Rig();
+        idle.Send("n1", text: "amend step 3");
+        // nearest non-match: the same note to a busy member waits for its next tool call or turn
+        var busy = Rig();
+        busy.Send("n1", text: "amend step 3");
+
+        var idleAnswer = Due(idle, TimeSpan.FromSeconds(5), DoorbellCarrier.Prompt, busy: false);
+        var busyAnswer = Due(busy, TimeSpan.FromSeconds(5), DoorbellCarrier.Prompt);
+
+        Assert.Equal(["n1"], idleAnswer.Ids);
+        Assert.NotNull(idleAnswer.Prompt);
+        Assert.Empty(busyAnswer.Ids);
+        Assert.Null(busyAnswer.Prompt);
+    }
+
+    [Fact]
+    public void ANoteAlreadyShownInAToolDigestIsNotHandedOverAgainOnceIdle()
     {
         var rig = Rig();
         rig.Send("n1", text: "amend step 3");
 
-        // nearest non-match: the same note one minute old still waits for the member's next turn
-        var young = Due(rig, TimeSpan.FromMinutes(1), DoorbellCarrier.Prompt, busy: false);
-        var aged = Due(rig, TimeSpan.FromMinutes(6), DoorbellCarrier.Prompt, busy: false);
+        var tool = Due(rig, TimeSpan.FromSeconds(5), DoorbellCarrier.Tool);
+        var idle = Due(rig, TimeSpan.FromSeconds(10), DoorbellCarrier.Prompt, busy: false);
 
-        Assert.Empty(young.Ids);
-        Assert.Null(young.Prompt);
-        Assert.Equal(["n1"], aged.Ids);
-        Assert.NotNull(aged.Prompt);
+        Assert.Equal(["n1"], tool.Ids);
+        Assert.Empty(idle.Ids);
+        Assert.Null(idle.Prompt);
+    }
+
+    /// <summary>Review F2: the idle prompt's [ah-entry] marker is acked by the prompt hook before the same turn's digest is built, so the note is shown once.</summary>
+    [Fact]
+    public void AnIdleMembersPromptedNoteIsAckedByThePromptAndNotShownAgainInTheDigest()
+    {
+        var rig = Rig();
+        rig.Send("n1", text: "amend step 3");
+
+        var answer = Due(rig, TimeSpan.FromSeconds(5), DoorbellCarrier.Prompt, busy: false);
+        Assert.Equal(["n1"], answer.Ids);
+        Assert.Contains("n1", Digest(rig).Select(d => d.Id));
+        _ = rig.Fx.Hooks.AckFromPrompt("s-b", answer.Prompt);
+
+        Assert.True(rig.Fx.Mailbox.IsAcked(rig.BoxB, "n1"));
+        Assert.DoesNotContain("n1", Digest(rig).Select(d => d.Id));
     }
 
     [Fact]
-    public void AnIdleMembersNoteFromItsLeadIsHandedOverAtOnceAndNegativeAPeersIsNot()
+    public void AnIdleMembersNoteFromItsLeadIsHandedOverAtOnce()
     {
         var lead = Rig();
         lead.Send("n1", from: "orchestrator@tm", session: null, text: "go with option B");
-        var peer = Rig();
-        peer.Send("n1", text: "amend step 3");
 
         var fromLead = Due(lead, TimeSpan.FromMinutes(1), DoorbellCarrier.Prompt, busy: false);
-        var fromPeer = Due(peer, TimeSpan.FromMinutes(1), DoorbellCarrier.Prompt, busy: false);
 
         Assert.Equal(["n1"], fromLead.Ids);
         Assert.NotNull(fromLead.Prompt);
-        Assert.Empty(fromPeer.Ids);
-        Assert.Null(fromPeer.Prompt);
     }
 
     [Fact]

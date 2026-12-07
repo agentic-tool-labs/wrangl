@@ -605,7 +605,7 @@ public sealed class MsgDecisionAnswerTests : IDisposable
         Assert.Equal(["decision d1", "item s1:ask", "question q1"], rows.Select(r => r.Member("kind")!.Value.AsString() + " " + r.Member("id")!.Value.AsString()));
         Assert.Equal(3, body["total"].AsNumber());
         Assert.Equal(
-            ["ah msg decision answer d1 --choice a --team tm", "ah msg decision answer s1:ask --choice a --team tm", "ah msg decision answer q1 \"Yes\" --team tm"],
+            ["ah msg decision answer d1 --choice a --team tm", "ah msg decision answer s1:ask --choice a --team tm", "ah msg decision answer q1 \"<label>\" --team tm"],
             rows.Select(r => r.Member("answer_command")!.Value.AsString()));
     }
 

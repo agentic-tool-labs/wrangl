@@ -172,6 +172,15 @@ Seven steps, in order:
    before any work**, naming the branch and saying to pass `--branch` or
    delete the old one. Never reuse or reset an existing branch. With
    `--branch <name>`, nothing changes (the default branch: step 3e).
+
+   **Record the run branch as the integration ref** (ah2-1380), right after
+   the run branch exists and before the anchor is written: if
+   `git config --get ah.releaseRef` prints nothing and the run branch is not
+   the repo's default branch (the step 3e test), run
+   `git config ah.releaseRef <run branch>` and put the line
+   `Release ref: <run branch> (set by this run)` in the anchor. If
+   `ah.releaseRef` is already set, leave it alone and write no line. The
+   run's close unsets it (`reference/run-anchor.md` § Closing the anchor).
 7. **Send the one run-start notification** (§ Notification) through
    `PushNotification`, plan and issues alike; skip it while the terminal is active.
 
@@ -347,7 +356,9 @@ last push is made: the run's outcome, with the report "Decisions made on your
 behalf" and "Waiting for you" (`reference/decisions.md`); without `--stacked-prs` it opens no
 PR, so the report lives only here; with it, each PR body carries its item's decisions
 (`reference/plan-prs.md`). **It then closes its anchor:** write a response file
-for it with `<ah> msg new --type response`. A run that halts leaves its anchor
+for it with `<ah> msg new --type response`, and if the anchor has a
+`Release ref:` line, unset the ref as `reference/run-anchor.md` § Closing the
+anchor says. A run that halts leaves its anchor
 open, so the next run's check shows any unpushed work.
 
 ## Push regime

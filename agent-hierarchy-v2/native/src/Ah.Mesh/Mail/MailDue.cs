@@ -326,7 +326,11 @@ internal sealed class MailDue(IMailbox mailbox, IMailCore core, IFileReader file
                 continue;
             }
 
-            list = [.. list.Where(e => !mailbox.IsMemberDigestNote(e, box.Address, request.Now))];
+            if (!idle)
+            {
+                // ah2-1215: a busy member's digest note waits for its next turn; an idle member is handed it at this poll.
+                list = [.. list.Where(e => !mailbox.IsMemberDigestNote(e, box.Address, request.Now))];
+            }
             list = Claimed(box, list, request, idle, ref deadline);
             var due = core.DueEntries(list.Select(e => (JsonValue?)e), new DueOptions(request.Session, request.Now, hb, handed, idle));
             deadline = Earliest(deadline, GraceDeadline(list, due, request));

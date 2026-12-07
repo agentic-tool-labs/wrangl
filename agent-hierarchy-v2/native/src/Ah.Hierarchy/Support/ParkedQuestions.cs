@@ -206,6 +206,15 @@ public static class ParkedQuestions
         q.Labels.FirstOrDefault(o => string.Equals(o.Trim(), label.Trim(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
+    /// The label a suggested <c>ah msg decision answer</c> line names: the option the default names, else the first option ending in
+    /// "(Recommended)", else the literal <c>&lt;label&gt;</c>, which records no answer when pasted.
+    /// </summary>
+    public static string AnswerLabel(ParkedQuestion q) =>
+        MatchLabel(q, q.Default)
+        ?? q.Labels.FirstOrDefault(static o => o.Trim().EndsWith("(Recommended)", StringComparison.OrdinalIgnoreCase))
+        ?? "<label>";
+
+    /// <summary>
     /// The open question a dialog question stands for. With a <c>ref=q&lt;k&gt;</c> tag, that question, and only when the dialog question has its
     /// text, or has its option labels as a set that no other open parked question has: a tag cannot carry an answer to another question, and
     /// two questions with the same options cannot be told apart by their options. Without a tag, the open question with the same text. Text
@@ -412,7 +421,7 @@ public static class ParkedQuestions
     {
         var text = q.Text.Length <= PushQuestionChars ? q.Text : q.Text[..PushQuestionChars];
         var labels = q.Labels;
-        return $"{PushToolName}\"{q.Header}: {text} Options: {string.Join(" | ", labels)}. Answer in a terminal: ah msg decision answer {q.Id} \\\"{(labels.Count > 0 ? labels[0] : "<label>")}\\\"\"";
+        return $"{PushToolName}\"{q.Header}: {text} Options: {string.Join(" | ", labels)}. Answer in a terminal: ah msg decision answer {q.Id} \\\"{AnswerLabel(q)}\\\"\"";
     }
 
     /// <summary>What a Stop says about a parked question that was never pushed.</summary>

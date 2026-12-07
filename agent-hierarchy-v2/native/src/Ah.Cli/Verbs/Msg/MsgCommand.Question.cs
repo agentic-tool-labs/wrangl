@@ -43,7 +43,7 @@ internal sealed partial class MsgCommand
                 ["header"] = q.Header,
                 ["age_minutes"] = Math.Floor(age),
                 ["default"] = ParkedQuestions.DefaultText(q.Default),
-                ["answer"] = $"ah msg decision answer {q.Id} \"{(q.Labels.Count > 0 ? q.Labels[0] : "<label>")}\"",
+                ["answer"] = $"ah msg decision answer {q.Id} \"{ParkedQuestions.AnswerLabel(q)}\"",
             });
         }
 
@@ -285,7 +285,7 @@ internal sealed partial class MsgCommand
 
             if (ParkedQuestions.IsTerminalOnly(question))
             {
-                refusedExit = Refuse("answer_relay_reserved", $"{id} ({question.Header}) can only be answered by the user. Ask them to run in a terminal: ah msg decision answer {id} \"{(question.Labels.Count > 0 ? question.Labels[0] : "<label>")}\"", "answer");
+                refusedExit = Refuse("answer_relay_reserved", $"{id} ({question.Header}) can only be answered by the user. Ask them to run in a terminal: ah msg decision answer {id} \"{ParkedQuestions.AnswerLabel(question)}\"", "answer");
                 return null;
             }
 

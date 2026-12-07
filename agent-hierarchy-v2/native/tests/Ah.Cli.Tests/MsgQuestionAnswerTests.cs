@@ -887,6 +887,23 @@ public sealed class MsgQuestionAnswerTests : IDisposable
     }
 
     [Fact]
+    public void TheSuggestedAnswerLabelIsTheDefaultOptionElseTheRecommendedOneElseAPlaceholder()
+    {
+        static string Label(string defaultKey, params string[] labels) =>
+            ParkedQuestions.AnswerLabel(new ParkedQuestion("q1", "2026-10-26T01:09:00.000Z", "tm", null, null, 0, Question("Go?", "Scope", labels), null, defaultKey));
+
+        string[] unshipped = ["Merge it", "Keep it held (say why)", "Abandon it (archive)", "Attach to item <id>"];
+        Assert.Equal("Keep it held (say why)", Label("Keep it held (say why)", unshipped));
+        Assert.Equal("Keep it held (say why)", Label(" keep it HELD (say why) ", unshipped));
+        Assert.Equal("B (Recommended)", Label("none", "A", "B (Recommended)"));
+        Assert.Equal("A", Label("a", "A", "B (Recommended)"));
+        Assert.Equal("<label>", Label("none", "A", "B"));
+        // nearest non-matches: a default that is only a prefix of an option, and "(Recommended)" not at the end
+        Assert.Equal("<label>", Label("Keep it held", "Merge it", "Keep it held (say why)"));
+        Assert.Equal("<label>", Label("auto-merge", "A (Recommended) later", "B [Recommended]"));
+    }
+
+    [Fact]
     public void TheSummaryListsOpenQuestionsWithNoRunAnchorAndDropsThemOnceAnswered()
     {
         Park("q1");
@@ -897,7 +914,8 @@ public sealed class MsgQuestionAnswerTests : IDisposable
         Assert.Equal("q1", item.Member("id")!.Value.AsString());
         Assert.Equal("Authority", item.Member("header")!.Value.AsString());
         Assert.Equal("members ask you through the orchestrator (authority: user).", item.Member("default")!.Value.AsString());
-        Assert.Equal("ah msg decision answer q1 \"Orchestrator acts for me (this run)\"", item.Member("answer")!.Value.AsString());
+        // the default key "authority" names no option and none is "(Recommended)": the line names no option
+        Assert.Equal("ah msg decision answer q1 \"<label>\"", item.Member("answer")!.Value.AsString());
         _ = Run("decision", "answer", "q1", "Members ask me");
         Assert.Empty(JsonText.Parse(Run("decision", "list", "--summary").Out).Member("questions_waiting")!.Value.AsArray());
     }

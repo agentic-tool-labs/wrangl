@@ -37,6 +37,8 @@ internal sealed class RosterComposition(ServiceGraph graph, IClock clock, IAhEnv
 
     public HierarchyServices Hierarchy => graph.Hierarchy;
 
+    public IHierarchyBootstrap? Bootstrap => graph.Bootstrap;
+
     public string? CloseShippedBacklog(string pool, string id, string sha) => Ah.Cli.Verbs.BacklogVerb.CloseShipped(graph, environment.AhHome, pool, id, sha);
 
     public string? CloseDoneBacklog(string pool, string id, IReadOnlyList<string> commits, string note) => Ah.Cli.Verbs.BacklogVerb.CloseDone(graph, environment.AhHome, pool, id, commits, note, subItemsHold: true);

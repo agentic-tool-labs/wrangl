@@ -448,11 +448,14 @@ internal static partial class AutoTrack
             var team = HierarchyModule.ProgressTeamOf(Field(fm, "team"));
             var pool = Ah.Hooks.Lifecycle.ProgressPool.Of(s, c.Cwd());
             var member = Field(fm, "to_name") ?? plan.Role;
+            // a paired direct message is never a lane's final word (lane-ack-done AM2): the lead's role is dropped so the plain-report rule never fires
+            var role = Field(fm, "to") ?? plan.Role;
+            var replyRole = role == "sub-orchestrator" ? null : role;
             var done = HierarchyModule.ChecklistReplyIsDone(text);
             var scope = new GitScope(c.Cwd());
             var head = done ? HierarchyModule.ChecklistCleanHead(args => s.Conventions.TryGit(scope, args)) : null;
             _ = HierarchyModule.ChecklistOnMemberReply(
-                s.Hierarchy.Progress, pool, team, plan.RequestId!, Field(fm, "item"), member, Field(fm, "to") ?? plan.Role, text, s.Clock.UtcNow, c.Input.Text("session_id"),
+                s.Hierarchy.Progress, pool, team, plan.RequestId!, Field(fm, "item"), member, replyRole, text, s.Clock.UtcNow, c.Input.Text("session_id"),
                 id => s.Hierarchy.Messages.FindByIdAndType(pool, id, "request").Member("meta")?.Member("slug") is { IsText: true } slug ? slug.AsString() : null,
                 reportedSha: head,
                 parentOfRequest: id => s.Hierarchy.Messages.FindByIdAndType(pool, id, "request").Member("meta")?.Member("parent") is { IsText: true } parent ? parent.AsString() : null,

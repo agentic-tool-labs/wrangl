@@ -325,6 +325,26 @@ public sealed class StopPeerNudgeQaOwedTests
         Assert.Contains("/wrangl:hierarchy qa item", Stop(rig), StringComparison.Ordinal);
     }
 
+    // ah2-1385 S4: a DONE whose item reads done is already on the integration branch; a DONE whose item is still open is asked (the negative)
+    [Fact]
+    public void ADoneWhoseItemIsDoneOwesNoQaAndNegativeOneWhoseItemIsOpenStillDoes()
+    {
+        var (rig, dir) = Arrange(requestExtra: "item: _run/lock\n");
+        File.WriteAllText($"{dir}/{Id2}--implementor--gate--request.md", Msg(Id2, "request", "implementor", "orchestrator", "gate", "2026-10-11T11:30:00+00:00", "item: _run/gate\n", "## [0] tldr\n- x"));
+        File.WriteAllText($"{dir}/{Id2}--orchestrator--gate--response.md", Msg(Id2, "response", "orchestrator", "implementor", "gate", "2026-10-11T11:45:00+00:00", string.Empty, "## [0] tldr\n- [1] status: DONE, commit def\n"));
+        var progress = rig.Services.Config.HierarchyDir(rig.Sandbox.Root + "/proj") + "/progress/tm";
+        Directory.CreateDirectory(progress);
+        static string Row(string item, string ev, string extra = "") => $"{{\"v\":1,\"ts\":\"2026-10-11T11:30:00Z\",\"team\":\"tm\",\"stream\":\"_run\",\"item\":\"{item}\",\"event\":\"{ev}\"{extra},\"by\":\"o\",\"session\":null}}";
+        File.WriteAllText(progress + "/_run.plan.jsonl", string.Join('\n', Row("lock", "add", ",\"title\":\"Lock\""), Row("lock", "done"), Row("gate", "add", ",\"title\":\"Gate\""), Row("gate", "start")) + "\n");
+        Ah.TestKit.TestImport.Planted(rig.Services.Environment.AhHome, [progress + "/_run.plan.jsonl"]);
+
+        var reason = JsonText.Parse(Stop(rig)).AsObject().Get("reason")!.Value.AsString();
+
+        Assert.Contains("reported DONE on gate", reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("reported DONE on lock", reason, StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(reason, "/wrangl:hierarchy qa item"));
+    }
+
     [Fact]
     public void NegativeItemIsStillRaisedAfterOneBlock()
     {
