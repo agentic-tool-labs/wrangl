@@ -4415,6 +4415,9 @@ public sealed partial class RosterTeamVerbTests : IDisposable
         /// <summary>What a pid's start time reads as from its second reading on (null: it has exited); the first reading is <see cref="Start"/>.</summary>
         internal Dictionary<int, string?> Later { get; } = [];
 
+        /// <summary>What a pid's start time reads as before any <see cref="Later"/> reading (default <see cref="Start"/>).</summary>
+        internal Dictionary<int, string> First { get; } = [];
+
         private readonly HashSet<int> _read = [];
 
         public IReadOnlyList<ProcessCwd>? Cwds() => cwds;
@@ -4426,6 +4429,7 @@ public sealed partial class RosterTeamVerbTests : IDisposable
         public string? StartTime(long pid) =>
             cwds?.Any(p => p.Pid == pid) != true || Dead.Contains((int)pid) ? null
             : Later.TryGetValue((int)pid, out var later) && !_read.Add((int)pid) ? later
+            : First.TryGetValue((int)pid, out var first) ? first
             : Start;
 
         public string? Command(int pid) => $"godot --headless {pid}";

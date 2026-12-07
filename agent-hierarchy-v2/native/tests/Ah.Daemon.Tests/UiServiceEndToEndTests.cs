@@ -225,20 +225,22 @@ public sealed class UiServiceEndToEndTests
     }
 
     [Fact]
-    public async Task AStartRunByNoUserLeavesNoHolderAndSaysWhy()
+    public async Task AStartRunByNoUserAndNoSessionGetsItsHolderAndStopEndsIt()
     {
+        // the Herdr/WSL shape: no terminal, no session, so every pid reads Anonymous, and Anonymous is admitted (q33, q54)
         var box = Sandbox.Create();
         await using var daemon = await StartDaemonAsync(box, static _ => false);
         var holder = 0;
         try
         {
             var started = await RunAsync(box, null, "ui", "start", "--no-open");
-            Assert.NotEqual(0, started.Exit);
-            Assert.Contains("opened only by the user", started.Err, StringComparison.Ordinal);
-            var state = JsonText.Parse(File.ReadAllText(Path.Combine(box.AhHome, "run", "ui-service.json"))).AsObject();
-            Assert.Equal("refused", state.Str("stopped_reason"));
-            Assert.False(daemon.Server.Ui.Active);
-            holder = (int)state["pid"].AsNumber();
+            Assert.True(started.Exit == 0, $"start: exit {started.Exit}; out {started.Out}; err {started.Err}; daemon log {daemon.Log}");
+            Assert.Contains("UI running · pid ", started.Out, StringComparison.Ordinal);
+            holder = HolderPid(box);
+
+            var stopped = await RunAsync(box, null, "ui", "stop");
+            Assert.Equal(0, stopped.Exit);
+            await Until.TrueAsync(() => Gone(holder));
         }
         finally
         {

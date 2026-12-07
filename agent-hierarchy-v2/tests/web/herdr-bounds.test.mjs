@@ -49,7 +49,8 @@ test("the down reasons: herdr's timeout, any other throw, a non-zero exit", asyn
   await assert.rejects(pollExec(fail("ah took longer than 35 s and was stopped"), never, 35000, held()), { message: "ah did not answer" });
   await assert.rejects(pollExec(fail("No such file or directory"), never, 35000, held()), { message: "ah is not on Herdr's PATH" });
   await assert.rejects(pollExec(() => { throw new Error("sync"); }, never, 35000, held()), { message: "ah is not on Herdr's PATH" });
-  await assert.rejects(pollExec(() => Promise.resolve({ code: 1, stdout: "" }), never, 35000, held()), { message: "ahd not running" });
+  // b565: a non-zero exit that said nothing names the exit, never "ahd not running" (ah says that itself on stderr when it is so)
+  await assert.rejects(pollExec(() => Promise.resolve({ code: 1, stdout: "" }), never, 35000, held()), { message: "ah exited 1" });
   await assert.rejects(pollExec(() => Promise.resolve({ code: 1, stdout: "", stderr: "ah view events: the daemon answered 400: x\n" }), never, 35000, held()), { message: "ah view events: the daemon answered 400: x" });
 });
 
@@ -102,6 +103,13 @@ test("a click's exec that never settles is given up on: the thread, the item log
   assert.deepEqual(await sendAnswer(never, card, { pick: card.start }, null, now), NO_REPLY);
   // herdr's own timeout reads the same, and an exec that answers is passed through
   assert.deepEqual(await readItemLog(() => Promise.reject(new Error("ah took longer than 15 s and was stopped")), { dirId: "a1b2c3d4", team: "ah2-tm4" }, never), { error: "ah did not answer" });
+});
+
+test("b565: the item log's failed exec names its cause: ah's stderr line, else the exit, never a guessed \"ahd not running\"", async () => {
+  const sel = { dirId: "a1b2c3d4", team: "ah2-tm4" };
+  assert.deepEqual(await readItemLog(() => Promise.resolve({ code: 137, stdout: "", stderr: "" }), sel), { error: "ah exited 137" });
+  // negative: a stderr line is the cause, and ah's own "ahd is not running" still reads as ah wrote it
+  assert.deepEqual(await readItemLog(() => Promise.resolve({ code: 1, stdout: "", stderr: "ah view events: ahd is not running\n" }), sel), { error: "ah view events: ahd is not running" });
 });
 
 test("a Board column draws at most COLUMN_CAP cards, counts them all and says how many more", () => {

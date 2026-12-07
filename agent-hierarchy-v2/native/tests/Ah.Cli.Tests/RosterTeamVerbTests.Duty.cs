@@ -124,6 +124,38 @@ public sealed partial class RosterTeamVerbTests
         Assert.DoesNotContain("_run/finished", handed);
     }
 
+    /// <summary>ah2-1331: duty off hands back the deputy's live item and leaves its unshipped items, user- or team-decided, as they are.</summary>
+    [Fact]
+    public void DutyOffSkipsTheDeputysUnshippedItemsWhoeverDecidedThemAndNegativeHandsBackItsInProgressOne()
+    {
+        const string Deputy = "proj-deputy-chief";
+        WriteTeamWithDeputy(onDuty: true);
+        var userHold = new UnshipRecord("ah/b", Sha, [Sha], 1, "awaiting-user: X", "rework", "user", null, null);
+        Assert.Null(JobGraph().Hierarchy.Progress.RecordChecklist(Hierarchy, "proj", "_run", "orchestrator@proj",
+        [
+            new PlanInput("a", "add", "A"), new PlanInput("a", "assign", Holder: Deputy), new PlanInput("a", "start"),
+            new PlanInput("b", "add", "B"), new PlanInput("b", "assign", Holder: Deputy), new PlanInput("b", "unship") { Unshipped = userHold },
+            new PlanInput("c", "add", "C"), new PlanInput("c", "assign", Holder: Deputy), new PlanInput("c", "unship") { Unshipped = userHold with { Why = "awaiting-merge", Decider = "team" } },
+        ]).Refused);
+        var before = DutyItems();
+
+        var (code, stdout, err) = Roster("duty", "off", "--team", "proj");
+
+        Assert.True(code == 0, stdout + err);
+        var handed = JsonText.Parse(stdout).Member("handed_over")!.Value.AsArray().Select(static k => k.AsString()).ToList();
+        var items = DutyItems();
+        Assert.Equal(("waiting_orch", "orchestrator@proj"), (items["a"].State, items["a"].Holder));
+        Assert.Contains("_run/a", handed);
+        foreach (var id in new[] { "b", "c" })
+        {
+            Assert.DoesNotContain("_run/" + id, handed);
+            Assert.Equal(("unshipped", Deputy), (items[id].State, items[id].Holder));
+            Assert.Equal((before[id].Todo, before[id].StateSince, before[id].Unshipped!.Why, before[id].Unshipped!.Decider), (items[id].Todo, items[id].StateSince, items[id].Unshipped!.Why, items[id].Unshipped!.Decider));
+        }
+
+        Assert.Equal(("user", "awaiting-user: X"), (items["b"].Unshipped!.Decider, items["b"].Unshipped!.Why));
+    }
+
     /// <summary>§6: an item already waiting on the Orchestrator and held by the deputy changes holder, keeps its state and gets the take-over todo.</summary>
     [Fact]
     public void DutyOffMovesTheHolderOfAnItemAlreadyWaitingOnTheOrchestratorAndReplacesItsTodo()

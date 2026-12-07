@@ -4,6 +4,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.105] - 2026-12-06
+
+Fixes from a fifth two-lane run on Windows with WSL, plus several items from the backlog. Plain `dismiss` now works at the end of a run, status shows each dispatch's current state, and the Herdr sidebar can open the Desk.
+
+### Fixed
+- Plain `dismiss` closes a member whose only open work is its own background wait, such as a lane lead's or deputy's wake timer, and lists that work in the release warnings. A member with an open request is still held (ah2-1328, adr-102).
+- `dismiss` releases a member whose "working" record has been silent for 30 minutes after a turn ended on an interrupt or an API error. It still holds the member when a process started after that, a request to it is open, or a process start time cannot be read (b543, adr-99).
+- `ah roster duty off` hands back only the deputy's open items. Items held as unshipped, including those from earlier runs under the same deputy name, stay where they are. Marking an item held by the user done keeps the user's hold reason (ah2-1331).
+- Item history in `ah work show --log` keeps the order entries were written in, so an entry written after the machine's clock moved back still lists last (ah2-1321).
+- A Herdr paste goes to the Herdr server that the member's row records, and `create --yes` records that server. A tab that a spawn created is closed on failure only when the launcher says so (b528).
+- The Herdr mod names the real cause when `ah` exits without a message, instead of "ahd not running" (b565).
+- On the web Desk, a pending report reads "report" and a pending question reads "question", never "uncommitted".
+
+### Added
+- Each dispatch in `ah roster status` carries `state`, its current state. `states[]` is documented as the schedule of states it will reach (ah2-1319, adr-101).
+- `ah roster create --only <role,role…>` creates or plans just the named roles of a roster (b531).
+- `ah msg send --kind brief` warns when the request it sends is still the unfilled template (b564).
+- `ahd status` accepts `--json` and ignores it, since its output is already JSON (ah2-1322).
+
+### Changed
+- The UI bridge lease is granted to any caller on the daemon socket, so the Herdr sidebar (including on WSL), a terminal or an agent can open the Desk. AH_UI=off still turns it off. After upgrading, restart Herdr or reload the Wrangl mod (b576, superseding adr-89's lease rule).
+- `tests/test-skill-content-defects.sh` runs in every QA set again.
+
 ## [2.0.104] - 2026-12-06
 
 The unshipped check stops reopening shipped work, members respawned under an old name read live again, and a fourth two-lane run's rough edges are gone.

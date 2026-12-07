@@ -133,7 +133,7 @@ if [ "${1:-}" = "--limit" ]; then AH_RUN_ALL_TMO=$TMO suite_limit "${2:-}"; exit
 # Pruned 2026-11-14 (handoff/test-prune.md): suites that are skipped, kept on disk for later removal.
 is_pruned() {
   case "$(basename "$1" .sh)" in
-    test-skill-content-defects|test-skill-disband-search|test-lib-wait|test-run-set-list|test-path-independence|test-review-scenario|test-codex-appserver-spawn-kill|test-lib-hermetic-exit) return 0;;
+    test-skill-disband-search|test-lib-wait|test-run-set-list|test-path-independence|test-review-scenario|test-codex-appserver-spawn-kill|test-lib-hermetic-exit) return 0;;
   esac
   return 1
 }

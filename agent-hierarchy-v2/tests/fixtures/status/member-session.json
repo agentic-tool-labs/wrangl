@@ -56,7 +56,8 @@
               "state": "stalled",
               "reason": "no-report"
             }
-          ]
+          ],
+          "state": "working"
         }
       ],
       "dispatches_truncated": 0,

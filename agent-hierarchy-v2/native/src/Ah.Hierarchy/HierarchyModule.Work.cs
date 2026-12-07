@@ -50,7 +50,7 @@ public static partial class HierarchyModule
     }
 
     /// <summary>
-    /// One timeline of an item, by time (§6.1): its plan rows as entries and what agents recorded, from three sources with no dual write. A gone
+    /// One timeline of an item, in write order per source, the sources merged by time (§6.1): its plan rows as entries and what agents recorded, from three sources with no dual write. A gone
     /// placement has only its recorded entries. <paramref name="messageTitles"/>, given the timeline's requests, names each and never fails.
     /// </summary>
     public static IReadOnlyList<WorkEntry> WorkTimeline(
@@ -63,10 +63,19 @@ public static partial class HierarchyModule
         IReadOnlyList<JsonValue> planRows = view.Plan is null ? []
             : row.IsBacklog ? Backlog.ItemRows(query, key, row.Item)
             : TeamRows();
-        var entries = Work.PlanEntries(planRows, messageTitles).ToList();
-        entries.AddRange(query("SELECT ts_ms, type, title, body, by FROM work_log WHERE hier_dir = ?1 AND n = ?2 ORDER BY id", [key, row.N])
-            .Select(static r => new WorkEntry((long)r[0]!, (string)r[1]!, (string)r[2]!, r[3] as string ?? string.Empty, r[4] as string ?? string.Empty)));
-        return [.. entries.OrderBy(static e => e.Ms)];
+        var plan = Work.PlanEntries(planRows, messageTitles).ToList();
+        var recorded = query("SELECT ts_ms, type, title, body, by FROM work_log WHERE hier_dir = ?1 AND n = ?2 ORDER BY id", [key, row.N])
+            .Select(static r => new WorkEntry((long)r[0]!, (string)r[1]!, (string)r[2]!, r[3] as string ?? string.Empty, r[4] as string ?? string.Empty)).ToList();
+
+        // a stable two-way merge: each source keeps its write order whatever its stamps say; a tie takes the plan entry
+        var merged = new List<WorkEntry>(plan.Count + recorded.Count);
+        int p = 0, w = 0;
+        while (p < plan.Count || w < recorded.Count)
+        {
+            merged.Add(w == recorded.Count || (p < plan.Count && plan[p].Ms <= recorded[w].Ms) ? plan[p++] : recorded[w++]);
+        }
+
+        return merged;
 
         IReadOnlyList<JsonValue> TeamRows()
         {

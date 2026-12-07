@@ -22,7 +22,7 @@ internal sealed class AhdLifecycle(AhdClient client, Func<string, CancellationTo
 
     private static readonly HashSet<string> BoolFlags = new(StringComparer.Ordinal)
     {
-        "plain", "pending", "acked", "all", "require", "once", "hook", "follow", "force",
+        "plain", "pending", "acked", "all", "require", "once", "hook", "follow", "force", "json",
     };
 
     private static readonly HashSet<string> ValuedNeedingValue = new(StringComparer.Ordinal)
@@ -380,7 +380,8 @@ internal sealed class AhdLifecycle(AhdClient client, Func<string, CancellationTo
         ["stop"] = AllFlagsOf,
         ["restart"] = AllFlagsOf,
         ["drain"] = ["require"],
-        ["status"] = AllFlagsOf,
+        // --json is a no-op: status already prints JSON (GitHub #108).
+        ["status"] = ["json"],
         ["health"] = AllFlagsOf,
         ["version"] = AllFlagsOf,
         ["logs"] = ["n"],

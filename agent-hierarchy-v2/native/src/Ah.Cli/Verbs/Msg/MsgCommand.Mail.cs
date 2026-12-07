@@ -376,6 +376,7 @@ internal sealed partial class MsgCommand
         var text = mailbox.RenderSend(result);
         RecordRelayObligation(result, toDir);
         var printed = Print(result, text, 0);
+        WarnSkeletonBrief(result);
         if (result.Get("superseded_row_error") is { IsText: true } rowError)
         {
             var replaced = result.Get("entry") is { IsMap: true } sent && sent.Member("supersedes") is { IsText: true } target ? target.AsString() : string.Empty;
@@ -384,6 +385,36 @@ internal sealed partial class MsgCommand
         }
 
         return printed;
+    }
+
+    /// <summary>
+    /// b564: a brief whose request is still the generated skeleton is sent, but the sender is told on stderr that the member gets an
+    /// empty brief. A warning only: exit code, stdout and JSON are unchanged.
+    /// </summary>
+    private void WarnSkeletonBrief(JsonObject result)
+    {
+        if (result.Get("entry") is not { IsMap: true } entry || entry.Member("kind") is not { IsText: true } kind || kind.AsString() != "brief"
+            || entry.Member("ref") is not { IsText: true } refValue || refValue.AsString().EndsWith("--response.md", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var reference = refValue.AsString();
+        try
+        {
+            if (Hier.Core.MsgBytes(reference) is not { } bytes || MessageFront.HasAuthoredContent(Encoding.UTF8.GetString(bytes)))
+            {
+                return;
+            }
+
+            var id = MsgPointer.Id(reference);
+            var to = result.Get("address") is { IsText: true } address ? address.AsString() : string.Empty;
+            _out.Note($"warning: request {id} is still the template (every section \"- none\"), so {to} gets an empty brief; fill it with `ah msg fill --request --id {id} --from <your role> --body-file -`, and next time write the body in the same `ah msg new --body-file -` call.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or InvalidOperationException or StoreUnavailableException)
+        {
+            // the send succeeded; an unreadable request or a busy store costs only the warning
+        }
     }
 
     /// <summary>Records, for the sending session, the SendMessage a send's result asks it to make, so its Stop hook can hold it to it.</summary>

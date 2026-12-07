@@ -1775,7 +1775,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -1964,7 +1965,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -2153,7 +2155,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -2342,7 +2345,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -2531,7 +2535,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "overdue"
               }
             ],
             "dispatches_truncated": 0,
@@ -2696,7 +2701,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "overdue"
               }
             ],
             "dispatches_truncated": 0,
@@ -2861,7 +2867,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               }
             ],
             "dispatches_truncated": 0,
@@ -2974,7 +2981,8 @@
                     "state": "stalled",
                     "reason": "member-gone"
                   }
-                ]
+                ],
+                "state": "stalled"
               }
             ],
             "dispatches_truncated": 0,
@@ -3087,7 +3095,8 @@
                     "at": "2026-06-01T12:00:00.000Z",
                     "state": "blocked"
                   }
-                ]
+                ],
+                "state": "blocked"
               }
             ],
             "dispatches_truncated": 0,
@@ -3227,7 +3236,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -3416,7 +3426,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -3602,7 +3613,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -3771,7 +3783,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -3940,7 +3953,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -4109,7 +4123,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -4480,7 +4495,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               }
             ],
             "dispatches_truncated": 0,
@@ -4621,7 +4637,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -4811,7 +4828,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "overdue"
               }
             ],
             "dispatches_truncated": 0,
@@ -5068,7 +5086,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000001-aaaa",
@@ -5097,7 +5116,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -5287,7 +5307,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000001-aaaa",
@@ -5316,7 +5337,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -5555,6 +5577,7 @@
                     "state": "expired"
                   }
                 ],
+                "state": "reported",
                 "report_line": "DONE"
               }
             ],
@@ -5813,6 +5836,7 @@
                     "state": "expired"
                   }
                 ],
+                "state": "reported",
                 "report_line": "DONE"
               }
             ],
@@ -6051,6 +6075,7 @@
                     "state": "expired"
                   }
                 ],
+                "state": "reported",
                 "report_line": "DONE"
               }
             ],
@@ -6223,7 +6248,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000149-aaaa",
@@ -6252,7 +6278,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000148-aaaa",
@@ -6281,7 +6308,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000147-aaaa",
@@ -6310,7 +6338,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000146-aaaa",
@@ -6339,7 +6368,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000145-aaaa",
@@ -6368,7 +6398,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000144-aaaa",
@@ -6397,7 +6428,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000143-aaaa",
@@ -6426,7 +6458,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000142-aaaa",
@@ -6455,7 +6488,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000141-aaaa",
@@ -6484,7 +6518,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000140-aaaa",
@@ -6513,7 +6548,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000139-aaaa",
@@ -6542,7 +6578,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000138-aaaa",
@@ -6571,7 +6608,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000137-aaaa",
@@ -6600,7 +6638,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000136-aaaa",
@@ -6629,7 +6668,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000135-aaaa",
@@ -6658,7 +6698,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000134-aaaa",
@@ -6687,7 +6728,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000133-aaaa",
@@ -6716,7 +6758,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000132-aaaa",
@@ -6745,7 +6788,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000131-aaaa",
@@ -6774,7 +6818,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000130-aaaa",
@@ -6803,7 +6848,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000129-aaaa",
@@ -6832,7 +6878,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000128-aaaa",
@@ -6861,7 +6908,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000127-aaaa",
@@ -6890,7 +6938,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000126-aaaa",
@@ -6919,7 +6968,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000125-aaaa",
@@ -6948,7 +6998,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000124-aaaa",
@@ -6977,7 +7028,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000123-aaaa",
@@ -7006,7 +7058,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000122-aaaa",
@@ -7035,7 +7088,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000121-aaaa",
@@ -7064,7 +7118,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000120-aaaa",
@@ -7093,7 +7148,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000119-aaaa",
@@ -7122,7 +7178,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000118-aaaa",
@@ -7151,7 +7208,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000117-aaaa",
@@ -7180,7 +7238,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000116-aaaa",
@@ -7209,7 +7268,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000115-aaaa",
@@ -7238,7 +7298,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000114-aaaa",
@@ -7267,7 +7328,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000113-aaaa",
@@ -7296,7 +7358,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000112-aaaa",
@@ -7325,7 +7388,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000111-aaaa",
@@ -7354,7 +7418,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000110-aaaa",
@@ -7383,7 +7448,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000109-aaaa",
@@ -7412,7 +7478,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000108-aaaa",
@@ -7441,7 +7508,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000107-aaaa",
@@ -7470,7 +7538,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000106-aaaa",
@@ -7499,7 +7568,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000105-aaaa",
@@ -7528,7 +7598,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000104-aaaa",
@@ -7557,7 +7628,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000103-aaaa",
@@ -7586,7 +7658,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000102-aaaa",
@@ -7615,7 +7688,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000101-aaaa",
@@ -7644,7 +7718,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 1,
@@ -7863,7 +7938,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000148-aaaa",
@@ -7892,7 +7968,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000147-aaaa",
@@ -7921,7 +7998,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000146-aaaa",
@@ -7950,7 +8028,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000145-aaaa",
@@ -7979,7 +8058,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000144-aaaa",
@@ -8008,7 +8088,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000143-aaaa",
@@ -8037,7 +8118,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000142-aaaa",
@@ -8066,7 +8148,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000141-aaaa",
@@ -8095,7 +8178,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000140-aaaa",
@@ -8124,7 +8208,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000139-aaaa",
@@ -8153,7 +8238,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000138-aaaa",
@@ -8182,7 +8268,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000137-aaaa",
@@ -8211,7 +8298,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000136-aaaa",
@@ -8240,7 +8328,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000135-aaaa",
@@ -8269,7 +8358,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000134-aaaa",
@@ -8298,7 +8388,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000133-aaaa",
@@ -8327,7 +8418,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000132-aaaa",
@@ -8356,7 +8448,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000131-aaaa",
@@ -8385,7 +8478,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000130-aaaa",
@@ -8414,7 +8508,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000129-aaaa",
@@ -8443,7 +8538,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000128-aaaa",
@@ -8472,7 +8568,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000127-aaaa",
@@ -8501,7 +8598,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000126-aaaa",
@@ -8530,7 +8628,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000125-aaaa",
@@ -8559,7 +8658,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000124-aaaa",
@@ -8588,7 +8688,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000123-aaaa",
@@ -8617,7 +8718,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000122-aaaa",
@@ -8646,7 +8748,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000121-aaaa",
@@ -8675,7 +8778,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000120-aaaa",
@@ -8704,7 +8808,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000119-aaaa",
@@ -8733,7 +8838,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000118-aaaa",
@@ -8762,7 +8868,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000117-aaaa",
@@ -8791,7 +8898,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000116-aaaa",
@@ -8820,7 +8928,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000115-aaaa",
@@ -8849,7 +8958,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000114-aaaa",
@@ -8878,7 +8988,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000113-aaaa",
@@ -8907,7 +9018,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000112-aaaa",
@@ -8936,7 +9048,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000111-aaaa",
@@ -8965,7 +9078,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000110-aaaa",
@@ -8994,7 +9108,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000109-aaaa",
@@ -9023,7 +9138,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000108-aaaa",
@@ -9052,7 +9168,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000107-aaaa",
@@ -9081,7 +9198,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000106-aaaa",
@@ -9110,7 +9228,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000105-aaaa",
@@ -9139,7 +9258,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000104-aaaa",
@@ -9168,7 +9288,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000103-aaaa",
@@ -9197,7 +9318,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000102-aaaa",
@@ -9226,7 +9348,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000101-aaaa",
@@ -9255,7 +9378,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               },
               {
                 "id": "20260601-000100-aaaa",
@@ -9284,7 +9408,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -9457,7 +9582,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -9512,7 +9638,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -9682,7 +9809,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "working"
               }
             ],
             "dispatches_truncated": 0,
@@ -10864,7 +10992,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000041-aaaa",
@@ -10893,7 +11022,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000042-aaaa",
@@ -10922,7 +11052,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000043-aaaa",
@@ -10951,7 +11082,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000044-aaaa",
@@ -10980,7 +11112,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               }
             ],
             "dispatches_truncated": 0,
@@ -11142,7 +11275,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000061-aaaa",
@@ -11171,7 +11305,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000062-aaaa",
@@ -11200,7 +11335,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000063-aaaa",
@@ -11229,7 +11365,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000064-aaaa",
@@ -11258,7 +11395,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000065-aaaa",
@@ -11287,7 +11425,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000066-aaaa",
@@ -11316,7 +11455,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000067-aaaa",
@@ -11345,7 +11485,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000068-aaaa",
@@ -11374,7 +11515,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000069-aaaa",
@@ -11403,7 +11545,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000070-aaaa",
@@ -11432,7 +11575,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000071-aaaa",
@@ -11461,7 +11605,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000072-aaaa",
@@ -11490,7 +11635,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000073-aaaa",
@@ -11519,7 +11665,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000074-aaaa",
@@ -11548,7 +11695,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000075-aaaa",
@@ -11577,7 +11725,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000076-aaaa",
@@ -11606,7 +11755,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000077-aaaa",
@@ -11635,7 +11785,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000078-aaaa",
@@ -11664,7 +11815,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000079-aaaa",
@@ -11693,7 +11845,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000080-aaaa",
@@ -11722,7 +11875,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               },
               {
                 "id": "20260601-000081-aaaa",
@@ -11751,7 +11905,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               }
             ],
             "dispatches_truncated": 0,
@@ -12002,6 +12157,7 @@
                     "state": "expired"
                   }
                 ],
+                "state": "reported",
                 "report_line": "DONE"
               }
             ],
@@ -12229,7 +12385,8 @@
                     "state": "stalled",
                     "reason": "no-report"
                   }
-                ]
+                ],
+                "state": "stalled"
               }
             ],
             "dispatches_truncated": 0,

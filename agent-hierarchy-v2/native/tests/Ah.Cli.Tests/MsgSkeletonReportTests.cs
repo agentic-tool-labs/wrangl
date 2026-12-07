@@ -11,6 +11,8 @@ namespace Ah.Cli.Tests;
 public sealed class MsgSkeletonReportTests : IDisposable
 {
     private const string Id = "20260601-000001-aaaa";
+    private const string Id2 = "20260601-000002-bbbb";
+    private const string RequestSkeleton = "## [0] tldr\n- [1] goal: \n- [2] context: \n\n## [1] goal\n- none\n\n## [2] context\n- none\n";
     private const string Skeleton = "## [0] tldr\n- [1] status: \n- [2] changes: \n\n## [1] status\n- none\n\n## [2] changes\n- none\n";
 
     private readonly Sandbox _sandbox = Sandbox.PlantedFiles();
@@ -62,6 +64,14 @@ public sealed class MsgSkeletonReportTests : IDisposable
         return path;
     }
 
+    private string Request(string body)
+    {
+        Directory.CreateDirectory(MsgsDir);
+        var path = Path.Combine(MsgsDir, Id2 + "--orchestrator--work--request.md");
+        File.WriteAllText(path, $"---\nid: {Id2}\ntype: request\nto: orchestrator\nfrom: implementor\nslug: work\n---\n\n{body}");
+        return path;
+    }
+
     [Fact]
     public void ASkeletonResponseSentAsAReportIsRefusedWithExitTwo()
     {
@@ -90,5 +100,30 @@ public sealed class MsgSkeletonReportTests : IDisposable
         var (exit, stdout, stderr) = Run("send", "orchestrator@tm", "--kind", "brief", "--ref", path);
 
         Assert.True(exit == 0, stdout + stderr);
+        Assert.DoesNotContain("is still the template", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ASkeletonRequestSentAsABriefWarnsAndStillSends()
+    {
+        var path = Request(RequestSkeleton);
+
+        var (exit, stdout, stderr) = Run("send", "orchestrator@tm", "--kind", "brief", "--ref", path);
+
+        Assert.True(exit == 0, stdout + stderr);
+        var id = Ah.Core.Json.MsgPointer.Id(path);
+        Assert.Contains($"warning: request {id} is still the template", stderr, StringComparison.Ordinal);
+        Assert.Contains($"ah msg fill --request --id {id}", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFilledRequestSentAsABriefDoesNotWarn()
+    {
+        var path = Request(RequestSkeleton.Replace("## [1] goal\n- none\n", "## [1] goal\n- do the thing\n", StringComparison.Ordinal));
+
+        var (exit, stdout, stderr) = Run("send", "orchestrator@tm", "--kind", "brief", "--ref", path);
+
+        Assert.True(exit == 0, stdout + stderr);
+        Assert.DoesNotContain("is still the template", stderr, StringComparison.Ordinal);
     }
 }

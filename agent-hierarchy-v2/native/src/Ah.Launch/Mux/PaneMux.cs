@@ -133,25 +133,44 @@ public sealed partial record PaneMux(
     }
 
     /// <summary>
-    /// The environment of a herdr call against the one instance the daemon's own listing has <paramref name="paneId"/> in (ah2-844).
-    /// Null when that is the default instance, no one instance lists it, the id is not canonical, the listing failed or is not
-    /// complete (an instance gave no pane list, or the listing was cut: the pane may be in the part not read), or the herdr is
-    /// not the TUI flavour: the caller then runs herdr with no environment of its own.
+    /// The environment of a herdr call against the instance the daemon's own complete listing has <paramref name="paneId"/> in
+    /// (ah2-844, ah2-1300), the default instance included:
+    /// 1. exactly one instance lists it → that instance;
+    /// 2. several do and <paramref name="recordedSocket"/> (the member's <c>herdr_socket</c>) is, ordinally, one of them → that instance;
+    /// 3. anything else (none list it, several do with no or a non-matching record) → null.
+    /// The record never selects an instance on its own, so a stale one is inert. Also null when the id is not canonical, the listing
+    /// failed or is not complete (an instance gave no pane list, or the listing was cut), or the herdr is not the TUI flavour (then
+    /// no call is made). Null leaves the caller to run herdr with no environment of its own.
+    /// Cost: one <c>herdr session list</c> plus one <c>pane list</c> per instance (up to <see cref="MaxInstances"/>,
+    /// <see cref="CallTimeoutMs"/> each) on every TUI herdr paste, under the paste lock.
     /// </summary>
-    public IReadOnlyDictionary<string, string?>? HerdrEnvironmentOf(string paneId) =>
-        HerdrCalls.Flavour == Ah.Core.Mux.HerdrFlavour.Tui && ListedIn("herdr", paneId, complete: true) is { } pane && pane.Instance != HerdrDefaultSocket
-            ? HerdrEnvironment(pane.Instance)
+    public IReadOnlyDictionary<string, string?>? HerdrEnvironmentOf(string paneId, string? recordedSocket)
+    {
+        if (HerdrCalls.Flavour != Ah.Core.Mux.HerdrFlavour.Tui || ListingOf("herdr", paneId, complete: true) is not { } listedBy)
+        {
+            return null;
+        }
+
+        var pane = listedBy is [var one] ? one
+            : listedBy.Where(p => string.Equals(p.Instance, recordedSocket, StringComparison.Ordinal)).ToList() is [var recorded] ? recorded
             : null;
+        return pane is null ? null : HerdrEnvironment(pane.Instance);
+    }
 
     /// <summary>
     /// The pane as the one instance that lists it has it; null when none or several do, the id is not canonical or the listing failed.
     /// With <paramref name="complete"/>, also null when any instance did not answer or the listing was cut.
     /// </summary>
-    private MuxPane? ListedIn(string transport, string paneId, bool complete = false)
+    private MuxPane? ListedIn(string transport, string paneId, bool complete = false) =>
+        ListingOf(transport, paneId, complete) is [var pane] ? pane : null;
+
+    /// <summary>Every listed pane with <paramref name="paneId"/>; null when the id is not canonical, the listing failed or, with <paramref name="complete"/>, is not complete.</summary>
+    private List<MuxPane>? ListingOf(string transport, string paneId, bool complete)
     {
         var listing = Enumerate(transport, withPids: false);
-        return listing.Failure is null && (!complete || (listing.Answered && !listing.Truncated))
-            && IsPaneId(transport, paneId) && listing.Panes.Where(p => p.PaneId == paneId).ToList() is [var pane] ? pane : null;
+        return listing.Failure is null && (!complete || (listing.Answered && !listing.Truncated)) && IsPaneId(transport, paneId)
+            ? listing.Panes.Where(p => p.PaneId == paneId).ToList()
+            : null;
     }
 
     private PaneRead ReadTmux(string paneId, string instance)

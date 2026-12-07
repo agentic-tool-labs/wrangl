@@ -62,7 +62,8 @@
               "at": "2026-01-01T12:00:00.000Z",
               "state": "blocked"
             }
-          ]
+          ],
+          "state": "blocked"
         }
       ],
       "dispatches_truncated": 0,

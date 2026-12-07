@@ -136,7 +136,7 @@ internal static class LaunchComposition
             sleeper,
             System.Environment.ProcessId,
             herdr,
-            HerdrInstance: (calls, pane) => PaneStateReader.PanesOver(mux, files, environment, calls).HerdrEnvironmentOf(pane));
+            HerdrInstance: (calls, pane, recorded) => PaneStateReader.PanesOver(mux, files, environment, calls).HerdrEnvironmentOf(pane, recorded));
         var links = new MeshLinks(graph, environment, clock);
         var teamRows = new TeamRows(graph, links);
         var snapshots = new SnapshotBuilder(

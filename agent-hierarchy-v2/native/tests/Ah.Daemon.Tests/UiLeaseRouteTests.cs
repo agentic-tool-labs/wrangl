@@ -210,160 +210,49 @@ public sealed class UiLeaseRouteTests
         public int? PeerPid(Socket accepted) => pid;
     }
 
-    // ---------------------------------------------------------------- the Herdr app's service lease (wsl-herdr.md A7.1 rule 3)
+    // ---------------------------------------------------------------- who gets a lease: every caller on the socket (b576)
 
-    private const int HerdrStart = 300;
-    private const int HerdrHolder = 400;
-    private const int HolderChild = 500;
-    private const int Orphan = 600;
-    private const string Refusal = "the UI bridge is opened only by the user, from a terminal";
-
-    /// <summary>The Herdr app 200 under 100 (<paramref name="above"/>) under pid 1; its child 300 (`ahd ui start`), the holder 400 under it, 500 under the holder; 600 re-parented to pid 1.</summary>
-    private sealed class HerdrTable(string above) : IProcessTable
+    [Theory]
+    [InlineData(PrincipalKind.User, 4711, "/v1/ui/lease")]
+    [InlineData(PrincipalKind.User, 4711, "/v1/ui/lease?service=1")]
+    [InlineData(PrincipalKind.Anonymous, 4711, "/v1/ui/lease")] // a script, a cron job, the Herdr sidebar on WSL
+    [InlineData(PrincipalKind.Anonymous, 4711, "/v1/ui/lease?service=1")]
+    [InlineData(PrincipalKind.Anonymous, null, "/v1/ui/lease")] // the platform gave no peer pid: the session test fails open
+    [InlineData(PrincipalKind.Anonymous, null, "/v1/ui/lease?service=1")]
+    [InlineData(PrincipalKind.Session, 4711, "/v1/ui/lease")] // an agent session (b576)
+    [InlineData(PrincipalKind.Session, 4711, "/v1/ui/lease?service=1")]
+    public async Task EveryCallerGetsALease(PrincipalKind kind, int? peer, string path)
     {
-        private static readonly Dictionary<int, int> Parent = new() { [100] = 1, [200] = 100, [300] = 200, [400] = 300, [500] = 400, [600] = 1 };
-
-        public IReadOnlyList<int>? Ancestors(int pid)
+        await using var daemon = await StartAsync(o =>
         {
-            var up = new List<int>();
-            for (var p = pid; Parent.TryGetValue(p, out var next); p = next)
-            {
-                up.Add(next);
-            }
-
-            return up.Count > 0 ? up : null;
-        }
-
-        public bool? HasAncestor(int pid, int candidate) => Ancestors(pid)?.Contains(candidate) ?? false;
-
-        public string? StartTime(long pid) => null;
-
-        public string? LocalStartTime(long pid) => null;
-
-        public string? Command(int pid) => pid switch
-        {
-            100 => above,
-            200 => "/Applications/Herdr.app/Contents/MacOS/Herdr",
-            300 => "ahd ui start",
-            400 => "ahd ui --service-hold 300",
-            500 => "sh",
-            600 => "sleep 60",
-            1 => "/sbin/launchd",
-            _ => null,
-        };
-    }
-
-    /// <summary>A daemon whose caller is never the user, with the real Herdr app child rule over <see cref="HerdrTable"/>, and the peer <paramref name="peer"/>.</summary>
-    private static Task<Harness> HerdrAsync(int? peer, string above = "launchd-child", string? ui = null)
-    {
-        var table = new HerdrTable(above);
-        return StartAsync(o =>
-        {
-            if (ui is not null)
-            {
-                o.Vars["AH_UI"] = ui;
-            }
-
-            o.Principal = _ => PrincipalKind.Anonymous;
+            o.Principal = _ => kind;
             o.Peers = new FixedPeer(peer);
-            o.ParentOf = pid => table.Ancestors(pid) is { Count: > 0 } up ? up[0] : null;
-            o.HerdrAppChild = pid => Ah.Mesh.MeshModule.IsHerdrAppChild(table, pid, p => table.Command(p));
         });
-    }
 
-    private static void AssertRefused(Reply reply)
-    {
-        Assert.Equal(403, reply.Status);
-        Assert.Equal("user_only", reply.Json["error"].AsObject().Str("code"));
-        Assert.Equal(Refusal, reply.Json["error"].AsObject().Str("message"));
-    }
-
-    [Fact]
-    public async Task AHerdrAppChildGetsTheServiceLeaseAndTheGrantIsLogged()
-    {
-        // w1
-        await using var daemon = await HerdrAsync(HerdrStart);
-
-        using var lease = await LeaseAsync(daemon.Box, "/v1/ui/lease?service=1");
+        using var lease = await LeaseAsync(daemon.Box, path);
 
         Assert.True(lease.Port > 0);
-        Assert.Contains($"ui service lease granted to pid {HerdrStart} (herdr)", daemon.Log.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task AProcessWhoseParentIsAHerdrAppChildGetsTheServiceLease()
-    {
-        // w2: the holder `ahd ui start` spawned
-        await using var daemon = await HerdrAsync(HerdrHolder);
-
-        using var lease = await LeaseAsync(daemon.Box, "/v1/ui/lease?service=1");
-
-        Assert.True(lease.Port > 0);
-        Assert.Contains($"ui service lease granted to pid {HerdrHolder} (herdr)", daemon.Log.ToString(), StringComparison.Ordinal);
+        Assert.True(daemon.Server.Ui.Active);
     }
 
     [Theory]
-    [InlineData(HerdrStart)]
-    [InlineData(HerdrHolder)]
-    public async Task AHerdrStarterAskingForAPlainLeaseIsRefusedWithTheUnchangedMessage(int peer)
+    [InlineData(PrincipalKind.Session)]
+    [InlineData(PrincipalKind.User)]
+    [InlineData(PrincipalKind.Anonymous)]
+    public async Task UnderTheKillSwitchEveryCallerGetsUiDisabled(PrincipalKind kind)
     {
-        // w3, negative: no service=1
-        await using var daemon = await HerdrAsync(peer);
-
-        AssertRefused(await daemon.PostAsync("/v1/ui/lease", string.Empty));
-        Assert.False(daemon.Server.Ui.Active);
-    }
-
-    [Theory]
-    [InlineData(HerdrStart)]
-    [InlineData(HerdrHolder)]
-    public async Task AHerdrLineWithAHarnessOnItIsRefusedTheServiceLease(int peer)
-    {
-        // w4, negative: a Claude pane hosts the Herdr app, so the harness is on the line
-        await using var daemon = await HerdrAsync(peer, above: "claude --resume");
-
-        AssertRefused(await daemon.PostAsync("/v1/ui/lease?service=1", string.Empty));
-        Assert.False(daemon.Server.Ui.Active);
-    }
-
-    [Theory]
-    [InlineData(HolderChild)] // negative: only the peer and its direct parent are checked; the grandparent is the starter
-    [InlineData(Orphan)] // negative: re-parented to pid 1
-    [InlineData(null)] // negative: the platform gave no peer pid
-    public async Task AServiceLeaseIsRefusedOffTheHerdrStarterShape(int? peer)
-    {
-        await using var daemon = await HerdrAsync(peer);
-
-        AssertRefused(await daemon.PostAsync("/v1/ui/lease?service=1", string.Empty));
-        Assert.False(daemon.Server.Ui.Active);
-    }
-
-    [Fact]
-    public async Task AHerdrStarterRefusedByTheKillSwitchGetsTodaysReplyAndNoGrantLine()
-    {
-        // negative: rule 3 admits it, but the bridge is off; no grant happened, so none is logged
-        await using var daemon = await HerdrAsync(HerdrStart, ui: "off");
+        await using var daemon = await StartAsync(o =>
+        {
+            o.Vars["AH_UI"] = "off";
+            o.Principal = _ => kind;
+            o.Peers = new FixedPeer(4711);
+        });
 
         var reply = await daemon.PostAsync("/v1/ui/lease?service=1", string.Empty);
 
         Assert.Equal(403, reply.Status);
         Assert.Equal("ui_disabled", reply.Json["error"].AsObject().Str("code"));
-        Assert.DoesNotContain("ui service lease granted", daemon.Log.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task AUsersServiceLeaseLogsNoHerdrGrant()
-    {
-        // negative: rule 1 grants it and writes nothing new, even for a caller that rule 3 would also admit
-        await using var daemon = await StartAsync(o =>
-        {
-            o.Peers = new FixedPeer(HerdrStart);
-            o.HerdrAppChild = _ => true;
-        });
-
-        using var lease = await LeaseAsync(daemon.Box, "/v1/ui/lease?service=1");
-
-        Assert.DoesNotContain("ui service lease granted", daemon.Log.ToString(), StringComparison.Ordinal);
+        Assert.False(daemon.Server.Ui.Active);
     }
 
     [Fact]

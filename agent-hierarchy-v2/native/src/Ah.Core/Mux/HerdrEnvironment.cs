@@ -11,6 +11,9 @@ namespace Ah.Core.Mux;
 /// </remarks>
 public static class HerdrEnvironment
 {
+    /// <summary>The member-row field recording the herdr socket a member was spawned on.</summary>
+    public const string SocketField = "herdr_socket";
+
     private const string SocketPath = "HERDR_SOCKET_PATH";
 
     private static readonly string[] InstanceVariables =

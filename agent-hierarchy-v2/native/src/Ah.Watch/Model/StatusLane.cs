@@ -33,7 +33,7 @@ internal sealed class StatusLane(IViewStateReader reader, Func<IReadOnlyList<str
 
     private static readonly Node Dispatch = new(
         ("id", null), ("slug", null), ("to", null), ("to_name", null), ("member", null), ("label", null), ("eta", null), ("eta_ms", null), ("created", null),
-        ("sent_at", null), ("checkins", null), ("reported_at", null), ("states", DispatchState),
+        ("sent_at", null), ("checkins", null), ("reported_at", null), ("states", DispatchState), ("state", null),
         ("title", null), ("title_source", null), ("item", null), ("report_line", null));
 
     private static readonly Node PipelineItem = new(("slug", null), ("rounds", null), ("open", null), ("to", null));

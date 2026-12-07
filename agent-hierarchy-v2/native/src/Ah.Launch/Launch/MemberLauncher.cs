@@ -79,6 +79,9 @@ public interface IMemberLauncher
     /// <summary>A failed herdr launch's pane: its recent output captured and the pane closed, or left open with its close command as the remedy.</summary>
     JsonObject CloseOrphanPane(JsonValue member, bool nameHeldElsewhere = false);
 
+    /// <summary>True when <paramref name="pane"/> is the caller's own pane or a harness command runs in its foreground; an unreadable pane is not.</summary>
+    bool PaneHostsLiveAgent(string pane);
+
     /// <summary>Closes one member's pane by argv, never through a shell. Throws <see cref="InvalidOperationException"/> when it cannot.</summary>
     void CloseMemberPane(string transport, string transportId);
 
@@ -367,6 +370,17 @@ public sealed record MemberLauncher(
             else
             {
                 _ = peers[i].Remove(Ah.Core.Mux.HerdrFlavour.Field);
+            }
+
+            // the herdr server the member's pane was made on, recorded only to break a pane-id tie at paste time
+            if (transport == "herdr" && Herdr.Flavour == Ah.Core.Mux.HerdrFlavour.Tui && !hidden
+                && Environment.GetVariable("HERDR_SOCKET_PATH") is { Length: > 0 } socket && socket.StartsWith('/'))
+            {
+                peers[i][Ah.Core.Mux.HerdrEnvironment.SocketField] = socket;
+            }
+            else
+            {
+                _ = peers[i].Remove(Ah.Core.Mux.HerdrEnvironment.SocketField);
             }
         }
 
@@ -1270,7 +1284,7 @@ public sealed record MemberLauncher(
     private readonly AsyncLocal<bool> _panePreexisted = new();
 
     /// <summary>True when <paramref name="pane"/> is the caller's own pane or a harness command runs in its foreground; an unreadable pane is not.</summary>
-    private bool PaneHostsLiveAgent(string pane)
+    public bool PaneHostsLiveAgent(string pane)
     {
         if (pane == Ah.Core.Mux.HerdrFlavour.SessionPaneId(Environment.GetVariable))
         {

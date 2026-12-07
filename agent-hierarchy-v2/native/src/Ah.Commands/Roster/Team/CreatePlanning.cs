@@ -58,8 +58,49 @@ internal static partial class CreatePlanning
             throw new RosterFailure(string.Join("; ", errors));
         }
 
-        return renamed;
+        return OnlySelected(c, renamed);
     }
+
+    // ---------------------------------------------------------------- --only
+
+    /// <summary>The roles <c>--only</c> names, each value split on commas, trimmed, empties dropped, distinct; null when the flag is absent.</summary>
+    internal static List<string>? OnlyRoles(RosterContext c)
+    {
+        var values = OnlyArgs(c).Values;
+        return values.Count == 0
+            ? null
+            : values.SelectMany(v => v.Split(',')).Select(p => p.Trim()).Where(p => p.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>True when some <c>--only</c> has no value (last word, or followed by a flag): that one is ignored with a warning.</summary>
+    internal static bool OnlyValueless(RosterContext c) => OnlyArgs(c).Valueless;
+
+    private static (List<string> Values, bool Valueless) OnlyArgs(RosterContext c)
+    {
+        var values = new List<string>();
+        var valueless = false;
+        for (var i = 0; i < c.Argv.Count; i++)
+        {
+            if (c.Argv[i] != "--only")
+            {
+                continue;
+            }
+
+            if (i + 1 >= c.Argv.Count || c.Argv[i + 1].StartsWith("--", StringComparison.Ordinal))
+            {
+                valueless = true;
+                continue;
+            }
+
+            values.Add(c.Argv[++i]);
+        }
+
+        return (values, valueless);
+    }
+
+    /// <summary><paramref name="members"/> whose <c>role</c> <c>--only</c> names (ordinal), in their order; unchanged when the flag is absent.</summary>
+    internal static List<JsonObject> OnlySelected(RosterContext c, List<JsonObject> members) =>
+        OnlyRoles(c) is { } roles ? members.Where(m => MemberPlanning.Text(m, "role") is { } r && roles.Contains(r, StringComparer.Ordinal)).ToList() : members;
 
     private static List<JsonObject> HistoryMembers(JsonObject entry)
     {
@@ -226,7 +267,7 @@ internal static partial class CreatePlanning
 
         var transport = c.Services.Launch!.Transports.Detect();
         var blockRoute = resolved.Member("route");
-        var source = resolved.Member("members") is { IsArray: true } ms ? ms.AsArray().Select(MemberPlanning.Obj).ToList() : [];
+        var source = OnlySelected(c, resolved.Member("members") is { IsArray: true } ms ? ms.AsArray().Select(MemberPlanning.Obj).ToList() : []);
         var members = MemberPlanning.RenameInUse(c, source, c.RepoBasename);
         var plan = Plan(c, members, blockRoute, transport, out var planned, out var skipped);
         var layout = CreateLayout(c);
@@ -378,7 +419,7 @@ internal static partial class CreatePlanning
             return [];
         }
 
-        var members = resolved.Member("members") is { IsArray: true } ms ? ms.AsArray().Select(MemberPlanning.Obj).ToList() : [];
+        var members = OnlySelected(c, resolved.Member("members") is { IsArray: true } ms ? ms.AsArray().Select(MemberPlanning.Obj).ToList() : []);
         var route = resolved.Member("route");
         return MemberPlanning.RenameInUse(c, members, c.RepoBasename).Select(m => WithRoute(m, EffectiveRoute(m, route))).ToList();
     }

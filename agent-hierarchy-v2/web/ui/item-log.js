@@ -32,7 +32,9 @@ const Entry = ({ e }) => html`<li>
 
 export const Attachment = ({ a }) => {
   const safe = a.kind === "url" ? httpUrl(a.ref) : null;
-  const facts = [a.kind, a.kind === "url" ? null : a.sha ? a.sha.slice(0, 7) : "uncommitted"].filter(Boolean).join(" · ");
+  // Only a file ref has a commit: a URL, a msg: report and a q: question never read "uncommitted".
+  const noCommit = a.kind === "url" || a.kind === "report" || a.kind === "ask";
+  const facts = [a.kind === "ask" ? "question" : a.kind, noCommit ? null : a.sha ? a.sha.slice(0, 7) : "uncommitted"].filter(Boolean).join(" · ");
   return html`<li>${safe ? outLink(safe, a.title ?? a.ref) : html`<span class="mono">${a.ref}</span>`}${a.title && !safe ? ` ${a.title}` : ""} <span class="kb-sub">${facts}</span></li>`;
 };
 

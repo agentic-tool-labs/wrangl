@@ -115,13 +115,15 @@ internal static class ShipSubstitution
     private static (JsonObject Row, string? Warning) Unship(JsonObject row, PlanItem? current, string ev, string branch, string tip, List<string> held, string why, IReadOnlyList<string>? mismatches, string warning, string? leftMore = null)
     {
         var note = ProgressFormat.PlanText(row, "note");
+        // ah2-1331: a user's hold keeps the why and left the user gave it; AM1.1: not on an unverified path (no tip), whose why must say unverified
+        var userHold = tip.Length > 0 && current?.Unshipped is { Decider: "user" } hold ? hold : null;
         var record = new UnshipRecord(
             branch,
             tip,
             [.. held.Take(ProgressFormat.MaxUnshipped)],
             held.Count,
-            Clip(why, ProgressFormat.MaxWhyText),
-            Clip($"{ev} requested{(note is { Length: > 0 } ? ": " + note : string.Empty)}{leftMore}", ProgressFormat.MaxLeft),
+            userHold?.Why ?? Clip(why, ProgressFormat.MaxWhyText),
+            userHold?.Left ?? Clip($"{ev} requested{(note is { Length: > 0 } ? ": " + note : string.Empty)}{leftMore}", ProgressFormat.MaxLeft),
             current?.Unshipped?.Decider == "user" ? "user" : "team",
             current?.Unshipped?.HeldBy,
             mismatches is { Count: > 0 } ? [.. mismatches.Take(ProgressFormat.MaxMismatches)] : null);
