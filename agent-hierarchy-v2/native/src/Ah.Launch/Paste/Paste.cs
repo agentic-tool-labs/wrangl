@@ -59,7 +59,7 @@ public interface IPaste
 
 /// <summary>
 /// The paste path. <paramref name="PasteLocks"/> must judge a lock stale after 60 seconds. Every herdr call goes through <paramref name="Herdr"/>.
-/// <paramref name="HerdrInstance"/> gives, for a herdr adapter and a pane id, the environment of a call against the herdr instance
+/// <paramref name="HerdrInstance"/> gives, for a herdr adapter, a pane id and the member's recorded <c>herdr_socket</c>, the environment of a call against the herdr instance
 /// that pane is in; null from it (or no function) runs the call with no environment of its own, on the default server.
 /// </summary>
 public sealed record PasteService(
@@ -76,7 +76,7 @@ public sealed record PasteService(
     ISleeper Sleeper,
     int OwnPid,
     IHerdr Herdr,
-    Func<IHerdr, string, IReadOnlyDictionary<string, string?>?>? HerdrInstance = null) : IPaste
+    Func<IHerdr, string, string?, IReadOnlyDictionary<string, string?>?>? HerdrInstance = null) : IPaste
 {
     /// <summary>How old a member's paste lock must be before another paste takes it over.</summary>
     public static readonly TimeSpan LockStaleAfter = TimeSpan.FromSeconds(60);
@@ -211,7 +211,8 @@ public sealed record PasteService(
         IReadOnlyDictionary<string, string?>? instance = null;
         try
         {
-            instance = transport == "herdr" ? HerdrInstance?.Invoke(Herdr, pane) : null;
+            var recorded = member.Member(Ah.Core.Mux.HerdrEnvironment.SocketField) is { IsText: true } socket ? socket.AsString() : null;
+            instance = transport == "herdr" ? HerdrInstance?.Invoke(Herdr, pane, recorded) : null;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {

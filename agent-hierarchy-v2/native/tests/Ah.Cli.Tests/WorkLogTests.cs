@@ -595,6 +595,41 @@ public sealed partial class WorkLogTests : IDisposable
         return HierarchyModule.WorkTimeline(reader.Query, StateDbModule.CreateProgressLogs(_sandbox.AhHome), _dir, view, titles);
     }
 
+    /// <summary>ah2-1321: a plan row written later with an earlier stamp (a backward clock) stays where it was written, last.</summary>
+    [Fact]
+    public void APlanRowWrittenLastWithAnEarlierStampStaysLastInTheTimelineAndTheShownLog()
+    {
+        static string Unship(string ts, string by, string decider) =>
+            $"{{\"v\":1,\"ts\":\"{ts}\",\"team\":\"tm\",\"stream\":\"_run\",\"item\":\"u\",\"event\":\"unship\",\"by\":\"{by}\",\"unshipped\":{{\"branch\":\"ah/u\",\"tip\":\"{new string('a', 40)}\",\"unshipped\":[\"{new string('b', 40)}\"],\"count\":1,\"why\":\"awaiting-merge\",\"left\":\"merge\",\"decider\":\"{decider}\"}}}}";
+        TestProgressLogs.Append(
+            _sandbox.AhHome, _dir, Team, "_run.plan.jsonl",
+            "{\"v\":1,\"ts\":\"2026-11-03T17:49:00Z\",\"team\":\"tm\",\"stream\":\"_run\",\"item\":\"u\",\"event\":\"add\",\"title\":\"Do u\",\"by\":\"o@tm\"}\n"
+            + Unship("2026-11-03T17:59:00Z", "deputy", "team") + "\n"
+            + Unship("2026-11-03T17:37:00Z", "user", "user") + "\n");
+
+        var timeline = TimelineOf("u", static _ => static r => r);
+        var shown = Work("show", "u", "--log");
+
+        Assert.Equal(["o@tm", "deputy", "user"], timeline.Where(static e => e.Type == "state").Select(static e => e.By));
+        Assert.True(shown.Code == 0, shown.Err);
+        Assert.Contains("user", shown.Out.TrimEnd().Split('\n')[^1], StringComparison.Ordinal);
+    }
+
+    // negative: across the two sources the order is still by time: a recorded row stamped between two plan rows sits between them
+    [Fact]
+    public void NegativeARecordedRowStampedBetweenTwoPlanRowsIsMergedBetweenThem()
+    {
+        TestProgressLogs.Append(
+            _sandbox.AhHome, _dir, Team, "_run.plan.jsonl",
+            "{\"v\":1,\"ts\":\"2020-01-01T00:00:00Z\",\"team\":\"tm\",\"stream\":\"_run\",\"item\":\"m\",\"event\":\"add\",\"title\":\"Do m\",\"by\":\"o@tm\"}\n"
+            + "{\"v\":1,\"ts\":\"2099-01-01T00:00:00Z\",\"team\":\"tm\",\"stream\":\"_run\",\"item\":\"m\",\"event\":\"note\",\"note\":\"plan note\",\"by\":\"o@tm\"}\n");
+        Recorded("m", "note", "recorded now");
+
+        var timeline = TimelineOf("m", static _ => static r => r);
+
+        Assert.Equal(["created", "recorded now", "plan note"], timeline.Select(static e => e.Title));
+    }
+
     [Fact]
     public void ATimelineAsksForItsRequestsTitlesOnceAndWithNoRequestsNotAtAll()
     {

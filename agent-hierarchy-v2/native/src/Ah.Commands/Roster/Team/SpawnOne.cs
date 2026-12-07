@@ -1260,7 +1260,6 @@ internal static class SpawnOne
 
         LayoutAndLaunchResult batch;
         JsonObject launched;
-        JsonObject? failedLaunch = null;
         var launchWarnings = new List<string>();
         try
         {
@@ -1311,20 +1310,20 @@ internal static class SpawnOne
             launched = batch.Members[0];
             if (MemberPlanning.Text(launched, "launch_status") == "failed")
             {
-                failedLaunch = launched;
                 throw LaunchFailure(c, label, member, launched);
             }
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             TakeRowBack();
-            if (anchor is not null && ClosesCreatedTab(anchor.Created, failedLaunch))
+            if (anchor is not null && anchor.Created)
             {
                 // ah2-840: the role tab this call created is closed with its failed spawn; the failure itself is reported unchanged
                 var unclosed = $"tab {anchor.TabId} was created for {memberName} and could not be closed after its failed launch";
                 try
                 {
-                    if (!launch.Herdr.InvokeAllowFailure(["tab", "close", anchor.TabId]).Ok)
+                    if (ClosesCreatedTab(true, launch.Launcher.PaneHostsLiveAgent(anchor.Root!))
+                        && !launch.Herdr.InvokeAllowFailure(["tab", "close", anchor.TabId]).Ok)
                     {
                         c.Warn(unclosed);
                     }
@@ -1341,6 +1340,7 @@ internal static class SpawnOne
         var launchFields = new JsonObject();
         Copy(launchFields, "transport_id", launched, "transport_id");
         Copy(launchFields, Ah.Core.Mux.HerdrFlavour.Field, launched, Ah.Core.Mux.HerdrFlavour.Field);
+        Copy(launchFields, Ah.Core.Mux.HerdrEnvironment.SocketField, launched, Ah.Core.Mux.HerdrEnvironment.SocketField);
         if (transport == "headless")
         {
             Copy(launchFields, "pid", launched, "pid");
@@ -1576,12 +1576,10 @@ internal static class SpawnOne
     private sealed record Anchor(string? Root, string? Seed, string TabId, bool Created = false);
 
     /// <summary>
-    /// Whether a failed spawn closes its tab: only a tab this call created, and never while the launcher's result says the
-    /// pane hosts a live agent.
+    /// Whether a failed spawn closes its tab: only a tab this call created, and never while the tab's root pane hosts a live
+    /// agent by the launcher's own read.
     /// </summary>
-    internal static bool ClosesCreatedTab(bool created, JsonObject? failedLaunch) =>
-        created
-        && !(MemberPlanning.Text(failedLaunch?.Get("launch_result")?.Member("remedy")) ?? string.Empty).Contains("hosts a live agent", StringComparison.Ordinal);
+    internal static bool ClosesCreatedTab(bool created, bool rootLive) => created && !rootLive;
 
     /// <summary>The stream <c>--stream</c> names, refused before any pane opens when unknown or done; null without the flag.</summary>
     private static StreamRef? SpawnStream(RosterContext c, string dir, JsonValue team, string label)
@@ -2326,6 +2324,7 @@ internal static class SpawnOne
                     var merged = rows[at].AsObject().Clone();
                     merged["transport_id"] = transportId;
                     Copy(merged, Ah.Core.Mux.HerdrFlavour.Field, launched, Ah.Core.Mux.HerdrFlavour.Field);
+                    Copy(merged, Ah.Core.Mux.HerdrEnvironment.SocketField, launched, Ah.Core.Mux.HerdrEnvironment.SocketField);
                     var list = new JsonArray();
                     for (var i = 0; i < rows.Count; i++)
                     {

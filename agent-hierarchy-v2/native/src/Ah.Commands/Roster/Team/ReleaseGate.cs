@@ -233,12 +233,24 @@ internal static partial class ReleaseGate
         // ah2-887 B2: a member idle on its own background work ("waiting") is held only while a request to it is open.
         var activity = WorkingNow(c, dir, member, name, roster);
         var open = activity is "working" or "blocked" ? null : OpenRequestTo(c, ExchangesFor(c, dir, tree, pools), name);
+        // adr-99 (b543): a working record silent past BlockedStaleMs, with no process started since and no open request, is stuck: a note, not a hold
+        var stale = activity == "working" ? StaleWorkingAge(c, dir, member, name, tree, pools, roster, state) : null;
+        if (stale is not null)
+        {
+            activity = null;
+        }
+
         if (activity is "working" or "blocked" || (activity is not null && open is not null))
         {
             return Hold(name, "busy", HeldFindings(c, dir, member, name, tree, pools, roster, state, activity!, open));
         }
 
         var notes = new List<(string Status, string Detail)>();
+        if (stale is not null)
+        {
+            notes.Add(("stale-working", $"recorded as working, but no sign of life for {stale} and no process started since; closing loses no turn in progress"));
+        }
+
         if (unknown)
         {
             notes.Add(("liveness-unknown", UnknownText(state)));
@@ -246,7 +258,7 @@ internal static partial class ReleaseGate
 
         if (activity is not null)
         {
-            notes.Add(("background-open", "idle with background work still open (a background task or shell), and no request to it is open"));
+            notes.Add(("background-open", "idle with its own background work still open (a background task or shell), and no request to it is open; it ends with the session"));
         }
 
         // Q4: no cheap per-member reader of the job-track records exists, so a running job is not checked here.
@@ -370,7 +382,11 @@ internal static partial class ReleaseGate
     }
 
     /// <summary>How long since the member's last sign of life: the newer of its liveness reading and its activity record; "unknown" when neither reads.</summary>
-    private static string LifeAge(RosterContext c, string dir, JsonValue member, string name, JsonArray roster, JsonObject state)
+    private static string LifeAge(RosterContext c, string dir, JsonValue member, string name, JsonArray roster, JsonObject state) =>
+        LastLife(c, dir, member, name, roster, state) is { } last ? AgeText(c, last) + " ago" : "unknown";
+
+    /// <summary>The member's last sign of life: the newer of its liveness reading and its activity record; null when neither reads.</summary>
+    private static DateTimeOffset? LastLife(RosterContext c, string dir, JsonValue member, string name, JsonArray roster, JsonObject state)
     {
         var seen = state.Get("last_life_at") is { IsText: true } at
             && DateTimeOffset.TryParse(at.AsString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var life)
@@ -378,14 +394,48 @@ internal static partial class ReleaseGate
                 : (DateTimeOffset?)null;
         var session = c.Services.Config.IsPaneMember(member) ? null : SessionIdOf(c, member, name, () => roster, c.TeamFile);
         var recorded = c.Services.Hierarchy.Roster.ActivityLifeOf(dir, session, name);
-        if ((seen is { } s && (recorded is not { } r || s >= r) ? seen : recorded) is not { } last)
+        return seen is { } s && (recorded is not { } r || s >= r) ? seen : recorded;
+    }
+
+    private static string AgeText(RosterContext c, DateTimeOffset last)
+    {
+        var seconds = (long)Math.Max(0, (c.Services.Clock.UtcNow - last).TotalSeconds);
+        return seconds < 60 ? $"{seconds}s" : seconds < 7200 ? $"{seconds / 60}m" : $"{seconds / 3600}h";
+    }
+
+    /// <summary>
+    /// adr-99 (b543): the age text of a <c>working</c> record that is stale, null when it is not. Stale: the last sign of life is known and
+    /// older than <see cref="HierarchyModule.BlockedStaleMs"/>, no request to the member is open, and the process table reads every process
+    /// below its harness as started before that sign (less the activity write throttle).
+    /// </summary>
+    private static string? StaleWorkingAge(
+        RosterContext c, string dir, JsonValue member, string name, string? tree, Dictionary<string, (IReadOnlyList<string> Pools, List<JsonObject> Exchanges)> pools,
+        JsonArray roster, JsonObject state)
+    {
+        if (LastLife(c, dir, member, name, roster, state) is not { } last
+            || (c.Services.Clock.UtcNow - last).TotalMilliseconds <= HierarchyModule.BlockedStaleMs
+            || OpenRequestTo(c, ExchangesFor(c, dir, tree, pools), name) is not null)
         {
-            return "unknown";
+            return null;
         }
 
-        var age = c.Services.Clock.UtcNow - last;
-        var seconds = (long)Math.Max(0, age.TotalSeconds);
-        return seconds < 60 ? $"{seconds}s ago" : seconds < 7200 ? $"{seconds / 60}m ago" : $"{seconds / 3600}h ago";
+        // AM1: a process whose start cannot be read is kept (null start), so it fails the parse below and the member holds
+        MemberTmp.SnapshotDescendants(c, [member], keepUnreadStarts: true);
+        if (!c.HarnessDescendants.TryGetValue(name, out var below) || below is null)
+        {
+            return null;
+        }
+
+        var before = last.ToUnixTimeMilliseconds() - (HierarchyModule.ToolWriteIntervalSeconds * 1000L);
+        foreach (var start in below.Values)
+        {
+            if (!Ah.Core.Time.Timestamps.TryParseProcessStart(start, TimeZoneInfo.Utc, out var ms) || ms >= before)
+            {
+                return null;
+            }
+        }
+
+        return AgeText(c, last);
     }
 
     /// <summary>A member that closes with a warning: the first note's status, and every note's detail.</summary>

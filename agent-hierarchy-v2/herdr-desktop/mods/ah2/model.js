@@ -653,7 +653,7 @@ export async function pollExec(start, sleep, timeout, held) {
   }
   // a runner's own reason (target-model.js: where ah runs is unset, or WSL is down) is shown as it is
   if (won.e) throw new Error(won.e?.down ?? (/longer than/.test(won.e?.message ?? String(won.e)) ? NO_ANSWER : "ah is not on Herdr's PATH"));
-  if (won.r.code !== 0) throw new Error(stderrLine(won.r) || "ahd not running");
+  if (won.r.code !== 0) throw new Error(stderrLine(won.r) || `ah exited ${won.r.code}`); // b565: ah says "ahd is not running" itself
   return won.r;
 }
 

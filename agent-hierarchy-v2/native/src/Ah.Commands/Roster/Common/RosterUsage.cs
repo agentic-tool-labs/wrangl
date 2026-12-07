@@ -57,6 +57,8 @@ validation and reads/writes only, so validation lives in one place.
                       this time, which --spawn requires for every launched member with none stored;
                       [--param <name>=<value>], repeatable, a value for a param a role declares,
                       written at repo-user (as `param set` would) by --spawn/--commit; --plan lists it unwritten.
+                      [--only <role,role…>], repeatable — launch and record only the roster members
+                      with those roles (an unknown role is a warning).
                       A legwork member with no model is skipped while task-gopher is installed:
                       `skipped_members` lists it, and its work goes to task-gopher subagents.
                       [--no-legwork-handoff] counts task-gopher as not installed, for a driver that

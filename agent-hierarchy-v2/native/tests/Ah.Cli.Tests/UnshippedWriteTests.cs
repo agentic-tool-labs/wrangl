@@ -257,6 +257,34 @@ public sealed class UnshippedWriteTests : IDisposable
         Assert.Equal("done", TeamItem("y").State);
     }
 
+    // ah2-1331: a done on a user's hold still off golden keeps the user's why and left; negative: a team hold's are rebuilt from the event
+    [Fact]
+    public void ADoneOnAUsersHoldOffGoldenKeepsItsWhyAndLeftAndNegativeATeamHoldsAreRebuilt()
+    {
+        Repo();
+        var progress = _graph.Hierarchy.Progress;
+        Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("b", "add", "Do b"), new PlanInput("c", "add", "Do c")]).Refused);
+        foreach (var (id, decider) in new[] { ("b", "user"), ("c", "team") })
+        {
+            var held = Work("hold", id, "--branch", "feat", "--why", "awaiting-user: X", "--left", "rework", "--decider", decider);
+            Assert.True(held.Code == 0, held.Err);
+            Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput(id, "done", Note: "finished")]).Refused);
+        }
+
+        var b = TeamItem("b");
+        Assert.Equal(("unshipped", "user", "awaiting-user: X", "rework"), (b.State, b.Unshipped!.Decider, b.Unshipped.Why, b.Unshipped.Left));
+        var c = TeamItem("c");
+        Assert.Equal(("unshipped", "team", "awaiting-merge", "done requested: finished"), (c.State, c.Unshipped!.Decider, c.Unshipped.Why, c.Unshipped.Left));
+
+        // AM1.1 negative: on an unverified path (golden unresolved, no tip) a done on the user's hold is not refused; its why is rebuilt as unverified
+        Git("branch", "-m", "main", "trunk");
+        var unverified = progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("b", "done", Note: "again")]);
+        Assert.Null(unverified.Refused);
+        b = TeamItem("b");
+        Assert.Equal(("unshipped", "user"), (b.State, b.Unshipped!.Decider));
+        Assert.StartsWith("unverified: ", b.Unshipped.Why, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A61AVanishedRecordedIdIsAMismatchNotAHoldAndNegativeTheBranchStillDecides()
     {

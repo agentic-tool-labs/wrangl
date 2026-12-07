@@ -242,22 +242,20 @@ public sealed class UiStartRouteTests
     }
 
     [Fact]
-    public async Task TheLeaseRouteStillRefusesASessionThatPresentsTheTokenThere()
+    public async Task TheLeaseRouteLeavesTheTokenAloneWhenASessionPresentsItThere()
     {
         await using var rig = await StartAsync(PrincipalKind.Session);
 
-        var lease = await rig.H.PostAsync("/v1/ui/lease", $"{{\"token\":\"{rig.Token}\"}}");
-
-        Assert.Equal(403, lease.Status);
+        Assert.StartsWith("HTTP/1.1 200", await LeaseLineAsync(rig.H, $"{{\"token\":\"{rig.Token}\"}}"), StringComparison.Ordinal);
         Assert.Equal(rig.Token, await File.ReadAllTextAsync(rig.TokenPath));
     }
 
     // ---------------------------------------------------------------- the holder the daemon started
 
-    private static async Task<string> LeaseLineAsync(Harness h)
+    private static async Task<string> LeaseLineAsync(Harness h, string body = "")
     {
         using var socket = Raw.Connect(h.Box.Sock);
-        _ = await socket.SendAsync(Encoding.Latin1.GetBytes("POST /v1/ui/lease?service=1 HTTP/1.1\r\nHost: ahd\r\nContent-Length: 0\r\n\r\n"));
+        _ = await socket.SendAsync(Encoding.Latin1.GetBytes($"POST /v1/ui/lease?service=1 HTTP/1.1\r\nHost: ahd\r\nContent-Length: {Encoding.Latin1.GetByteCount(body)}\r\n\r\n{body}"));
         var buffer = new byte[4096];
         using var cts = new CancellationTokenSource(Until.Deadline);
         var n = await socket.ReceiveAsync(buffer, cts.Token);
@@ -288,38 +286,13 @@ public sealed class UiStartRouteTests
         Assert.StartsWith("HTTP/1.1 200", await LeaseLineAsync(rig.H), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task AHolderWhoseParentHasTheDaemonsPidButAnotherStartTimeIsRefused()
-    {
-        await using var rig = await StartWithHolderAsync(parentIsDaemon: true, PrincipalKind.Anonymous, "2026-01-01T00:00:01.000Z");
-
-        Assert.StartsWith("HTTP/1.1 403", await LeaseLineAsync(rig.H), StringComparison.Ordinal);
-    }
-
     [Theory]
     [InlineData(PrincipalKind.Session)]
     [InlineData(PrincipalKind.Anonymous)]
-    public async Task AHolderStartedByASessionOrAnUnknownProcessIsStillRefused(PrincipalKind parent)
+    public async Task AHolderStartedByASessionOrAnUnknownProcessGetsTheServiceLease(PrincipalKind parent)
     {
         await using var rig = await StartWithHolderAsync(parentIsDaemon: false, parent, Started);
 
-        Assert.StartsWith("HTTP/1.1 403", await LeaseLineAsync(rig.H), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task AHolderTheDaemonStartedIsRefusedWhenTheDaemonCannotSayWhenItStarted()
-    {
-        var box = Sandbox.Create();
-        var daemon = 0;
-        await using var h = await Harness.StartAsync(box, o =>
-        {
-            o.Principal = pid => pid == HolderPid ? PrincipalKind.Session : PrincipalKind.Anonymous;
-            o.Peers = new FixedPeer(HolderPid);
-            o.ParentOf = pid => pid == HolderPid ? Volatile.Read(ref daemon) : null;
-            o.UiStart = new UiStartSupport(new FakeSpawner(Path.Combine(box.AhHome, "run")), "/usr/bin/ahd", _ => null, () => new Dictionary<string, string?>(), "fakeopen");
-        });
-        Volatile.Write(ref daemon, h.Pid);
-
-        Assert.StartsWith("HTTP/1.1 403", await LeaseLineAsync(h), StringComparison.Ordinal);
+        Assert.StartsWith("HTTP/1.1 200", await LeaseLineAsync(rig.H), StringComparison.Ordinal);
     }
 }

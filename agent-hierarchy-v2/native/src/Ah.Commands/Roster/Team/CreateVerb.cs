@@ -103,6 +103,7 @@ internal static class CreateVerb
             warnings.AddRange(staleWarnings.AsArray().Select(w => MemberPlanning.JsConvertText(w)));
         }
 
+        warnings.AddRange(OnlyWarnings(c, dir, from));
         foreach (var w in warnings)
         {
             c.Stderr.Write($"ah roster: warning — {w}\n");
@@ -287,6 +288,58 @@ internal static class CreateVerb
         return rows;
     }
 
+    /// <summary>
+    /// The <c>--only</c> warnings: one per named role no unfiltered source member has, and one when nothing is selected. None when
+    /// the flag is absent or the roster does not resolve (its own failure fires later).
+    /// </summary>
+    private static List<string> OnlyWarnings(RosterContext c, string dir, string? from)
+    {
+        var lines = new List<string>();
+        if (CreatePlanning.OnlyValueless(c))
+        {
+            lines.Add("--only given with no roles; ignored");
+        }
+
+        if (CreatePlanning.OnlyRoles(c) is not { } only)
+        {
+            return lines;
+        }
+
+        string where;
+        JsonValue? members;
+        if (from is not null)
+        {
+            var entry = CreatePlanning.ResolveHistoryEntry(c, dir);
+            where = $"history entry {MemberPlanning.JsConvertText(entry.Get("id"))}";
+            members = entry.Get("members");
+        }
+        else
+        {
+            var resolved = c.Services.Config.ResolveRoster(c.Cwd, c.RosterArg, c.RepoBasename, c.Registry);
+            if (!resolved.IsMap)
+            {
+                return lines;
+            }
+
+            where = "roster";
+            members = resolved.Member("members");
+        }
+
+        var roles = (members is { IsArray: true } ms ? ms.AsArray().Select(MemberPlanning.Obj) : [])
+            .Select(m => MemberPlanning.Text(m, "role")).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        foreach (var r in only.Where(r => !roles.Contains(r, StringComparer.Ordinal)))
+        {
+            lines.Add($"--only names role {r}, which the {where} has no member for; it was ignored. Roles in this {where}: {string.Join(", ", roles)}");
+        }
+
+        if (!only.Any(r => roles.Contains(r, StringComparer.Ordinal)))
+        {
+            lines.Add("--only selected no member: the team has no members; add them with ah roster spawn-one");
+        }
+
+        return lines;
+    }
+
     // ---------------------------------------------------------------- --commit
 
     private static string JsTypeof(JsonValue v) => v.IsText ? "string" : v.IsNumber ? "number" : v.IsBool ? "boolean" : "object";
@@ -295,7 +348,7 @@ internal static class CreateVerb
 
     /// <summary>The members a launch result hands to the commit, as the spawn/check-in cycle would: every member but a failed launch.</summary>
     private static readonly string[] CommitKeys =
-        ["role", "name", "display_name", "kind", "args", "model", "effort", "route", "autoMode", "transport_id", "tab_id", "workspace_id", "launch_cwd", "spawn_nonce", Ah.Core.Mux.HerdrFlavour.Field];
+        ["role", "name", "display_name", "kind", "args", "model", "effort", "route", "autoMode", "transport_id", "tab_id", "workspace_id", "launch_cwd", "spawn_nonce", Ah.Core.Mux.HerdrFlavour.Field, Ah.Core.Mux.HerdrEnvironment.SocketField];
 
     /// <summary><c>create --yes</c>: plan, launch and record the team in one call; prints <c>{plan, spawn, commit}</c>.</summary>
     private static int SpawnAndCommit(RosterContext c, string dir, Func<JsonObject, JsonObject> withWarnings, List<string> warnings, ChildTeamSpec? child)
@@ -375,7 +428,7 @@ internal static class CreateVerb
         if (allStrings)
         {
             var resolved = config.ResolveRoster(c.Cwd, c.RosterArg, c.RepoBasename, c.Registry);
-            var rosterSource = resolved.IsMap && resolved.Member("members") is { IsArray: true } rm ? rm.AsArray().Select(MemberPlanning.Obj).ToList() : [];
+            var rosterSource = CreatePlanning.OnlySelected(c, resolved.IsMap && resolved.Member("members") is { IsArray: true } rm ? rm.AsArray().Select(MemberPlanning.Obj).ToList() : []);
             var rosterMembers = resolved.IsMap ? MemberPlanning.RenameInUse(c, rosterSource, c.RepoBasename) : [];
             var rosterRoute = resolved.IsMap ? resolved.Member("route") : null;
             members = [];
@@ -949,6 +1002,7 @@ internal static class CreateVerb
             Copy(entry, "transport_id", m, "transport_id");
             Copy(entry, "spawn_nonce", m, "spawn_nonce");
             Copy(entry, Ah.Core.Mux.HerdrFlavour.Field, m, Ah.Core.Mux.HerdrFlavour.Field);
+            Copy(entry, Ah.Core.Mux.HerdrEnvironment.SocketField, m, Ah.Core.Mux.HerdrEnvironment.SocketField);
             Copy(entry, "launch_status", lm, "launch_status");
             Copy(entry, "launch_result", lm, "launch_result");
             Copy(entry, "retried", lm, "retried");

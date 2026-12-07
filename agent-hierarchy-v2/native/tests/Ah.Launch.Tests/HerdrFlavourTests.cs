@@ -75,6 +75,46 @@ public sealed class HerdrFlavourTests
         Assert.Equal(new SplitDecision("t1", "down"), rules.NextSplit("grid", 3, "t1", [], OnePane(100, 40), positions: true));
     }
 
+    /// <summary>
+    /// ah2-1300 slice A: a TUI herdr launch records the launcher's absolute <c>HERDR_SOCKET_PATH</c> on the member; an unset or
+    /// relative socket, or a core launch, records nothing and clears a value already on the member.
+    /// </summary>
+    [Theory]
+    [InlineData("/tmp/x/herdr.sock", HerdrFlavour.Tui, "/tmp/x/herdr.sock")]
+    [InlineData(null, HerdrFlavour.Tui, null)]
+    [InlineData("", HerdrFlavour.Tui, null)]
+    [InlineData("tmp/x/herdr.sock", HerdrFlavour.Tui, null)]
+    [InlineData("/tmp/x/herdr.sock", HerdrFlavour.Core, null)]
+    public void ATuiLaunchRecordsItsAbsoluteSocket(string? socket, string flavour, string? expected)
+    {
+        var rig = ScenarioRig.Create(env =>
+        {
+            if (socket is not null)
+            {
+                env["HERDR_SOCKET_PATH"] = socket;
+            }
+        });
+        foreach (var bin in new[] { "claude", "hc" })
+        {
+            var path = rig.Sandbox.Root + "/bin/" + bin;
+            File.WriteAllText(path, "#!/bin/sh\n");
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        rig.Mux.Override = request => request.Argv is ["herdr", ..] or ["hc", ..] or ["herdr-app", ..] ? FakeMux.Exit(1) : null;
+        var member = new JsonObject { ["role"] = "implementor", ["name"] = "alpha-implementor" };
+        var outcome = rig.Shapes.SpawnShape(member.Clone(), "herdr", rig.Context);
+        Assert.Null(outcome.Fail);
+        member["spawn"] = outcome.Shape;
+        member[HerdrEnvironment.SocketField] = "/stale/herdr.sock";
+        var launcher = rig.Launcher with { Herdr = rig.Herdr.ForFlavour(flavour) };
+
+        _ = launcher.LayoutAndLaunch(rig.Cwd, [member], "herdr", "split", rig.Cwd, "spawn-one", rig.Context, new LayoutOptions(Anchor: new PlacementAnchor("1-2", null), DeferRegistration: true));
+
+        Assert.Equal(flavour, member.Get(HerdrFlavour.Field)?.AsString());
+        Assert.Equal(expected, member.Get(HerdrEnvironment.SocketField)?.AsString());
+    }
+
     [Fact]
     public void WithoutPositionsColumnsStillGoRight() =>
         Assert.Equal("right", new LayoutRules().NextSplit("auto", 2, "t1", [], OnePane(40, 100), positions: false).Direction);

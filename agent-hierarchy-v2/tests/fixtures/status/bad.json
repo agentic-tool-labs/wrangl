@@ -71,7 +71,8 @@
               "state": "stalled",
               "reason": "no-report"
             }
-          ]
+          ],
+          "state": "stalled"
         },
         {
           "id": "20260101-115400-b001",
@@ -100,7 +101,8 @@
               "state": "stalled",
               "reason": "no-report"
             }
-          ]
+          ],
+          "state": "overdue"
         }
       ],
       "dispatches_truncated": 0,

@@ -484,7 +484,7 @@ export async function readItemLog(exec, sel, sleep = null, read = null) {
     if (read) text = await read(`/ui/v1/view?${eventsQuery({ sub: id, since: 0, epoch: null, wait: "0" })}`, 15000);
     if (text === null) {
       const r = await within(exec("ah", ["view", "events", "--sub", id, "--since", "0", "--wait", "0"], { timeout: 15000 }), sleep, 15000);
-      if (r.code !== 0) return { error: stderrLine(r) || "ahd not running" };
+      if (r.code !== 0) return { error: stderrLine(r) || `ah exited ${r.code}` }; // b565: never a guessed "ahd not running"
       text = r.stdout;
     }
   } catch (e) {

@@ -97,7 +97,7 @@ which today's readers treat as absent.
 | `teams[].members[].last_tool`, `last_tool_at` | a Claude member's last finished tool and when it finished: the tool name only, never its arguments, paths or output; `null` for a member with none and for a pane member |
 | `teams[].members[].context_pct` | not written in this release: a transcript does not carry the context window size, so there is no percentage to record (a member's context is in tokens in its activity record, and the terminal view shows them). A reader shows the value after the member's activity when a document carries it |
 | `teams[].members[].route` | how `ah` reaches the member: `pane` only for a pane-driven (non-Claude) member, else `peer`; a Claude member running in a pane reads `peer` |
-| `teams[].dispatches[]` | `id`, `slug`, `to`, `to_name`, `member`, `label`, `eta`, `eta_ms`, `created`, `sent_at`, `checkins`, `reported_at`, `states[]`. Optional, absent from producers before this field set: `title` (the request's title, one line, at most 120 characters), `title_source` (`frontmatter` when the request wrote it, `auto` when it was derived), `item` (the checklist item `<stream>/<id>` from the request), `report_line` (the answer's `## [0] tldr` `- [1] status:` bullet once a response exists, at most 160 characters). Text fields have control and escape characters removed and are cut with an ellipsis. The schema stays 1 |
+| `teams[].dispatches[]` | `id`, `slug`, `to`, `to_name`, `member`, `label`, `eta`, `eta_ms`, `created`, `sent_at`, `checkins`, `reported_at`, `states[]`. Optional, absent from producers before this field set: `state` (the current state, the last `states` entry at or before `written_at`; read this rather than the last `states` entry), `title` (the request's title, one line, at most 120 characters), `title_source` (`frontmatter` when the request wrote it, `auto` when it was derived), `item` (the checklist item `<stream>/<id>` from the request), `report_line` (the answer's `## [0] tldr` `- [1] status:` bullet once a response exists, at most 160 characters). Text fields have control and escape characters removed and are cut with an ellipsis. The schema stays 1 |
 | `teams[].dispatches_truncated` | how many dispatches were left off the list (it holds at most 50) |
 | `teams[].pipeline` | `null`, or `{anchor_id, started, round_cap, waiting_on_user, items[]}`; an item is `{slug, rounds, open, to}` |
 | `teams[].resources` | absent when empty, else the live named-resource holds and waits of the team: `{name, role, who, since, note}` with `role` `hold` or `wait`, `since` in ms. It lists rows whose `who` is a member of the team, every hold by `user`, and the hold of a name a member waits on that is held outside the team, marked `outside: true`. A hold whose holder process is gone is left out |
@@ -160,6 +160,7 @@ dispatch row, written when the Orchestrator SendMessages it or runs `ah roster d
 - **Order and size:** stalled, blocked, overdue, working, reported, then oldest `sent_at` first. At
   most 50 per team.
 
+`states` is a schedule: entries after `written_at` are when the state will change by clock alone, not states reached.
 `states` comes from the first of these rules that applies when the document is written:
 
 | # | Condition | `states` |

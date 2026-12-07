@@ -473,7 +473,7 @@ public static partial class HierarchyModule
         var holder = OrchestratorAddress(team);
         var text = $"take over from {deputy}: duty off";
         var moved = new List<string>();
-        foreach (var entry in ChecklistEntries(progress, pool, team).Where(e => ChecklistRules.IsOpen(e.Item) && (e.Item.Holder == deputy || e.Item.Role == Ah.Config.ConfigModule.DeputyChiefRole)))
+        foreach (var entry in ChecklistEntries(progress, pool, team).Where(e => ChecklistRules.IsOpen(e.Item) && e.Item.State != PlanStates.Unshipped && (e.Item.Holder == deputy || e.Item.Role == Ah.Config.ConfigModule.DeputyChiefRole)))
         {
             var item = entry.Item;
             var rows = new List<PlanInput>();

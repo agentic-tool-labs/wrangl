@@ -32,6 +32,35 @@ public sealed partial class RosterTeamVerbTests
         Assert.Null(CommittedFlavour("herdr"));
     }
 
+    /// <summary>ah2-1300: <c>create --yes</c> under the TUI records the herdr socket the member was launched on, like a spawn does.</summary>
+    [Theory]
+    [InlineData("/tmp/x/herdr.sock", "/tmp/x/herdr.sock")]
+    [InlineData(null, null)]
+    public void CreateYesUnderTheTuiRecordsTheHerdrSocket(string? socket, string? expected)
+    {
+        WriteGlobalRosterMembers("""[{"role":"implementor","model":"opus"}]""");
+        var herdr = new HerdrFake();
+        PutHerdrOnPath();
+        _extraEnv["HERDR_ENV"] = "1";
+        _extraEnv["HERDR_PANE_ID"] = "pOrch";
+        _extraEnv["HERDR_TAB_ID"] = "tCaller";
+        if (socket is not null)
+        {
+            _extraEnv["HERDR_SOCKET_PATH"] = socket;
+        }
+
+        herdr.Panes.Add(("pOrch", "tCaller"));
+        _runner.Output = herdr.Answer;
+        _runner.Exit = herdr.Exit;
+
+        var (code, stdout, stderr) = Roster("create", "--yes", "--transport", "herdr", "--roster-level", "global", "--orchestrator-pid", Self);
+
+        Assert.True(code == 0, stdout + stderr);
+        var row = JsonText.Parse(_sandbox.TeamText(TeamPath("proj"))).Member("members")!.Value.AsArray()
+            .Single(m => m.Member("role")?.AsString() == "implementor");
+        Assert.Equal(expected, row.Member(Ah.Core.Mux.HerdrEnvironment.SocketField)?.AsString());
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -413,7 +413,10 @@ public sealed class ClientTests
         {
             var json = await ClientRig.RunAsync("status");
             var plain = await ClientRig.RunAsync("status", "--plain");
+            var flagged = await ClientRig.RunAsync("status", "--json");
 
+            Assert.Equal(0, flagged.Code);
+            Assert.Equal(json.Out, flagged.Out);
             Assert.Equal(0, json.Code);
             Assert.Equal(
                 "{\"ok\":true,\"source\":\"files\",\"up\":false,\"registrations\":[],\"overdue\":0,\"timers\":[],\"fallbacks\":{\"count\":0,\"last\":[]}}\n",
@@ -927,6 +930,7 @@ public sealed class ClientTests
     [InlineData("logs", new[] { "-n", "1001" }, "-n must be a whole number from 1 to 1000")]
     [InlineData("logs", new[] { "-n", "x" }, "-n must be a whole number from 1 to 1000")]
     [InlineData("status", new[] { "--", "cmd" }, "status takes no -- command")]
+    [InlineData("health", new[] { "--json" }, "health does not take --json")]
     public async Task UsageErrorsAreExit2WithNodesMessages(string verb, string[] args, string message)
     {
         var rig = new ClientRig();

@@ -67,7 +67,7 @@ guard against mistakes, not a wall against another program running as you.
 |---|---|---|---|
 | `GET /v1/health` | Is the daemon alive, and which one is it. Needs no caller proof and does not count as a request in its own counters | none | `200` with `pid`, `version`, `protocol` (1), `protocols` (`[1, 2]`), `impl` (`native`), `started_at`, `root`, `owns`, `ladder` (`pending`, `sending`, `paused`, `escalated`), `timer_state`, `requests`, `health_calls`, `unpulled_acks`, `errors` (5xx count), `errors_by_code` and `load`. `503 draining` when shutting down |
 | `POST /v1/drain` | Ask the daemon to exit. It answers first, then drains | `{"reason": "<text>"}` (optional) | `200 {"ok": true}`. `403 anonymous` unless the caller is a session or you |
-| `POST /v1/ui/lease` | Open a lease on the loopback browser bridge. The reply stays open | query `service=1` for a background lease | `200`, then a first line `{"port": N}` and the connection stays open until the client hangs up. `403 user_only`, `403 ui_disabled` (when `AH_UI=off`), `503 bridge_bind`, `503 draining` |
+| `POST /v1/ui/lease` | Open a lease on the loopback browser bridge. The reply stays open | query `service=1` for a background lease | `200`, then a first line `{"port": N}` and the connection stays open until the client hangs up. Any caller on the socket gets a lease. `403 ui_disabled` (when `AH_UI=off`), `503 bridge_bind`, `503 draining` |
 | `POST /v1/ui/start` | Start the browser page in the background and open it | `{"token": "<64 hex>"}` (needed from a session) | `200 {"status": "started" or "reused", "opened": true/false}`. `403 user_only` or `ui_disabled`; `503` with `ui_unavailable`, `ui_start_timeout` (12 s, which includes the wait for the service lock), `ui_busy` (the lock stayed held for 10 s), `ui_service`, `bridge_bind` or `draining` |
 
 ## Views, status and inspection
@@ -167,6 +167,8 @@ ephemeral one the first time, or when that port is taken). It exists only while 
 daemon's environment. The page's address is `http://127.0.0.1:<port>/ui/`; `<ah home>/run/ui.json`
 records the port while it is up.
 
+Any caller on the daemon socket can open the bridge, and while the bridge is open any local process can use it (there is no token). After upgrading to a version with this rule, restart Herdr or reload the Wrangl mod: a mod that was refused before the upgrade keeps skipping `ahd ui start` until then.
+
 There is no sign-in: any tab on the machine that opens the address (a bookmark, a reload, after a daemon restart) is
 served while the bridge is up. What keeps other web pages in the browser out is the request guard. Every request to the
 bridge is checked, in this order:
@@ -205,7 +207,7 @@ Three different version numbers exist, and they are easy to confuse.
   answer also lists `protocols: [1, 2]`, but the daemon serves protocol 1 only. A client refuses a daemon whose
   `protocols` does not include 1 and uses the files instead. The contract document served at `/v1/contract` has its
   own `contract_version`, currently `1.1`.
-- **Plugin version**, for example `2.0.104`: in `/v1/health`, the `Ah-Daemon-Version` header and `ahd.json`. If
+- **Plugin version**, for example `2.0.105`: in `/v1/health`, the `Ah-Daemon-Version` header and `ahd.json`. If
   the client is newer than the daemon, a normal client drains the old daemon and starts a fresh one; a hook only
   asks the old one to drain and uses the files this time. A client that is older than, or equal to, the daemon is
   accepted as it is. `ahd version` prints the verdict: `equal`, `client-newer`, `client-older` or `unsupported`.

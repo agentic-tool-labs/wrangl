@@ -467,6 +467,38 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal("open-request", idleAsked);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABareDismissClosesAMemberIdleOnItsOwnBackgroundWaitWithAWarningButNotWhileARequestToItIsOpen(bool requestOpen)
+    {
+        // adr-102 (ah2-1328): background-open is clean for a plain dismiss; an open request keeps it busy and refused
+        ArrangeCleanImplementor();
+        ActivityRecord("sess-impl.json", $"{{\"activity\":\"idle\",\"at\":\"{Stamp(DateTimeOffset.UtcNow.AddMinutes(-5))}\",\"bg_open\":1}}");
+        if (requestOpen)
+        {
+            AskRelease("20261016-020000-open");
+        }
+
+        var (code, stdout, stderr) = Roster(["dismiss", Impl, "--team", "proj"]);
+
+        if (requestOpen)
+        {
+            Assert.NotEqual(0, code);
+            Assert.False(Killed("%1"));
+            Assert.Contains("refused", stdout, StringComparison.Ordinal);
+            Assert.Contains("release busy", stdout, StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.True(Killed("%1"));
+        Assert.DoesNotContain("refused", stdout, StringComparison.Ordinal);
+        var warning = Assert.Single(JsonText.Parse(stdout).Member("release")!.Value.Member("warnings")!.Value.AsArray());
+        Assert.Equal("background-open", warning.Member("status")!.Value.AsString());
+        Assert.Contains("background work still open", warning.Member("detail")!.Value.AsString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnIdleMemberAfterACompactionIsNotHeldWhateverTheOrderOfItsStamps()
     {
@@ -565,6 +597,48 @@ public sealed partial class RosterTeamVerbTests
 
         Assert.Equal("busy", status);
         Assert.EndsWith("; 2 process(es) it started still running, including its MCP servers", detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// adr-99 (b543): a working record silent for 6 h, with every process below the harness older than that and no open request, closes
+    /// with a stale-working note; a process started since, or an open request, keeps the hold.
+    /// </summary>
+    [Theory]
+    [InlineData("stale", "stale-working")]
+    [InlineData("new-process", "busy")]
+    [InlineData("open-request", "busy")]
+    [InlineData("unreadable-start", "busy")]
+    public void AWorkingRecordSilentPastTheStaleWindowWithNoNewProcessAndNoOpenRequestCloses(string row, string expected)
+    {
+        var old = DateTimeOffset.UtcNow.AddHours(-6);
+        WriteTeam("proj", LiveTeamJson("tmux", OneImplementor.Replace("\"model\"", "\"pid\":900,\"pid_start\":\"" + CwdTable.Start + "\",\"model\"", StringComparison.Ordinal)));
+        PeerUp(Impl, "%1", at: Stamp(old));
+        ScriptGit();
+        Activity("sess-impl.json", "working", old);
+        // AM1: a pid the table lists no cwd for reads a null start time, though it is still below the harness
+        var table = new CwdTable(row == "unreadable-start" ? [new(900, Project), new(901, Project)] : [new(900, Project), new(901, Project), new(902, Project)]);
+        table.Below[900] = [901, 902];
+        if (row == "new-process")
+        {
+            table.First[902] = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("ddd MMM d HH:mm:ss yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (row == "open-request")
+        {
+            AskRelease("20261016-010000-held");
+        }
+
+        _callers = new RecordingCallers { ProcessTable = table };
+
+        var (_, status, detail, plan) = PlanOfImplementor();
+
+        Assert.Equal(expected, status);
+        if (expected == "stale-working")
+        {
+            Assert.StartsWith("recorded as working, but no sign of life for 6h and no process started since; closing loses no turn in progress", detail, StringComparison.Ordinal);
+            var warning = Assert.Single(plan.Member("release")!.Value.Member("warnings")!.Value.AsArray());
+            Assert.Equal("stale-working", warning.Member("status")!.Value.AsString());
+        }
     }
 
     [Fact]

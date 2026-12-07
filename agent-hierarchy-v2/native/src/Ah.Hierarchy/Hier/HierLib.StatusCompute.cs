@@ -398,8 +398,11 @@ internal sealed partial class HierLib
                 ["reported_at"] = reportedMs is null ? JsonValue.Null : IsoNowOf(reportedMs.Value),
                 ["states"] = DispatchStates(nowMs, reportedMs, member, sentMs, tMs),
             };
+            // adr-101: states[] is a schedule; state is the entry reached at written_at
+            var state = StateAt(item, nowMs);
+            item["state"] = state;
             DescribeWork(src, item, e, fm, reportedMs is not null);
-            items.Add((item, sentMs, Severity[StateAt(item, nowMs)]));
+            items.Add((item, sentMs, Severity[state]));
             if (horizon is not null)
             {
                 // the instants StateAt and BuildTimeline compare the clock with: a state begins, the order and the timeline move

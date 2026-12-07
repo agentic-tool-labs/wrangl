@@ -52,7 +52,6 @@ internal sealed class DaemonServer : IAsyncDisposable
     private readonly UiBridge _ui;
     private readonly BandToken _band;
     private readonly UiStarter? _uiStarter;
-    private readonly string? _selfStart;
     private readonly string _bandToken;
     private readonly string _sock;
     private readonly string _info;
@@ -130,7 +129,6 @@ internal sealed class DaemonServer : IAsyncDisposable
         });
         _idleVetoes.Add(() => _ui.Active);
         _uiStarter = deps.UiStart is { } start ? new UiStarter(_ui, start, Path.Combine(env.AhHome, "run"), deps.ProcessId) : null;
-        _selfStart = deps.UiStart?.StartTime(deps.ProcessId);
     }
 
     /// <summary>The loopback bridge: its listener exists only while a lease is held.</summary>
@@ -380,20 +378,6 @@ internal sealed class DaemonServer : IAsyncDisposable
     {
         using var scope = ProcessSnapshotScope.Begin(shared: true);
         return _deps.Principal?.Invoke(PeerPidOf(ctx)) ?? PrincipalKind.Anonymous;
-    }
-
-    private bool LaunchedByUser(HttpContext ctx)
-    {
-        using var scope = ProcessSnapshotScope.Begin(shared: true);
-        return PeerPidOf(ctx) is { } pid && _deps.ParentOf?.Invoke(pid) is { } parent && (_deps.Principal?.Invoke(parent) == PrincipalKind.User || IsThisDaemon(parent));
-    }
-
-    /// <summary>Whether the peer, or its direct parent, is a Herdr app child (the one rule <c>/v1/team/close</c> uses), read under one process-table reading.</summary>
-    private bool HerdrStarterOrItsChild(HttpContext ctx)
-    {
-        using var scope = ProcessSnapshotScope.Begin(shared: true);
-        return PeerPidOf(ctx) is { } pid && _deps.HerdrAppChild is { } herdr
-            && (herdr(pid) || (_deps.ParentOf?.Invoke(pid) is { } parent && herdr(parent)));
     }
 
     private static int? PeerPidOf(HttpContext ctx) =>
@@ -1216,11 +1200,6 @@ internal sealed class DaemonServer : IAsyncDisposable
         await ReplyJsonAsync(ctx, false, status, reply).ConfigureAwait(false);
     }
 
-    /// <summary>Whether <paramref name="pid"/> is this daemon: its pid, and the start time it had when the daemon began (a reused pid is not).</summary>
-    private bool IsThisDaemon(int pid) =>
-        pid == _deps.ProcessId && _deps.UiStart is { } start
-        && ProcessStart.Compare(start.StartTime(pid), () => null, _selfStart) is StartMatch.Same or StartMatch.Legacy;
-
     /// <summary>
     /// <c>POST /v1/ui/start</c>, on the socket only: has the browser page running and handed to the system's opener, and answers
     /// <c>{status, opened}</c> and nothing else, so the one-time code and the address never reach the caller. The user needs no proof;
@@ -1296,7 +1275,7 @@ internal sealed class DaemonServer : IAsyncDisposable
 
     /// <summary>
     /// <c>POST /v1/ui/lease</c>, on the socket only: opens a bridge lease. The reply is held open after its first line, which carries
-    /// the port and the code; the lease lasts until the client hangs up or the bridge ends it, and the reply then ends.
+    /// the port; the lease lasts until the client hangs up or the bridge ends it, and the reply then ends.
     /// </summary>
     private async Task ServeLeaseAsync(HttpContext ctx)
     {
@@ -1307,18 +1286,8 @@ internal sealed class DaemonServer : IAsyncDisposable
             return;
         }
 
-        // the bridge is for a human at a terminal; a session or an unknown caller gets no lease. The background holder of `ahd ui start`
-        // has no terminal of its own, so a service lease is also given to a process whose parent is the user (the `start` that launched it),
-        // and to a process that is, or whose direct parent is, a Herdr app child (the mod's `ahd ui start` and its holder; wsl-herdr.md A7.1 rule 3)
+        // every caller on the socket gets a lease (b576); AH_UI=off still refuses below
         var service = ctx.Request.Query["service"] == "1";
-        var granted = CallerOf(ctx) == PrincipalKind.User || (service && LaunchedByUser(ctx));
-        var herdr = !granted && service && HerdrStarterOrItsChild(ctx);
-        if (!granted && !herdr)
-        {
-            await ReplyErrorAsync(ctx, false, 403, "user_only", "the UI bridge is opened only by the user, from a terminal", null).ConfigureAwait(false);
-            return;
-        }
-
         UiGrant grant;
         try
         {
@@ -1338,11 +1307,6 @@ internal sealed class DaemonServer : IAsyncDisposable
         {
             await ReplyErrorAsync(ctx, false, 503, "bridge_bind", "the bridge could not bind a loopback listener", null).ConfigureAwait(false);
             return;
-        }
-
-        if (herdr)
-        {
-            Log($"ui service lease granted to pid {PeerPidOf(ctx)} (herdr)");
         }
 
         try

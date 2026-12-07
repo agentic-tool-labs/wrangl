@@ -269,8 +269,9 @@ internal static class MemberTmp
     /// time. The harness process is the row's <c>pid</c> when it still started at the row's <c>pid_start</c>, else the process
     /// recorded for the row's session when that one started then. A member with neither, or a table that cannot be read, is recorded as not attributable (null).
     /// It never throws: a failed read is a member that is not attributable.
+    /// <paramref name="keepUnreadStarts"/> (dismiss-mcp AM1): keep a process whose start time cannot be read, with a null start, instead of dropping it.
     /// </summary>
-    internal static void SnapshotDescendants(RosterContext c, IReadOnlyList<JsonValue> closable)
+    internal static void SnapshotDescendants(RosterContext c, IReadOnlyList<JsonValue> closable, bool keepUnreadStarts = false)
     {
         foreach (var row in closable.Where(static m => m.IsMap))
         {
@@ -282,7 +283,7 @@ internal static class MemberTmp
             try
             {
                 c.HarnessDescendants[name] = c.Services.Callers?.ProcessTable is { } table && HarnessPid(c, table, row) is { } pid && table.Descendants(pid) is { } below
-                    ? below.Select(n => (n.Pid, Start: table.StartTime(n.Pid))).Where(static p => p.Start is not null).ToDictionary(static p => p.Pid, static p => p.Start!)
+                    ? below.Select(n => (n.Pid, Start: table.StartTime(n.Pid))).Where(p => keepUnreadStarts || p.Start is not null).ToDictionary(static p => p.Pid, static p => p.Start!)
                     : null;
             }
             catch (Exception e) when (e is not OutOfMemoryException)

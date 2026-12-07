@@ -152,7 +152,9 @@ internal static partial class CleanClose
 
         // b450: "ahead" (commits past the run's branch and the release) is decided by Unshipped below, which counts any non-wip origin ref
         // such as the train a --no-ff ship merged the member branch into
-        if (member.Verdict is not { Status: "ready" or "not-running" or "ahead" })
+        // adr-102 (ah2-1328): "background-open" (idle on its own background wait, no request open) is clean too; BusyNow is not applied to it,
+        // since it reads that record as waiting and would refuse it again
+        if (member.Verdict is not { Status: "ready" or "not-running" or "ahead" or "background-open" })
         {
             return (member.Verdict is null ? "release check skipped" : $"release {member.Verdict.Text}", entry);
         }
