@@ -1284,6 +1284,20 @@ public sealed class PlanTransitionTests
         return (p, rig.Pool, () => p.ReadPlan(rig.Pool, "tm", "_run")!.Items.Single());
     }
 
+    [Theory]
+    [InlineData(true, "DONE built a", "unshipped")]
+    [InlineData(true, "PASS a@abc1234", "unshipped")]
+    [InlineData(false, "DONE built a", "reported")] // nearest non-match: an in_progress item still moves on DONE
+    public void AnAckOfAStaleDoneOrPassLeavesAnUnshippedItemUnshipped(bool unshipped, string text, string state)
+    {
+        var sha = new string('a', 40);
+        PlanInput[] unship = unshipped ? [new PlanInput("a", "unship") { Unshipped = new UnshipRecord("ah/a", sha, [sha], 1, "paused", "rework", "user", null, null) }] : [];
+        var (p, pool, a) = Dispatched(unship);
+
+        Assert.Null(HierarchyModule.ChecklistOnAck(p, pool, "tm", Req, null, text, DateTimeOffset.UtcNow, "orchestrator@tm", null, null, null, null, out _));
+        Assert.Equal(state, a().State);
+    }
+
     private const string Part1 = "## part 1 · 2026-12-07T11:00:00-05:00\n";
 
     private const string Final = "\n\n## final · 2026-12-07T11:10:00-05:00\n";

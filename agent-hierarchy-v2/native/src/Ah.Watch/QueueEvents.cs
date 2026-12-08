@@ -105,7 +105,8 @@ internal static class QueueEvents
         IDictionary<string, (double At, string Signature)>? idleCapacityAt = null,
         IDictionary<string, double>? remindAt = null,
         IReadOnlyList<QaJob>? qaJobs = null,
-        Func<string?, (int Live, IReadOnlyList<string> Unreadable)?>? treeLiveOf = null)
+        Func<string?, (int Live, IReadOnlyList<string> Unreadable)?>? treeLiveOf = null,
+        Func<string, double, bool>? ackedAfter = null)
     {
         foreach (var stale in unstaffedAt?.Where(e => now - e.Value >= thresholdMs).Select(static e => e.Key).ToList() ?? [])
         {
@@ -375,6 +376,13 @@ internal static class QueueEvents
                 string[] briefedAs = [item.Item, $"{reported.Stream}/{item.Item}", .. item.Parent is { Length: > 0 } parent ? new[] { parent, $"{reported.Stream}/{parent}" } : []];
                 if (candidates.Any(c => c.Item is { } briefed && briefedAs.Contains(briefed)
                     && c.Created is { } sent && Timestamps.TryParseMs(sent, out var sentMs) && sentMs > HierarchyModule.ChecklistStateSinceMs(item)))
+                {
+                    continue;
+                }
+
+                // ah2-1407: a request of this item acked after it was reported is the Orchestrator accepting the report.
+                if (ackedAfter is { } acked && item.Refs is { Count: > 0 } ackRefs
+                    && ackRefs.Any(r => acked(r, HierarchyModule.ChecklistStateSinceMs(item))))
                 {
                     continue;
                 }

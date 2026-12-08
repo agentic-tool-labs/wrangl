@@ -743,11 +743,11 @@ public static partial class HierarchyModule
                 {
                     rows.Add(new PlanInput(id, "done", Note: "acked: nothing to ship"));
                 }
-                else if (verdict == AckVerdict.Pass && e.Item.State != PlanStates.Approved)
+                else if (verdict == AckVerdict.Pass && e.Item.State != PlanStates.Approved && e.Item.State != PlanStates.Unshipped)
                 {
                     rows.Add(new PlanInput(id, "approve"));
                 }
-                else if (verdict == AckVerdict.Done && e.Item.State is not (PlanStates.Reported or PlanStates.InReview or PlanStates.Approved))
+                else if (verdict == AckVerdict.Done && e.Item.State is not (PlanStates.Reported or PlanStates.InReview or PlanStates.Approved or PlanStates.Unshipped))
                 {
                     // DONE is not a review: only a pass approves
                     rows.Add(new PlanInput(id, "report"));

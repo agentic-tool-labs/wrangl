@@ -256,8 +256,8 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
                 continue;
             }
 
-            var attributed = Attribute(runner, root, goldenRef, head.Tip, unshipped, read, items);
-            if (attributed.Any(static v => Open(v.Plan.State)))
+            var (attributed, recorded) = Attribute(runner, root, goldenRef, head.Tip, unshipped, read, items);
+            if (attributed.Any(static v => Open(v.Plan.State)) || recorded.Any(static v => Open(v.Plan.State)))
             {
                 // A11.3: an open item holds the branch for this pass, with no write
                 continue;
@@ -278,6 +278,12 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
                 }
 
                 asks.Add(new Ask(head.Branch, b.Tip, unshipped, done, null, "steps-after-close", left, Orphan: true, Flips: flips));
+                continue;
+            }
+
+            // ah2-1410 B1: a done item owning the branch by its recorded commit is left untouched for Verify, which unships it awaiting-merge
+            if (recorded.Any(static v => v.Plan.State == "done"))
+            {
                 continue;
             }
 
@@ -610,7 +616,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
     /// §6.2 step 3: the items an orphan's commits name, in every dir of the repository, by the ids in their messages (<c>&lt;prefix&gt;-N</c>, each dir
     /// its own prefix) and by each dir's commit log. The stream record of the branch is not read (ASSUMPTION: A11.1's facts carry no stream records).
     /// </summary>
-    private static List<DirItem> Attribute(IProcessRunner runner, string root, string goldenRef, string tip, IReadOnlyList<ShipCommit> unshipped, List<(RepoDir Dir, UnshippedFacts Facts)> read, List<DirItem> items)
+    private static (List<DirItem> Named, List<DirItem> Recorded) Attribute(IProcessRunner runner, string root, string goldenRef, string tip, IReadOnlyList<ShipCommit> unshipped, List<(RepoDir Dir, UnshippedFacts Facts)> read, List<DirItem> items)
     {
         var named = new HashSet<(string Dir, long N)>();
         var shas = unshipped.Select(static c => c.Sha).ToHashSet(StringComparer.Ordinal);
@@ -640,7 +646,11 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             }
         }
 
-        return [.. items.Where(v => named.Contains((v.Dir, v.View.Row.N)))];
+        // ah2-1410 B1: an item whose recorded commits (Plan.Commits, prefix either way, as HierarchyModule.SameSha) hold one of the unshipped shas
+        // ponytail: duplicates SameSha (private, in Hierarchy); merge into one helper once both run9 parts land
+        var recorded = items.Where(v => !named.Contains((v.Dir, v.View.Row.N)) && v.Plan.Commits.Any(r => GitRunner.IsSha(r)
+            && shas.Any(s => s.StartsWith(r, StringComparison.OrdinalIgnoreCase) || r.StartsWith(s, StringComparison.OrdinalIgnoreCase)))).ToList();
+        return ([.. items.Where(v => named.Contains((v.Dir, v.View.Row.N)))], recorded);
     }
 
     /// <summary>The open items naming <paramref name="branch"/>, as their branch or their unshipped record's.</summary>
