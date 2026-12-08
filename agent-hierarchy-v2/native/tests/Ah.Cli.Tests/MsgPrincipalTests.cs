@@ -359,6 +359,33 @@ public sealed class MsgPrincipalTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // negative: --text beside --body-file <path> keeps the path as the ref and --text as the text
+    public void ANoteFromABodyFileOutsideTheTreeCarriesTheFileText(bool withText)
+    {
+        AsOrchestrator();
+        var outside = Directory.CreateTempSubdirectory("ah1427-");
+        try
+        {
+            var file = Path.Combine(outside.FullName, "note.md");
+            File.WriteAllText(file, "line one\nline two");
+            string[] send = ["send", "implementor@tm", "--kind", "note", "--body-file", file, "--session", "o"];
+
+            var (code, err) = Run(withText ? [.. send, "--text", "x"] : send);
+
+            Assert.True(code == 0, err);
+            var box = _graph.Mailbox.ListBoxes().Single(static b => b.Address == "tm-implementor@tm");
+            var entry = Assert.Single(_graph.Mailbox.ReadEntries(box.Dir).Entries);
+            Assert.Equal(withText ? "x" : "line one\nline two", entry.Member("text")!.Value.AsString());
+            Assert.Equal(withText ? Path.GetFullPath(file) : null, entry.Member("ref")?.AsString());
+        }
+        finally
+        {
+            outside.Delete(true);
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)] // negative: a note with neither --text nor --ref and no --body gets no --body line
     public void ANoteSentWithBodyNamesBodyAsNotASendFlagFirst(bool withBody)

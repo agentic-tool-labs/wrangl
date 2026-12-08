@@ -89,11 +89,10 @@ internal static partial class DoctorVerb
             problems.Add($"no checklist for {string.Join(", ", missing)}");
         }
 
-        var stale = records.Streams.Where(s => s.Stale).Select(s => s.Stream).ToList();
-        if (stale.Count > 0)
-        {
-            problems.Add($"checklist behind its journal for {string.Join(", ", stale)} (a report is more than 30 minutes newer than `Updated:`)");
-        }
+        // ah2-1430: one problem per stale stream, naming the hand-kept file and the edit that clears it
+        problems.AddRange(records.Streams.Where(s => s.Stale).Select(s =>
+            $"checklist behind its journal for {s.Stream} (a report is more than 30 minutes newer than `Updated:`): it is hand-kept, so bring "
+            + $"{Ah.Core.Text.NodePath.Join(c.ProgressPool, "progress", team, s.Stream + ".md")} up to date with the journal and set its `Updated:` line to now"));
 
         problems.AddRange(records.Streams.SelectMany(s => s.Warnings.Select(w => $"{s.Stream}.md: {w}")));
 

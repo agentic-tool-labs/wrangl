@@ -2638,6 +2638,7 @@ public sealed partial class RosterTeamVerbTests : IDisposable
 
         Assert.Equal("warn", status);
         Assert.Contains("checklist behind its journal for feature-1", detail, StringComparison.Ordinal);
+        Assert.Contains($"bring {Path.Combine(ProgressDir, "feature-1.md")} up to date with the journal and set its `Updated:` line to now", detail, StringComparison.Ordinal);
         Assert.DoesNotContain("main", detail, StringComparison.Ordinal);
     }
 

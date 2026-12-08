@@ -12,7 +12,8 @@ namespace Ah.Hooks.Lifecycle;
 /// <summary>
 /// The Stop rule for a team member that owns an open background job: the daemon's job alarms reach it only through a waiter, so it
 /// may not end its turn without one. A foreground job, open requests alone, an unreachable daemon, a live waiter or a Stop already
-/// blocked once this turn all let the stop through. The Orchestrator and a sub-orchestrator are other units' sessions.
+/// blocked once this turn all let the stop through. The Orchestrator and a sub-orchestrator are other units' sessions. A deputy-chief
+/// is silent like the Orchestrator (ah2-1428): its doorbell wakes it, and its background waits are not jobs needing a watcher.
 /// </summary>
 [HookIdentity(HookIdentityKind.Grants)]
 internal static class StopMemberLiveness
@@ -32,7 +33,7 @@ internal static class StopMemberLiveness
 
         try
         {
-            if (JobTrack.WhoIs(c) is not { } who || who.Owner == "orchestrator" || OrchestratesALane(s, who) || !WakeRule.DaemonUp(s) || WakeRule.Live(s, $"{who.Session}.json"))
+            if (JobTrack.WhoIs(c) is not { } who || who.Owner == "orchestrator" || who.Role == "deputy-chief" || OrchestratesALane(s, who) || !WakeRule.DaemonUp(s) || WakeRule.Live(s, $"{who.Session}.json"))
             {
                 return HookEmit.Silent;
             }

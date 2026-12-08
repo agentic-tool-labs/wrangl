@@ -23,6 +23,9 @@ public sealed class MemberAllowVerbTests : IDisposable
     private readonly Sandbox _sandbox = new();
     private bool _noPlugin;
 
+    /// <summary>ah2-1429: the caller is proved as an Orchestrator session of this test process, and the roster sees the real mailbox.</summary>
+    private bool _provedOwner;
+
     public MemberAllowVerbTests()
     {
         Directory.CreateDirectory(Path.Combine(Project, ".git"));
@@ -41,7 +44,7 @@ public sealed class MemberAllowVerbTests : IDisposable
         _sandbox.Dispose();
     }
 
-    private sealed class FakeProof(bool user, bool orchestrator) : IRosterOwnerProof
+    private sealed class FakeProof(bool user, bool orchestrator, bool provedOwner = false) : IRosterOwnerProof
     {
         public bool IsUser() => user;
 
@@ -50,11 +53,14 @@ public sealed class MemberAllowVerbTests : IDisposable
 
         public OwnerActor Actor() => new(4242, "Thu Oct 15 20:38:50 2026", [], "ah allow");
 
-        public NearestSession NearestAncestor(string dir, IReadOnlyList<string> rowDirs) => new(NearestKind.None);
+        public NearestSession NearestAncestor(string dir, IReadOnlyList<string> rowDirs) =>
+            provedOwner ? new(NearestKind.Orchestrator, Pid: Environment.ProcessId) : new(NearestKind.None);
     }
 
-    private sealed class Services(ServiceGraph graph, PlatformIo io, IAhEnvironment environment, string cwd, IRosterOwnerProof? proof) : IRosterCliServices
+    private sealed class Services(ServiceGraph graph, PlatformIo io, IAhEnvironment environment, string cwd, IRosterOwnerProof? proof, bool withMailbox = false) : IRosterCliServices
     {
+        public IMailbox? Mailbox => withMailbox ? graph.Mailbox : null;
+
         public IConfigCore Config => graph.Config;
 
         public IRosterCore Roster => graph.Roster;
@@ -95,7 +101,7 @@ public sealed class MemberAllowVerbTests : IDisposable
         var plugin = _noPlugin ? null : new PluginInfo(Path.Combine(_sandbox.Root, "plugin"), "wrangl", "1.2.3", "1");
         var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, variables, plugin);
         var io = PlatformModule.CreateIo(null);
-        return (ServiceGraph.Build(io, env, new FakeRunner(), new FakeDaemonClient()), io, env);
+        return (ServiceGraph.Build(io, env, _provedOwner ? FakeRunner.KnowingSelf() : new FakeRunner(), new FakeDaemonClient()), io, env);
     }
 
     private string UserConfig => Build().Graph.Config.UserConfigPath();
@@ -105,7 +111,7 @@ public sealed class MemberAllowVerbTests : IDisposable
     private (int Code, string Stdout, string Stderr) Run(bool user, bool orchestrator, params string[] args)
     {
         var (graph, io, env) = Build();
-        CommandsModule.ComposeRoster(() => new Services(graph, io, env, Project, new FakeProof(user, orchestrator)));
+        CommandsModule.ComposeRoster(() => new Services(graph, io, env, Project, new FakeProof(user, orchestrator, _provedOwner), _provedOwner));
         var verb = CommandsModule.Registry.Verbs.Single(v => v.Name == "roster");
         var stdout = new StringWriter(CultureInfo.InvariantCulture);
         var stderr = new StringWriter(CultureInfo.InvariantCulture);
@@ -354,6 +360,48 @@ public sealed class MemberAllowVerbTests : IDisposable
 
         Assert.Equal(0, code);
         Assert.Contains("Bash(git status:*)", stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// ah2-1429: from a cwd whose team home holds no launch file (a lane's work tree), show finds the file under the home of the team the
+    /// caller's live registration names and the caller owns.
+    /// </summary>
+    [Fact]
+    public void ShowFindsTheLaunchFileUnderTheHomeOfTheCallersOwnLiveTeam()
+    {
+        var main = Path.Combine(_sandbox.Root, "main", ".claude", "ah2");
+        var teamFile = Path.Combine(main, "teams", "tm.json");
+        Directory.CreateDirectory(Path.Combine(main, "launch"));
+        File.WriteAllText(Path.Combine(main, "launch", "impl.settings.json"), "{\"permissions\":{\"allow\":[\"Bash(git log:*)\"]}}\n");
+        _sandbox.PlantTeam(teamFile, "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + Environment.ProcessId + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\",\"session_id\":\"o\"},\"members\":[]}\n");
+        _provedOwner = true;
+        var (graph, _, _) = Build();
+        FakeRunner.RegisterSelf(graph.Mailbox, "o", teamFile, "orchestrator@tm");
+
+        var (code, stdout, stderr) = AsMember("permissions", "show", "impl");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.True(stdout.Contains("Bash(git log:*)", StringComparison.Ordinal), stdout + stderr);
+        Assert.DoesNotContain("inline (no permissions)", stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-1429 negative: a live registration of a team the caller does not own is not searched; the line names the home it looked in.</summary>
+    [Fact]
+    public void ShowIgnoresTheHomeOfATeamTheCallerDoesNotOwn()
+    {
+        var main = Path.Combine(_sandbox.Root, "main", ".claude", "ah2");
+        var teamFile = Path.Combine(main, "teams", "tm.json");
+        Directory.CreateDirectory(Path.Combine(main, "launch"));
+        File.WriteAllText(Path.Combine(main, "launch", "impl.settings.json"), "{\"permissions\":{\"allow\":[\"Bash(git log:*)\"]}}\n");
+        _sandbox.PlantTeam(teamFile, "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":1,\"session_id\":\"other\"},\"members\":[]}\n");
+        _provedOwner = true;
+        var (graph, _, _) = Build();
+        FakeRunner.RegisterSelf(graph.Mailbox, "o", teamFile, "orchestrator@tm");
+
+        var stdout = AsMember("permissions", "show", "impl").Stdout;
+
+        Assert.DoesNotContain("Bash(git log:*)", stdout, StringComparison.Ordinal);
+        Assert.Contains($"(looked in {Path.Combine(Hierarchy, "launch")})", stdout, StringComparison.Ordinal);
     }
 
     [Fact]
