@@ -144,6 +144,13 @@ internal sealed partial class Mailbox
             // the deputy on duty cannot ask the person, so a step that needs the user goes straight to the chief
             to = Resolve(HierarchyChief(to.Team), context);
         }
+
+        if (to.Name == "orchestrator" && DeputyOnDutyLive(to.TeamPath, to.Team) && ReportToChief(req))
+        {
+            // ah2-1417 (adr-115): a report answering the chief's own request goes to the chief, not to the deputy holding orchestrator@T
+            to = Resolve(HierarchyChief(to.Team), context);
+        }
+
         // An event may carry text, and a note both a file and text (a note with neither is refused below, with its own message); otherwise exactly one of ref and text.
         var askedNote = req.Get("kind") is { IsText: true } asked && asked.AsString() == "note";
         if (Has(req, "event") ? Has(req, "ref") : Has(req, "ref") == Has(req, "text") && !askedNote)
@@ -897,6 +904,21 @@ internal sealed partial class Mailbox
         {
             throw new MailboxError("bad_request", e.Message);
         }
+    }
+
+    /// <summary>Whether <paramref name="req"/> is a report whose ref'd response says <c>to: chief</c>; an unreadable response or one with no <c>to:</c> says it is not.</summary>
+    private bool ReportToChief(JsonObject req)
+    {
+        var kind = req.Get("kind") is { IsTruthy: true } k ? Js(k) : KindFromPayload(req);
+        if (kind != "report" || req.Get("ref") is not { IsText: true } refText || !NodePath.IsAbsolute(refText.AsString()))
+        {
+            return false;
+        }
+
+        var reference = refText.AsString();
+        var file = RealPath(reference) is { Length: > 0 } real ? real : MsgRows.PathKey(reference);
+        return hierarchy.Core.ReadMsgFile(file).Member("fm") is { IsMap: true } fm
+            && fm.Member("to") is { IsText: true } fmTo && fmTo.AsString() == "chief";
     }
 
     /// <summary>Whether the request <paramref name="file"/> is the charter of a lane still running in its own pool; a failed read says it is not, so the line stays as it was.</summary>

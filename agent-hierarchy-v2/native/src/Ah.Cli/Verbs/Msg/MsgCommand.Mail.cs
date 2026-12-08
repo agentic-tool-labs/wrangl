@@ -60,7 +60,7 @@ internal sealed partial class MsgCommand
         catch (MailFailure failure)
         {
             var hint = _cmd == "send" && failure.Code == "bad_request" && (failure.Message == "note needs --text or --ref <file>" || failure.Message.Contains("characters; the limit is", StringComparison.Ordinal))
-                ? "; a report goes as the response: `ah msg fill --id <id> --from <your role> --body-file -`, then `ah msg send <orchestrator> --kind report --ref <id>`; longer text goes in a file: `ah msg send <address> --kind note --ref <abs file> [--text <short line>]`"
+                ? "; a report goes as the response: `ah msg fill --id <id> --from <your role> --body-file -`, then `ah msg send <orchestrator> --kind report --ref <id>`; longer text goes in a file: `ah msg send <address> --kind note --ref <abs file> [--text <short line>]` or `--body-file <abs file>`"
                 : string.Empty;
             // ah2-1229 e: the send already fails; a stray --body is named first
             var body = _cmd == "send" && _opts.Has("body") && failure.Message == "note needs --text or --ref <file>"
@@ -344,6 +344,30 @@ internal sealed partial class MsgCommand
                 request[field] = field != "ref" || value.Length == 0 || Path.IsPathRooted(value) ? value
                     : !value.Contains('/') && Hier.Messages.IsMessageId(value) ? (Str("kind") switch { "note" => ResolveNoteRef(value), "report" => ReportRef(value), _ => ResolveHandle(value, "request") })
                     : Path.GetFullPath(value, _cwd);
+            }
+        }
+
+        // ah2-1415: on a note, --body-file is a third way to give it: a file becomes the ref, - becomes the text
+        if (Str("kind") == "note" && _opts.Has("body-file"))
+        {
+            if (_opts.Has("ref"))
+            {
+                throw new MailFailure("usage", "--ref and --body-file both give the note; pass one");
+            }
+
+            var source = Str("body-file");
+            if (source is not { Length: > 0 } || source == "-")
+            {
+                if (source == "-" && _opts.Has("text"))
+                {
+                    throw new MailFailure("usage", "--text and --body-file - both give the note's text; pass one");
+                }
+
+                request["text"] = ReadBodyFile();
+            }
+            else
+            {
+                request["ref"] = Path.GetFullPath(source, _cwd);
             }
         }
 

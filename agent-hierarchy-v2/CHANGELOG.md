@@ -4,6 +4,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.111] - 2026-12-08
+
+### Fixed
+- A Reviewer reviews uncommitted work in place, reading the member's status and diff, and lists the runs it could not make under `Not run`, instead of answering NEEDS-EVIDENCE because the work is uncommitted. (ah2-1414, #115)
+- `ah roster doctor` no longer warns "checklist behind its journal" for a stream whose checklist is rendered from its plan; a hand-kept checklist keeps the 30-minute rule. (ah2-1418, #115)
+- `ah msg send --kind note` takes the note from `--body-file`: a file becomes the note's `--ref`, and `--body-file -` reads the text from standard input with its newlines kept. With `--ref`, or `-` with `--text`, it is a usage error. (ah2-1415, #115)
+- A report answering the chief's own request now lands in `chief@T` while a deputy is on duty, not in the deputy's `orchestrator@T` box: a `kind: report` sent to `orchestrator@T` whose response says `to: chief` goes to the chief only. (ah2-1417, #115)
+
 ## [2.0.110] - 2026-12-08
 
 ### Fixed

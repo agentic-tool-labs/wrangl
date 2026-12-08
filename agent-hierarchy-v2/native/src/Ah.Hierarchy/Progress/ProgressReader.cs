@@ -100,7 +100,7 @@ internal sealed class ProgressReader(IFileReader files, IRosterCore roster, IPro
             read?.State,
             read?.Updated,
             newest,
-            ProgressFormat.IsStale(read?.Updated, newest),
+            !(checklist is not null && ProgressFormat.IsPlanned(checklist)) && ProgressFormat.IsStale(read?.Updated, newest),
             newer,
             warnings,
             plan is not null,

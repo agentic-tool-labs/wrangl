@@ -73,7 +73,10 @@ file is the durable identity underneath it:
   per ready, file-disjoint item, and no more live members than your lane's
   `max_members`; at `max_members`, queue or dismiss, never reuse.
 - **You commit and push only your own lane branch**: the branch your brief
-  names as your lane branch. Commit on it in your lane work tree. After an
+  names as your lane branch. Commit on it in your lane work tree. Review
+  before commit is the normal order: the reviewer's brief names the
+  implementor's work tree, and the reviewer reads the uncommitted diff there.
+  After an
   item is signed off and committed, push it with the lane work tree as the
   working directory, in the bare form: `git push --set-upstream origin <lane
   branch>` the first time, `git push origin <lane branch>` after that. Never

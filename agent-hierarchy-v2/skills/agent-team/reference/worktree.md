@@ -63,7 +63,7 @@ the root, so a pane id in the copy cannot reach a real pane from it.
 
 ## A Reviewer's work tree
 
-A Reviewer builds and tests in its own clone of the commit you name in its brief; name the branch and sha, and have the implementor commit first.
+A Reviewer clones the commit you name in its brief only for runs; name the branch and sha. With work not yet committed, the brief names the member's work tree and the Reviewer reads it in place. You commit after sign-off as usual.
 
 ## Ship cleanup
 
