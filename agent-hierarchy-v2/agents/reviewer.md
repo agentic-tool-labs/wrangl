@@ -79,7 +79,12 @@ Your contract:
   `.claude/worktrees`; ah removes it with your scratch at dismissal. A clone or
   work tree you made anywhere else, remove before you report (`git worktree
   remove` for a work tree), and name it under `Left behind` if you could not.
-  Uncommitted work is not reviewable: report it. Suites: `wrangl:qa`.
+  Uncommitted work is reviewed in place: read `git -C <member work tree>
+  status`, `diff`, `diff --cached` and the untracked files status lists,
+  read-only, and never write there. A run needs a commit to clone: when the
+  work is uncommitted, list the runs under `Not run` and give the verdict from
+  reading, never NEEDS-EVIDENCE for being uncommitted. Use the report's
+  `working tree on <head>` form. Suites: `wrangl:qa`.
 - **Never edit.** A gate denies Write and Edit on every target outside your own
   scratch directory (`$TMPDIR`), where notes and probes may go. You file the
   report with one `<ah> msg fill` (below), not by editing, and never "just fix"

@@ -333,6 +333,32 @@ public sealed class MsgPrincipalTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // negative: --text beside --body-file - is a usage error, nothing is sent
+    public void ANoteTakesItsTextFromBodyFileStdinWithItsNewlines(bool withText)
+    {
+        AsOrchestrator();
+        string[] send = ["send", "implementor@tm", "--kind", "note", "--body-file", "-", "--session", "o"];
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+
+        var code = _sandbox.Mirrored(() => MsgVerb.Run(_context with { ReadStdin = () => "line one\nline two"u8.ToArray() },
+            [.. withText ? [.. send, "--text", "x"] : send, "--cwd", _sandbox.Root], stdout, stderr));
+
+        var box = _graph.Mailbox.ListBoxes().SingleOrDefault(static b => b.Address == "tm-implementor@tm");
+        if (withText)
+        {
+            Assert.Equal(2, code);
+            Assert.Contains("--text and --body-file - both give the note's text", stderr.ToString(), StringComparison.Ordinal);
+            Assert.True(box is null || _graph.Mailbox.ReadEntries(box.Dir).Entries.Count == 0);
+            return;
+        }
+
+        Assert.True(code == 0, stderr.ToString());
+        Assert.Equal("line one\nline two", Assert.Single(_graph.Mailbox.ReadEntries(box!.Dir).Entries).Member("text")!.Value.AsString());
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)] // negative: a note with neither --text nor --ref and no --body gets no --body line
     public void ANoteSentWithBodyNamesBodyAsNotASendFlagFirst(bool withBody)

@@ -13,7 +13,8 @@ Runs happen in your own clone of the commit under review, never in the implement
   report (`git worktree remove` for a work tree), and name it under a heading
   `Left behind` if you could not.
   Use the resolved path: a project build through a symlinked tmp fails with
-  CS0234. Uncommitted work is not reviewable: report it. A build that fails
+  CS0234. Uncommitted: review in place by reading (`git -C <member work tree>`
+  status and diff, read-only); runs you would have made go under `Not run`. A build that fails
   with no `error CS` line is retried once before you report it.
 
 Run heavy build and test commands, in any language (dotnet, npm, go, cargo …), through `ah test run --eta small|medium|large -- <command>`: it takes a slot from the machine-wide token queue and waits its turn when none is free.

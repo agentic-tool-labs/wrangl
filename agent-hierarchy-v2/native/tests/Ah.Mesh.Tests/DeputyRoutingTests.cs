@@ -84,6 +84,23 @@ public sealed class DeputyRoutingTests
         Assert.Single(Box(rig, hier, box));
     }
 
+    /// <summary>ah2-1417 (adr-115): on duty, a report whose response says <c>to: chief</c> lands in chief@T only; negative: <c>to: orchestrator</c> stays with the deputy.</summary>
+    [Theory]
+    [InlineData("chief", "chief", "orchestrator")]
+    [InlineData("orchestrator", "orchestrator", "chief")]
+    public void OnDutyAReportAnsweringTheChiefGoesToTheChiefBoxOnly(string responseTo, string box, string empty)
+    {
+        var (rig, hier) = Make(live: true);
+        Directory.CreateDirectory(hier + "/msgs");
+        var response = $"{hier}/msgs/20260101-000000-aa11--{responseTo}--work--response.md";
+        File.WriteAllText(response, $"---\nid: 20260101-000000-aa11\ntype: response\nto: {responseTo}\nfrom: implementor\nteam: tm\n---\n\n## [0] tldr\n- [1] status: DONE\n");
+
+        Assert.True(rig.Fx.Mailbox.Send(new JsonObject { ["to"] = "orchestrator@tm", ["from"] = "impl@tm", ["kind"] = "report", ["ref"] = response, ["cwd"] = hier, ["hierarchy_dir"] = hier }).Ok);
+
+        Assert.Single(Box(rig, hier, box));
+        Assert.Empty(Box(rig, hier, empty));
+    }
+
     [Fact]
     public void OnDutyAStandardItemInTheChiefBoxDoesNotRingButAnUrgentOneDoes()
     {

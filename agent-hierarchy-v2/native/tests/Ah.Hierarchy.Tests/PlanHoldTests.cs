@@ -47,6 +47,44 @@ public sealed class PlanHoldTests
         }
     }
 
+    private sealed class DocRows(params ProgressDoc[] docs) : IProgressDocSource
+    {
+        public IReadOnlyList<ProgressDoc> Docs(string pool, string team) => docs;
+
+        public ProgressDoc? Doc(string pool, string team, string name) => docs.FirstOrDefault(d => d.Name == name);
+
+        public IReadOnlyList<string> Teams(string pool) => [];
+
+        public ProgressDoc? ByKey(string key) => null;
+
+        public string? Body(IDbOpTransaction tx, string pool, string team, string name) => null;
+
+        public bool Put(IDbOpTransaction tx, string pool, string team, string name, string body, bool createOnly = false) => false;
+
+        public void Append(IDbOpTransaction tx, string pool, string team, string name, string text)
+        {
+        }
+    }
+
+    /// <summary>ah2-1418: a planned checklist is never Stale, however far its journal leads; negative: a hand-kept one still is.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void APlannedChecklistIsNeverStaleAndNegativeAHandKeptOneStillIs(bool planned, bool stale)
+    {
+        var checklist = ProgressFormat.StreamTemplate("s", null, "o", "b", "w", "2026-11-01T10:00:00Z");
+        if (planned)
+        {
+            checklist = ProgressFormat.PlanMarker() + checklist[checklist.IndexOf('\n', StringComparison.Ordinal)..];
+        }
+
+        var journal = "## 2026-11-01T11:00:00Z · r1\n";
+        var reader = new ProgressReader(null!, null!, null, new DocRows(
+            new ProgressDoc("/p", "t", "s.md", "checklist", checklist, 0),
+            new ProgressDoc("/p", "t", "s.journal.md", "journal", journal, 0)));
+        Assert.Equal(stale, reader.Read("/p", "t").Streams.Single().Stale);
+    }
+
     private static string Event(string item, string ev) => $$"""{"ts":"2026-11-01T10:00:00Z","item":"{{item}}","event":"{{ev}}","by":"o","title":"T-{{item}}"}""";
 
     private static string[] States(PlanState? plan) => [.. plan!.Items.Select(static i => i.Item + "=" + i.State)];
