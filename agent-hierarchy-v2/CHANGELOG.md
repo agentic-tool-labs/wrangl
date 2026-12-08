@@ -4,6 +4,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.112] - 2026-12-08
+
+### Fixed
+- A lane report reaches the deputy on duty again; only a report on the chief's own (non-lane) request goes to `chief@T` (ah2-1426).
+- `ah msg send --kind note --body-file <path>` puts the file's text in the note, so a member that cannot read the path still sees it (ah2-1427).
+- A deputy-chief is no longer told its background waits need a watcher (ah2-1428).
+- `ah roster permissions show <member>` finds the launch file from a lane's work tree without `--cwd` (ah2-1429).
+- `ah roster doctor`'s "checklist behind its journal" names the checklist file and says to update its `Updated:` line (ah2-1430).
+
 ## [2.0.111] - 2026-12-08
 
 ### Fixed

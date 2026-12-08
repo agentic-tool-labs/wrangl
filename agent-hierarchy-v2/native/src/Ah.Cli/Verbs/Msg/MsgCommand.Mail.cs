@@ -347,7 +347,8 @@ internal sealed partial class MsgCommand
             }
         }
 
-        // ah2-1415: on a note, --body-file is a third way to give it: a file becomes the ref, - becomes the text
+        // ah2-1415, ah2-1427: on a note, --body-file is a third way to give it: a file is read at the sender into the text
+        // (kept as the ref too only when longer than the note limit), - reads standard input into the text
         if (Str("kind") == "note" && _opts.Has("body-file"))
         {
             if (_opts.Has("ref"))
@@ -367,7 +368,37 @@ internal sealed partial class MsgCommand
             }
             else
             {
-                request["ref"] = Path.GetFullPath(source, _cwd);
+                var path = Path.GetFullPath(source, _cwd);
+                request["ref"] = path;
+                // ah2-1427: --text keeps the ref-and-text pair; a file over the body cap, unreadable or not UTF-8 stays ref-only
+                // (no new refusal); a missing file keeps ReadBodyFile's error
+                if (!_opts.Has("text") && new FileInfo(path) is var info && !(info is { Exists: true, Length: > BodyFileMax }))
+                {
+                    _opts.Replace("body-file", path);
+                    string content;
+                    try
+                    {
+                        content = ReadBodyFile();
+                    }
+                    catch (MsgExit) when (info.Exists)
+                    {
+                        content = string.Empty;
+                    }
+
+                    if (content.Length > 0)
+                    {
+                        if (NoteHead(content, path) is { } head)
+                        {
+                            request["text"] = head;
+                        }
+
+                        // a response file the reply_to detection below recognizes keeps its ref, so reply_to is never lost
+                        if (content.Length <= NoteTextMax && !(path.EndsWith("--response.md", StringComparison.Ordinal) && NoteIdOf(path) is not null))
+                        {
+                            request.Remove("ref");
+                        }
+                    }
+                }
             }
         }
 
@@ -1303,5 +1334,43 @@ internal sealed partial class MsgCommand
         }
 
         return "ladder: none";
+    }
+
+    /// <summary>The mesh's note text limit: the same value as <c>MaxNoteChars</c> in <c>Ah.Mesh/Mail/Mailbox.Routing.cs:11</c>, which is private to the mesh.</summary>
+    private const int NoteTextMax = 1000;
+
+    /// <summary>
+    /// ah2-1427: a note's text from a body file: the whole content when it fits <see cref="NoteTextMax"/>, else its head and a
+    /// marker naming how much more is in <paramref name="path"/>, cut to fit; null when even the marker alone does not fit.
+    /// </summary>
+    private static string? NoteHead(string content, string path)
+    {
+        if (content.Length <= NoteTextMax)
+        {
+            return content;
+        }
+
+        var head = NoteTextMax;
+        while (true)
+        {
+            if (head <= 0)
+            {
+                return null;
+            }
+
+            if (char.IsHighSurrogate(content[head - 1]))
+            {
+                head--;
+                continue;
+            }
+
+            var marker = $"… ({(content.Length - head).ToString(CultureInfo.InvariantCulture)} more characters in {path})";
+            if (head + marker.Length <= NoteTextMax)
+            {
+                return content[..head] + marker;
+            }
+
+            head = Math.Min(head - 1, NoteTextMax - marker.Length);
+        }
     }
 }

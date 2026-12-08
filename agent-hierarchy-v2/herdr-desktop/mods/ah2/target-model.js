@@ -44,7 +44,7 @@ const slow = (e) => /longer than/.test(e?.message ?? String(e));
 export const CHECKING = "Not run during a herdr check";
 // ah and ahd are installed into ~/.local/bin, which the PATH herdr was started with can lack (ah2-990). The start of an sh command line
 // that runs `name`: when `name` is not on PATH, that folder is put on it.
-const orPrefix = (name) => `command -v ${name} >/dev/null 2>&1 || PATH="$HOME/.local/bin:$PATH"; `;
+export const orPrefix = (name) => `command -v ${name} >/dev/null 2>&1 || PATH="$HOME/.local/bin:$PATH"; `;
 const VIA_PREFIX = `${orPrefix('"$0"')}exec "$0" "$@"`;
 export function runnerOf(exec, readTextFile, t, { platform = null, onMissingWsl = null, check = false } = {}) {
   if (check) {

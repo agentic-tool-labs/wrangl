@@ -18,20 +18,48 @@ internal static class PermissionShow
             throw new RosterFailure("permissions show: the member name must be letters, digits, '.', '_' or '-' (no path)");
         }
 
-        var file = NodePath.Join(c.TeamHome, "launch", member + ".settings.json");
-        if (c.Services.Files.Exists(file))
+        if (Homes(c).FirstOrDefault(h => c.Services.Files.Exists(NodePath.Join(h, "launch", member + ".settings.json"))) is { } home)
         {
-            c.Stdout.Write(c.Services.Files.ReadText(file));
+            c.Stdout.Write(c.Services.Files.ReadText(NodePath.Join(home, "launch", member + ".settings.json")));
             if (IsSubOrchestrator(c, member))
             {
-                c.Stdout.WriteLine(LaneRulesLine(c, NodePath.Join(c.TeamHome, "launch", member + ".meta.json")));
+                c.Stdout.WriteLine(LaneRulesLine(c, NodePath.Join(home, "launch", member + ".meta.json")));
             }
 
             return 0;
         }
 
-        c.Stdout.WriteLine($"inline (no permissions): {NoFileReason(c)}");
+        c.Stdout.WriteLine($"inline (no permissions): {NoFileReason(c)} (looked in {NodePath.Join(c.TeamHome, "launch")})");
         return 0;
+    }
+
+    /// <summary>
+    /// ah2-1429: where a launch file may be, in order: the team home of <c>--cwd</c>, then the home of each team a live registration
+    /// names that the caller owns (the derivation <c>RosterCli.OwnedHomeElsewhere</c> uses), so a lane's work tree finds its team's files.
+    /// </summary>
+    private static IEnumerable<string> Homes(RosterContext c)
+    {
+        yield return c.TeamHome;
+        if (c.Services.Mailbox is not { } mailbox)
+        {
+            yield break;
+        }
+
+        var roster = c.Services.Roster;
+        var invoker = c.Invoker();
+        var homes = mailbox.LiveRegistrations()
+            .SelectMany(r => (r.Get("team_file") is { IsText: true } single ? [single.AsString()] : Array.Empty<string>())
+                .Concat(r.Get("team_files") is { IsMap: true } m ? m.AsObject().Keys.Select(k => m.AsObject().Get(k)).Where(f => f is { IsText: true }).Select(f => f!.Value.AsString()) : []))
+            .Select(f => (Home: Path.GetDirectoryName(Path.GetDirectoryName(f)) ?? string.Empty, Team: Path.GetFileNameWithoutExtension(f)))
+            .Where(t => t.Home.Length > 0 && t.Home != c.TeamHome)
+            .Distinct()
+            .Where(t => roster.ReadTeamRecord(t.Home, t.Team) is { IsNull: false } team && roster.IsTeamOwnedBy(team, invoker))
+            .Select(t => t.Home)
+            .Distinct(StringComparer.Ordinal);
+        foreach (var h in homes)
+        {
+            yield return h;
+        }
     }
 
     /// <summary>Whether the team names <paramref name="member"/> a sub-orchestrator; a team record that cannot be read (AM6.3) says no.</summary>

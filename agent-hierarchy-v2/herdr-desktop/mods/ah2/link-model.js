@@ -3,7 +3,7 @@
 // sleep are passed in, so node tests (tests/web/herdr-link-model.test.mjs) drive the state machine against a stub.
 
 import { pollExec, ABANDON_CAP, STUCK } from "./model.js";
-import { targetKey } from "./target-model.js";
+import { targetKey, orPrefix } from "./target-model.js";
 
 export const NO_ANSWER = "ahd did not answer";
 export const UNREACHABLE = "ahd not reachable";
@@ -116,7 +116,7 @@ export class Link {
     // on WSL the Windows path is translated in the distro, as the runner's install does (target-model.js); ah missing from PATH there
     // is found in ~/.local/bin, the install line's prefix (ah2-1132)
     return r.target.kind === "wsl"
-      ? ["sh", "-c", 'command -v ah >/dev/null 2>&1 || PATH="$HOME/.local/bin:$PATH"; f="$(wslpath -u "$1")"; shift; exec ah view events --sub-file "$f" "$@"', "sh", f.path, ...args.slice(4)]
+      ? ["sh", "-c", `${orPrefix("ah")}f="$(wslpath -u "$1")"; shift; exec ah view events --sub-file "$f" "$@"`, "sh", f.path, ...args.slice(4)]
       : ["ah", ...eventsArgs(q, f.path)];
   }
 
