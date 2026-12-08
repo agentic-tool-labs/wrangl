@@ -4,6 +4,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.110] - 2026-12-08
+
+### Fixed
+- A reported item whose request was acked after the report no longer raises report-waiting or shows up in work-still-waiting every 20 minutes, and acking a stale DONE or PASS no longer moves an unshipped item back to reported or approved. (ah2-1407, #115)
+- The unshipped check no longer files a "no item" row for a branch whose commits an item's DONE report recorded: an open item holding one of the branch's commits holds the branch, and a done one is unshipped as awaiting merge. (ah2-1410, #115)
+
 ## [2.0.109] - 2026-12-07
 
 ### Changed

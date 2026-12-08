@@ -621,6 +621,24 @@ public sealed class QueueEventsTests
         Assert.DoesNotContain(later, static e => e.Name is "report-waiting" or "work-still-waiting");
     }
 
+    [Fact]
+    public void AReportWhoseRequestWasAckedAfterItWasReportedIsNotHeldOrRelisted()
+    {
+        const string request = "20261021-120000-aaaa";
+        var told = new HashSet<string>(StringComparer.Ordinal);
+        var remindAt = new Dictionary<string, double>(StringComparer.Ordinal);
+        var reported = Item("a", state: "reported", holder: "impl-1", refs: [request]);
+        Func<string, double, bool> AckedAt(double minute) => (r, sinceMs) => r == request && Ms(minute) > sinceMs;
+
+        Assert.Equal("report-waiting", Assert.Single(Remind(10, [reported], told, remindAt)).Name);
+        var later = QueueEvents.Evaluate("s1", Ms(31), [Team(Member("impl-1"))], [], _ => [reported], _ => false, told, out _, remindAt: remindAt, ackedAfter: AckedAt(12));
+        // nearest non-match: an ack from before the row was reported does not settle it
+        var early = QueueEvents.Evaluate("s1", Ms(10), [Team(Member("impl-1"))], [], _ => [reported], _ => false, new HashSet<string>(), out _, ackedAfter: AckedAt(-1));
+
+        Assert.DoesNotContain(later, static e => e.Name is "report-waiting" or "work-still-waiting");
+        Assert.Contains(early, static e => e.Name == "report-waiting");
+    }
+
     [Theory]
     [InlineData("reported", 9)]
     [InlineData("in_review", 30)]

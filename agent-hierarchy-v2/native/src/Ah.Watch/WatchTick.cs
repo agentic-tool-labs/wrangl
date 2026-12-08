@@ -841,7 +841,9 @@ internal sealed class WatchTick
 
             events.AddRange(QueueEvents.Evaluate(
                 sid, now, [.. owned.Where(t => !host.TeamHeld(home, t.Name))], candidates, team => host.Checklist(sid, home, team), m => !string.IsNullOrEmpty(m.SessionId) && host.SlotStateOf(m.SessionId, now) is not null, _queueTold, out queueKeys,
-                budgetOf: team => host.SessionBudgetOf(home, team), treeLiveOf: team => host.SessionTreeLive(home, team, ownedLive), unstaffedAt: _unstaffedAt, readyBacklog: _ => host.ReadyBacklog(sid, home), idleCapacityAt: _idleCapacityAt, remindAt: _remindAt, qaJobs: host.QaJobs()));
+                budgetOf: team => host.SessionBudgetOf(home, team), treeLiveOf: team => host.SessionTreeLive(home, team, ownedLive), unstaffedAt: _unstaffedAt, readyBacklog: _ => host.ReadyBacklog(sid, home), idleCapacityAt: _idleCapacityAt, remindAt: _remindAt, qaJobs: host.QaJobs(),
+                ackedAfter: (request, sinceMs) => peerRecords.Any(r => r.Str("type") == "report-acked" && r.Str("request_id") == request
+                    && r.Str("ts") is { } ts && Timestamps.TryParseMs(ts, out var ackMs) && ackMs > sinceMs)));
         }
 
         IReadOnlyDictionary<WatchEvent, IReadOnlyList<string>> unlinkedKeys;

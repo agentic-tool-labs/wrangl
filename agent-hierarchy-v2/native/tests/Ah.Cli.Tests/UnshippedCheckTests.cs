@@ -247,6 +247,37 @@ public sealed class UnshippedCheckTests : IDisposable
         Assert.Empty(Parked());
     }
 
+    // ah2-1410 B1: an open item whose DONE report recorded the branch commit's short sha holds the branch, with no branch field and no id in the message
+    [Fact]
+    public void B1AnOpenItemRecordingTheBranchCommitsShortShaHoldsItWithNoWrite()
+    {
+        Repo();
+        Git("branch", "-D", "feat");
+        var sha = Branch("mine", "plain step");
+        Assert.Null(_graph.Hierarchy.Progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("x", "add", "Do x"), new PlanInput("x", "report", Commits: [sha[..7]])]).Refused);
+
+        Pass();
+
+        Assert.Equal("reported", Assert.Single(Items()).Plan!.State);
+        Assert.Empty(Parked());
+    }
+
+    // ah2-1410 B1: a done item recording the branch commit gets no found row and no E13 flip; Verify unships it awaiting-merge
+    [Fact]
+    public void B1ADoneItemRecordingTheBranchCommitIsUnshippedAwaitingMergeWithNoFoundItem()
+    {
+        Repo();
+        Git("branch", "-D", "feat");
+        var sha = Branch("mine", "plain step");
+        var progress = _graph.Hierarchy.Progress;
+        Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("x", "add", "Do x"), new PlanInput("x", "done", Commits: [sha])]).Refused);
+
+        Pass();
+
+        var item = Assert.Single(Items()).Plan!;
+        Assert.Equal(("unshipped", "awaiting-merge"), (item.State, item.Unshipped!.Why));
+    }
+
     [Fact]
     public void S5cASecurityItemReopenedByLateCommitsIsAskedAsABlocker()
     {
