@@ -350,20 +350,26 @@ export const register: Register = (on, options) => {
     return r
   })
 
-  // tool.call has no ask form: a PreToolUse ask is answered here, where the permission decision is made. A verdict that puts
-  // the call to a person is the classic permission_prompt Notification.
+  // tool.call has no ask form: a PreToolUse ask is answered here, where the permission decision is made.
   on('tool.check', async ($, e, next) => {
     const reason = e.tool_use_id !== undefined ? asks.get(e.tool_use_id) : undefined
-    const r = reason !== undefined ? { decision: 'ask' as const, reason } : await next(e)
-    if (r.decision === 'ask' && e.approver === 'person' && e.tool_use_id !== undefined) {
+    return reason !== undefined ? { decision: 'ask' as const, reason } : await next(e)
+  })
+
+  // adr-114: a drawn permission dialog is the classic permission_prompt Notification. Never decides; the rows are not awaited, so
+  // they cannot delay the dialog. AskUserQuestion's wait is already recorded as a question by PreToolUse.
+  on('classic.PermissionRequest', async ($, e, next) => {
+    if (e.tool_name !== 'AskUserQuestion') {
       try {
-        const message = r.reason ?? `Claude needs your permission to use ${e.tool}`
-        await runEvent($, 'Notification', 'permission_prompt', { ...(await base($, 'Notification', e.agentId)), notification_type: 'permission_prompt', message })
+        const message = `Claude needs your permission to use ${e.tool_name}`
+        base($, 'Notification', e.agent_id)
+          .then(fields => runEvent($, 'Notification', 'permission_prompt', { ...fields, notification_type: 'permission_prompt', message }))
+          .catch(err => log($, `Notification failed: ${String(err)}`))
       } catch (err) {
         log($, `Notification failed: ${String(err)}`)
       }
     }
-    return r
+    return next(e)
   })
 
   // SubagentStart once the agent has an id; its context joins the subagent's own conversation.

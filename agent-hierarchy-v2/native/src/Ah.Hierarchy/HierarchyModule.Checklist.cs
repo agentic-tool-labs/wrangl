@@ -477,12 +477,16 @@ public static partial class HierarchyModule
     /// <summary>The <c>cause.event</c> of the rows a duty hand-over writes (ah2-885): an ordinary cause, not <see cref="ChecklistCauseManual"/>, so the rows are no override.</summary>
     public const string ChecklistCauseDutyOff = "duty-off";
 
+    /// <summary>The states a duty hand-over leaves alone: unshipped (ah2-1331), and finished work awaiting ship — reported, approved, testing (ah2-1394).</summary>
+    private static readonly HashSet<string> HandOverSkips = new(StringComparer.Ordinal) { PlanStates.Unshipped, PlanStates.Reported, PlanStates.Approved, PlanStates.Testing };
+
     /// <summary>
     /// The deputy <paramref name="deputy"/> went off duty (ah2-885): every open item of <paramref name="team"/> it holds, or whose role is
     /// deputy-chief, is held by the team's Orchestrator address and waits on the Orchestrator with the todo
-    /// <c>take over from &lt;deputy&gt;: duty off</c>. An item waiting on the user only changes holder; a done or dropped one, and one
-    /// that would not change, is left alone. Returns the keys of the items moved; each write that did not land adds to
-    /// <paramref name="problems"/>. Progress off writes nothing and adds one problem.
+    /// <c>take over from &lt;deputy&gt;: duty off</c>. An item waiting on the user only changes holder; a done or dropped one, one that
+    /// is unshipped, reported, approved or testing (finished or awaiting ship), and one that would not change, is left alone. Returns
+    /// the keys of the items moved; each write that did not land adds to <paramref name="problems"/>. Progress off writes nothing and
+    /// adds one problem.
     /// </summary>
     public static IReadOnlyList<string> ChecklistHandOver(IHierarchyProgress progress, string pool, string team, string deputy, string? session, string at, ICollection<string> problems)
     {
@@ -491,7 +495,7 @@ public static partial class HierarchyModule
         var holder = OrchestratorAddress(team);
         var text = $"take over from {deputy}: duty off";
         var moved = new List<string>();
-        foreach (var entry in ChecklistEntries(progress, pool, team).Where(e => ChecklistRules.IsOpen(e.Item) && e.Item.State != PlanStates.Unshipped && (e.Item.Holder == deputy || e.Item.Role == Ah.Config.ConfigModule.DeputyChiefRole)))
+        foreach (var entry in ChecklistEntries(progress, pool, team).Where(e => ChecklistRules.IsOpen(e.Item) && !HandOverSkips.Contains(e.Item.State) && (e.Item.Holder == deputy || e.Item.Role == Ah.Config.ConfigModule.DeputyChiefRole)))
         {
             var item = entry.Item;
             var rows = new List<PlanInput>();
@@ -653,11 +657,25 @@ public static partial class HierarchyModule
     public static bool ChecklistIsLinked(IHierarchyProgress progress, string pool, string team, string requestId, string? itemId) =>
         LinkedItem(progress, pool, team, requestId, itemId, out var entry) is null && entry is not null;
 
-    /// <summary>HEAD when the tree is clean: untracked files count, and a failed status counts as dirty. Null otherwise. <paramref name="git"/> runs a command and is null on failure.</summary>
-    public static string? ChecklistCleanHead(Func<string[], string?> git)
+    /// <summary>When the item a request is linked to was added, read as <c>ShipCheck</c> reads it; null with no linked item or an unparsable time.</summary>
+    public static DateTimeOffset? ChecklistLinkedAddedAt(IHierarchyProgress progress, string pool, string team, string requestId, string? itemId) =>
+        LinkedItem(progress, pool, team, requestId, itemId, out var entry) is null && entry is not null
+        && DateTimeOffset.TryParse(entry.Item.AddedAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null;
+
+    /// <summary>
+    /// HEAD when the tree is clean: untracked files count, and a failed status counts as dirty. Null otherwise. <paramref name="git"/> runs a command and is null on failure.
+    /// With <paramref name="notBefore"/>, a HEAD committed strictly earlier is not the item's work (ah2-1396) and is null too; a failed or unparsable time read leaves HEAD counted.
+    /// </summary>
+    public static string? ChecklistCleanHead(Func<string[], string?> git, DateTimeOffset? notBefore = null)
     {
         ArgumentNullException.ThrowIfNull(git);
-        return git(["status", "--porcelain"])?.Trim() is { Length: 0 } && git(["rev-parse", "--verify", "-q", "HEAD^{commit}"])?.Trim() is { Length: > 0 } head ? head : null;
+        if (git(["status", "--porcelain"])?.Trim() is not { Length: 0 } || git(["rev-parse", "--verify", "-q", "HEAD^{commit}"])?.Trim() is not { Length: > 0 } head)
+        {
+            return null;
+        }
+
+        return notBefore is { } floor && long.TryParse(git(["log", "-1", "--format=%ct", "HEAD"])?.Trim(), System.Globalization.CultureInfo.InvariantCulture, out var ct)
+            && DateTimeOffset.FromUnixTimeSeconds(ct) < floor ? null : head;
     }
 
     /// <summary>The roles whose report at the dispatch's base sha means there is nothing to ship. An allowlist, because a custom role can commit.</summary>

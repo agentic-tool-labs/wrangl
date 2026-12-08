@@ -171,6 +171,30 @@ public sealed class WhereTests
         Assert.Contains("ah: unknown command 'wher'", nearStderr, StringComparison.Ordinal);
     }
 
+    /// <summary>ah2-1397: <c>--cwd P</c> before the verb acts as <c>--cwd P</c> after it; a bare <c>--cwd P</c> with no verb is still unknown.</summary>
+    [Fact]
+    public void ACwdBeforeTheVerbActsAsTheCwdAfterItAndNegativeABareCwdIsStillUnknown()
+    {
+        using var harness = new Harness("ah");
+        var dirA = Path.Combine(harness.Sandbox.Root, "a");
+        Directory.CreateDirectory(dirA);
+
+        var before = harness.Run("--cwd", dirA, "usage");
+        var after = harness.Run("usage", "--cwd", dirA);
+
+        Assert.Equal((after.Code, after.Stdout), (before.Code, before.Stdout));
+        Assert.Equal(0, before.Code);
+
+        var (bareCode, _, bareStderr) = harness.Run("--cwd", dirA);
+        Assert.Equal(2, bareCode);
+        Assert.Contains("ah: unknown command '--cwd'", bareStderr, StringComparison.Ordinal);
+
+        // Amendment 2: a --cwd after `--` is the child command's; the pre-verb one is kept, with no note
+        using var note = new StringWriter();
+        Assert.Equal(["test", "run", "--cwd", "P", "--", "tool", "--cwd", "Q"], CliApp.CwdAfterVerb(["--cwd", "P", "test", "run", "--", "tool", "--cwd", "Q"], note));
+        Assert.Empty(note.ToString());
+    }
+
     [Fact]
     public void PlainIsText()
     {

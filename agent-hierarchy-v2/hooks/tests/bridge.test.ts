@@ -10,6 +10,7 @@ const REGISTRY = JSON.stringify({
     PostToolUse: [{ matcher: 'Bash', hooks: [cmd('posttooluse-commit-log')] }, { matcher: 'SendMessage', hooks: [cmd('posttooluse-peer-resolve')] }],
     Stop: [{ matcher: '*', hooks: [cmd('stop-peer-nudge')] }],
     UserPromptSubmit: [{ hooks: [cmd('userpromptsubmit-peer-tracking')] }],
+    Notification: [{ matcher: 'permission_prompt', hooks: [cmd('stream-label')] }, { matcher: 'permission_prompt', hooks: [cmd('activity')] }],
   },
 })
 
@@ -334,4 +335,37 @@ test('turn.complete: Stop runs on an answer, not on an interrupt (negative)', as
   expect(ran[0].payload.last_assistant_message).toBe('done')
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: true, turnId: 't2', reason: 'aborted' } as any)
   expect(ran.filter(r => r.name === 'stop-peer-nudge').length).toBe(1)
+})
+
+// adr-114 (ah2-1398): a drawn permission dialog, the engine's PermissionRequest, is the one source of the permission_prompt Notification.
+const settle = async () => { for (let i = 0; i < 40; i++) await new Promise(r => setTimeout(r, 5)) }
+
+test('classic.PermissionRequest: runs the permission_prompt Notification rows, naming the tool, and decides nothing', async ($, on) => {
+  const { ran } = stage(on)
+  const beneath = { behavior: 'allow' }
+  on('classic.PermissionRequest', () => beneath)
+  const r: any = await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'touch x' } } as any)
+  await settle()
+  const activity = ran.filter(x => x.name === 'activity')
+  expect(activity.length).toBe(1)
+  expect(activity[0].payload.hook_event_name).toBe('Notification')
+  expect(activity[0].payload.notification_type).toBe('permission_prompt')
+  expect(activity[0].payload.message).toBe('Claude needs your permission to use Bash')
+  expect(r).toEqual(beneath)
+})
+
+test('negative: a PermissionRequest for AskUserQuestion runs no row', async ($, on) => {
+  const { ran } = stage(on)
+  on('classic.PermissionRequest', () => ({}))
+  await $.classic.PermissionRequest({ tool_name: 'AskUserQuestion', tool_input: { questions: [] } } as any)
+  await settle()
+  expect(ran).toEqual([])
+})
+
+test("negative: the engine's late permission_prompt Notification is not bridged, so a dialog is recorded once", async ($, on) => {
+  const { ran } = stage(on)
+  on('classic.Notification', () => ({}))
+  await $.classic.Notification({ notification_type: 'permission_prompt', message: 'Claude needs your permission' } as any)
+  await settle()
+  expect(ran).toEqual([])
 })

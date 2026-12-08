@@ -453,7 +453,7 @@ internal static partial class AutoTrack
             var replyRole = role == "sub-orchestrator" ? null : role;
             var done = HierarchyModule.ChecklistReplyIsDone(text);
             var scope = new GitScope(c.Cwd());
-            var head = done ? HierarchyModule.ChecklistCleanHead(args => s.Conventions.TryGit(scope, args)) : null;
+            var head = done ? HierarchyModule.ChecklistCleanHead(args => s.Conventions.TryGit(scope, args), HierarchyModule.ChecklistLinkedAddedAt(s.Hierarchy.Progress, pool, team, plan.RequestId!, Field(fm, "item"))) : null;
             _ = HierarchyModule.ChecklistOnMemberReply(
                 s.Hierarchy.Progress, pool, team, plan.RequestId!, Field(fm, "item"), member, replyRole, text, s.Clock.UtcNow, c.Input.Text("session_id"),
                 id => s.Hierarchy.Messages.FindByIdAndType(pool, id, "request").Member("meta")?.Member("slug") is { IsText: true } slug ? slug.AsString() : null,

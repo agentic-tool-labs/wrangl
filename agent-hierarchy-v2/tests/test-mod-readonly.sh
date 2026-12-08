@@ -76,7 +76,7 @@ NET_EXTRA_CALLS="process.run (via dismissTeam, focusMember, mailCycle, toolRing,
 NET_NUDGE_HOOKS="tool.call{tool=?}|tool.call"
 # What validate prints for the hook bridge (hooks/register.ts, the plugin's one module): its hooks and the calls only it makes.
 # bridge to bin/ah-hook: 2026-11-11, atp-1592. Its one process call is pinned by bridge_ok below.
-NET_BRIDGE_HOOKS='session.start{cwd=/"(?:)"/}|prompt.submit{text=/"(?:)"/}|turn.step|tool.call{tool=/"(?:)"/}|tool.check|agent.spawn|turn.complete{turnId=/"(?:)"/}|session.end'
+NET_BRIDGE_HOOKS='session.start{cwd=/"(?:)"/}|prompt.submit{text=/"(?:)"/}|turn.step|tool.call{tool=/"(?:)"/}|tool.check|classic.PermissionRequest|agent.spawn|turn.complete{turnId=/"(?:)"/}|session.end'
 NET_EXTRA_CALLS="$NET_EXTRA_CALLS|process.run (via dismissTeam, focusMember, mailCycle, runHook, toolRing, viewOpen)|session.append|session.messages|ui.log (via log)"
 read -r -d '' HELPER <<'HELPER_END'
 export const focusMember = async ($: any, name: unknown): Promise<boolean> => {

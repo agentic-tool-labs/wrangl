@@ -395,7 +395,7 @@
     "StopFailure": "turn.complete",
     "SubagentStart": "agent.spawn",
     "SubagentStop": "turn.complete",
-    "Notification": "tool.check",
+    "Notification": "classic.PermissionRequest",
     "SessionEnd": "session.end"
   }
 }

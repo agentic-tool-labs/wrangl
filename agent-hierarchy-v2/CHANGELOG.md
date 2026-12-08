@@ -4,6 +4,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.109] - 2026-12-07
+
+### Changed
+- `ah roster status` names a member that reads `working` only because it is idle at its prompt with its own background work open: its row carries `background_open`. `ah roster duty off` no longer rings an idle deputy into a turn, so a plain dismiss right after it closes the deputy. (ah2-1393, #115)
+- A member reads `blocked` on `permission` only while Claude Code shows it a permission dialog: the block is recorded from the dialog's PermissionRequest event, so a long command the auto-mode classifier approved no longer reads blocked. (ah2-1398, #115)
+
+### Fixed
+- A hook that gives up on its time budget logs the session it ran for: the event's `session_id` is read before the hook's services are built, so the `hook-errors.jsonl` row no longer has `session_id: null`. (ah2-1366)
+- `ah roster duty off` leaves the deputy's reported, approved and testing items as they are, as it does unshipped ones, instead of handing finished work back to the chief. The chief's deputy tally counts only mail the deputy sent as escalated; other mail in the chief's box gets its own `sent to you directly` clause. A DONE report from a clean tree whose HEAD predates the item records no sha, so `checklist done` no longer warns `predates-item` for a lane that committed nothing. `ah --cwd <path> <verb>` works as `ah <verb> --cwd <path>`. (ah2-1394, ah2-1395, ah2-1396, ah2-1397)
+
 ## [2.0.108] - 2026-12-07
 
 ### Changed

@@ -224,7 +224,11 @@ public sealed class UnshippedWriteTests : IDisposable
         Assert.Equal(0, Backlog("add", "One", "--cwd", _cwd).Code);
         var done = Work("done", "b1", "--note", "x", "--commit", "deadbee");
         Assert.True(done.Code == 0, done.Err);
-        Assert.NotEqual("dropped", BacklogItem("b1").State);
+        // the precondition of F1(a): the item records the unresolvable sha and no full one
+        var before = BacklogItem("b1");
+        Assert.NotEqual("dropped", before.State);
+        Assert.Contains("deadbee", before.Commits.Concat(before.Unshipped?.Unshipped ?? []));
+        Assert.DoesNotContain(before.Commits.Concat(before.Unshipped?.Unshipped ?? []), static s => s.Length == 40);
 
         var dropped = Work("drop", "b1", "--note", "gone", "--abandon", "superseded", "--decided-by", "team");
 
