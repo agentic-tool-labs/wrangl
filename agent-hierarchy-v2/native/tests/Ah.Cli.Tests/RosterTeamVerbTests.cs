@@ -2638,8 +2638,27 @@ public sealed partial class RosterTeamVerbTests : IDisposable
 
         Assert.Equal("warn", status);
         Assert.Contains("checklist behind its journal for feature-1", detail, StringComparison.Ordinal);
-        Assert.Contains($"bring {Path.Combine(ProgressDir, "feature-1.md")} up to date with the journal and set its `Updated:` line to now", detail, StringComparison.Ordinal);
+        Assert.Contains("read it with `ah progress show proj feature-1`, then run `ah progress item import feature-1 --team proj` once", detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("feature-1.md", detail, StringComparison.Ordinal);
         Assert.DoesNotContain("main", detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DoctorProgressStaleHintOmitsTeamFromTheImportWhenDoctorWasNotGivenOne()
+    {
+        _sandbox.PlantTeam(Path.Combine(Hierarchy, "team.json"), LiveTeamJson("terminal", TwoPeers));
+        var folder = Path.Combine(Hierarchy, "progress", "_default");
+        PutDoc(Path.Combine(folder, "main.md"), Checklist.Replace("feature-1", "main", StringComparison.Ordinal));
+        PutDoc(
+            Path.Combine(folder, "main.journal.md"),
+            "<!-- ah-progress v1.0 kind=journal -->\n\n## 2026-10-16T01:01:00+00:00 · m · slice id1\n- Status: s\n- Report: r\n<!-- ah-entry id=id1 sha=x -->\n");
+
+        var (code, stdout, stderr) = Roster("doctor");
+        Assert.True(code == 0, stdout + stderr);
+        var detail = RowNamed(JsonText.Parse(stdout).Member("rows")!.Value.AsArray(), "progress")!["detail"].AsString();
+
+        Assert.Contains("`ah progress item import main` once", detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("--team", detail, StringComparison.Ordinal);
     }
 
     [Fact]

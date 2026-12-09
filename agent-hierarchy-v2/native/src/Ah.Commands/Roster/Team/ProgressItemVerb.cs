@@ -66,7 +66,8 @@ internal static class ProgressItemVerb
         var stream = words[2];
         var team = TeamRecord(c);
         var known = !team.IsNull && team.Member("streams") is { IsMap: true } streams ? streams.AsObject().Keys.Order(StringComparer.Ordinal).ToList() : [];
-        if (!known.Contains(stream, StringComparer.Ordinal))
+        // ah2-1441: main is every team's default progress stream but never a key of the record's streams
+        if (stream != "main" && !known.Contains(stream, StringComparer.Ordinal))
         {
             throw new RosterFailure($"progress item {sub}: stream {stream} is not one of this team's streams ({(known.Count == 0 ? "none" : string.Join(", ", known))}); nothing written");
         }
