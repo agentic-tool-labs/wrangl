@@ -89,10 +89,12 @@ internal static partial class DoctorVerb
             problems.Add($"no checklist for {string.Join(", ", missing)}");
         }
 
-        // ah2-1430: one problem per stale stream, naming the hand-kept file and the edit that clears it
+        // ah2-1430/ah2-1441: one problem per stale stream, naming the commands that read it and keep it current; the import
+        // carries the --team doctor was given, since without it the import resolves the team from the cwd alone
+        var teamFlag = c.Opts.Text("team") is { } typed ? $" --team {typed}" : string.Empty;
         problems.AddRange(records.Streams.Where(s => s.Stale).Select(s =>
-            $"checklist behind its journal for {s.Stream} (a report is more than 30 minutes newer than `Updated:`): it is hand-kept, so bring "
-            + $"{Ah.Core.Text.NodePath.Join(c.ProgressPool, "progress", team, s.Stream + ".md")} up to date with the journal and set its `Updated:` line to now"));
+            $"checklist behind its journal for {s.Stream} (a report is more than 30 minutes newer than `Updated:`): read it with `ah progress show {team} {s.Stream}`, "
+            + $"then run `ah progress item import {s.Stream}{teamFlag}` once so `ah progress item` keeps it and its `Updated:` current"));
 
         problems.AddRange(records.Streams.SelectMany(s => s.Warnings.Select(w => $"{s.Stream}.md: {w}")));
 

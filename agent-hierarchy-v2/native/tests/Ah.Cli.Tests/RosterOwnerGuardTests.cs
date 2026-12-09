@@ -718,6 +718,7 @@ public sealed partial class RosterOwnerGuardTests : IDisposable
     [InlineData("add nosuch a --title A", "progress item add: stream nosuch is not one of this team's streams (old, s1); nothing written")]
     [InlineData("import nosuch", "progress item import: stream nosuch is not one of this team's streams (old, s1); nothing written")]
     [InlineData("add S1 a --title A", "stream S1 is not one of this team's streams")]
+    [InlineData("import Main", "progress item import: stream Main is not one of this team's streams (old, s1); nothing written")]
     public void AStreamTheTeamRecordDoesNotListIsRefusedNamingTheKnownOnesAndNothingIsWritten(string words, string message)
     {
         TeamOwnedBy(Self);
@@ -889,5 +890,21 @@ public sealed partial class RosterOwnerGuardTests : IDisposable
         Assert.Equal("progress: s1 → planned (3 item(s) imported)\nunparsed: two: a commit range: 9074df35..38a6ccb1\n", stdout);
         Assert.Equal(2, again);
         Assert.Contains("already has a plan", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ImportOfTheMainStreamIsAcceptedThoughTheTeamRecordListsNoMainStream()
+    {
+        TeamOwnedBy(Self);
+        Directory.CreateDirectory(ProgressFolder);
+        TestProgressDocs.WriteFile(
+            _sandbox.AhHome,
+            Path.Combine(ProgressFolder, "main.md"),
+            "<!-- ah-progress v1.0 kind=stream -->\n# main — goal\nOwner: o   State: open\nUpdated: 2026-10-16T00:00:00+00:00\n\n## Checklist\n### Done\n### In progress\n- Three\n### Not started\n\n## Related\n");
+
+        var (code, stdout, stderr) = Run("progress", "item", "import", "main", "--team", "tm");
+
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Equal("progress: main → planned (1 item(s) imported)\n", stdout);
     }
 }

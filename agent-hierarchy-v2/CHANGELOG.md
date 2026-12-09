@@ -4,6 +4,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.113] - 2026-12-08
+
+### Fixed
+- `ah roster doctor`'s "checklist behind its journal" names `ah progress show` and `ah progress item import` instead of a checklist file that no longer exists on disk (ah2-1441).
+- `ah progress item` now accepts `main`, the team's default stream, which the team record never lists (ah2-1441).
+
 ## [2.0.112] - 2026-12-08
 
 ### Fixed

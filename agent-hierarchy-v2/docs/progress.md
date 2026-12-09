@@ -1,11 +1,11 @@
 # Progress records and the work journal
 
 Every team keeps a record of its work: a checklist per stream, a journal of what each report said, and a rollup of the
-streams. The files are in `<team home>/.claude/ah2/progress/<team>/`, next to `msgs/` and `specs/`. They are untracked, like
-everything under `.claude/ah2`; nothing here is committed or pushed. A team that has no name (the legacy `team.json`) uses the
-folder `_default`; no team name can start with `_`, so it never collides with a named team.
+streams. They are documents in the state database, not files on disk: read them with `ah progress show`, keep the checklist
+with `ah progress item`. Nothing here is committed or pushed. A team that has no name (the legacy `team.json`) uses the
+name `_default`; no team name can start with `_`, so it never collides with a named team.
 
-| File | Owner | What it holds |
+| Document | Owner | What it holds |
 |---|---|---|
 | `rollup.md` | the Orchestrator | the goal, and a table of the streams with their owners, branches and states |
 | `<stream>.md` | the Orchestrator | the stream's checklist: Done, In progress, Not started, related work and blockers |
@@ -43,9 +43,9 @@ writes a report. The line is part of the template: a response that holds only it
 
 ## What the Orchestrator does
 
-The Orchestrator edits `rollup.md` and each `<stream>.md` itself: it updates the checklist and its `Updated:` time on every
-report, plan change, addition or deviation, adds `(done <ISO UTC time>)` to a Done line, records decisions and deviations in
-the rollup, and writes a ruling of the user as a `Decision:` line naming the user.
+The Orchestrator keeps each `<stream>.md` with `ah progress item`, never by hand: on every report, plan change, addition or
+deviation the verb re-renders the checklist and sets its `Updated:` time. It records decisions and deviations in the rollup,
+and writes a ruling of the user as a `Decision:` line naming the user. Read either with `ah progress show`.
 
 Checklist items are `- [x] …` under Done and `- [ ] …` under In progress and Not started. Other lines are notes and are not
 counted.
@@ -62,7 +62,7 @@ ah progress item import <stream> [--team T]
 ```
 
 - Each call appends one row to `<stream>.plan.jsonl`, then re-renders the stream's Checklist block from it and sets `Updated:`.
-  The first call for a stream opts it in; a stream with no plan file keeps its hand-edited checklist, byte for byte.
+  The first call for a stream opts it in; a stream with no plan file keeps its checklist as it is, byte for byte.
 - `<item>` is a slug (`a-z`, `0-9` and `-`, at most 64 characters). `done` needs 1 to 8 commits (7 to 40 lowercase hex
   digits), and each must resolve in the stream's work tree or where the command runs; otherwise nothing is written. A title is
   at most 120 characters and a note at most 300.
