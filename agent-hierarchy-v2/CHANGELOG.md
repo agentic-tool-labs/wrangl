@@ -4,6 +4,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.114] - 2026-12-09
+
+### Added
+- With `lessons.dir` set in `agent-hierarchy.json`, repo and role lessons can be markdown files in the repo; briefs name the file (ah2-1450).
+- With `lessons.dir` set, `ah lessons promote L<n> --to repo|role` writes the lesson's file in your work tree for you to commit; the database row is delivered until the file reaches main (ah2-1450).
+- With `lessons.dir` set, `ah lessons retire` takes a lesson file's path and marks the file retired in your work tree; `retire L<n>` of a promoted lesson retires its file too when it is there (ah2-1450).
+- `ah lessons list` shows how many briefs each lesson reached and when it last did; `--stats` adds how often a reviewer still sent the work back after the lesson was shown, and flags dead and not-working lessons (ah2-1449).
+
+### Changed
+- The Backlog-Groomer reviews the lessons journal on each groom: it retires duplicate and gone lessons with a reason, adds one backlog item (theme `lessons`) to make a recurring lesson enforce itself, and lists retired, not-retired and added items in its report (ah2-1448).
+- The Orchestrator is asked to propose a lesson at sign-off as well as after rework, implementor reports end with a `lesson: L<n>` or `lesson: none` line, and reviewer reports end with the proposed lesson text for the Orchestrator or `lesson: none`; nothing checks that line (ah2-1447).
+
+### Fixed
+- A request's `msg show` footer, and `ah lessons list --brief`, now deliver `team` lessons to briefs of that team and its lane teams, and `global` lessons to every brief, under the same role and path match; before, only `repo` and `role` lessons reached a brief, so no proposed lesson did until promoted (ah2-1444).
+- A brief whose front matter reads `team: null` no longer gets lessons for a team literally named "null"; it is treated as having no team, as its goal line already was (ah2-1446).
+
 ## [2.0.113] - 2026-12-08
 
 ### Fixed

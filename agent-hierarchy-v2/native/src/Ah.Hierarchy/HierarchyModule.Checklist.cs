@@ -898,6 +898,9 @@ public static partial class HierarchyModule
     /// <summary>The kind of a <see cref="ChecklistEvent"/> for a member's reply to a request (<c>Ref</c> is the request id).</summary>
     public const string ChecklistEventReply = "reply";
 
+    /// <summary>The plan state an item is in while it is worked on, as a <see cref="ChecklistTrailRow.To"/> names it.</summary>
+    public const string ChecklistStateInProgress = PlanStates.InProgress;
+
     /// <summary>The kind of a <see cref="ChecklistEvent"/> for a withdrawn brief (<c>Ref</c> is the request id).</summary>
     public const string ChecklistEventWithdraw = "withdraw";
 

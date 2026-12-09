@@ -1,3 +1,4 @@
+using Ah.Abstractions;
 using Ah.Cli.Composition;
 using Ah.Core.Json;
 using Ah.Hierarchy;
@@ -12,8 +13,9 @@ internal sealed partial class MsgCommand
     /// The two lines a request about a known item ends with: the brief's only instruction about logging, so it reaches every role and no agent file
     /// carries it. The item is the request's <c>item:</c>, else the one item that lists it. A failed lookup prints no footer and never fails the show.
     /// </summary>
-    private string? WorkFooter(string path, string id)
+    private string? WorkFooter(string path, string id, out JsonObject? shown)
     {
+        shown = null;
         JsonValue? fm;
         string pool;
         string team;
@@ -65,9 +67,10 @@ internal sealed partial class MsgCommand
         }
 
         string? work;
+        string? item = null;
         try
         {
-            var item = FrontText(fm?.Member("item"));
+            item = FrontText(fm?.Member("item"));
             if (item is null && HierarchyModule.ChecklistItemOfRequest(HierarchyModule.ChecklistEntries(Hier.Progress, pool, team), id) is { } entry)
             {
                 item = HierarchyModule.ChecklistKey(entry);
@@ -84,7 +87,28 @@ internal sealed partial class MsgCommand
         string? lessons;
         try
         {
-            lessons = LessonsFooter.Render(LessonsFooter.ForRequest(_graph, _env.AhHome, pool, fm, text), id);
+            lessons = LessonsFooter.Render(LessonsFooter.ForRequest(_graph, _env.AhHome, pool, fm, text), id, out var kept);
+
+            // ah2-1449: what Show posts after printing, so the daemon records which lesson lines this request's footer carried
+            if (kept.Count > 0)
+            {
+                var keys = new JsonArray();
+                foreach (var row in kept)
+                {
+                    keys.Add(Lessons.KeyOf(row));
+                }
+
+                shown = new JsonObject { ["op"] = "shown", ["dir"] = pool, ["request"] = id, ["lessons"] = keys, ["team"] = team };
+                if (item is not null)
+                {
+                    shown["item"] = item;
+                }
+
+                if (FrontText(fm?.Member("to")) is { } to)
+                {
+                    shown["to"] = to;
+                }
+            }
         }
         catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
         {
@@ -123,9 +147,25 @@ internal sealed partial class MsgCommand
             }
 
             _stdout.Write(text);
-            if (WorkFooter(path, id) is { } footer)
+            if (WorkFooter(path, id, out var shown) is { } footer)
             {
                 _stdout.Write((text.EndsWith('\n') ? string.Empty : "\n") + footer);
+            }
+
+            // ah2-1449: the delivery record goes out after the show is printed, and nothing about it (no daemon, timeout, any answer) reaches the show
+            if (shown is not null)
+            {
+                // a read never starts, launches or replaces ahd, and the whole call, not only the send, is capped at 2 s
+                using var cap = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                try
+                {
+                    _ = _graph.Daemon.RequestAsync(
+                        new DaemonRequest("POST", "/v1/lessons", JsonText.ToUtf8(shown, 0), TimeSpan.FromSeconds(2), StartIfDown: false, AnyVersion: true, LaunchIfDown: false), cap.Token).GetAwaiter().GetResult();
+                }
+                catch (Exception e) when (e is not OutOfMemoryException)
+                {
+                    // advisory: a show that could not be recorded is not counted (a lower bound), and says nothing
+                }
             }
 
             return 0;

@@ -35,6 +35,9 @@ public sealed class LessonsTests : IDisposable
     /// <summary>Who the route proves the caller to be.</summary>
     private CutoverCaller _caller = new(CutoverCallerKind.Member, "impl@tm");
 
+    /// <summary>The route's clock.</summary>
+    private Func<DateTimeOffset> _now = () => DateTimeOffset.UtcNow;
+
     private static readonly CutoverCaller User = new(CutoverCallerKind.User, "user");
     private static readonly CutoverCaller Orchestrator = new(CutoverCallerKind.TopOrchestrator, "orchestrator@tm");
 
@@ -53,7 +56,7 @@ public sealed class LessonsTests : IDisposable
         var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, vars, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
         var daemon = new FakeDaemonClient();
         var graph = ServiceGraph.Build(PlatformModule.CreateIo(null), env, FakeRunner.KnowingSelf(), daemon);
-        var route = new LessonsRoute(graph, _sandbox.AhHome, () => _db, _ => _caller, () => DateTimeOffset.UtcNow);
+        var route = new LessonsRoute(graph, _sandbox.AhHome, () => _db, _ => _caller, () => _now());
         daemon.Reply = request =>
         {
             Assert.Equal("/v1/lessons", request.PathAndQuery);
@@ -248,6 +251,20 @@ public sealed class LessonsTests : IDisposable
         Assert.DoesNotContain("…", LessonsFooter.Render([Row(1, "small")], "x")!, StringComparison.Ordinal);
     }
 
+    /// <summary>ah2-1444: a team lesson matches a brief of a team in its chain, never another team's or a brief with no team; a global lesson matches every brief.</summary>
+    [Theory]
+    [InlineData("team", "tm", "tm", true)]
+    [InlineData("team", "tm", "lane,tm", true)]
+    [InlineData("team", "tm", "other", false)]
+    [InlineData("team", "tm", "", false)]
+    [InlineData("global", null, "", true)]
+    public void TeamAndGlobalLessonsMatchByTeamChain(string scope, string? team, string chain, bool matches)
+    {
+        var row = new LessonRow(1, scope, team, null, [], null, "l", "w", "p", null, "user", "open", null, null, 1, 1);
+
+        Assert.Equal(matches, LessonsFooter.Match([row], "implementor", [], chain.Split(',', StringSplitOptions.RemoveEmptyEntries)).Count == 1);
+    }
+
     [Fact]
     public void AnUnknownUntilItemIsRefusedAtPropose()
     {
@@ -266,6 +283,89 @@ public sealed class LessonsTests : IDisposable
     }
 
     private long Count() => Convert.ToInt64(Query("SELECT COUNT(*) FROM lessons")[0][0], System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Posts <c>shown</c> through the route, as <c>msg show</c> does; the daemon's message.</summary>
+    private string Shown(string request, string? item, params string[] lessons)
+    {
+        var keys = new Ah.Core.Json.JsonArray();
+        foreach (var lesson in lessons)
+        {
+            keys.Add(lesson);
+        }
+
+        var body = new Ah.Core.Json.JsonObject { ["op"] = "shown", ["dir"] = _dir, ["request"] = request, ["lessons"] = keys, ["team"] = "tm", ["to"] = "implementor" };
+        if (item is not null)
+        {
+            body["item"] = item;
+        }
+
+        var message = string.Empty;
+        Run(true, (_, g, _, _) =>
+        {
+            var reply = g.Daemon.RequestAsync(new DaemonRequest("POST", "/v1/lessons", Ah.Core.Json.JsonText.ToUtf8(body, 0), TimeSpan.FromSeconds(2))).GetAwaiter().GetResult();
+            Assert.Equal(200, reply.Status);
+            message = Ah.Core.Json.JsonText.Parse(reply.Body.ToArray()).Member("message")!.Value.AsString();
+            return 0;
+        });
+        return message;
+    }
+
+    [Fact]
+    public void AShownLessonCountsOncePerRequestAndListShowsItsCountAndLastDay()
+    {
+        Assert.Equal(0, Lessons(true, Propose()).Code);
+        Assert.Equal(0, Lessons(true, Propose()).Code);
+
+        Assert.Equal("recorded 1", Shown("20261209-100000-aaaa", null, "L1"));
+        Assert.Equal("recorded 0", Shown("20261209-100000-aaaa", null, "L1"));
+        Assert.Equal("recorded 1", Shown("20261209-100001-bbbb", null, "L1"));
+
+        var list = Lessons(true, "list");
+        Assert.True(list.Code == 0, list.Err);
+        var lines = list.Out.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.EndsWith($" · shown 2, last {DateTimeOffset.UtcNow.UtcDateTime:yyyy-MM-dd}", lines[0], StringComparison.Ordinal);
+        Assert.EndsWith(" · never shown", lines[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ListStatsCountsAReviewersFailingVerdictAfterTheDelivery()
+    {
+        Assert.Equal(0, Lessons(true, Propose()).Code);
+        Run(true, (_, g, _, _) =>
+        {
+            var progress = g.Hierarchy.Progress;
+            Assert.Null(progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new Ah.Hierarchy.PlanInput("fix", "add", "Do fix")]).Refused);
+            Assert.Null(Ah.Hierarchy.HierarchyModule.ChecklistOnDispatch(progress, _dir, "tm", "fix", "impl-1", "20261209-100000-aaaa", "orchestrator@tm", null));
+            return 0;
+        });
+
+        // the delivery is 5 s old, so the verdict's row (stamped to the clock's second) lands after it; the write's 10 s deadline is still ahead
+        _now = () => DateTimeOffset.UtcNow.AddSeconds(-5);
+        Assert.Equal("recorded 1", Shown("20261209-100000-aaaa", "_run/fix", "L1"));
+
+        Run(true, (_, g, _, _) =>
+        {
+            var progress = g.Hierarchy.Progress;
+            var at = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Null(Ah.Hierarchy.HierarchyModule.ChecklistOnEvent(progress, _dir, "tm", new Ah.Hierarchy.ChecklistEvent(Ah.Hierarchy.HierarchyModule.ChecklistEventReply, at, "20261209-100000-aaaa", "impl-1") { Text = "DONE", Role = "implementor", Sha = "abc1234" }, "impl-1", null));
+            Assert.Null(Ah.Hierarchy.HierarchyModule.ChecklistOnDispatch(progress, _dir, "tm", "fix", "reviewer-1", "20261209-100001-bbbb", "orchestrator@tm", null));
+            return 0;
+        });
+
+        // the nearest that must not count: the worker's own DONE reply and the review dispatch are not rework
+        Assert.Contains(" · rework after 0 of 1", Lessons(true, "list", "--stats").Out, StringComparison.Ordinal);
+
+        Run(true, (_, g, _, _) =>
+        {
+            var at = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Null(Ah.Hierarchy.HierarchyModule.ChecklistOnEvent(g.Hierarchy.Progress, _dir, "tm", new Ah.Hierarchy.ChecklistEvent(Ah.Hierarchy.HierarchyModule.ChecklistEventReply, at, "20261209-100001-bbbb", "reviewer-1") { Text = "VERDICT CHANGES REQUIRED fix@abc1234", Role = "reviewer", ItemId = "fix" }, "reviewer-1", null));
+            return 0;
+        });
+
+        var list = Lessons(true, "list", "--stats");
+        Assert.True(list.Code == 0, list.Err);
+        Assert.Contains(" · rework after 1 of 1", list.Out, StringComparison.Ordinal);
+    }
 
     [Fact]
     public void ProposeWritesATeamScopeLessonForTheCallersTeam()
@@ -346,5 +446,72 @@ public sealed class LessonsTests : IDisposable
 
         // the negative: --all shows the retired one, with who and why
         Assert.Contains("L2 team tm, by impl@tm, source p: an old note (when: w) [retired by user: no longer true]", Lessons(true, "list", "--all").Out, StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-1450: the main tree's lesson files under <c>lessons.dir</c>, as <c>list</c> reads them beside the DB lessons.</summary>
+    [Fact]
+    public void ListReadsLessonFilesBesideTheDbLessons()
+    {
+        Assert.Equal(0, Lessons(true, Propose()).Code);
+        var lessons = Path.Combine(_cwd, "docs", "lessons");
+        Directory.CreateDirectory(lessons);
+        File.WriteAllText(Path.Combine(lessons, "hook-budget.md"),
+            "---\nscope: repo\nby: orchestrator@tm\n---\nLesson: A hook gate states its time budget #42\nWhen: a spec runs git in a gate\nPointer: specs/own-tree.md\n\nDetail never shown.\n");
+        File.WriteAllText(Path.Combine(lessons, "bad.md"), "---\nscope: team\n---\nLesson: x\nWhen: y\nPointer: z\n");
+        File.WriteAllText(Path.Combine(lessons, "bad\nname.md"), "---\nscope: repo\n---\nLesson: injected\nWhen: y\nPointer: z\n");
+
+        // the negative: with the setting unset the files are ignored
+        Assert.DoesNotContain("docs/lessons", Lessons(true, "list").Out, StringComparison.Ordinal);
+
+        File.WriteAllText(Path.Combine(_dir, "agent-hierarchy.json"), "{\"lessons\": {\"dir\": \"docs/lessons\"}}");
+        var listed = Lessons(true, "list");
+        Assert.True(listed.Code == 0, listed.Err);
+        Assert.Contains("docs/lessons/hook-budget.md repo, by orchestrator@tm, source specs/own-tree.md: A hook gate states its time budget #42 (when: a spec runs git in a gate)", listed.Out, StringComparison.Ordinal);
+        Assert.Contains("L1 team tm, by impl@tm", listed.Out, StringComparison.Ordinal);
+        Assert.Contains("docs/lessons/bad.md [unreadable: ", listed.Out, StringComparison.Ordinal);
+
+        // review F1: a name that is not key-shaped is never delivered, and is listed escaped
+        Assert.Single(listed.Out.Split('\n'), l => l.StartsWith("\"docs/lessons/bad", StringComparison.Ordinal) && l.Contains("name.md\" [unreadable: bad file name", StringComparison.Ordinal));
+        Assert.DoesNotContain("injected", listed.Out, StringComparison.Ordinal);
+    }
+
+    /// <summary>ah2-1450 B2+B3: promote writes the lesson file, which then stands in for its row; retire by path marks the file retired.</summary>
+    [Fact]
+    public void PromoteWritesTheLessonFileAndRetireByPathRetiresIt()
+    {
+        _caller = Orchestrator;
+        Assert.Equal(0, Lessons(true, Propose()).Code);
+        File.WriteAllText(Path.Combine(_dir, "agent-hierarchy.json"), "{\"lessons\": {\"dir\": \"docs/lessons\"}}");
+        const string file = "docs/lessons/re-run-the-shell-suite-after-a-hook-change.md";
+
+        var promoted = Lessons(true, "promote", "L1", "--to", "repo");
+        Assert.True(promoted.Code == 0, promoted.Err);
+        Assert.Contains($"; file {file} (commit it on this branch)", promoted.Out, StringComparison.Ordinal);
+        Assert.Contains("Lesson: Re-run the shell suite after a hook change\n", File.ReadAllText(Path.Combine(_cwd, file)), StringComparison.Ordinal);
+
+        var listed = Lessons(true, "list").Out;
+        Assert.Single(listed.Split('\n'), l => l.Contains("Re-run the shell suite", StringComparison.Ordinal));
+        Assert.StartsWith($"{file} repo, by orchestrator@tm", listed, StringComparison.Ordinal);
+        Assert.Contains($"\"id\":\"L1\",\"file\":\"{file}\"", Lessons(true, "list", "--json").Out, StringComparison.Ordinal);
+
+        // the negative: a member may not retire the file, and it is left as it was
+        var before = File.ReadAllText(Path.Combine(_cwd, file));
+        _caller = new CutoverCaller(CutoverCallerKind.Member, "impl@tm");
+        Assert.Equal(2, Lessons(true, "retire", file, "--why", "x").Code);
+        Assert.Equal(before, File.ReadAllText(Path.Combine(_cwd, file)));
+
+        _caller = Orchestrator;
+
+        // Amendment 1 F2, the negative: a .md that is not directly under lessons.dir is no lesson file, and is not written
+        const string other = "docs/notes.md";
+        File.WriteAllText(Path.Combine(_cwd, other), "---\ntitle: t\n---\nbody\n");
+        Assert.Equal(1, Lessons(true, "retire", other, "--why", "x").Code);
+        Assert.Equal("---\ntitle: t\n---\nbody\n", File.ReadAllText(Path.Combine(_cwd, other)));
+
+        var retired = Lessons(true, "retire", file, "--why", "x");
+        Assert.True(retired.Code == 0, retired.Err);
+        Assert.Contains("state: retired\n", File.ReadAllText(Path.Combine(_cwd, file)), StringComparison.Ordinal);
+        Assert.Equal("retired", Stored(1).State); // Amendment 1 F5: the linked row too
+        Assert.DoesNotContain("Re-run the shell suite", Lessons(true, "list").Out, StringComparison.Ordinal);
     }
 }

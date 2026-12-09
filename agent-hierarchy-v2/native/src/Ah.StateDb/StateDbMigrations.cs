@@ -244,6 +244,29 @@ internal static class StateDbMigrations
         new MigrationStep(46, c => Run(c, V46Statements)),
         new MigrationStep(47, Version47),
         new MigrationStep(48, c => Run(c, V48Statements)),
+        new MigrationStep(49, c => Run(c, V49Statements)),
+        new MigrationStep(50, Version50),
+    ];
+
+    /// <summary>
+    /// Version 50 (ah2-1450, adr-117): a promoted lesson's repo-relative lesson file. Additive; old rows read null. Applied idempotently, as
+    /// version 47 is: a table that already has the column is not altered again.
+    /// </summary>
+    private static void Version50(SqliteConnection connection)
+    {
+        if (connection.ScalarText("SELECT COUNT(*) FROM pragma_table_info('lessons') WHERE name = 'file'") == "0")
+        {
+            connection.Exec("ALTER TABLE lessons ADD COLUMN file TEXT");
+        }
+    }
+
+    /// <summary>
+    /// Version 49 (ah2-1449): lesson deliveries, one row per (lesson, request) the first time a <c>msg show</c> footer printed the lesson. <c>lesson</c> is
+    /// the text key <c>L&lt;id&gt;</c>; <c>item</c> is the request's checklist key <c>stream/id</c> and <c>team</c> its progress team, either null. Additive.
+    /// </summary>
+    internal static IReadOnlyList<string> V49Statements =>
+    [
+        "CREATE TABLE IF NOT EXISTS lesson_shown(lesson TEXT NOT NULL, request TEXT NOT NULL, hier_dir TEXT NOT NULL, team TEXT, item TEXT, to_role TEXT, shown_ms INTEGER NOT NULL, PRIMARY KEY(lesson, request)) WITHOUT ROWID",
     ];
 
     /// <summary>

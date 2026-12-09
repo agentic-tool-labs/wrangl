@@ -132,7 +132,7 @@ public sealed class SessionRulesTests
     [Fact]
     public void AnOrchestratorIsAskedToProposeLessonsAndASubOrchestratorIsNot()
     {
-        const string capture = "After rework or a CHANGES REQUIRED review, propose a lesson if it would have saved the round (`ah lessons propose`).";
+        const string capture = "At sign-off or after rework, propose any non-obvious, durable lesson (`ah lessons propose`); never block on one.";
 
         Assert.Contains(capture, Start(Fixture()), StringComparison.Ordinal);
         Assert.DoesNotContain("ah lessons", Start(Fixture(), e => e["agent_type"] = "wrangl:sub-orchestrator"), StringComparison.Ordinal);
