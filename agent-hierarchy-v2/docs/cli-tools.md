@@ -347,7 +347,7 @@ written by `add` (`install.sh --apply --allow-lifecycle`).
 
 To inspect the roster run `<ah> roster show --cwd <abs cwd>`; never read
 `.claude/ah2/agent-hierarchy.json` directly — it misses the worktree/main-checkout and global fallback
-resolution that `show` implements.
+resolution that `show` implements. The project file's `lessons.dir` turns on lesson files (see `ah lessons`).
 
 Write verbs refuse (exit 2) a level file that exists but isn't a JSON object, an empty file
 included, and leave it untouched — fix or delete it, then re-run. `untrack` and
@@ -2257,19 +2257,51 @@ This is a record of what members said, not a measurement. Output reads like `cou
 
 *Who runs it:* everyone (`propose`, `list`); you, Orchestrator (`promote`, `retire`).
 
-Usage: `propose --lesson T --when W --pointer P [--happened H] [--role R] [--path P]... [--until <work id>] [--team T] [--json]` · `list [--scope team|role|repo|global] [--role R] [--team T] [--all] [--brief <request id>] [--json]` · `promote L<n> --to role|repo|global [--role R]` · `retire L<n> --why W`
+Usage: `propose --lesson T --when W --pointer P [--happened H] [--role R] [--path P]... [--until <work id>] [--team T] [--json]` · `list [--scope team|role|repo|global] [--role R] [--team T] [--all] [--brief <request id>] [--stats] [--json]` · `promote L<n> --to role|repo|global [--role R]` · `retire L<n>|<lesson file> --why W`
 
 Lessons from earlier work, written by agents: notes with less authority than the user's rules, kept in their own table so no rules reader shows one as a rule. Guidance, never a gate.
 
 `propose` writes a new `team`-scope lesson for the caller's team and prints `L<id>`; `--team` names the team when the caller has none (exit 2 without it). The write goes through the daemon, which records the proven caller as `by`: its `name@team` address when it has one, else its role (`user`, `orchestrator`, `member`, …, `unknown`); `retired_by` and `promoted_by` read the same way. `--pointer` is the evidence: a commit, a work item or a measurement. `--role` keeps the lesson for one role; `--path` (up to 3) names repo-relative prefixes it is about. Caps, each refused with exit 2 and nothing written: lesson 200 characters, when 120, happened 200, pointer 120, none empty; a path at most 120, no leading `/`, no `..`; a role the registry knows.
 
-`list` prints the open lessons of this repo at every scope, and open `global` ones from any repo, one `L<id> <scope>, for <role>, by <by>, source <pointer>: <lesson> (when: …)` line each; `--scope`, `--role` and `--team` narrow it, `--all` adds retired ones with who retired them and why. `--json` prints `{"lessons": [{"id", "scope", "team", "role", "paths", "happened", "lesson", "when", "pointer", "until", "by", "state", "retired_by", "retired_why", "promoted_by", "promoted_ms", "created_ms", "updated_ms"}]}`. Exit codes: 0 ok, 1 not found, 2 refused or bad input.
+Implementor reports end with `lesson: L<n>` or `lesson: none`; reviewer reports end with `lesson: "<lesson text>" when: "<when it applies>"`, the proposed text for the Orchestrator to propose, or `lesson: none`; and the Orchestrator proposes at sign-off as well as after rework.
+
+`list` prints the open lessons of this repo at every scope, and open `global` ones from any repo, one `L<id> <scope>, for <role>, by <by>, source <pointer>: <lesson> (when: …)` line each; `--scope`, `--role` and `--team` narrow it, `--all` adds retired ones with who retired them and why. `--json` prints `{"lessons": [{"id", "file", "scope", "team", "role", "paths", "happened", "lesson", "when", "pointer", "until", "by", "state", "retired_by", "retired_why", "promoted_by", "promoted_ms", "created_ms", "updated_ms"}]}`. Exit codes: 0 ok, 1 not found, 2 refused or bad input.
+
+A lesson's delivery is the first `msg show` of a request whose footer printed that lesson's line, counted once per request; a repeat show, a `--section` show, the lessons behind the "N more lessons match" line and `list --brief` record nothing. ahd records it after the show is printed; when ahd is down or slow the show prints as before and nothing is recorded, so the counts are a lower bound. Each `list` line (not `--brief`) ends with ` · shown <n>, last <yyyy-MM-dd>` (UTC), or ` · never shown`. `--stats` (not with `--brief`) adds ` · rework after <m> of <k>`: k is the deliveries whose request is on a checklist item, and m those whose item a reviewer's failing verdict (CHANGES REQUIRED or FAIL) sent back to in progress after the delivery. It also tags `[dead]`, an open lesson never shown and created more than 14 days ago, and `[not working]`, one shown at least 3 times with k at least 2 and m at least half of k. With `--json` each lesson also carries `shown` and `last_shown_ms` (null when never shown), and with `--stats` `reworked` (m), `with_item` (k) and `flag` (`"dead"`, `"not working"` or null).
 
 `--until <work id>` ties a lesson to the item that fixes it: from the moment that item is `done` the lesson reads as retired everywhere (`list --all` shows `[retired: <id> is done]`); a `dropped` item leaves it open. An id `ah work` cannot resolve exits 1 at `propose`.
 
 `promote` sets a lesson's scope: `--to repo`, `--to role` (needs `--role` or a role already on the lesson; exit 2 otherwise) or `--to global`, and records who promoted it and when (`promoted_by`, `promoted_ms`). `retire` marks it retired with who did it and `--why`; a lesson already retired stays as it was, exit 0. Both are yours or the top-level Orchestrator's; anyone else, a Sub-Orchestrator or deputy included, gets exit 2 and asks its Orchestrator. A row is never deleted.
 
-Every request's `msg show` footer ends, after the goal and work lines, with the `repo`- and `role`-scope lessons that match it, under a header that marks them as notes, not instructions. A lesson matches when it is open, belongs to this repo (worktrees share it), has no role or the request's `to` role, and has no paths or one path prefix that occurs, at the start of a token or right after a `/`, in a path the brief's `files` section names (a trailing `:12` or `:12-40` is ignored). Path matches come first, then role lessons, then general ones, newest first. At most 3 lessons and 1,000 characters are shown, whole lessons only, except that a first lesson longer than the cap on its own is cut to it with `…`; when more match, a last line says `N more lessons match: ah lessons list --brief <id>`, which lists them all. Each line reads `- L<id> <scope>, for <role>, by <by>, source "<pointer>": "<lesson>" When: "<when>"`, free text quoted on one line. `team` and `global` lessons are not delivered yet. A request with no match, a response or a note shows exactly what it did before, and lessons that cannot be read add nothing.
+Every request's `msg show` footer ends, after the goal and work lines, with the lessons that match it, under a header that marks them as notes, not instructions. A lesson matches when it is open, belongs to this repo (worktrees share it) or is `global`, is not a `team` lesson of a team other than the request's `team` or one of its parent teams (so a lane team's briefs get its parent's), has no role or the request's `to` role, and has no paths or one path prefix that occurs, at the start of a token or right after a `/`, in a path the brief's `files` section names (a trailing `:12` or `:12-40` is ignored). Path matches come first, then role lessons, then general ones, newest first. At most 3 lessons and 1,000 characters are shown, whole lessons only, except that a first lesson longer than the cap on its own is cut to it with `…`; when more match, a last line says `N more lessons match: ah lessons list --brief <id>`, which lists them all. Each line reads `- L<id> <scope>, for <role>, by <by>, source "<pointer>": "<lesson>" When: "<when>"`, free text quoted on one line. A `team` lesson reaches briefs of that team and its lane teams, never a request with no `team`; a `global` one reaches every repo's briefs. A request with no match, a response or a note shows exactly what it did before, and lessons that cannot be read add nothing.
+
+**Lesson files (ah2-1450, opt-in).** With `{"lessons": {"dir": "docs/lessons"}}` in the repo's `.claude/ah2/agent-hierarchy.json` (the project file only), `repo` and `role` lessons can also be markdown files, one per lesson, `<dir>/<name>.md` directly in that directory (not in subdirectories). `dir` is repo-relative: empty, a leading `/` or a `..` reads as unset, and so does a hierarchy directory that is not `<repo>/.claude/ah2`; unset, nothing here changes. A file is front matter, then head lines up to the first blank line, then free detail that no footer shows:
+
+```markdown
+---
+scope: role
+role: architect
+paths: native/src/Ah.Cli/, docs/cli-tools.md
+until: ah2-123
+by: orchestrator@ah2
+promoted_by: orchestrator@ah2
+state: open
+retired_by:
+---
+Lesson: A spec that adds work inside a hook gate states its time budget.
+When: designing a spec that runs git inside a PreToolUse gate
+Pointer: specs/own-tree.md Amendment 2
+Happened: the gate timed out on a large repo
+Retired:
+
+What happened, root cause, fix.
+```
+
+`scope` is `repo` or `role` (`role` then needs `role`); `paths` is comma-separated prefixes under the `--path` rule; `state` is `open` (the default) or `retired`; `by` absent reads `unknown`; `Lesson`, `When` and `Pointer` are required, `Happened` and `Retired` (the retire why) optional. Files are read from the main checkout on every read, so a lesson file written on a lane branch reaches other lanes once it is merged. A file lesson's footer and `list` line starts with its path in place of `L<id>`, and `--json` `file` is the path (null for a DB lesson); its `id` and delivery-stats key is the path when it has no DB row on this machine. A file whose path holds anything but letters, digits, `.`, `_`, `-` and `/` or is longer than 200 characters (listed escaped, as `[unreadable: bad file name…]`), a file with no closing fence, another scope, a role scope with no role, or a required head line missing or empty is never delivered; `list` (not `--brief`, `--json` or `--scope team|global`) prints it as `<path> [unreadable: <reason>]`. Lesson files are reviewed in git, not checked by ah: anyone who can commit can add or edit one.
+
+With `lessons.dir` set, `promote L<n> --to repo|role` also writes the lesson's file in your work tree (the git root of `--cwd`): its existing file when it has one, else `<dir>/<slug>.md`, the slug being the lesson text lowercased with every run of other characters turned to `-`, at most 60 characters, and `-2`, `-3`… when that name is taken. The new file holds the front matter and head lines and no detail; a file already in your tree has only its `scope` and `role` rewritten. The success line adds `; file <path> (commit it on this branch)`. Line breaks in the lesson's text are written as spaces, and a path holding a space followed by `#` is left out of the file with a warning on that line. A row whose recorded file is not directly under `lessons.dir` exits 1, `no lesson file <path>`, and nothing is promoted. The database row stays and records the file: until the file reaches the main checkout the row is delivered as `L<n>`; once it has, the file is delivered in its place, labelled by path, and its stats key stays `L<n>`. Renaming the file breaks that link: the row is delivered again and the renamed file is a new lesson (retire the row). A file that cannot be written exits 2, `the lesson is promoted in the database, but its file <path> could not be written: <reason>`, and the row is still delivered. `--to global`, or the setting unset, promotes in the database only.
+
+With `lessons.dir` set, `retire` also takes a lesson file's repo-relative path: the file must sit directly under `lessons.dir` (else exit 1, `no lesson file <path>`) and be in your work tree (exit 1, `no lesson file <path> in this work tree`), both checked before anything is asked of ahd; the same who-may check applies, and on success the file's front matter gets `state: retired` and `retired_by: <you>` and its head lines `Retired: <why>`, and an open database row linked to that file is retired with the same why, so deleting the file later never brings the lesson back. A file already retired is left untouched: exit 0, `<path> is already retired`. `retire L<n>` of a lesson whose row has a file retires the row as before and then that file when it is in your work tree; when it is not, the line adds `; its file <path> is not in this work tree: retire it where it lives`. ah never deletes or renames a lesson file. The `--json` answer of `promote` and `retire` carries `by`, who did it.
 
 #### `ah rules`
 

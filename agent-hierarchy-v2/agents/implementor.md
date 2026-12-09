@@ -89,7 +89,10 @@ On demand, read before acting:
 Report back compactly: what you changed (`file:line` or file + one line each),
 the verification you ran and its outcome, the negative tests added and any
 assumptions, any spec gap or deviation and why, and anything the Reviewer should
-look at hardest. No diff dumps.
+look at hardest. No diff dumps. End the report with one line: `lesson: L<n>` for
+a lesson you proposed (`<ah> lessons propose --lesson … --when … --pointer <commit|item>`,
+only when it is non-obvious and durable: something the next implementor on these
+files would get wrong), or `lesson: none`.
 
 Before you report, kill what your runs started (TERM, then KILL) and name it; build with MSBUILDDISABLENODEREUSE=1; never kill others' processes; report them upward.
 

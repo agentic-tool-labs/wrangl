@@ -13,15 +13,15 @@ public sealed partial class WorkVerbTests
 
     private long _lessonClock = 1_000;
 
-    private void AddLesson(string scope, string lesson, string? role = null, string? paths = null, string when = "w", string dir = "")
+    private void AddLesson(string scope, string lesson, string? role = null, string? paths = null, string when = "w", string dir = "", string team = "tm")
     {
         using var db = StateDbModule.Open(_sandbox.AhHome, mayCreate: true);
         var at = ++_lessonClock;
         Assert.Equal(OnceStatus.Applied, db.WriteOnce(Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow.AddSeconds(10), tx =>
         {
             tx.Execute(
-                "INSERT INTO lessons(hier_dir, scope, team, role, paths, lesson, applies, pointer, \"by\", created_ms, updated_ms) VALUES (?1, ?2, 'tm', ?3, ?4, ?5, ?6, 'de41502', 'reviewer', ?7, ?7)",
-                dir.Length > 0 ? dir : HierarchyModule.WorkDirKey(_dir), scope, role, paths, lesson, when, at);
+                "INSERT INTO lessons(hier_dir, scope, team, role, paths, lesson, applies, pointer, \"by\", created_ms, updated_ms) VALUES (?1, ?2, ?8, ?3, ?4, ?5, ?6, 'de41502', 'reviewer', ?7, ?7)",
+                dir.Length > 0 ? dir : HierarchyModule.WorkDirKey(_dir), scope, role, paths, lesson, when, at, team);
             return string.Empty;
         }).Status);
     }
@@ -116,14 +116,13 @@ public sealed partial class WorkVerbTests
     }
 
     [Fact]
-    public void NoMatchLeavesTheFooterByteIdenticalAndTeamGlobalAndOtherRepoLessonsNeverShow()
+    public void NoMatchLeavesTheFooterByteIdenticalAndOtherTeamAndOtherRepoLessonsNeverShow()
     {
         Lead();
         SetTeamGoal("tm", "ship v1");
         var before = Brief("20261103-120000-aaaa", FilesBody("x.cs"));
 
-        AddLesson("team", "team scope");
-        AddLesson("global", "global scope");
+        AddLesson("team", "other team", team: "other");
         AddLesson("repo", "other repo", dir: "/elsewhere/.claude/ah2");
         AddLesson("role", "other role", role: "reviewer");
 

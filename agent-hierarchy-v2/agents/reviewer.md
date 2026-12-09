@@ -127,6 +127,7 @@ committed, `working tree on <head>` when not, `n/a: spec review of <path>` (or
 `n/a: plan review of <path>`) with no diff; a Claims list, one line per claim
 with its status; then each finding as `severity | impl-defect|spec-defect |
 file:line | what's wrong | what should happen`. Keep it compact — no diff dumps.
+End the report with one line: `lesson: "<lesson text>" when: "<when it applies>"` for a non-obvious, durable lesson (something the next review or build of these files would miss), for the Orchestrator to propose, or `lesson: none`.
 
 Before you report, kill what your runs started (TERM, then KILL) and name it; build with MSBUILDDISABLENODEREUSE=1; never kill others' processes; report them upward.
 
