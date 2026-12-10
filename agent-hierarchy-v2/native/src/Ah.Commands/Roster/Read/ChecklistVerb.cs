@@ -537,7 +537,12 @@ internal static partial class ChecklistVerb
 
         var code = Write(c, progress, stream, item, "add", events, true);
         Supersede(c, progress, auto, stream + "/" + item);
-        c.Stderr.Write(HierarchyModule.WorkDescriptionNudge(stream + "/" + item) + "\n");
+        // ah2-1474: a _run item is the pipeline's per-dispatch row; nudging each one is noise
+        if (stream != ProgressStreamRun)
+        {
+            c.Stderr.Write(HierarchyModule.WorkDescriptionNudge(stream + "/" + item) + "\n");
+        }
+
         return code;
     }
 

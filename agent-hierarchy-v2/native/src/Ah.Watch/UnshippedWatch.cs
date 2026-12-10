@@ -18,6 +18,9 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
     /// <summary>The mail event each new park sends the Orchestrator (A11.6); a Needs-you event (<c>MessageClass</c>).</summary>
     public const string AlarmKind = "unshipped-branch";
 
+    /// <summary>adr-120: the mail event a finding sends under surface <c>notify</c>; in neither Needs-you nor noise (<c>MessageClass</c>), so it reads as work.</summary>
+    public const string NoticeKind = "unshipped-notice";
+
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(30);
 
     /// <summary>What one branch's classification may take; a branch that runs out is skipped this pass and read again next.</summary>
@@ -35,9 +38,12 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
     private static readonly Lock PassGate = new();
 
     /// <summary>adr-22: a branch is classified again only when its tip or golden moved. ponytail: unbounded; keys of old golden shas stay until restart.</summary>
-    private readonly Dictionary<string, ShipBranch> _cache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (ShipBranch Branch, IReadOnlyList<string> OnDefault)> _cache = new(StringComparer.Ordinal);
 
     private DateTimeOffset? _last;
+
+    /// <summary>The settings of the repository being passed, read once per repository pass (PassGate keeps passes one at a time).</summary>
+    private UnshippedSettings _settings = UnshippedSettings.Default;
 
     /// <summary>Whether a pass is due now; a due answer starts the next interval.</summary>
     public bool Due()
@@ -166,13 +172,21 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
 
         var main = dirs.FirstOrDefault(d => host.UnshippedRealPath(d.Dir) == mainReal) ?? dirs[0];
         var (root, home) = (main.Top, main.Dir);
+        _settings = host.UnshippedSettings(home);
         episodes.Put("unshipped-pass|" + repo, new JsonObject { ["at"] = Timestamps.ToIsoString(now()) });
+        if (_settings.Scope == "off")
+        {
+            // adr-120: the watch is off for this repository; items keep their state until it is on again or 'ah work unshipped --recheck'
+            return;
+        }
+
         var golden = HierarchyModule.ReleaseRef(runner, root);
-        if (golden.State != GoldenRefState.Valid || HierarchyModule.GitHeadOf(runner, root, golden.Ref!) is not { } goldenSha)
+        var unresolvedKey = $"unshipped:{repo}:golden-unresolved";
+        if (golden.State != GoldenRefState.Valid || HierarchyModule.GitRefOf(runner, root, golden.Ref!) is not { } goldenSha)
         {
             // §10: golden unresolved → no item writes for orphans; one question per repo (A11.7)
             Park(main, [], new UnshippedQuestion(
-                $"unshipped:{repo}:golden-unresolved",
+                unresolvedKey,
                 "Unshipped check: integration branch unresolved",
                 $"The unshipped check cannot tell what is shipped in {root}: its integration branch is {(golden.State == GoldenRefState.Invalid ? "set by " + HierarchyModule.ReleaseRefKey + " but does not resolve" : "unresolved (no " + HierarchyModule.ReleaseRefKey + ", no origin/HEAD, main or master)")}. Set it with git config {HierarchyModule.ReleaseRefKey} <ref>.",
                 ["Set ah.releaseRef", "Leave it"],
@@ -180,6 +194,9 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
                 "soon"));
             return;
         }
+
+        // adr-120: golden resolves again, so a later break notifies again
+        episodes.Clear(NoticeEpisode(unresolvedKey));
 
         // a dir that cannot be read could hide a holder: the whole repository waits for the next pass rather than make a duplicate
         var read = new List<(RepoDir Dir, UnshippedFacts Facts)>();
@@ -208,9 +225,21 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         var touched = new HashSet<DirItem>();
         var unclassified = new List<(string Branch, string Failure)>();
         var commitSets = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var fallback = HierarchyModule.ShipDefaultRef(runner, root, goldenSha);
+        // adr-120 (D6): scope tracked reads only the branches ah made or recorded: stream branches, item branches, ah/…
+        var tracked = _settings.Scope == "all"
+            ? null
+            : read.SelectMany(static r => r.Facts.StreamBranches ?? [])
+                .Concat(items.SelectMany(static v => new[] { v.Plan.Branch, v.Plan.Unshipped?.Branch }).OfType<string>())
+                .ToHashSet(StringComparer.Ordinal);
         foreach (var head in heads)
         {
-            var b = Classify(runner, root, goldenRef, goldenSha, head.Tip);
+            if (tracked is not null && !tracked.Contains(head.Branch) && !head.Branch.StartsWith("ah/", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var (b, onDefault) = Classify(runner, root, goldenRef, goldenSha, fallback, head.Tip);
             var episodeKey = $"unshipped|{repo}|{head.Branch}";
             var failedKey = $"unshipped-unclassified|{repo}|{head.Branch}";
             if (b.Failure is not null)
@@ -228,7 +257,8 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             }
 
             episodes.Clear(failedKey);
-            commitSets[head.Branch] = b.Commits.Select(static c => c.Sha).ToHashSet(StringComparer.Ordinal);
+            // adr-119 (Amendment 1): less what only the default ref covers, so a branch whose work is there is never proposed as X
+            commitSets[head.Branch] = b.Commits.Select(static c => c.Sha).Except(onDefault, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
 
             // orphan detection counts T1–T4 as not unshipped (§3)
             var unshipped = b.Commits.Where(static c => !HierarchyModule.ShipCovered(c.Tier)).ToList();
@@ -288,6 +318,13 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             }
 
             const string found = "nobody recorded what is left: found by the unshipped check";
+            if (_settings.Notify)
+            {
+                // adr-120 (D4): no found-by-check item under notify; the ask is still made, so the integration-ref question still sees it
+                asks.Add(new Ask(head.Branch, b.Tip, unshipped, [], null, "found-by-check", found, Orphan: true));
+                continue;
+            }
+
             writes.Add(new UnshippedWrite(
                 UnshippedWriteKind.AddItem,
                 home,
@@ -403,7 +440,8 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
                     continue;
                 }
 
-                Park(home, [v.Id], UnshippedQuestion.Abandoned(v.Id, a.DecidedBy, a.Why, a.Branch, a.Tip));
+                // adr-120 (D5): guards the user's own decision, so it parks whatever the surface
+                ParkQuestion(home, [v.Id], UnshippedQuestion.Abandoned(v.Id, a.DecidedBy, a.Why, a.Branch, a.Tip));
             }
         }
     }
@@ -505,8 +543,9 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
     private void AskOnce(RepoDir home, string repo, string root, string goldenRef, IProcessRunner runner, List<DirItem> items, HashSet<string> answered, Ask ask, string? addedItem)
     {
         var episodeKey = $"unshipped|{repo}|{ask.Branch}";
+        // adr-120: a notice has no answer to wait for, so under notify only the same tip is already told
         if (episodes.Entry(episodeKey) is { } open && open.Get("key") is { IsText: true } asked
-            && (!answered.Contains(asked.AsString()) || (open.Get("tip") is { IsText: true } tip && tip.AsString() == ask.Tip)))
+            && ((!_settings.Notify && !answered.Contains(asked.AsString())) || (open.Get("tip") is { IsText: true } tip && tip.AsString() == ask.Tip)))
         {
             episodes.Put(episodeKey, open);
             return;
@@ -563,8 +602,61 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         }
     }
 
+    /// <summary>A finding, as the repository's <c>unshipped.surface</c> says (adr-120 D5): a notice, or a parked Needs-you question. False when nothing reached the user.</summary>
+    private bool Park(RepoDir at, IReadOnlyList<string> items, UnshippedQuestion question) =>
+        _settings.Notify ? Notice(at, items, question) : ParkQuestion(at, items, question);
+
+    private static string NoticeEpisode(string key) => "unshipped-notice|" + key;
+
+    /// <summary>
+    /// adr-120 (D2, D3): mails the asker's Orchestrator one <see cref="NoticeKind"/> per question key, under an id digested from the key so a repeat
+    /// delivery adds nothing. False when there is no Orchestrator to mail or the mail was refused (journalled; the next pass tries again).
+    /// </summary>
+    private bool Notice(RepoDir at, IReadOnlyList<string> items, UnshippedQuestion question)
+    {
+        var sent = NoticeEpisode(question.Key);
+        if (episodes.Entry(sent) is { } told)
+        {
+            // seen again while its cause lasts, so the 7-day forget never drops it and tells it again
+            episodes.Put(sent, told);
+            return true;
+        }
+
+        var asker = at.Asker;
+        if (asker.OrchestratorAddress is not { } to)
+        {
+            return false;
+        }
+
+        var list = new JsonArray();
+        foreach (var item in items)
+        {
+            list.Add(item);
+        }
+
+        var data = new JsonObject { ["key"] = question.Key, ["header"] = question.Header, ["class"] = question.Class, ["items"] = list };
+        if (question.Detail is { } detail)
+        {
+            data["detail"] = detail;
+        }
+
+        var id = "unshipped-notice-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(question.Key)))[..16];
+        try
+        {
+            host.Mail(new WatchMail(to, asker.HierarchyDir, asker.Cwd, NoticeKind, $"{question.Header}: {question.Text} Nothing to do now: you are asked when its team or lane closes.", data, asker.OrchestratorSession, id));
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or StoreUnavailableException)
+        {
+            host.Journal(new JsonObject { ["at"] = Timestamps.ToIsoString(now()), ["kind"] = "unshipped-mail-error", ["to"] = to, ["key"] = question.Key, ["error"] = e.Message });
+            return false;
+        }
+
+        episodes.Put(sent, new JsonObject { ["at"] = Timestamps.ToIsoString(now()) });
+        return true;
+    }
+
     /// <summary>Parks one question and, when this park wrote it, mails the asker's Orchestrator <see cref="AlarmKind"/> (A11.6). False when the park failed.</summary>
-    private bool Park(RepoDir at, IReadOnlyList<string> items, UnshippedQuestion question)
+    private bool ParkQuestion(RepoDir at, IReadOnlyList<string> items, UnshippedQuestion question)
     {
         var asker = at.Asker;
         var applied = host.ApplyUnshipped([new UnshippedWrite(UnshippedWriteKind.Park, at.Dir, Team: at.Store ?? string.Empty, Question: question)]);
@@ -595,16 +687,19 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         return true;
     }
 
-    private ShipBranch Classify(IProcessRunner runner, string root, string goldenRef, string goldenSha, string tip)
+    /// <summary>A head against golden, and against <paramref name="fallback"/> (adr-119) for what golden does not cover; both within <see cref="BranchBudget"/>.</summary>
+    private (ShipBranch Branch, IReadOnlyList<string> OnDefault) Classify(IProcessRunner runner, string root, string goldenRef, string goldenSha, (string Ref, string Sha)? fallback, string tip)
     {
-        var key = root + "|" + goldenSha + "|" + tip;
+        var key = root + "|" + goldenSha + (fallback is { } f ? "+" + f.Sha : string.Empty) + "|" + tip;
         if (_cache.TryGetValue(key, out var known))
         {
             return known;
         }
 
-        var b = HierarchyModule.ClassifyBranch(runner, root, goldenRef, tip, BranchBudget);
-        if (b.Failure is null)
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var first = HierarchyModule.ClassifyBranch(runner, root, goldenRef, tip, BranchBudget);
+        var b = HierarchyModule.CoverOnDefault(runner, root, first, () => fallback?.Ref, BranchBudget - clock.Elapsed is var left && left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1));
+        if (b.Branch.Failure is null)
         {
             _cache[key] = b;
         }
@@ -740,7 +835,8 @@ public sealed record UnshippedAbandon(long Item, string DecidedBy, string Why, s
 
 /// <summary>
 /// What the unshipped pass reads of one hierarchy dir (Amendment 11 A11.1): the work-id prefix, the work board's items, the commit log
-/// (full sha → work item number), the abandonment records, and the dedupe keys of the parked questions: all of them, and those answered.
+/// (full sha → work item number), the abandonment records, and the dedupe keys of the parked questions: all of them, and those answered;
+/// and the branch of every stream, open or done, of the dir's teams (adr-120 D6.1).
 /// </summary>
 public sealed record UnshippedFacts(
     string Prefix,
@@ -748,4 +844,5 @@ public sealed record UnshippedFacts(
     IReadOnlyDictionary<string, long> CommitItems,
     IReadOnlyList<UnshippedAbandon> Abandoned,
     IReadOnlySet<string> AnsweredKeys,
-    IReadOnlySet<string> ParkedKeys);
+    IReadOnlySet<string> ParkedKeys,
+    IReadOnlyList<string>? StreamBranches = null);

@@ -335,6 +335,12 @@ internal static class BacklogVerb
 
     internal static int Run(BacklogDeps d, string[] args, TextWriter stdout, TextWriter stderr)
     {
+        if (args.Length > 0 && args[0] is "--help" or "-h" or "help")
+        {
+            stdout.WriteLine(Usage);
+            return 0;
+        }
+
         var words = new List<string>();
         var flags = new List<KeyValuePair<string, string>>();
         for (var i = 0; i < args.Length; i++)

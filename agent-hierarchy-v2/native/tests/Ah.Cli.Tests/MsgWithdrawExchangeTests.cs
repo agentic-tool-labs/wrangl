@@ -694,6 +694,26 @@ public sealed class MsgWithdrawExchangeTests : IDisposable
         Assert.Equal(expected != 0, stderr.Contains("already_reported", StringComparison.Ordinal));
     }
 
+    /// <summary>ah2-1472: a parts-only response reads closed in <c>msg list</c> once close marks it; negative: before the close it reads open.</summary>
+    [Fact]
+    public void APartsOnlyRequestReadsClosedInListAfterCloseAndNegativeOpenBefore()
+    {
+        var request = Request(_main);
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", _teamFile, "tm-implementor@tm");
+        var part = Run("fill", "--id", Id, "--from", "implementor", "--req", request, "--part", "--body", "\"STATUS: BLOCKED\"");
+        Assert.True(part.Exit == 0, part.Err);
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", _teamFile, "orchestrator@tm");
+        string State() => JsonText.Parse(Run("list", "--all", "--json").Out).AsArray().Single(e => e.Member("id")?.AsString() == Id).Member("state")!.Value.AsString();
+
+        var before = State();
+        var closed = Close(Id, "--reason", "done");
+        Assert.True(closed.Exit == 0, closed.Err);
+
+        Assert.Equal("open", before);
+        Assert.Equal("closed", State());
+        Assert.DoesNotContain(Id, Run("list", "--json").Out, StringComparison.Ordinal);
+    }
+
     private (string Request, string Reply) ClosedSkeleton(string to = "implementor")
     {
         var request = Request(_main, to: to);

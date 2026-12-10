@@ -570,8 +570,14 @@ internal sealed partial class MessagesLane(IViewStateReader reader, Func<IReadOn
 
     private static bool HasResponse(JsonValue exchange) => exchange.Member("has_response") is { IsBool: true } r && r.AsBool();
 
-    /// <summary>No response yet, or one holding only partial reports (<c>msg fill --part</c>): the request is still open.</summary>
-    private static bool IsOpen(JsonValue exchange) => !HasResponse(exchange) || exchange.Member("partial") is { IsBool: true } p && p.AsBool();
+    /// <summary>
+    /// No response yet, or one holding only partial reports (<c>msg fill --part</c>): the request is still open. ah2-1472: a parts-only
+    /// response marked <c>closed</c> or <c>withdrawn</c> is closed, as <c>MsgRows.IsPartial</c> reads it.
+    /// </summary>
+    private static bool IsOpen(JsonValue exchange) => !HasResponse(exchange)
+        || (exchange.Member("partial") is { IsBool: true } p && p.AsBool()
+            && !(exchange.Member("closed") is { IsBool: true } c && c.AsBool())
+            && !(exchange.Member("withdrawn") is { IsBool: true } w && w.AsBool()));
 
     private static JsonValue Field(JsonValue exchange, string name) =>
         exchange.Member(name) is { IsText: true } value ? value : JsonValue.Null;

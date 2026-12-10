@@ -81,6 +81,20 @@ collision would silently add 1 to that item's round count.
 
 ## Closing the anchor
 
+Before the anchor is closed, list the run's other open exchanges with
+`<ah> msg list --team <team>` (JSON, no `--all`) and settle each one in the
+close notification, one line per exchange naming its id and the command run:
+
+- A request that was never sent, or that no one will answer (its member
+  already had the brief, or the work moved): `<ah> msg withdraw <id> --reason <text>`.
+  Only its sender can withdraw it, and only while it has no response.
+- A request answered outside a response (a note, a SendMessage), or one with
+  only `--part` reports: `<ah> msg close <id> --reason done|superseded|abandoned [--note <text>]`.
+
+An exchange left open after the run keeps reading as open, and a request with
+no response holds the `open-request` release check of `roster dismiss` and
+`roster disband` for its addressee.
+
 When the anchor is closed, and it has a `Release ref:` line: if
 `git config --get ah.releaseRef` still prints that branch, run
 `git config --unset ah.releaseRef` and say so in one line of the close
@@ -133,7 +147,7 @@ Exactly one open anchor, and both hold:
 Then ask once with `AskUserQuestion`, header "Old run", naming the anchor's
 id, age and branch: "Close the finished run's anchor?", "Yes" first, then
 "No". On yes, close it in one step,
-`<ah> msg new --type response --req <its request path> --from orchestrator --body-file - --cwd <root>`
+`<ah> msg new --type response --req <its request id> --from orchestrator --body-file - --cwd <root>`
 with a one-line body saying it was closed by an `--adopt` run, unset its
 release ref as § Closing the anchor says, then write the new anchor. On no, no answer, or when either check fails or cannot be run
 (the branch is gone, more than one anchor), halt as above.

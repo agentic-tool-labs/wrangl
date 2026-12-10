@@ -74,6 +74,9 @@ public static partial class HierarchyModule
     /// <summary>The time a write's classification may take (§4.7).</summary>
     public static readonly TimeSpan ShipBudget = TimeSpan.FromSeconds(5);
 
+    /// <summary>The unshipped settings of hierarchy dir <paramref name="dir"/> (adr-120): its <c>agent-hierarchy.json</c>, then the user's.</summary>
+    public static UnshippedSettings UnshippedSettingsOf(IFileReader files, string dir, string? userHome) => UnshippedConfig.Read(files, dir, userHome);
+
     /// <summary>The <c>unshipped</c> object of an <c>unship</c> row or a backlog <c>unship</c> arg.</summary>
     public static Ah.Core.Json.JsonObject UnshipJson(UnshipRecord record) => ProgressFormat.UnshipJson(record);
 
@@ -216,6 +219,31 @@ public static partial class HierarchyModule
         {
             pass.Dispose();
         }
+    }
+
+    /// <summary>
+    /// adr-119 (ah2-1466): <paramref name="first"/>'s commits not covered on golden, classified again on the default ref
+    /// (<paramref name="defaultRef"/>, asked only when there is one such commit; null: no second pass), each covered there taking that tier.
+    /// Returns the result and the commits the second pass covered. A failed second pass fails the whole, never counted shipped.
+    /// </summary>
+    public static (ShipBranch Branch, IReadOnlyList<string> OnDefault) CoverOnDefault(IProcessRunner runner, string root, ShipBranch first, Func<string?> defaultRef, TimeSpan budget)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(defaultRef);
+        if (first.Failure is not null || first.Commits.All(static c => ShipCovered(c.Tier)) || defaultRef() is not { } onto)
+        {
+            return (first, []);
+        }
+
+        var again = ClassifyCommits(runner, root, onto, first.Commits.Where(static c => !ShipCovered(c.Tier)).Select(static c => c.Sha).Distinct(StringComparer.Ordinal), budget);
+        if (again.Failure is { } failed)
+        {
+            return (first with { Failure = failed }, []);
+        }
+
+        var covered = again.Commits.Where(static c => ShipCovered(c.Tier)).GroupBy(static c => c.Sha, StringComparer.Ordinal).ToDictionary(static g => g.Key, static g => g.First(), StringComparer.Ordinal);
+        var onDefault = first.Commits.Where(c => !ShipCovered(c.Tier) && covered.ContainsKey(c.Sha)).Select(static c => c.Sha).Distinct(StringComparer.Ordinal).ToList();
+        return (first with { Commits = [.. first.Commits.Select(c => !ShipCovered(c.Tier) && covered.TryGetValue(c.Sha, out var d) ? c with { Tier = d.Tier, Twin = d.Twin } : c)] }, onDefault);
     }
 
     /// <summary>
@@ -375,7 +403,10 @@ public static partial class HierarchyModule
         branch = branch == goldenLocal ? null : branch;
         check["branch"] = branch ?? string.Empty;
         // unshipped-repair: with own commits the branch only names the item's branch and tip; its other commits are not the item's
-        var onBranch = branch is null || own.Count > 0 ? null : ClassifyBranch(timed, root, golden.Ref!, branch, Remaining());
+        // adr-119: the default ref, read at most once and only when a commit is not covered on golden
+        string? fallback = null;
+        var looked = false;
+        var onBranch = branch is null || own.Count > 0 ? null : OnDefault(ClassifyBranch(timed, root, golden.Ref!, branch, Remaining()));
         if (onBranch?.Failure is { } branchFailure)
         {
             return Unverified(branchFailure);
@@ -398,7 +429,7 @@ public static partial class HierarchyModule
             }
         }
 
-        var recorded = ClassifyCommits(timed, root, golden.Ref!, resolved.Distinct(StringComparer.Ordinal), Remaining());
+        var recorded = OnDefault(ClassifyCommits(timed, root, golden.Ref!, resolved.Distinct(StringComparer.Ordinal), Remaining()));
         if (recorded.Failure is { } recordedFailure)
         {
             return Unverified(recordedFailure);
@@ -442,6 +473,17 @@ public static partial class HierarchyModule
         return check;
 
         TimeSpan Remaining() => budget - clock.Elapsed is var left && left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1);
+
+        ShipBranch OnDefault(ShipBranch first) => CoverOnDefault(timed, root, first, () =>
+        {
+            if (!looked)
+            {
+                looked = true;
+                fallback = ShipDefaultRef(timed, root, first.GoldenSha)?.Ref;
+            }
+
+            return fallback;
+        }, Remaining()).Branch;
 
         Ah.Core.Json.JsonObject Unverified(string reason)
         {

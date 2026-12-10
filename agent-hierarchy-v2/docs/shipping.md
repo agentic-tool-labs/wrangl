@@ -51,6 +51,9 @@ not running is seen when it next starts.
   git config ah.releaseRef <branch>
   ```
 
+  With `ah.releaseRef` set, a commit on the default branch still counts as shipped. A local branch set here is watched
+  for ships through its remote-tracking branch; with none, no ship is recorded.
+
 - **It does not fetch.** Wrangl reads your remote-tracking branches, so a push made from another clone is seen after
   your next `git fetch`.
 - **A rebase or squash changes the commit,** so the item stays open. Close it by hand:
@@ -73,10 +76,29 @@ records the item as **unshipped** instead and prints a warning that names the br
 - is never dropped by an agent on its own. To give the work up, someone has to say so, with `ah work drop --abandon`.
 
 Wrangl also checks every 30 minutes, and after each branch sweep, for branches whose commits are on no release branch and
-have no item. Each one gets an item and one question to you in Needs you: merge it, keep it held, abandon it, or attach
-it to an item. The question is asked once for a branch and comes again only after you answer it and the branch has
-moved on. Work that you asked to hold is asked about the same way. The commands are in
-[`ah work`](cli-tools.md#unshipped-work).
+have no item. By default each one is a notice: a toast and an entry in the event feed, sent to the Orchestrator once
+per branch tip, with nothing to do now. It opens no item and asks nothing in Needs you.
+
+Three settings in `agent-hierarchy.json` (the project's file first, then `~/.claude/ah2/agent-hierarchy.json`, per key)
+change this, under the object `unshipped`:
+
+| Key | Values | Default |
+|---|---|---|
+| `scope` | `tracked`, `all`, `off` | `tracked` |
+| `surface` | `notify`, `needs-you` | `notify` |
+| `ask_at_dismiss` | `on`, `off` (or `true`, `false`) | `on` |
+
+`scope` says which branches the check reads. `tracked` reads only branches Wrangl made or recorded: the branch of every
+stream of every team in the repository (open or done, lanes included), every work item's branch, and every local branch
+named `ah/…`. Any other local branch, and a work tree on a detached HEAD, is not read. `all` reads every local branch and
+work-tree HEAD. `off` stops the check for the repository; items keep their state until it is on again or you run
+`ah work unshipped --recheck`.
+
+A value that is not one of these reads as the default. With `"surface": "needs-you"` each branch instead gets an item
+and one question to you in Needs you: merge it, keep it held, abandon it, or attach it to an item. The question is asked
+once for a branch and comes again only after you answer it and the branch has moved on. Work that you asked to hold is
+asked about the same way. The question about a team's abandonment of work you decided is always asked in Needs you.
+The commands are in [`ah work`](cli-tools.md#unshipped-work).
 
 <a id="pipeline"></a>
 

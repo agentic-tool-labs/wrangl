@@ -16,7 +16,16 @@ internal static class ReleaseWatch
         var tips = new Dictionary<string, string>(StringComparer.Ordinal);
         if (git(["config", "--get", "ah.releaseRef"])?.Trim() is { Length: > 0 } configured)
         {
-            if (git(["rev-parse", "--verify", "-q", configured + "^{commit}"])?.Trim() is { Length: > 0 } sha)
+            // adr-119 D2: a local branch is read through its remote-tracking ref, its upstream else origin/<branch>; with neither there is no tip, so a local commit is never a ship
+            var read = configured;
+            if (git(["rev-parse", "--symbolic-full-name", configured])?.Trim() is { } full && full.StartsWith("refs/heads/", StringComparison.Ordinal))
+            {
+                read = git(["rev-parse", "--symbolic-full-name", configured + "@{upstream}"])?.Trim() is { } up && up.StartsWith("refs/remotes/", StringComparison.Ordinal)
+                    ? up
+                    : Tracking + full["refs/heads/".Length..];
+            }
+
+            if (git(["rev-parse", "--verify", "-q", read + "^{commit}"])?.Trim() is { Length: > 0 } sha)
             {
                 tips[Name(configured)] = sha;
             }

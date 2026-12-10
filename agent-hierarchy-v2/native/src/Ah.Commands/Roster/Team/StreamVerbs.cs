@@ -1036,6 +1036,9 @@ internal static class StreamVerbs
             }
         }
 
+        // adr-120 (D7): the gate passed; a stream given --covered, --merged-into or --abandon was decided by its caller, so its own branch is not asked about
+        var decided = StreamDoneGate.Flags.Any(c.Opts.Has) ? MemberPlanning.Text(record, "branch") : null;
+        var unshippedQuestion = alreadyDone || dryRun ? null : UnshippedCloseAsk.Run(c, "stream-done", TeardownSupport.TeamName(c), name, [(name, record)], decided, plan: false, null);
         JsonValue written;
         if (alreadyDone || dryRun)
         {
@@ -1132,6 +1135,15 @@ internal static class StreamVerbs
         if (dryRun)
         {
             result["dry_run"] = true;
+            if (!alreadyDone)
+            {
+                _ = UnshippedCloseAsk.Run(c, "stream-done", TeardownSupport.TeamName(c), name, [(name, record)], decided, plan: true, result);
+            }
+        }
+
+        if (unshippedQuestion is not null)
+        {
+            result["unshipped_question"] = unshippedQuestion;
         }
 
         result["stream"] = StreamSupport.StreamView(name, record);

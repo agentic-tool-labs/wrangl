@@ -2274,6 +2274,24 @@ public sealed class MsgPrincipalTests : IDisposable
     }
 
     [Fact]
+    public void ALocalReleaseRefIsWatchedThroughItsRemoteTrackingRefAndNegativeWithNoneThereIsNoTip()
+    {
+        var repo = Path.Combine(_sandbox.Root, "repo3");
+        Directory.CreateDirectory(repo);
+        _ = InRepo(repo, "init", "-q", "-b", "main");
+        _ = InRepo(repo, "commit", "-q", "--allow-empty", "-m", "start");
+        var start = InRepo(repo, "rev-parse", "HEAD");
+        _ = InRepo(repo, "checkout", "-q", "-b", "F");
+        _ = InRepo(repo, "commit", "-q", "--allow-empty", "-m", "local only");
+        _ = InRepo(repo, "config", "ah.releaseRef", "F");
+
+        Assert.Empty(ReleaseWatch.Tips(args => Quiet(repo, args)));
+
+        _ = InRepo(repo, "update-ref", "refs/remotes/origin/F", start);
+        Assert.Equal(new Dictionary<string, string> { ["F"] = start }, ReleaseWatch.Tips(args => Quiet(repo, args)));
+    }
+
+    [Fact]
     public void NegativeAMembersAckOfADoneResponseLeavesTheLinkedItemWhereItWas()
     {
         const string id = "20261022-120004-eeee";

@@ -160,7 +160,8 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
         [.. Queue(session, now).Where(static i => i.Digest)
             .SelectMany(i => i.Entries.Select(e => new DigestEntry(
                 i.Dir, Text(e, "id"), Text(e, "kind"), Text(e, "from"), SubjectOf(e) is { Length: > 0 } request ? request : null,
-                Text(e, "ref") is { Length: > 0 } reference ? reference : Text(e, "text"), Text(e, "created"))))
+                Text(e, "kind") == "note" ? MailCore.NoteBody(Text(e, "text"), Text(e, "ref"), static reference => reference, DigestBodyChars)
+                    : Text(e, "ref") is { Length: > 0 } reference ? reference : Text(e, "text"), Text(e, "created"))))
             .Concat(MemberDigestEntries(session, now))
             .OrderBy(static d => d.Created, StringComparer.Ordinal).ThenBy(static d => d.Id, StringComparer.Ordinal)];
 

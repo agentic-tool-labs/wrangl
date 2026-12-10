@@ -10,8 +10,8 @@ public sealed record QueueMemberFact(string Name, string Role, bool? Live, strin
 /// <summary>An open or recent dispatch as the queue rules read it; the member is named by <paramref name="ToName"/>, else by <paramref name="ToAddr"/>.</summary>
 public sealed record QueueDispatchFact(string? ToName, string? ToAddr, string? Created, bool Open);
 
-/// <summary>A backlog item nobody holds that <c>ah backlog next</c> would offer, in wave <c>now</c> or <c>next</c>.</summary>
-public sealed record ReadyBacklogItem(string Item, string Title, string? Wave, int? Rank);
+/// <summary>A backlog item nobody holds that <c>ah backlog next</c> would offer, in wave <c>now</c> or <c>next</c>, with its theme when it has one.</summary>
+public sealed record ReadyBacklogItem(string Item, string Title, string? Wave, int? Rank, string? Theme = null);
 
 /// <summary>One queued item for the web view: its title, when it was queued, when it stalls, the members that could take it now and when its role was last sent a dispatch (epoch milliseconds).</summary>
 public sealed record QueueRow(string Item, string Role, double QueuedSinceMs, double StallAtMs, IReadOnlyList<string> Eligible, double? LastDispatchMs)
@@ -184,14 +184,18 @@ public static partial class WatchModule
     }
 
     /// <summary>
-    /// The directory of the with-slot pools: <c>AH_SLOTS_DIR</c>, else <c>ahprobe.slots</c> in <c>/private/tmp</c> where that
-    /// directory exists, else in <c>/tmp</c> (the rule of <c>ah_pool_dir</c> in tests/lib-tokens.sh).
+    /// The directory of the with-slot pools: <c>AH_SLOTS_DIR</c>, else <c>ahprobe.slots</c> in <c>/private/tmp</c> on macOS,
+    /// else in <c>/tmp</c> even where a <c>/private/tmp</c> exists (the rule of <c>ah_pool_dir</c> in tests/lib-tokens.sh).
+    /// One machine-wide pool: never TMPDIR, which ah sets per member.
     /// </summary>
-    public static string SlotsRoot(IAhEnvironment environment)
+    public static string SlotsRoot(IAhEnvironment environment) => SlotsRoot(environment, OperatingSystem.IsMacOS());
+
+    /// <summary><see cref="SlotsRoot(IAhEnvironment)"/> with the platform given: <paramref name="macOS"/> picks <c>/private/tmp</c>.</summary>
+    public static string SlotsRoot(IAhEnvironment environment, bool macOS)
     {
         ArgumentNullException.ThrowIfNull(environment);
         return environment.GetVariable("AH_SLOTS_DIR") is { Length: > 0 } custom ? custom
-            : Directory.Exists("/private/tmp") ? "/private/tmp/ahprobe.slots" : "/tmp/ahprobe.slots";
+            : macOS ? "/private/tmp/ahprobe.slots" : "/tmp/ahprobe.slots";
     }
 
     /// <summary>The member facts the queue rules read, from the described members and the team record's member rows; <paramref name="onJob"/> is asked with the member's session id.</summary>

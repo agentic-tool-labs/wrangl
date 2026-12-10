@@ -32,6 +32,8 @@ public sealed class UnshippedCheckTests : IDisposable
         var cwd = _cwd = Path.Combine(_sandbox.Root, "repo");
         _dir = Path.Combine(cwd, ".claude", "ah2");
         Directory.CreateDirectory(_dir);
+        // adr-120: these tests pin the item-and-question behaviour, the pre-adr-120 settings
+        File.WriteAllText(Path.Combine(_dir, "agent-hierarchy.json"), """{"unshipped":{"scope":"all","surface":"needs-you"}}""");
         using (var open = StateDbModule.Open(_sandbox.AhHome, mayCreate: true))
         {
             Assert.Equal(StateDbAvailability.Ready, open.Status.Availability);
@@ -360,7 +362,7 @@ public sealed class UnshippedCheckTests : IDisposable
 
         // asked earlier in the linked tree's dir, which has no team
         var q = Ah.Watch.UnshippedQuestion.Abandoned(seen, "team:o", "stale", "feat", tip);
-        Assert.NotNull(UnshippedPark.Park(_graph, treeDir, null, new UnshippedPark.Notice(q.Key, q.Header, q.Text, q.Options, q.Default, q.Class)).Id);
+        Assert.NotNull(UnshippedPark.Park(_graph, treeDir, null, new Ah.Commands.UnshippedNotice(q.Key, q.Header, q.Text, q.Options, q.Default, q.Class)).Id);
 
         WatchModule.CheckUnshipped(DaemonHost(), _episodes, () => DateTimeOffset.UtcNow, [_team]);
 
@@ -545,7 +547,7 @@ public sealed class UnshippedCheckTests : IDisposable
     [Fact]
     public void S5dASecondParkForTheSameBranchAndTipWritesNothing()
     {
-        var notice = new UnshippedPark.Notice(UnshippedPark.EpisodeKey("/r", "feat", new string('a', 40)), "Unshipped: feat", "body", ["Merge it", "Keep it held (say why)"], "Keep it held (say why)", "soon");
+        var notice = new Ah.Commands.UnshippedNotice(UnshippedPark.EpisodeKey("/r", "feat", new string('a', 40)), "Unshipped: feat", "body", ["Merge it", "Keep it held (say why)"], "Keep it held (say why)", "soon");
 
         var first = UnshippedPark.Park(_graph, _dir, "tm", notice);
         var second = UnshippedPark.Park(_graph, _dir, "tm", notice);
@@ -560,7 +562,7 @@ public sealed class UnshippedCheckTests : IDisposable
     [Fact]
     public void AParkedDetailIsWrittenOnTheLineAndNegativeANoticeWithoutOneWritesNoDetail()
     {
-        var notice = new UnshippedPark.Notice(UnshippedPark.EpisodeKey("/r", "feat", new string('a', 40)), "ah2-12", "Merge, keep held, or abandon feat?", ["Merge it"], "Merge it", "soon", "abc1234 one\nwhy: x");
+        var notice = new Ah.Commands.UnshippedNotice(UnshippedPark.EpisodeKey("/r", "feat", new string('a', 40)), "ah2-12", "Merge, keep held, or abandon feat?", ["Merge it"], "Merge it", "soon", "abc1234 one\nwhy: x");
 
         Assert.NotNull(UnshippedPark.Park(_graph, _dir, "tm", notice).Id);
         Assert.NotNull(UnshippedPark.Park(_graph, _dir, "tm", notice with { Key = UnshippedPark.AbandonKey("w-1", new string('b', 40)), Detail = null }).Id);
@@ -625,6 +627,43 @@ public sealed class UnshippedCheckTests : IDisposable
         var id = Parked().Single(l => Key(l).EndsWith(suffix, StringComparison.Ordinal)).Member("id")!.Value.AsString();
         var home = _graph.Hierarchy.Messages.TeamHome(_dir, null, "tm") is { Length: > 0 } h ? h : _dir;
         ParkedQuestions.Answer(_graph.Hierarchy.StateCalls, home, id, "2026-12-07T12:00:00.000Z", ["Leave it"], "decision-answer", "ans:" + id);
+    }
+
+    // ah2-1466 (adr-119): ah.releaseRef = a feature branch cut from main; branches merged into main after the cut are not flagged, c (on neither) is;
+    // NE-1: b1's item, added by the watch while b1 was on neither, is cleared once b1 is on main
+    [Fact]
+    public void WithReleaseRefOnAFeatureBranchWorkOnMainIsShippedAndNegativeWorkOnNeitherIsFlagged()
+    {
+        Git("init", "-q", "-b", "main");
+        File.WriteAllText(Path.Combine(_cwd, ".gitignore"), ".claude/\n");
+        Commit("a.txt", "one\n", "base");
+        Git("branch", "F");
+        Git("config", "ah.releaseRef", "F");
+        Branch("b1", "b1 work");
+        Pass();
+        var b1Item = Assert.Single(Items(), static v => v.Plan!.Title.Contains("branch b1", StringComparison.Ordinal));
+        Assert.Equal("unshipped", b1Item.Plan!.State);
+        var asked = Parked().Count;
+
+        Branch("b2", "b2 work");
+        Branch("b3", "b3 work");
+        foreach (var b in new[] { "b1", "b2", "b3" })
+        {
+            Git("merge", "-q", "--no-ff", "--no-edit", b);
+        }
+
+        Branch("c", "c work");
+
+        Pass();
+
+        var items = Items();
+        Assert.Equal("done", items.Single(v => v.Row.N == b1Item.Row.N).Plan!.State);
+        Assert.DoesNotContain(items, static v => v.Plan!.Title.Contains("branch b2", StringComparison.Ordinal) || v.Plan.Title.Contains("branch b3", StringComparison.Ordinal) || v.Plan.Title.Contains("branch main", StringComparison.Ordinal));
+        Assert.Single(items, static v => v.Plan!.Title.Contains("branch c:", StringComparison.Ordinal));
+        var keys = Parked().Skip(asked).Select(Key).ToList();
+        Assert.Equal([":c:"], keys.Select(static k => k.Contains(":c:", StringComparison.Ordinal) ? ":c:" : k));
+        // Amendment 2: `ah work unshipped` agrees with the watch
+        Assert.Equal(["c"], JsonText.Parse(Work("unshipped", "--json").Out).Member("heads")!.Value.AsArray().Where(static h => h.Member("unshipped_count")!.Value.AsNumber() > 0).Select(static h => h.Member("branch")!.Value.AsString()));
     }
 
     // ah2-1380 S1 test 1: three item branches merged into one run branch are one integration-ref question; the done→unshipped flips stay

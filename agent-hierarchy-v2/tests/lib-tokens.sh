@@ -18,10 +18,10 @@
 
 ah_ncpu() { sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4; }
 
-# AH_SLOTS_DIR, else ahprobe.slots in /private/tmp where that directory exists (macOS), else in /tmp
+# AH_SLOTS_DIR, else ahprobe.slots in /private/tmp on macOS, else in /tmp (even where /private/tmp exists, as on some WSL2 hosts)
 ah_pool_dir() {
   if [ -n "${AH_SLOTS_DIR:-}" ]; then echo "$AH_SLOTS_DIR"
-  elif [ -d /private/tmp ]; then echo /private/tmp/ahprobe.slots
+  elif [ "$(uname -s)" = Darwin ]; then echo /private/tmp/ahprobe.slots
   else echo /tmp/ahprobe.slots; fi
 }
 

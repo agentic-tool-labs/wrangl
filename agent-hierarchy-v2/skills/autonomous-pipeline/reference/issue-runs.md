@@ -490,7 +490,9 @@ status; the PR URL or branch; the reason code; stack relationships.
   and what `release.warnings` names. Never pass `--ignore-release` on
   your own. The final tick (`reference/cadence.md`) does this.
 
-Then close the anchor, the `<tag>-verdicts` record, and every item,
+Then withdraw or close the run's other open exchanges (`reference/run-anchor.md`
+§ Closing the anchor: `<ah> msg withdraw <id> --reason <text>` for an unsent
+request), and close the anchor, the `<tag>-verdicts` record, and every item,
 exception and `-done` record: write a response file for each with
 `<ah> msg new --type response`.
 

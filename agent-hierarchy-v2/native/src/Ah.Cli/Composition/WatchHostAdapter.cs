@@ -1313,44 +1313,7 @@ internal class WatchHostAdapter(
     {
         try
         {
-            var dir = SessionCwd(session) is { } cwd ? graph.Config.MainHierarchyDir(cwd) ?? home : home;
-
-            // b459 C3: the board reads the work registry, the backlog, the plan logs (all written under the "backlog" counter) and the
-            // teams' stream lists (document names, only ever added by an insert); read before the board, so a write between the two re-reads next time.
-            // J3: the held answer is given before a reader is opened, so a tick with nothing new opens none.
-            var stamp = Ah.StateDb.StateDbModule.DomainSeq(graph.Environment.AhHome, "backlog") is { } seq && _progressDocs.Stamp(dir) is { } count ? $"{seq}:{count}" : null;
-            if (stamp is not null)
-            {
-                lock (_readyBacklogs)
-                {
-                    if (_readyBacklogs.TryGetValue(dir, out var held) && held.Stamp == stamp)
-                    {
-                        return held.Items;
-                    }
-                }
-            }
-
-            if (graph.OpenReader(graph.Environment.AhHome).Reader is not { } reader)
-            {
-                return [];
-            }
-
-            using (reader)
-            {
-                var board = HierarchyModule.WorkBoardOf(reader.Query, Hs.Progress, dir);
-                IReadOnlyList<ReadyBacklogItem> items = [.. board.Items
-                    .Where(v => v.Row.IsBacklog && v.Plan?.Wave is "now" or "next" && board.IsReady(v))
-                    .Select(static v => new ReadyBacklogItem(v.Row.Item, v.Plan!.Title, v.Plan.Wave, v.Plan.Rank))];
-                if (stamp is not null)
-                {
-                    lock (_readyBacklogs)
-                    {
-                        _readyBacklogs[dir] = (stamp, items);
-                    }
-                }
-
-                return items;
-            }
+            return ReadyBoard(session, home).Items;
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -1359,7 +1322,65 @@ internal class WatchHostAdapter(
         }
     }
 
-    private readonly Dictionary<string, (string Stamp, IReadOnlyList<ReadyBacklogItem> Items)> _readyBacklogs = new(StringComparer.Ordinal);
+    public IReadOnlySet<string> TeamThemes(string session, string home, string? team, IReadOnlySet<string> names)
+    {
+        try
+        {
+            return ReadyBoard(session, home).Board is { } board
+                ? board.Items.Where(v => WorkBoard.HeldBy(v, names, team)).Select(static v => v.Plan!.Area?.Trim()).OfType<string>().Where(static t => t.Length > 0).ToHashSet(StringComparer.Ordinal)
+                : new HashSet<string>();
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            log?.Invoke($"team themes for {session} not read ({e.Message})");
+            return new HashSet<string>();
+        }
+    }
+
+    /// <summary>The ready backlog items and the board they came from, cached per hierarchy dir under the backlog stamp; throws when the read fails.</summary>
+    private (IReadOnlyList<ReadyBacklogItem> Items, WorkBoard? Board) ReadyBoard(string session, string home)
+    {
+        var dir = SessionCwd(session) is { } cwd ? graph.Config.MainHierarchyDir(cwd) ?? home : home;
+
+        // b459 C3: the board reads the work registry, the backlog, the plan logs (all written under the "backlog" counter) and the
+        // teams' stream lists (document names, only ever added by an insert); read before the board, so a write between the two re-reads next time.
+        // J3: the held answer is given before a reader is opened, so a tick with nothing new opens none.
+        var stamp = Ah.StateDb.StateDbModule.DomainSeq(graph.Environment.AhHome, "backlog") is { } seq && _progressDocs.Stamp(dir) is { } count ? $"{seq}:{count}" : null;
+        if (stamp is not null)
+        {
+            lock (_readyBacklogs)
+            {
+                if (_readyBacklogs.TryGetValue(dir, out var held) && held.Stamp == stamp)
+                {
+                    return (held.Items, held.Board);
+                }
+            }
+        }
+
+        if (graph.OpenReader(graph.Environment.AhHome).Reader is not { } reader)
+        {
+            return ([], null);
+        }
+
+        using (reader)
+        {
+            var board = HierarchyModule.WorkBoardOf(reader.Query, Hs.Progress, dir);
+            IReadOnlyList<ReadyBacklogItem> items = [.. board.Items
+                .Where(v => v.Row.IsBacklog && v.Plan?.Wave is "now" or "next" && board.IsReady(v))
+                .Select(static v => new ReadyBacklogItem(v.Row.Item, v.Plan!.Title, v.Plan.Wave, v.Plan.Rank, v.Plan.Area))];
+            if (stamp is not null)
+            {
+                lock (_readyBacklogs)
+                {
+                    _readyBacklogs[dir] = (stamp, items, board);
+                }
+            }
+
+            return (items, board);
+        }
+    }
+
+    private readonly Dictionary<string, (string Stamp, IReadOnlyList<ReadyBacklogItem> Items, WorkBoard Board)> _readyBacklogs = new(StringComparer.Ordinal);
 
     private readonly IProgressDocSource _progressDocs = Ah.StateDb.StateDbModule.CreateProgressDocs(graph.Environment.AhHome);
 

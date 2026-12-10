@@ -187,6 +187,8 @@ internal static class DisbandVerb
         }
 
         TeardownSupport.GateClose(c, "disband", release.Closable, CleanSubject(dir, team, release));
+        // adr-120 (D7): every refusal passed; a run that holds a member (exit 3) closes no team and asks nothing
+        var unshippedQuestion = release.Held.Count == 0 ? UnshippedCloseAsk.Run(c, "disband", TeardownSupport.TeamName(c), null, StreamsOf(c, team), null, plan: false, null) : null;
         var snapshot = TeardownSupport.AutoSnapshot(c, dir, warnings);
         var verified = TeardownSupport.CloseAndVerify(c, release.Closable, transport, warnings);
         var told = TellUnclosable(c, dir, healed, set.Closable);
@@ -300,7 +302,19 @@ internal static class DisbandVerb
         summary["kept"] = kept;
         summary["team_removed"] = reconciled.TeamRemoved;
         summary["team_file"] = RosterJson.Text(reconciled.TeamFile);
+        if (unshippedQuestion is not null)
+        {
+            summary["unshipped_question"] = unshippedQuestion;
+        }
+
         return ReleaseGate.Finish(c, summary, release);
+    }
+
+    /// <summary>Every stream of the team's record, open or done (adr-120 D6.1).</summary>
+    private static List<(string Name, JsonValue Record)> StreamsOf(RosterContext c, JsonValue team)
+    {
+        var streams = c.Services.Launch!.Streams.StreamsOf(team);
+        return [.. streams.Keys.Select(k => (k, streams[k]))];
     }
 
     private static HashSet<string> TeamNames(JsonValue team) =>
@@ -522,6 +536,7 @@ internal static class DisbandVerb
             disbandOut.Remove("next");
         }
 
+        _ = UnshippedCloseAsk.Run(c, "disband", TeardownSupport.TeamName(c), null, StreamsOf(c, team), null, plan: true, disbandOut);
         ReleaseGate.Annotate(disbandOut, planRelease);
         c.Out(disbandOut);
         return 0;

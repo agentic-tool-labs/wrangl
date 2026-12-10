@@ -37,10 +37,10 @@ internal static class QueueEvents
     /// <summary>How long a member must have been idle with no open request to count toward <c>idle-capacity</c>.</summary>
     internal const double IdleCapacityIdleMs = 10 * 60_000;
 
-    /// <summary>The least time between two <c>idle-capacity</c> mails to one team; a mail is not repeated at all until its idle members or ready items change.</summary>
+    /// <summary>The least time between two <c>idle-capacity</c> mails to one team; the same items are not repeated at all until they change or every member the mail named is busy.</summary>
     internal const double IdleCapacityRepeatMs = 30 * 60_000;
 
-    /// <summary>What one <c>idle-capacity</c> mail named: its idle members and ready items, so the same pair is told once.</summary>
+    /// <summary>What one <c>idle-capacity</c> mail named: <c>members|items</c>. The items half decides a repeat; the members half ends the episode once none of them is idle.</summary>
     internal static string IdleCapacitySignature(WatchEvent ev) =>
         string.Join(',', (ev.Data.Get("members") is { IsArray: true } m ? m.AsArray().Select(static v => v.AsString()) : []).Order(StringComparer.Ordinal))
         + "|" + string.Join(',', (ev.Data.Get("items") is { IsArray: true } i ? i.AsArray().Select(static v => v.AsString()) : []).Order(StringComparer.Ordinal));
@@ -106,7 +106,8 @@ internal static class QueueEvents
         IDictionary<string, double>? remindAt = null,
         IReadOnlyList<QaJob>? qaJobs = null,
         Func<string?, (int Live, IReadOnlyList<string> Unreadable)?>? treeLiveOf = null,
-        Func<string, double, bool>? ackedAfter = null)
+        Func<string, double, bool>? ackedAfter = null,
+        Func<string?, IReadOnlySet<string>, IReadOnlySet<string>>? teamThemes = null)
     {
         foreach (var stale in unstaffedAt?.Where(e => now - e.Value >= thresholdMs).Select(static e => e.Key).ToList() ?? [])
         {
@@ -142,9 +143,9 @@ internal static class QueueEvents
                 var key = UnstaffedTeamKey(session, team.Name);
                 (double At, string Signature)? last = idleCapacityAt is not null && idleCapacityAt.TryGetValue(key, out var stamp) ? stamp : null;
                 if (last is { } told && told.Signature.Split('|')[0].Split(',', StringSplitOptions.RemoveEmptyEntries) is var named
-                    && IdleMembers(unpaused, now) is var idleNow && named.Any(n => !idleNow.Contains(n)))
+                    && IdleMembers(unpaused, now) is var idleNow && !named.Any(idleNow.Contains))
                 {
-                    // a member the last alarm named stopped being idle: that episode is over, so a true alarm later is told again
+                    // ah2-1469: every member the last alarm named stopped being idle: that episode is over, so a true alarm later is told again
                     _ = idleCapacityAt!.Remove(key);
                     last = null;
                 }
@@ -152,8 +153,8 @@ internal static class QueueEvents
                 if (readyBacklog is null
                     || events.Skip(teamStart).Any(static e => e.Name is StallName or UnstaffedName)
                     || (last is { } recent && now - recent.At < IdleCapacityRepeatMs)
-                    || IdleCapacityEvent(team.Name, unpaused, now, readyBacklog) is not { } idleEvent
-                    || last?.Signature == IdleCapacitySignature(idleEvent))
+                    || IdleCapacityEvent(team.Name, unpaused, now, readyBacklog, teamThemes is null ? null : () => teamThemes(team.Name, MemberNames(team))) is not { } idleEvent
+                    || (last is { } same && same.Signature.Split('|')[1] == IdleCapacitySignature(idleEvent).Split('|')[1]))
                 {
                     return;
                 }
@@ -459,7 +460,7 @@ internal static class QueueEvents
     /// The <c>idle-capacity</c> alarm of one team, or null: at least one live member other than the Orchestrator idle 10+ minutes with no
     /// open request, and at least one ready backlog item. The backlog is read only once enough members are idle.
     /// </summary>
-    private static WatchEvent? IdleCapacityEvent(string? team, IReadOnlyList<QueueMember> members, double now, Func<string?, IReadOnlyList<ReadyBacklogItem>> readyBacklog)
+    private static WatchEvent? IdleCapacityEvent(string? team, IReadOnlyList<QueueMember> members, double now, Func<string?, IReadOnlyList<ReadyBacklogItem>> readyBacklog, Func<IReadOnlySet<string>>? teamThemes)
     {
         var idle = IdleMembers(members, now);
         if (idle.Count < IdleCapacityMembers)
@@ -467,7 +468,10 @@ internal static class QueueEvents
             return null;
         }
 
+        // ah2-1469: only items in a theme the team already holds work in; a team holding no themed work is offered every ready item
+        var themes = teamThemes?.Invoke() ?? new HashSet<string>();
         var ready = readyBacklog(team)
+            .Where(i => themes.Count == 0 || (i.Theme?.Trim() is { Length: > 0 } theme && themes.Contains(theme)))
             .Where(static i => i.Wave is "now" or "next")
             .OrderBy(static i => i.Wave == "now" ? 0 : 1)
             .ThenBy(static i => i.Rank ?? int.MaxValue)
@@ -496,7 +500,7 @@ internal static class QueueEvents
             null,
             "IDLE-CAPACITY",
             $"ahd alarm: idle-capacity — {idle.Count} member{(idle.Count == 1 ? string.Empty : "s")} idle 10+ min with no open request: {named}. Ready backlog items nobody holds: {items}. "
-            + "Run `ah backlog next` and dispatch, or leave them idle if that is deliberate: this is not told again until these members or items change.",
+            + "Run `ah backlog next` and dispatch, or leave them idle if that is deliberate: this is not told again until these items change or these members are all busy.",
             new JsonObject { ["request_id"] = JsonValue.Null, ["members"] = memberList, ["items"] = itemList })
         { Name = IdleCapacityName, Team = team };
     }
@@ -506,6 +510,18 @@ internal static class QueueEvents
         [.. members
             .Where(m => m.Live && m.Role != "orchestrator" && !m.OpenDispatch && !m.BlockedOnJob && !m.Dismissed && m.IdleSinceMs is { } since && now - since >= IdleCapacityIdleMs)
             .Select(static m => m.Name)];
+
+    /// <summary>The member names of <paramref name="team"/>, and <c>orchestrator</c> for a top-level team (no parent); a shared role word belongs to no one team.</summary>
+    private static HashSet<string> MemberNames(OwnedTeam team)
+    {
+        var names = new HashSet<string>(team.Members.Select(static m => m.Name), StringComparer.Ordinal);
+        if (team.Doc.Get("parent") is not { IsMap: true })
+        {
+            _ = names.Add("orchestrator");
+        }
+
+        return names;
+    }
 
     private static int Minutes(double ms) => (int)Math.Max(0, Math.Round(ms / 60000));
 

@@ -2001,4 +2001,42 @@ public sealed class BranchHygieneTests : IDisposable
         var result = PlatformModule.CreateProcessRunner().Run(new ProcessRequest(["git", "-C", Project, .. args], Environment: GitEnvironment(), Timeout: TimeSpan.FromSeconds(20)));
         return Encoding.UTF8.GetString(result.Stdout.Span).Trim();
     }
+
+    // ---------------------------------------------------------------- the unshipped watch's scope (adr-120 S2)
+
+    /// <summary>
+    /// adr-120 (D6): under the product defaults a stream branch stream-open recorded, with work not on golden, gets one notice; negative: an
+    /// untracked local branch with work gets nothing; with <c>scope: off</c> neither does.
+    /// </summary>
+    [Fact]
+    public void TheWatchNoticesATrackedStreamBranchAndNegativeNeitherAnUntrackedBranchNorAnythingWithScopeOff()
+    {
+        WriteTeam(string.Empty);
+        var (open, openOut, openErr) = Roster("stream-open", "feat", "--base", "main");
+        Assert.True(open == 0, openOut + openErr);
+        _ = Commit(StreamRecord("feat")["worktree"].AsString(), "feat.txt", "feature\n", "feat: add feature");
+        Git(Project, "checkout", "-q", "-b", "loose");
+        _ = Commit(Project, "loose.txt", "loose\n", "loose work");
+        Git(Project, "checkout", "-q", "main");
+
+        // the episodes a fresh pass leaves: a notice is recorded there only once its mail was sent
+        string Pass()
+        {
+            var (graph, _, _) = Build();
+            string? text = null;
+            var episodes = Ah.Watch.WatchModule.CreateAlarmEpisodes(() => text, t => text = t, () => DateTimeOffset.UtcNow);
+            var host = new BareHost(graph, new StallHost(graph, _sandbox.AhHome, () => true, () => null));
+            Ah.Watch.WatchModule.CheckUnshipped(host, episodes, () => DateTimeOffset.UtcNow, [new Ah.Watch.StallTeam("proj", Hier, Project, "orchestrator@proj", "sess")]);
+            return text ?? string.Empty;
+        }
+
+        var passed = Pass();
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(passed, @"unshipped-notice\|unshipped:[^""]*:feat:[0-9a-f]{7}"));
+        Assert.DoesNotContain("loose", passed, StringComparison.Ordinal);
+
+        File.WriteAllText(Path.Combine(Hier, "agent-hierarchy.json"), """{"unshipped":{"scope":"off"}}""");
+        passed = Pass();
+        Assert.Contains("unshipped-pass|", passed, StringComparison.Ordinal);
+        Assert.DoesNotContain("unshipped-notice|", passed, StringComparison.Ordinal);
+    }
 }

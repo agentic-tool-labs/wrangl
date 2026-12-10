@@ -16,6 +16,13 @@ internal sealed class UnshippedFakeHost(IProcessRunner git) : IBareHost
 
     public string? Slug { get; set; }
 
+    public List<WatchMail> Mails { get; } = [];
+
+    /// <summary>The settings the pass reads; legacy (<c>all</c>, <c>needs-you</c>) so the tests written before adr-120 keep their meaning.</summary>
+    public UnshippedSettings Settings { get; set; } = new("all", "needs-you", true);
+
+    public UnshippedSettings UnshippedSettings(string dir) => Settings;
+
     public IProcessRunner? UnshippedGit => git;
 
     public UnshippedFacts? UnshippedFacts(string dir, string? team) => Facts;
@@ -40,7 +47,7 @@ internal sealed class UnshippedFakeHost(IProcessRunner git) : IBareHost
 
     public void SetMark(StallTeam team, string member, BareMark? mark) => throw new NotImplementedException();
 
-    public void Mail(WatchMail mail) => throw new NotImplementedException();
+    public void Mail(WatchMail mail) => Mails.Add(mail);
 
     public JsonValue? ReadRecord(StallTeam team, string member) => throw new NotImplementedException();
 

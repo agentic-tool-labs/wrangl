@@ -29,6 +29,8 @@ public sealed class UnshippedWriteTests : IDisposable
         var cwd = _cwd = Path.Combine(_sandbox.Root, "repo");
         _dir = Path.Combine(cwd, ".claude", "ah2");
         Directory.CreateDirectory(_dir);
+        // adr-120: these tests pin the item-and-question behaviour, the pre-adr-120 settings
+        File.WriteAllText(Path.Combine(_dir, "agent-hierarchy.json"), """{"unshipped":{"scope":"all","surface":"needs-you"}}""");
         using (var open = StateDbModule.Open(_sandbox.AhHome, mayCreate: true))
         {
             Assert.Equal(StateDbAvailability.Ready, open.Status.Availability);

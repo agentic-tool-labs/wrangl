@@ -73,6 +73,9 @@ public interface IWatchHost : IRecoveryHost
     /// <summary>The ready backlog items in wave <c>now</c> or <c>next</c> of the hierarchy dir the session <paramref name="session"/> sees. Read-only; empty when none is readable.</summary>
     IReadOnlyList<ReadyBacklogItem> ReadyBacklog(string session, string home) => [];
 
+    /// <summary>The trimmed, non-empty themes of the open work items held under one of <paramref name="names"/> in <paramref name="team"/> or on the backlog, from the board <see cref="ReadyBacklog"/> reads. Empty when none is readable.</summary>
+    IReadOnlySet<string> TeamThemes(string session, string home, string? team, IReadOnlySet<string> names) => new HashSet<string>();
+
     /// <summary>Every job of the daemon's QA queue, read only. Empty by default and when it is not readable.</summary>
     IReadOnlyList<QaJob> QaJobs() => [];
 
@@ -843,7 +846,8 @@ internal sealed class WatchTick
                 sid, now, [.. owned.Where(t => !host.TeamHeld(home, t.Name))], candidates, team => host.Checklist(sid, home, team), m => !string.IsNullOrEmpty(m.SessionId) && host.SlotStateOf(m.SessionId, now) is not null, _queueTold, out queueKeys,
                 budgetOf: team => host.SessionBudgetOf(home, team), treeLiveOf: team => host.SessionTreeLive(home, team, ownedLive), unstaffedAt: _unstaffedAt, readyBacklog: _ => host.ReadyBacklog(sid, home), idleCapacityAt: _idleCapacityAt, remindAt: _remindAt, qaJobs: host.QaJobs(),
                 ackedAfter: (request, sinceMs) => peerRecords.Any(r => r.Str("type") == "report-acked" && r.Str("request_id") == request
-                    && r.Str("ts") is { } ts && Timestamps.TryParseMs(ts, out var ackMs) && ackMs > sinceMs)));
+                    && r.Str("ts") is { } ts && Timestamps.TryParseMs(ts, out var ackMs) && ackMs > sinceMs),
+                teamThemes: (team, names) => host.TeamThemes(sid, home, team, names)));
         }
 
         IReadOnlyDictionary<WatchEvent, IReadOnlyList<string>> unlinkedKeys;
