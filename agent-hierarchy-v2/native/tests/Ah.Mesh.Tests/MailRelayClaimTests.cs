@@ -621,4 +621,49 @@ public sealed class MailRelayClaimTests
         Assert.True(decision.Deny);
         Assert.Equal("relay-claimed", State(rig, "e1"));
     }
+
+    /// <summary>
+    /// ah2-1500 sighting 3: a pending claim the plugin prompt carries is void for the relay alarm (kind <c>prompt</c>) and done for the
+    /// gate, one rule for both. Negative: a pending relay claim is owed to the alarm and not done for the gate.
+    /// </summary>
+    [Theory]
+    [InlineData("prompt")]
+    [InlineData("relay")]
+    public void APendingClaimTheRelayCannotTakeIsVoidForTheAlarmAndDoneForTheGate(string carrier)
+    {
+        var rig = MailClaimTests.Create(registerReceiver: carrier == "relay");
+        rig.Send("e1");
+        Assert.Equal(carrier, rig.Claim("e1")!.Get("carrier")!.Value.AsString());
+        var at = MsgStatus.Locate(rig.Fx.Mailbox, "e1")!;
+        var line = rig.Fx.Mailbox.RelayLine(JsonValue.FromObject(at.Entry), at.Address);
+
+        var marker = RelayVoid.Check(rig.Fx.Mailbox, rig.BoxB, "e1");
+        var done = rig.Fx.Hooks.PrintedRelayDone(line, "s-a", ContextOf(rig));
+
+        if (carrier == "prompt")
+        {
+            Assert.Equal("prompt", RelayVoid.Kind(marker!));
+            Assert.Equal("ah: entry e1 already delivered; nothing to send. Done: this call sent nothing, and nothing more is owed for it.", done);
+        }
+        else
+        {
+            Assert.Null(marker);
+            Assert.Null(done);
+        }
+    }
+
+    /// <summary>ah2-1500: a hand-written pointer to an entry whose claim was released is refused naming the delivery ladder, not the plugin prompt.</summary>
+    [Fact]
+    public void APointerToAnEntryWhoseClaimWasReleasedNamesTheDeliveryLadder()
+    {
+        var rig = MailClaimTests.Create(registerReceiver: false); // the plugin prompt carries it, as for a member that never registered
+        Brief(rig);
+        var at = MsgStatus.Locate(rig.Fx.Mailbox, "br1")!;
+        var line = rig.Fx.Mailbox.RelayLine(JsonValue.FromObject(at.Entry), at.Address);
+        Assert.True(rig.Fx.Mailbox.Claim(rig.BoxB, "br1", ClaimActions.Release, new JsonObject { ["reason"] = "no-poller", ["actor"] = "daemon" }).Won);
+
+        var denial = rig.Fx.Hooks.PointerDuplicate(Markerless(line), "s-b", ContextOf(rig), out _);
+
+        Assert.Contains("it is delivered by the delivery ladder (delivery: fallback).", denial, StringComparison.Ordinal);
+    }
 }

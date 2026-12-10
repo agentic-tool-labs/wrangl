@@ -12,7 +12,7 @@ internal static class RelayVoid
     /// Why entry <paramref name="entry"/> of the box <paramref name="dir"/> needs no relay, as a marker (<c>kind</c> and the fields that
     /// kind names), or null when it is still owed. An entry whose ladder ended in <c>superseded</c>, <c>declined</c> or <c>withdrawn</c> is void whatever
     /// its ack; then an ack; then a <c>delivered</c> row; then a claim released to the ladder (its later rungs deliver it, and the mail-claim gate
-    /// refuses the relay); then a claim that is no longer pending (a relay already holds it).
+    /// refuses the relay); then a pending claim no relay can take (kind <c>prompt</c>); then a claim that is no longer pending (a relay already holds it).
     /// </summary>
     internal static JsonObject? Check(IMailbox mailbox, string dir, string entry)
     {
@@ -49,6 +49,12 @@ internal static class RelayVoid
         if (ClaimMachine.StateOf(record) == ClaimStates.Released)
         {
             return new JsonObject { ["kind"] = "released" };
+        }
+
+        // ah2-1500: a pending claim no relay can take (the plugin prompt carries it); the gate would answer "already delivered".
+        if (ClaimMachine.NotRelayable(record))
+        {
+            return new JsonObject { ["kind"] = "prompt" };
         }
 
         if (ClaimMachine.Live(record) is { } claim && claim.Get("state") is { IsText: true } claimState && claimState.AsString() != ClaimStates.Pending)
@@ -135,6 +141,7 @@ internal static class RelayVoid
         "declined" => $"declined {Field(marker, "reason")}",
         "claimed" => $"claimed {Field(marker, "state")}",
         "released" => "released",
+        "prompt" => "prompt",
         "sibling" => $"sibling {Field(marker, "by")}",
         _ => "delivered",
     };

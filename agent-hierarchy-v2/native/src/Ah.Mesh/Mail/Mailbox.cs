@@ -333,6 +333,13 @@ public interface IMailbox
     /// <summary>Whether the team whose file is <paramref name="teamFile"/> has a deputy on duty whose row is live; false for no duty or a dead deputy.</summary>
     bool DeputyOnDutyLive(string teamFile, string team);
 
+    /// <summary>
+    /// ah2-1532: adds (<paramref name="add"/>) or removes <c>orchestrator@T</c> in every registration that holds
+    /// <paramref name="memberAddress"/>, keeping the rest of each; for duty on and off when the deputy's row names no session and pid to
+    /// re-register. Returns how many registrations were rewritten.
+    /// </summary>
+    int SetDutyBox(string memberAddress, string teamFile, string team, bool add) => 0;
+
     /// <summary>The team a team file names: its basename without <c>.json</c>.</summary>
     string TeamNameOf(string path);
 
@@ -754,6 +761,56 @@ internal sealed partial class Mailbox(
 
     /// <summary>Whether the team whose file is <paramref name="teamFile"/> has a deputy on duty whose row is live; false for no duty or a dead deputy.</summary>
     public bool DeputyOnDutyLive(string teamFile, string team) => DeputyOnDutySession(teamFile, team) is not null;
+
+    public int SetDutyBox(string memberAddress, string teamFile, string team, bool add)
+    {
+        static string? Str(JsonObject r, string key) => r.Get(key) is { IsText: true } t && t.AsString().Length > 0 ? t.AsString() : null;
+
+        var duty = new BoxRef(HierarchyModule.OrchestratorAddress(team), BoxDirFor(teamFile, "orchestrator"));
+        var written = 0;
+        foreach (var registration in AllRegistrations())
+        {
+            var boxes = RegistrationBoxes(registration).ToList();
+            if (Str(registration, "session_id") is not { } session || boxes.All(b => b.Address != memberAddress)
+                || boxes.Any(b => b.Address == duty.Address) == add)
+            {
+                continue;
+            }
+
+            var files = registration.Get("team_files") is { IsMap: true } map
+                ? map.AsObject().Keys.Where(k => map.AsObject().Get(k) is { IsText: true }).ToDictionary(k => k, k => map.AsObject().Get(k)!.Value.AsString(), StringComparer.Ordinal)
+                : new Dictionary<string, string>(StringComparer.Ordinal);
+            if (add)
+            {
+                files[duty.Address] = teamFile;
+            }
+            else
+            {
+                files.Remove(duty.Address);
+            }
+
+            // the teams stamp is dropped, so the session's next call re-derives its boxes from the team record
+            var next = add ? [duty, .. boxes] : boxes.Where(b => b.Address != duty.Address).ToList();
+            if (WriteRegistration(new RegistrationWrite(
+                session,
+                next,
+                TeamFile: Str(registration, "team_file"),
+                Harness: Str(registration, "harness") ?? "claude",
+                Pid: registration.Get("pid") is { IsNumber: true } pid ? (long)pid.AsNumber() : null,
+                PaneId: Str(registration, "pane_id"),
+                Cwd: Str(registration, "cwd"),
+                PidStart: Str(registration, "pid_start"),
+                Bound: registration.Get("bound") is { Kind: JsonKind.Bool, IsTruthy: true },
+                TeamFiles: files,
+                AhVersion: Str(registration, "ah_version"),
+                HerdrFlavour: Str(registration, "herdr_flavour"))))
+            {
+                written++;
+            }
+        }
+
+        return written;
+    }
 
     /// <summary>The session of the deputy on duty for the team whose file is <paramref name="teamFile"/> while its row is live; null for no duty or a dead deputy.</summary>
     private string? DeputyOnDutySession(string teamFile, string team) =>

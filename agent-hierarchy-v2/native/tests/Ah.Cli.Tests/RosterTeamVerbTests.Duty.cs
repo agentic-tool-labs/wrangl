@@ -1,3 +1,4 @@
+using Ah.Cli.Composition;
 using Ah.Commands;
 using Ah.Core.Json;
 using Ah.Hierarchy;
@@ -12,6 +13,48 @@ public sealed partial class RosterTeamVerbTests
     private void WriteTeamWithDeputy(bool onDuty) =>
         WriteTeam("proj", LiveTeamJson("tmux", TwoPeers + "," + DeputyRow).TrimEnd('}')
             + (onDuty ? ",\"duty\":{\"deputy\":\"proj-deputy-chief\",\"since\":\"2026-11-08T00:00:00.000Z\",\"cause\":\"duty on\"}}" : "}"));
+
+    /// <summary>
+    /// ah2-1532 (Amendment 2): a deputy whose row has no session and pid gets orchestrator@proj in its registration on duty on, so a prompt
+    /// carrying an entry of that box acks it on receipt; duty off takes the box away. Nearest non-match: another member's registration
+    /// never gains the box.
+    /// </summary>
+    [Fact]
+    public void DutyOnWritesTheOrchestratorBoxIntoTheDeputysRegistrationAndDutyOffRemovesItAndNegativeAPeerNeverGainsIt()
+    {
+        WriteTeamWithDeputy(onDuty: false);
+        _exposeMailbox = true;
+        ServiceGraph? graph = null;
+        _seedGraph = g =>
+        {
+            if (graph is null)
+            {
+                FakeRunner.RegisterSelf(g.Mailbox, "s-dep", TeamPath("proj"), "proj-deputy-chief@proj");
+                FakeRunner.RegisterSelf(g.Mailbox, "s-impl", TeamPath("proj"), "proj-implementor@proj");
+            }
+
+            graph = g;
+        };
+        List<string> Held(string session) => [.. graph!.Mailbox.RegistrationBoxes(graph.Mailbox.ReadRegistration(session) ?? new JsonObject()).Select(static b => b.Address)];
+
+        var (on, _, onErr) = Roster("duty", "on", "proj-deputy-chief", "--team", "proj");
+        var heldOn = Held("s-dep");
+        var peerOn = Held("s-impl");
+        var box = graph!.Mailbox.BoxDirFor(TeamPath("proj"), "orchestrator");
+        Assert.True(graph.Mailbox.AppendEntry(box, new JsonObject { ["v"] = 1, ["id"] = "o-1", ["kind"] = "note", ["from"] = "chief@proj", ["to"] = "orchestrator@proj", ["created"] = "2026-11-08T00:00:00+00:00", ["text"] = "for the deputy", ["route"] = "fallback" }).Ok);
+        var hooks = Ah.Mesh.MeshModule.CreateMailboxHooks(graph.Mailbox, Ah.Mesh.MeshModule.CreateRelayObligations(graph.Mailbox, graph.Hierarchy), graph.Hierarchy, new Ah.TestKit.FakeClock(DateTimeOffset.UtcNow));
+        _ = hooks.AckFromPrompt("s-dep", "ah mail for proj-deputy-chief@proj (1):\n- note from chief@proj\n[ah-entry o-1 to orchestrator@proj]");
+        var acked = graph.Mailbox.IsAcked(box, "o-1");
+        var (off, _, offErr) = Roster("duty", "off", "--team", "proj");
+
+        Assert.True(on == 0, onErr);
+        Assert.Contains("orchestrator@proj", heldOn);
+        Assert.Contains("proj-deputy-chief@proj", heldOn);
+        Assert.DoesNotContain("orchestrator@proj", peerOn);
+        Assert.True(acked);
+        Assert.True(off == 0, offErr);
+        Assert.Equal(["proj-deputy-chief@proj"], Held("s-dep"));
+    }
 
     [Fact]
     public void DismissingTheDeputyOnDutyClearsTheDuty()

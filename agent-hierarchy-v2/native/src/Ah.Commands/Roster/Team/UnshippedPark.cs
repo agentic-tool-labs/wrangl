@@ -5,8 +5,8 @@ using Ah.Hierarchy;
 
 namespace Ah.Commands;
 
-/// <summary>One unshipped question to park: its dedupe key, header, text, option labels, default label, class (<c>blocker</c>, <c>soon</c> or <c>eventually</c>) and optional detail text.</summary>
-public sealed record UnshippedNotice(string Key, string Header, string Question, IReadOnlyList<string> Options, string Default, string Class, string? Detail = null);
+/// <summary>One unshipped question to park: its dedupe key, header, text, option labels, default label, class (<c>blocker</c>, <c>soon</c> or <c>eventually</c>), optional detail text and the branches it asks about.</summary>
+public sealed record UnshippedNotice(string Key, string Header, string Question, IReadOnlyList<string> Options, string Default, string Class, string? Detail = null, IReadOnlyList<string>? Branches = null);
 
 /// <summary>
 /// The one park function of the unshipped feature (spec unshipped-tracking Amendment 3 G8), modelled on the spend cap's park: read the store,
@@ -80,6 +80,37 @@ internal static class UnshippedPark
         return (keyOf.Values.ToHashSet(StringComparer.Ordinal), ParkedQuestions.Fold(string.Join('\n', lines)).Where(q => !q.Open && keyOf.ContainsKey(q.Id)).Select(q => keyOf[q.Id]).ToHashSet(StringComparer.Ordinal));
     }
 
+    /// <summary>
+    /// ah2-1531: the branches listed by the still-open questions of <paramref name="dir"/>'s store whose key starts with <paramref name="prefix"/>,
+    /// each with the id of the first question listing it; empty when the store cannot be read.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string> OpenBranches(IFileReader files, HierarchyServices hierarchy, string dir, string prefix)
+    {
+        var asked = new Dictionary<string, string>(StringComparer.Ordinal);
+        var path = ParkedQuestions.PathIn(dir);
+        _ = ParkedQuestions.MatchRecorded(files, hierarchy.StateCalls, dir, mayMark: true);
+        if (!files.ReadAskLog(path).TryLines(out var lines))
+        {
+            return asked;
+        }
+
+        var open = ParkedQuestions.Fold(string.Join('\n', lines)).Where(static q => q.Open).Select(static q => q.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var line in lines)
+        {
+            if (JsonText.TryParse(System.Text.Encoding.UTF8.GetBytes(line), out var row) && row.Member("kind") is { IsText: true } kind && kind.AsString() == "parked"
+                && row.Member("unshipped_key") is { IsText: true } k && k.AsString().StartsWith(prefix, StringComparison.Ordinal)
+                && row.Member("id") is { IsText: true } id && open.Contains(id.AsString()) && row.Member("unshipped_branches") is { IsArray: true } branches)
+            {
+                foreach (var b in branches.AsArray().Where(static b => b.IsText))
+                {
+                    asked.TryAdd(b.AsString(), id.AsString());
+                }
+            }
+        }
+
+        return asked;
+    }
+
     /// <summary>The store a team parks in: its team's home, else the hierarchy dir.</summary>
     private static string Home(HierarchyServices hierarchy, string dir, string? team)
     {
@@ -130,6 +161,13 @@ internal static class UnshippedPark
 
         line["class"] = notice.Class;
         line["unshipped_key"] = notice.Key;
+        if (notice.Branches is { } branches)
+        {
+            var array = new JsonArray();
+            array.AddRange(branches.Select(static b => (JsonValue)b));
+            line["unshipped_branches"] = array;
+        }
+
         return line;
     }
 }

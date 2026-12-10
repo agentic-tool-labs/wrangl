@@ -384,7 +384,7 @@ internal sealed partial class MailboxHooks
         var done = state is "acked" or "delivered"
             || (claimState is ClaimStates.FallbackClaimed or ClaimStates.RelaySent or ClaimStates.RelayUnconfirmed
                 or ClaimStates.RelayFailed or ClaimStates.Released or ClaimStates.Delivered)
-            || (claimState == ClaimStates.Pending && Text(claim!, "carrier") != "relay")
+            || ClaimMachine.NotRelayable(claim)
             || (claimState == ClaimStates.RelayClaimed && holder != (sessionId ?? string.Empty));
         return done ? $"ah: entry {ids[0]} already delivered; nothing to send. Done: this call sent nothing, and nothing more is owed for it." : null;
     }
@@ -392,7 +392,14 @@ internal sealed partial class MailboxHooks
     /// <summary>Who delivers an entry and in which mode: its claim's carrier when it has a claim, else the route it was recorded with.</summary>
     private (string By, string Mode) DeliveryOf(string dir, JsonObject entry, string id)
     {
-        var carrier = mailbox.ReadClaim(dir, id) is { } claim ? Text(claim, "carrier") : string.Empty;
+        var record = mailbox.ReadClaim(dir, id);
+        // ah2-1500: a prompt claim released for no poller is delivered by the ladder's later rungs, not the plugin prompt
+        if (ClaimMachine.StateOf(record) == ClaimStates.Released)
+        {
+            return ("the delivery ladder", "fallback");
+        }
+
+        var carrier = record is { } claim ? Text(claim, "carrier") : string.Empty;
         if (carrier == "relay")
         {
             return ("a relay", "relay");

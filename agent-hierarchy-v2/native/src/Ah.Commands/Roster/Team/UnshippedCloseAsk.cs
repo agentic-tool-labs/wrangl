@@ -65,15 +65,30 @@ internal static class UnshippedCloseAsk
         }
 
         var scope = stream is null ? team : $"{team}/{stream}";
-        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
-            string.Join('\n', list.Select(static b => $"{b.Name}@{Tip7(b.Tip)}").Order(StringComparer.Ordinal)))))[..12];
         var repo = c.Services.Config.CheckoutRoot(c.Cwd) ?? c.Dir;
-        var lines = list.Take(10).Select(static b => b.Unverified
+        // ah2-1531: a branch this team's open close-time question already lists is not asked about again
+        var prefix = $"unshipped-close:{repo}:{team}:";
+        var asked = UnshippedPark.OpenBranches(c.Services.Files, c.Services.Hierarchy, c.Dir, prefix);
+        if (list.All(b => asked.ContainsKey(b.Name)))
+        {
+            var ids = list.Select(b => asked[b.Name]).Distinct(StringComparer.Ordinal).ToList();
+            c.Stderr.WriteLine($"{verb}: already asked as {string.Join(", ", ids)}; closing anyway");
+            return ids[0];
+        }
+
+        var covered = list.Where(b => asked.ContainsKey(b.Name)).ToList();
+        var also = covered.Count == 0 ? string.Empty : $"; {covered.Count} already asked as {string.Join(", ", covered.Select(b => asked[b.Name]).Distinct(StringComparer.Ordinal))}";
+        list = [.. list.Where(b => !asked.ContainsKey(b.Name))];
+        var names = list.Select(static b => b.Name).Order(StringComparer.Ordinal).ToList();
+        // Amendment 2: name and tip, so a branch with new commits after an answer gets a new key and is asked again
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            string.Join('\n', list.Select(static b => $"{b.Name}@{b.Tip}").Order(StringComparer.Ordinal)))))[..12];
+        var lines = list.Take(50).Select(static b => b.Unverified
             ? $"{b.Name} {Tip7(b.Tip)}: not classified, items {(b.Items.Count > 0 ? string.Join(", ", b.Items) : "none")}"
             : $"{b.Name} {Tip7(b.Tip)}: {b.Count} commit(s), items {(b.Items.Count > 0 ? string.Join(", ", b.Items) : "none")}").ToList();
-        if (list.Count > 10)
+        if (list.Count > 50)
         {
-            lines.Add($"… and {list.Count - 10} more");
+            lines.Add($"+{list.Count - 50} more; all of them: ah work unshipped");
         }
 
         // lane-run4 K2 (S5): the commands that apply an answer, as the watch writes them; text only, nothing applies them
@@ -82,21 +97,24 @@ internal static class UnshippedCloseAsk
         lines.Add($"keep it held: ah work hold {item} --branch {first.Name} --why \"awaiting-user: <reason>\" --left \"<text>\" --decider user");
         lines.Add($"abandon it: ah work drop {item} --note \"<text>\" --abandon \"<why>\" --decided-by user --answer <this question's id>");
         var notice = new UnshippedNotice(
-            $"unshipped-close:{repo}:{scope}:{digest}",
-            $"Unshipped work at close: {scope}",
-            $"{scope} is closing with {list.Count} branch(es) not on {golden}: {string.Join(", ", list.Select(static b => b.Unverified ? $"{b.Name} (not classified)" : $"{b.Name} ({b.Count} commits)"))}. Keep, merge, or abandon?",
+            prefix + digest,
+            $"Unshipped work at close: {team}: {list.Count} branches",
+            $"{scope} is closing with {list.Count} branch(es) not on {golden}: {string.Join(", ", list.Take(10).Select(static b => b.Unverified ? $"{b.Name} (not classified)" : $"{b.Name} ({b.Count} commits)"))}{(list.Count > 10 ? $", +{list.Count - 10} more" : string.Empty)}. Keep, merge, or abandon?",
             ["Keep the branches", "Merge them", "Abandon them (archive)"],
             "Keep the branches",
             "eventually",
-            string.Join("\n", lines));
-        var (id, _, error) = UnshippedPark.Park(c.Services.Files, c.Services.Hierarchy, c.Services.Clock, c.Dir, null, notice);
+            string.Join("\n", lines),
+            names);
+        var (id, isNew, error) = UnshippedPark.Park(c.Services.Files, c.Services.Hierarchy, c.Services.Clock, c.Dir, null, notice);
         if (id is null)
         {
             c.Stderr.WriteLine($"{verb}: warning: the question about {list.Count} unshipped branch(es) was not parked: {error}");
             return null;
         }
 
-        c.Stderr.WriteLine($"{verb}: asked the user about {list.Count} unshipped branch(es) as {id}; closing anyway");
+        c.Stderr.WriteLine(isNew
+            ? $"{verb}: asked the user about {list.Count} unshipped branch(es) as {id}{also}; closing anyway"
+            : $"{verb}: already asked as {id}; closing anyway");
         return id;
     }
 

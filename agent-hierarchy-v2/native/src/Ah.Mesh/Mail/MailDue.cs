@@ -370,7 +370,9 @@ internal sealed class MailDue(IMailbox mailbox, IMailCore core, IFileReader file
 
         var acked = request.Handed.Keys.Where(id => readable.Any(dir => mailbox.IsAcked(dir, id))).ToList();
         var prompt = ids.Count == 0 ? null : core.BuildPrompt(groups);
-        var compact = ids.Count == 0 ? null : core.CompactPrompt(groups);
+        // ah2-1530: a compact note line has no body, so a batch holding a note is submitted in full; the compact grammar is unchanged.
+        var hasNote = groups.Any(static g => g.Member("entries")!.Value.AsArray().Any(static e => e.Member("kind") is { IsText: true } k && k.AsString() == "note"));
+        var compact = ids.Count == 0 || hasNote ? null : core.CompactPrompt(groups);
         // The notes shown mid-turn are acked as the digest acks them, so the next prompt's digest skips them: each is shown once.
         if (notes.Count > 0 && MailDoorbell.DigestText(
             [.. notes.OrderBy(static d => d.Created, StringComparer.Ordinal).ThenBy(static d => d.Id, StringComparer.Ordinal)], [], out var shown) is { } block)

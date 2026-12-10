@@ -26,6 +26,7 @@ const stage = (on: any, answer: (name: string, payload: any) => unknown = () => 
     order.push(name)
     const out: any = await answer(name, payload)
     if (out?.exitCode !== undefined) return { value: { exitCode: out.exitCode, stdout: '', stderr: 'failed', isStdoutTruncated: false, isStderrTruncated: false } }
+    if (out?.stderr !== undefined) return { value: { exitCode: 0, stdout: '', stderr: out.stderr, isStdoutTruncated: false, isStderrTruncated: false } }
     return { value: { exitCode: 0, stdout: out === undefined ? '' : JSON.stringify(out), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('session.id', () => ({ value: 'sess-1' }))
@@ -80,6 +81,57 @@ test('prompt.submit: SessionStart context is carried once', async ($, on) => {
   const second: any = await $.prompt.submit({ text: 'again' })
   expect(first.text).toBe('AH DIRECTIVE\n\nhello')
   expect(second.text).toBe('again')
+})
+
+// adr-123 (ah2-1500): a member whose sessionstart row gave up at its 5 s bound, idle with no prompt, is re-run on a timer.
+// Placed before the slow-row tests: a row they leave unanswered can settle into a later test's handlers.
+test('a SessionStart row that gave up is re-run at +2 s with no prompt, alone, and its text rides on the next prompt', { timeoutMs: 15_000 }, async ($, on) => {
+  const two = JSON.stringify({ hooks: { SessionStart: [{ matcher: 'startup|resume|clear|compact|fork', hooks: [cmd('sessionstart')] }, { matcher: 'startup|resume|clear|compact|fork', hooks: [cmd('session-directive')] }], UserPromptSubmit: [{ hooks: [cmd('userpromptsubmit-peer-tracking')] }] } })
+  let first = true
+  const { ran, off } = stage(on, name => {
+    if (name === 'session-directive') return { hookSpecificOutput: { additionalContext: 'AH DIRECTIVE' } }
+    if (name !== 'sessionstart') return undefined
+    if (!first) return { hookSpecificOutput: { additionalContext: 'ROLE NOTICE' } }
+    first = false
+    return { stderr: 'ah: the sessionstart hook gave up after 5 s and was skipped\n' }
+  }, two)
+  await $.session.start({ cwd: '/work/repo', surface: null, isInteractive: false })
+  expect(starts(ran).length).toBe(1)
+  for (let i = 0; i < 100 && starts(ran).length < 2; i++) await new Promise(r => setTimeout(r, 50))
+  expect(starts(ran).length).toBe(2)
+  expect(ran.filter(r => r.name === 'session-directive').length).toBe(1)
+  expect(ran.some(r => r.payload.hook_event_name === 'UserPromptSubmit')).toBe(false) // no prompt drove it
+  expect(off).toEqual([false, false]) // a gave-up row is not "hooks off"
+  const brief: any = await $.prompt.submit({ text: 'brief' })
+  expect(brief.text).toBe('AH DIRECTIVE\n\nROLE NOTICE\n\nbrief')
+  expect(starts(ran).length).toBe(2)
+})
+
+test('negative: a /clear while a timed re-run is in flight stops it re-arming; the clear\'s own run goes to the next prompt', { timeoutMs: 30_000 }, async ($, on) => {
+  const gaveUp = { stderr: 'ah: the sessionstart hook gave up after 5 s and was skipped\n' }
+  let n = 0
+  let release = () => {}
+  let enter = () => {}
+  const entered = new Promise<void>(r => (enter = r))
+  const { ran } = stage(on, async (name, payload) => {
+    if (name !== 'sessionstart') return undefined
+    if (payload.source === 'clear') return { hookSpecificOutput: { additionalContext: 'CLEAR START' } }
+    if (++n === 2) {
+      enter()
+      await new Promise<void>(r => (release = r)) // the timed re-run, held until after the /clear
+    }
+    return gaveUp
+  })
+  on('session.end', () => ({ sessionId: 'sess-1' }))
+  await $.session.start({ cwd: '/work/repo', surface: null, isInteractive: false })
+  await entered
+  await $.session.end({ reason: 'clear', sessionId: 'sess-1' } as any)
+  release()
+  await new Promise(r => setTimeout(r, 10_500)) // past the +10 s second attempt it would have armed
+  expect(starts(ran).map(r => r.payload.source)).toEqual(['startup', 'startup'])
+  const first: any = await $.prompt.submit({ text: 'one' })
+  expect(starts(ran).map(r => r.payload.source)).toEqual(['startup', 'startup', 'clear'])
+  expect(first.text.endsWith('CLEAR START\n\none')).toBe(true)
 })
 
 // A SessionStart row held open until `release()`: the brief mailed seconds after a spawn comes while it still runs (b206).
@@ -238,9 +290,11 @@ test('SessionStart that failed is owed to the next prompt', async ($, on) => {
   expect(first.text).toBe('AH DIRECTIVE\n\none')
 })
 
-test('negative: a SessionStart that ran through the binary, with or without context, is not run again', async ($, on) => {
+test('negative: a SessionStart that ran through the binary, with or without context, is not run again, by a prompt or the re-run timer', { timeoutMs: 15_000 }, async ($, on) => {
   const { ran, off } = stage(on) // the binary answered with nothing
   await $.session.start({ cwd: '/work/repo', surface: null, isInteractive: false })
+  await new Promise(r => setTimeout(r, 2500)) // past the +2 s a gave-up row is re-run at (adr-123)
+  expect(starts(ran).length).toBe(1)
   await $.prompt.submit({ text: 'one' })
   await $.prompt.submit({ text: 'two' })
   expect(starts(ran).length).toBe(1)

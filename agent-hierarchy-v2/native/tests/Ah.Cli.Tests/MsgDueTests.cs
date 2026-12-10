@@ -80,7 +80,7 @@ public sealed class MsgDueTests : IDisposable
         Assert.Equal(string.Empty, r.Err);
         var a = Parse(r.Out);
         Assert.Equal(["v", "ids", "prompt", "compact", "idle", "state", "acked", "daemon"], a.Keys);
-        Assert.Equal("ah mail for imp@tm (1):\n- note from user\n[ah-entry e1]", a["compact"].AsString());
+        Assert.True(a["compact"].IsNull);
         Assert.Equal("e1", a["ids"].AsArray()[0].AsString());
         Assert.True(a["daemon"].IsNull);
         Assert.Empty(r.Daemon.Requests);

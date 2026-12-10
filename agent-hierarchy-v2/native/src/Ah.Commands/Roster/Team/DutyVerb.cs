@@ -211,12 +211,22 @@ internal static class DutyVerb
     private static List<string> Reregister(RosterContext c, string teamName, string? deputy, string? dir = null)
     {
         var warnings = new List<string>();
+        var team = c.Services.Roster.ReadTeamRecord(dir ?? c.Dir, teamName);
+        // ah2-1532: a deputy row with no session and pid is re-registered through the registration that holds its member box
+        var moved = false;
+        if (deputy is not null && c.Services.Mailbox is { } mailbox
+            && DismissVerb.Members(team).FirstOrDefault(m => MemberPlanning.Text(m.Member("name")) == deputy) is var row
+            && (MemberPlanning.Text(row.Member("session_id")) is null || row.Member("pid") is not { IsNumber: true }))
+        {
+            var on = MemberPlanning.Text(team.Member("duty")?.Member("deputy")) == deputy;
+            moved = mailbox.SetDutyBox($"{deputy}@{teamName}", c.Services.Roster.TeamPath(dir ?? c.Dir, teamName), teamName, on) > 0;
+        }
+
         if (c.Services.Callers is not { } callers)
         {
             return warnings;
         }
 
-        var team = c.Services.Roster.ReadTeamRecord(dir ?? c.Dir, teamName);
         var holders = new List<(string Name, JsonValue Row)> { ("the chief", team.Member("orchestrator") ?? JsonValue.Null) };
         if (deputy is not null)
         {
@@ -227,6 +237,11 @@ internal static class DutyVerb
         {
             if (MemberPlanning.Text(holder.Member("session_id")) is not { } session || holder.Member("pid") is not { IsNumber: true } pid)
             {
+                if (moved && name == deputy)
+                {
+                    continue;
+                }
+
                 warnings.Add($"duty: {name} has no recorded session and pid; its mailbox registration was not rewritten, so its boxes have not moved");
                 continue;
             }

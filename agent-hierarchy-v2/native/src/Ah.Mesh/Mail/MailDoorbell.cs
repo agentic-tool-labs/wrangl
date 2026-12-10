@@ -530,12 +530,23 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
         return false;
     }
 
-    private static (int Questions, int Blocked, int Reports, int Alarms) Counts(List<Item> items) =>
-        (items.Count(i => i.Rank == 1), items.Count(i => i.Rank == 2), items.Count(i => i.Rank == 3), items.Count(i => i.Rank == 4));
+    /// <summary>
+    /// ah2-1533: the one class of an item, for the notice's counts and the pull's line alike. Rank 4 also carries a note that rings
+    /// (a lead's note, a backstopped digest), which is a note, not an alarm.
+    /// </summary>
+    private static string ClassOf(Item item) => item.Rank switch
+    {
+        1 => "question",
+        2 => "blocked",
+        3 => "report",
+        DigestRank => "digest",
+        _ => Text(item.Entries[0], "kind") == "note" ? "note" : "alarm",
+    };
 
     private static string CountsText(List<Item> items)
     {
-        var (q, b, r, a) = Counts(items);
+        int Count(string cls) => items.Count(i => ClassOf(i) == cls);
+        var (q, b, r, n, a) = (Count("question"), Count("blocked"), Count("report"), Count("note"), Count("alarm"));
         var parts = new List<string>();
         void Add(int n, string name)
         {
@@ -548,6 +559,7 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
         Add(q, q == 1 ? "question" : "questions");
         Add(b, "blocked");
         Add(r, r == 1 ? "report" : "reports");
+        Add(n, n == 1 ? "note" : "notes");
         Add(a, a == 1 ? "alarm" : "alarms");
         return string.Join(", ", parts);
     }
@@ -1322,14 +1334,15 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
 
     private Func<Item, string> PeekLine(double now) => item =>
     {
-        var text = item.Entries.Count > 1 ? $"{item.Event} x{item.Entries.Count}" : core.OneLine(item.Entries[0].Member("text"));
+        var text = item.Entries.Count > 1 ? $"{item.Event} x{item.Entries.Count}"
+            : Text(item.Entries[0], "kind") == "note" ? MailCore.NoteBody(core.OneLine(item.Entries[0].Member("text")), Text(item.Entries[0], "ref"), static reference => reference)
+            : core.OneLine(item.Entries[0].Member("text"));
         if (text.Length > PeekChars)
         {
             text = text[..PeekChars];
         }
 
         var age = Timestamps.TryParseMs(item.Created, out var ms) ? Math.Max(0, (long)((now - ms) / 1000)) : 0;
-        var cls = item.Rank switch { 1 => "question", 2 => "blocked", 3 => "report", DigestRank => "digest", _ => "alarm" };
-        return string.Create(CultureInfo.InvariantCulture, $"{item.Rank} {cls} from {item.From} {age}s ago: {text}");
+        return string.Create(CultureInfo.InvariantCulture, $"{item.Rank} {ClassOf(item)} from {item.From} {age}s ago: {text}");
     };
 }
