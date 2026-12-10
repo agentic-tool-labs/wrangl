@@ -241,6 +241,11 @@ internal sealed partial class HierLib : IHierarchyMessages
             lines.Add("closed_reason: " + closedReason.AsString());
         }
 
+        if (fields.Get("abandoned_by") is { IsText: true } abandonedBy)
+        {
+            lines.Add("abandoned_by: " + abandonedBy.AsString());
+        }
+
         lines.Add("---");
         lines.Add(string.Empty);
         return string.Join('\n', lines);
@@ -1318,14 +1323,24 @@ internal sealed partial class HierLib : IHierarchyMessages
             throw new InvalidOperationException($"fill: {path} has id {Show(fields.Get("id"))}, not {Show(idv)}");
         }
 
-        if (!(fields.Get("from") is { IsText: true } ffrom && ffrom.AsString() == f.AsString()))
+        if (AbandonedReply(args, req, fields) is { } reply)
         {
-            throw new InvalidOperationException(amend
-                ? $"fill --request: {want} {id.AsString()} is from {Show(fields.Get("from"))}; only its author may amend it, not {Show(from)}"
-                : $"fill: {path} is from {Show(fields.Get("from"))}, not {Show(from)}");
+            // ah2-1509: the report replaces the closure, so the fill goes on from an empty reply skeleton
+            current = reply;
+            fm = MessageText.ParseFrontmatter(current);
+            fields = fm!.Value.Fields;
         }
+        else
+        {
+            if (!(fields.Get("from") is { IsText: true } ffrom && ffrom.AsString() == f.AsString()))
+            {
+                throw new InvalidOperationException(amend
+                    ? $"fill --request: {want} {id.AsString()} is from {Show(fields.Get("from"))}; only its author may amend it, not {Show(from)}"
+                    : $"fill: {path} is from {Show(fields.Get("from"))}, not {Show(from)}");
+            }
 
-        RefuseIfClosed(path, id.AsString(), fields);
+            RefuseIfClosed(path, id.AsString(), fields);
+        }
 
         // the closed and withdrawn marks of an exchange live on its response, so an amend of the brief reads them there
         if (amend && ResponsePlan(req).Member("path") is { IsText: true } responsePath && _core.MsgExists(responsePath.AsString()))
@@ -1419,6 +1434,31 @@ internal sealed partial class HierLib : IHierarchyMessages
             + $"To record a block now: `{ah} msg fill --id {charterId} --from <your role> --part --body-file - --cwd <absolute work tree>`, and `{ah} roster stream-report --state blocked --summary \"<one line>\" --cwd <absolute work tree>`");
         refusal.Data[ErrorCodeKey] = "charter-open";
         return refusal;
+    }
+
+    /// <summary>
+    /// ah2-1509: the reply frontmatter a fill writes over a response closed as <c>abandoned</c> when the writer is of the request's role and,
+    /// when both are known, its team: the request's reply fields, the writer's <c>fromName</c>, and the closer kept as <c>abandoned_by</c>.
+    /// Null for any other fill, which keeps today's checks.
+    /// </summary>
+    private string? AbandonedReply(JsonObject args, string req, JsonObject fields)
+    {
+        static string? Text(JsonObject o, string key) => o.Get(key) is { IsText: true } v ? v.AsString() : null;
+        if (args.Get("amend") is { IsTruthy: true } || Text(fields, "closed") != "true" || Text(fields, "closed_reason") != "abandoned"
+            || ResponsePlan(req).Member("fields") is not { IsMap: true } planned)
+        {
+            return null;
+        }
+
+        var reply = planned.AsObject();
+        if (Text(reply, "from") != Text(args, "from") || (Text(args, "team") is { } team && Text(reply, "team") is { } requestTeam && team != requestTeam))
+        {
+            return null;
+        }
+
+        reply["from_name"] = Or(args.Get("fromName"), Or(reply.Get("from_name"), JsonValue.Null));
+        reply["abandoned_by"] = Or(fields.Get("closed_by"), JsonValue.Null);
+        return ResponseFrontmatter(reply);
     }
 
     /// <summary>Refuses a write of a body into a response whose frontmatter says <c>closed: true</c>: the request was closed, so the result would be lost silently.</summary>

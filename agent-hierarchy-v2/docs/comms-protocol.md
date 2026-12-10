@@ -273,7 +273,7 @@ An entry reaches a Claude session's conversation by exactly one carrier, fixed w
 (`<box>/claims/<entry id>.json`, changed only through the mailbox `claim` op under the box's append lock):
 
 - `relay`: the receiver has a live Claude registration. `send` prints `delivery: relay — ah delivers it another way if you do not; make this one SendMessage now: SendMessage "<text>" to <to>` and the sender makes that one SendMessage. A repeated `send` for an entry past `pending` prints `delivery: already <state> — nothing more to do`.
-- `prompt`: no live Claude receiver session. `send` prints `delivery: plugin prompt — nothing more to do`; the daemon delivers the entry as a plugin prompt and the sender sends nothing.
+- `prompt`: no live Claude receiver session. For a Claude-kind member (kind unset, `claude` or `claude-mod`), `send` prints `delivery: plugin prompt — nothing more to do`; the daemon delivers the entry as a plugin prompt and the sender sends nothing. For any other kind with a fresh pull, `send` prints the pull line, `delivery: pull (<adapter>) — <carrier> delivers it; nothing more to do`. For any other kind, `send` prints `delivery: pane — ah types it into <member>'s pane after the pull timeout; if it cannot, the Orchestrator gets a delivery-failed event; check with ah msg status <entry id>; nothing to send now`, and the daemon's rung-4 paste types it in.
 
 The states are `pending`, `relay-claimed`, `relay-sent`, `relay-unconfirmed`, `relay-failed`, `fallback-claimed` and `delivered`.
 

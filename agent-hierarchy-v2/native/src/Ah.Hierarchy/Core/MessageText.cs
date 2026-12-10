@@ -58,6 +58,33 @@ internal static partial class MessageText
     internal static (string N, string? Key)?[] SectionMarkers(IReadOnlyList<string> lines)
     {
         var markers = new (string N, string? Key)?[lines.Count];
+        var fenced = FencedLines(lines);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (!fenced[i] && SectionMarkerRegex().Match(lines[i]) is { Success: true } m)
+            {
+                markers[i] = (m.Groups["n"].Value, m.Groups["key"].Success ? m.Groups["key"].Value : null);
+            }
+        }
+
+        return markers;
+    }
+
+    /// <summary>Per line, whether a section that <c>msg fill --section</c> replaces ends before it: a <see cref="SectionMarkers"/> marker, or a <c>#</c> or <c>##</c> heading of any kind, outside a fence.</summary>
+    internal static bool[] SectionBreaks(IReadOnlyList<string> lines)
+    {
+        var markers = SectionMarkers(lines);
+        var fenced = FencedLines(lines);
+        return [.. lines.Select((l, i) => markers[i] is not null || (!fenced[i] && H1OrH2Regex().IsMatch(l)))];
+    }
+
+    [GeneratedRegex("^[" + Ws + "]*#{1,2}(?:[" + Ws + "]|\\z)", RegexOptions.CultureInvariant)]
+    private static partial Regex H1OrH2Regex();
+
+    // Per line, whether it is a fence line or inside a closed fence.
+    private static bool[] FencedLines(IReadOnlyList<string> lines)
+    {
+        var fenced = new bool[lines.Count];
         static string? Fence(string line)
         {
             var trimmed = line.TrimStart();
@@ -77,20 +104,16 @@ internal static partial class MessageText
                     close = Fence(lines[j]) == fence ? j : -1;
                 }
 
-                if (close >= 0)
+                for (var k = i; k <= close; k++)
                 {
-                    i = close;
-                    continue;
+                    fenced[k] = true;
                 }
-            }
 
-            if (SectionMarkerRegex().Match(lines[i]) is { Success: true } m)
-            {
-                markers[i] = (m.Groups["n"].Value, m.Groups["key"].Success ? m.Groups["key"].Value : null);
+                i = Math.Max(i, close);
             }
         }
 
-        return markers;
+        return fenced;
     }
 
     [GeneratedRegex("[" + Ws + "]#", RegexOptions.CultureInvariant)]

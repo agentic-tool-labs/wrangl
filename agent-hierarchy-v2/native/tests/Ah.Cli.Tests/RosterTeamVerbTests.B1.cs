@@ -97,7 +97,7 @@ public sealed partial class RosterTeamVerbTests
 
         Assert.True(code == 0, stdout + stderr);
         Assert.Contains("liveness unknown", stderr, StringComparison.Ordinal);
-        Assert.DoesNotContain(Impl, _sandbox.TeamText(TeamPath(ChildName)), StringComparison.Ordinal);
+        Assert.DoesNotContain(Impl, RowNames(ChildName));
     }
 
     [Fact]

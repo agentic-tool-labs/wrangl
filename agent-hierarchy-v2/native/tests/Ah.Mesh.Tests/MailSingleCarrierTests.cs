@@ -491,6 +491,29 @@ public sealed class MailSingleCarrierTests
         Assert.Contains("4:pending", rows);
     }
 
+    /// <summary>
+    /// ah2-1508: a prompt-carrier send to a Codex member names the pane paste and its alarm, never the plugin prompt.
+    /// Negative: the same send to a member with no kind still prints the plugin-prompt line byte for byte.
+    /// </summary>
+    [Fact]
+    public void APromptSendToACodexMemberNamesThePanePasteAndAKindlessMemberKeepsThePluginPromptLine()
+    {
+        string Line(string bKind, string id)
+        {
+            var rig = MailClaimTests.Create();
+            File.WriteAllText(rig.TeamFile, "{\"members\":[{\"name\":\"a\",\"role\":\"implementor\",\"kind\":\"claude\"},{\"name\":\"b\",\"role\":\"reviewer\"" + bKind + "}],\"orchestrator\":{\"pid\":1,\"session_id\":\"o1\"}}\n");
+            var result = rig.Send(id, from: "user", session: null)!;
+            Assert.Equal("prompt", result.Get("carrier")!.Value.AsString());
+            return rig.Fx.Mailbox.RenderSend(result).Split('\n')[1];
+        }
+
+        var codex = Line(",\"kind\":\"codex\"", "e1");
+        Assert.Equal("delivery: pane — ah types it into b's pane after the pull timeout; if it cannot, the Orchestrator gets a delivery-failed event; check with ah msg status e1; nothing to send now", codex);
+        Assert.DoesNotContain("plugin prompt", codex, StringComparison.Ordinal);
+
+        Assert.Equal("delivery: plugin prompt — nothing more to do", Line(string.Empty, "e2"));
+    }
+
     [Fact]
     public async Task AnEntryReleasedForNoPollerIsStillPastedWithNoRelayFromAnyone()
     {
@@ -615,6 +638,32 @@ public sealed class MailSingleCarrierTests
         Assert.Contains(rows, r => r.Get("state") is { IsText: true } s && s.AsString() == "delivered");
         Assert.DoesNotContain(rows, r => r.Get("state") is { IsText: true } s && s.AsString() == "escalated");
         Assert.DoesNotContain(mail.Sent, m => m.Get("event") is { IsText: true } ev && ev.AsString() == "delivery-failed");
+    }
+
+    /// <summary>
+    /// ah2-1508 D3: a mailed paste to a Codex member, which reads no mailbox, is not delivered: it spends an attempt, and after the
+    /// last one the Orchestrator gets delivery-failed. The Claude-member case is <see cref="AMailedPasteIsDeliveredByMailAndNeverEscalated"/>.
+    /// </summary>
+    [Fact]
+    public async Task AMailedPasteToACodexMemberSpendsAttemptsAndThenEscalates()
+    {
+        var rig = MailClaimTests.Create(receiverHarness: "codex");
+        File.WriteAllText(rig.TeamFile, "{\"members\":[{\"name\":\"a\",\"role\":\"implementor\",\"kind\":\"claude\"},{\"name\":\"b\",\"role\":\"reviewer\",\"kind\":\"codex\"}],\"orchestrator\":{\"pid\":1,\"session_id\":\"o1\"}}\n");
+        rig.Send("e1");
+        var (ladder, mail, panes) = LadderOf(rig);
+        panes.Mailed = true;
+
+        await Pass(rig, ladder, TimeSpan.FromMinutes(3));
+        await Pass(rig, ladder, TimeSpan.FromMinutes(4));
+        var first = rig.Fx.Mailbox.LadderRowsOf(rig.BoxB, "e1");
+        Assert.Equal(1, panes.Pastes);
+        Assert.DoesNotContain(first, r => r.Get("state") is { IsText: true } s && s.AsString() == "delivered");
+        Assert.Contains(first, r => r.Get("rung")!.Value.AsNumber() == 4 && r.Get("state")!.Value.AsString() == "pending" && r.Get("attempt") is { IsNumber: true } a && a.AsNumber() == 2);
+
+        await PassSteadily(rig, ladder, TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(60));
+
+        Assert.Contains(rig.Fx.Mailbox.LadderRowsOf(rig.BoxB, "e1"), r => r.Get("state") is { IsText: true } s && s.AsString() == "escalated");
+        Assert.Contains(mail.Sent, m => m.Get("event") is { IsText: true } ev && ev.AsString() == "delivery-failed");
     }
 
     /// <summary>

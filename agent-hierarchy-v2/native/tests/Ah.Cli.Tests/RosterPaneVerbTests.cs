@@ -451,7 +451,9 @@ public sealed class RosterPaneVerbTests : IDisposable
         Assert.Contains("report is its response file only", result["message"].AsString(), StringComparison.Ordinal);
         var typed = _runner.Calls.Single(c => c.Length > 2 && c[1] == "agent" && c[2] == "prompt");
         Assert.Equal(Member, typed[3]);
-        Assert.StartsWith("[hierarchy-msg " + RequestPath + "] · Report to: ", typed[4], StringComparison.Ordinal);
+        // T2 (ah2-1509): the paste names the verbs by id, never a msgs/ path
+        Assert.StartsWith("[hierarchy-msg 20261011-120000-abcd] read it with `ah msg show 20261011-120000-abcd` · Report with: `ah msg fill --id 20261011-120000-abcd --from implementor --body-file -` · ", typed[4], StringComparison.Ordinal);
+        Assert.DoesNotContain(MsgsDir, typed[4], StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(MsgsDir, "20261011-120000-abcd--orchestrator--task-one--response.md")));
     }
 

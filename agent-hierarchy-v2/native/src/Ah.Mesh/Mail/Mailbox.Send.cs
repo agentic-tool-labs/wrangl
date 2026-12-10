@@ -554,7 +554,7 @@ internal sealed partial class Mailbox
         return $"could not append the row for {id}";
     }
 
-    private static bool IsClaudeKind(JsonValue member) =>
+    internal static bool IsClaudeKind(JsonValue member) =>
         member.Member("kind") is not { IsText: true } kind || kind.AsString() is "claude" or "claude-mod";
 
     /// <summary>
@@ -570,6 +570,9 @@ internal sealed partial class Mailbox
         }
 
         described["carrier"] = carrier.AsString();
+
+        // ah2-1508: the send line names the plugin prompt only for a Claude kind; a member with no row counts as Claude.
+        described["recipient_claude"] = to.Member is not { IsMap: true } kindMember || IsClaudeKind(kindMember);
         described.Remove("deliver");
         described.Remove("sendmessage");
         var state = ClaimMachine.StateOf(claim);
@@ -1143,7 +1146,7 @@ internal sealed partial class Mailbox
             // ah2-683 P3': one instruction, and no SendMessage: the gate refuses a pointer for this entry.
             lines.Add($"delivery: queued — {Js(result.Get("address"))} has not registered; ah delivers it when it registers, or by its fallback after the pull timeout; nothing to send now, and if ah asks for a relay, send that relay as printed");
         }
-        else if (Js(result.Get("carrier")) == "prompt")
+        else if (Js(result.Get("carrier")) == "prompt" && result.Get("recipient_claude") is not { IsTruthy: false })
         {
             lines.Add($"delivery: plugin prompt — {NothingToDo}");
         }
@@ -1151,6 +1154,12 @@ internal sealed partial class Mailbox
         {
             var adapter = result.Get("adapter") is { IsTruthy: true } ad ? Js(ad) : null;
             lines.Add($"delivery: pull{(adapter is null ? string.Empty : $" ({adapter})")} — {PullCarrierName(adapter)} delivers it; {NothingToDo}");
+        }
+        else if (Js(result.Get("carrier")) == "prompt")
+        {
+            // ah2-1508: a non-Claude member is reached by the daemon ladder's rung-4 paste, which alarms the Orchestrator when it fails.
+            var name = Js(result.Get("address")).Split('@')[0];
+            lines.Add($"delivery: pane — ah types it into {name}'s pane after the pull timeout; if it cannot, the Orchestrator gets a delivery-failed event; check with ah msg status {Js(result.Get("entry")!.Value.AsObject().Get("id"))}; nothing to send now");
         }
         else if (result.Get("deliver") is { IsTruthy: true } deliver)
         {

@@ -124,6 +124,9 @@ public static class LaunchModule
     /// <inheritdoc cref="TeamJournal.Appended"/>
     public static JsonArray AppendedParentAction(JsonValue team, JsonObject entry) => TeamJournal.Appended(team, entry);
 
+    /// <inheritdoc cref="TeamPastNames.Keep"/>
+    public static void KeepPastNames(JsonValue before, JsonObject written) => TeamPastNames.Keep(before, written);
+
     /// <summary>How old scratch must be before a sweep takes it.</summary>
     public static TimeSpan ScratchRetention => ScratchSweep.Retention;
 

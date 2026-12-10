@@ -393,6 +393,9 @@ public static partial class HierarchyModule
     /// <summary>Per line, the <c>[N] key</c> request-section marker it opens (key null for a keyless heading), else null; the one recogniser every section reader uses.</summary>
     public static (string N, string? Key)?[] SectionMarkers(IReadOnlyList<string> lines) => MessageText.SectionMarkers(lines);
 
+    /// <summary>Per line, whether a filled section ends before it: a section marker, or a <c>#</c>/<c>##</c> heading of any kind, outside a fence.</summary>
+    public static bool[] SectionBreaks(IReadOnlyList<string> lines) => MessageText.SectionBreaks(lines);
+
     /// <summary>Whether a member of <paramref name="role"/> writes to its tree: every role but reviewer, architect, ultra-advisor and qa, and a member with no role.</summary>
     public static bool IsWriterRole(string? role) => TreeOwnership.IsWriter(role);
 
@@ -696,7 +699,7 @@ public static partial class HierarchyModule
         var address = who is not { Length: > 0 } ? null
             : who.Contains('@', StringComparison.Ordinal) ? who
             : team is { Length: > 0 } ? who + "@" + team : null;
-        return address is null ? string.Empty : $" Send it with ah msg send {address} --kind note, or ask {address} to reopen.";
+        return address is null ? string.Empty : $" Send it with ah msg send {address} --kind note, or ask {address} for a new brief.";
     }
 
     public const int LandedQuietMs = 120 * 1000;

@@ -51,25 +51,29 @@ internal sealed partial class ScreenRules : IScreenRules
     // ---------------------------------------------------------------- composer
 
     /// <summary>
-    /// Whether <paramref name="screen"/> is the kind's idle, empty composer: among the final four lines (braille cells blanked) the
-    /// last prompt row, with a glyph, a space and a placeholder, followed by at most one blank row, the status line and optionally
-    /// the shortcuts line or one of the kind's hint lines.
+    /// Whether <paramref name="screen"/> is the kind's idle, empty composer: its composer row (<see cref="ComposerRow"/>) is found
+    /// and its text is empty or one of the kind's placeholders.
     /// </summary>
-    public bool IsComposer(string kind, string? screen)
-    {
-        var c = KindHarness.Get(kind)?.Composer;
-        if (c is null)
-        {
-            return false;
-        }
+    public bool IsComposer(string kind, string? screen) =>
+        KindHarness.Get(kind)?.Composer is { } c && IsEmptyRow(c, ComposerRow(c, screen));
 
+    private static bool IsEmptyRow(ComposerSpec c, string? text) => text is not null && (text.Length == 0 || c.Placeholders.Contains(text));
+
+    /// <summary>
+    /// The text of the composer row (braille cells blanked, both ends trimmed), or null when the screen is not composer-shaped. The
+    /// row is the last of the final eight lines that is a glyph alone or a glyph and a space. Below it, after at most one blank row,
+    /// comes either a full-width rule (the 0.176 layout; nothing under the rule is read), or the status line and optionally the
+    /// shortcuts line or one of the kind's hint lines (the older layout).
+    /// </summary>
+    private static string? ComposerRow(ComposerSpec c, string? screen)
+    {
         var lines = (screen ?? string.Empty).Split('\n').ToList();
         while (lines.Count > 0 && JsText.Trim(lines[^1]).Length == 0)
         {
             lines.RemoveAt(lines.Count - 1);
         }
 
-        var tail = lines.Skip(Math.Max(0, lines.Count - 4))
+        var tail = lines.Skip(Math.Max(0, lines.Count - 8))
             .Select(l => string.Create(l.Length, l, static (span, src) =>
             {
                 for (var i = 0; i < src.Length; i++)
@@ -79,20 +83,11 @@ internal sealed partial class ScreenRules : IScreenRules
             }))
             .ToList();
 
-        bool IsRow(string row)
-        {
-            if (row.Length < 2 || row[1] != ' ' || !c.Glyphs.Contains(row[0].ToString()))
-            {
-                return false;
-            }
-
-            return c.Placeholders.Contains(row[2..].TrimEnd(' '));
-        }
-
         var at = -1;
         for (var i = 0; i < tail.Count; i++)
         {
-            if (IsRow(tail[i]))
+            var row = tail[i];
+            if (row.Length >= 1 && c.Glyphs.Contains(row[0].ToString()) && (row.Length == 1 || row[1] == ' '))
             {
                 at = i;
             }
@@ -100,7 +95,7 @@ internal sealed partial class ScreenRules : IScreenRules
 
         if (at < 0)
         {
-            return false;
+            return null;
         }
 
         var below = tail.Skip(at + 1).Select(TrimEndJs).ToList();
@@ -109,12 +104,11 @@ internal sealed partial class ScreenRules : IScreenRules
             below.RemoveAt(0);
         }
 
-        if (below.Count is < 1 or > 2)
-        {
-            return false;
-        }
-
-        return c.Status.IsMatch(below[0]) && (below.Count == 1 || c.Shortcuts.IsMatch(below[1]) || c.Hints.Contains(below[1]));
+        var ruled = below.Count >= 1 && below[0].Length >= 4 && below[0].All(ch => ch == '─');
+        var older = below.Count is 1 or 2
+            && c.Status.IsMatch(below[0])
+            && (below.Count == 1 || c.Shortcuts.IsMatch(below[1]) || c.Hints.Contains(below[1]));
+        return ruled || older ? JsText.Trim(tail[at][1..]) : null;
     }
 
     // ---------------------------------------------------------------- Claude Code
@@ -520,8 +514,22 @@ internal sealed partial class ScreenRules : IScreenRules
         }
 
         var h = KindHarness.Get(kind);
-        var composer = IsComposer(kind, screen) && settled;
-        var none = new JsonObject { ["composer"] = composer, ["prompt"] = JsonValue.Null, ["block"] = new JsonArray() };
+        var row = h?.Composer is { } spec ? ComposerRow(spec, screen) : null;
+        var composer = h?.Composer is { } cs && IsEmptyRow(cs, row) && settled;
+
+        // When the composer row is found, its text, which Paste compares with what it staged; absent when there is no row.
+        JsonObject Seen(JsonValue prompt, JsonArray block)
+        {
+            var o = new JsonObject { ["composer"] = composer, ["prompt"] = prompt, ["block"] = block };
+            if (row is not null)
+            {
+                o["text"] = row;
+            }
+
+            return o;
+        }
+
+        var none = Seen(JsonValue.Null, new JsonArray());
         if (h is null)
         {
             return none;
@@ -534,7 +542,7 @@ internal sealed partial class ScreenRules : IScreenRules
             .ToList();
         if (matched.Count == 0 && BlockingAnchor(h, lines) is { } blocking)
         {
-            return new JsonObject { ["composer"] = composer, ["prompt"] = blocking, ["block"] = new JsonArray() };
+            return Seen(blocking, new JsonArray());
         }
 
         if (matched.Count != 1)
@@ -550,7 +558,7 @@ internal sealed partial class ScreenRules : IScreenRules
             return none;
         }
 
-        return new JsonObject { ["composer"] = composer, ["prompt"] = name, ["block"] = BlockJson(block!) };
+        return Seen(name, BlockJson(block!));
     }
 
     // ---------------------------------------------------------------- answers

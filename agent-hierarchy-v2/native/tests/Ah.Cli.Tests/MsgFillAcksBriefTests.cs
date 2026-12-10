@@ -135,6 +135,24 @@ public sealed class MsgFillAcksBriefTests : IDisposable
         Assert.Contains("- y\n", File.ReadAllText(request), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("## [2] context\n- keep\n")]
+    [InlineData("## Context\n- keep\n")] // a plain ## heading ends the section too
+    public void ASectionFillOfTheRequestReplacesOnlyThatSection(string next)
+    {
+        // ah2-1510: --section 1 overwrote everything from `## [1] Task` to the end of the brief
+        var request = Request(Id, to: "implementor", from: "orchestrator");
+        File.AppendAllText(request, "\n## [1] Task\n- old\n### sub\n- old too\n\n" + next); // negative: ### stays inside [1]
+        var before = File.ReadAllText(request);
+
+        var (exit, _, stderr) = Run("fill", "--id", Id, "--from", "orchestrator", "--req", request, "--request", "--section", "1", "--body", "\"- new\\n\"");
+
+        Assert.True(exit == 0, stderr);
+        var after = File.ReadAllText(request);
+        Assert.StartsWith(before[..before.IndexOf("## [1] Task\n", StringComparison.Ordinal)], after, StringComparison.Ordinal);
+        Assert.EndsWith("## [1] Task\n- new\n" + next, after, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void NegativeARefusedFillAcksNothing()
     {

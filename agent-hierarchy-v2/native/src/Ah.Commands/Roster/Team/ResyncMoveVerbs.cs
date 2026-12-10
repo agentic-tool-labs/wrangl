@@ -129,6 +129,7 @@ internal static class ResyncVerb
 
                     var next = doc.AsObject().Clone();
                     next["members"] = stripped;
+                    Ah.Launch.LaunchModule.KeepPastNames(doc, next);
                     return TeamFileOutcome.Write(next);
                 });
         }
@@ -382,6 +383,7 @@ internal static class MoveVerb
 
                 var next = doc.AsObject().Clone();
                 next["members"] = stripped;
+                Ah.Launch.LaunchModule.KeepPastNames(doc, next);
                 journaled = ParentAction.Entry(c, "move", name, attach?.Get("stream") is { IsText: true } attachedStream ? attachedStream.AsString() : null);
                 if (journaled is not null)
                 {

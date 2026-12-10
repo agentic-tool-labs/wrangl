@@ -35,7 +35,8 @@
         "to": "tm-implementor@tm",
         "v": 1
       },
-      "receiver_unregistered": true
+      "receiver_unregistered": true,
+      "recipient_claude": true
     }
   },
   "mutant": "an accepted send that writes no entry",

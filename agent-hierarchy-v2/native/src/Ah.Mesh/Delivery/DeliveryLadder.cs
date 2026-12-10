@@ -453,6 +453,16 @@ public sealed partial record DeliveryLadder(
     private bool NonClaudeReceiver(Box box) =>
         SoleSession(box.Address) is { } registration && Str(registration, "harness") is { Length: > 0 } harness && harness is not ("claude" or "claude-mod");
 
+    /// <summary>Whether the box's member has a pull heartbeat that is fresh now; a box with no member row has none.</summary>
+    private bool PullFresh(Box box, JsonObject entry, double now) =>
+        box.Member is not null
+        && Mailbox.ReadHeartbeat(box.Dir, Str(entry, "to_session") is { Length: > 0 } s ? s : null, now) is { } heartbeat
+        && Mailbox.HeartbeatFresh(JsonValue.FromObject(heartbeat), now);
+
+    /// <summary>ah2-1508 D3: a member that reads its own mailbox: a Claude kind (no member row counts as one), or one whose pull is fresh.</summary>
+    private bool ReadsOwnMail(Box box, JsonObject entry, double now) =>
+        box.Member is null || global::Ah.Mesh.Mailbox.IsClaudeKind(JsonValue.FromObject(box.Member)) || PullFresh(box, entry, now);
+
     private Carrier ChooseCarrier(Box box, JsonObject entry, double nowMs)
     {
         var none = new Carrier(null, null, null);
@@ -659,8 +669,7 @@ public sealed partial record DeliveryLadder(
 
         // ah2-78 D5: a member whose mod still polls is live and busy; its mail is taken at its turn end, so the claim is kept.
         // A box with no member row is the Orchestrator's, held by the doorbell instead.
-        var heartbeat = box.Member is null ? null : Mailbox.ReadHeartbeat(box.Dir, Str(entry, "to_session") is { Length: > 0 } s ? s : null, now);
-        if (heartbeat is not null && Mailbox.HeartbeatFresh(heartbeat is null ? (JsonValue?)null : JsonValue.FromObject(heartbeat), now))
+        if (PullFresh(box, entry, now))
         {
             return false;
         }
@@ -1118,9 +1127,10 @@ public sealed partial record DeliveryLadder(
                         _ = Delivered();
                     }
                 }
-                else if (outcome.Outcome == "mailed")
+                else if (outcome.Outcome == "mailed" && ReadsOwnMail(box, entry, now))
                 {
                     // A pane herdr gives no status is not typed into; the entry stands in the mailbox, which the member reads on its own.
+                    // ah2-1508: only a mailbox reader; for anyone else `mailed` falls through as an ordinary refusal (reason no-status).
                     _ = Delivered();
                 }
                 else if (outcome.Outcome == "unconfirmed")

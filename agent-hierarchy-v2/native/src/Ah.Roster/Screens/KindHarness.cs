@@ -212,6 +212,9 @@ internal sealed partial class KindHarness
     [GeneratedRegex("^[" + Sp + "]*enter continue · esc quit\\z", RegexOptions.CultureInvariant)]
     private static partial Regex EnterQuitFooter();
 
+    [GeneratedRegex("^[" + Sp + "]*enter confirm · esc skip\\z", RegexOptions.CultureInvariant)]
+    private static partial Regex ConfirmSkipFooter();
+
     [GeneratedRegex("^Yes, proceed \\([^()]+\\)\\z", RegexOptions.CultureInvariant)]
     private static partial Regex ProceedLabel();
 
@@ -273,6 +276,15 @@ internal sealed partial class KindHarness
                     OptionsSpaced: false,
                     [LabelMatcher.Of("Trust and continue"), LabelMatcher.Of("Quit")],
                     OptionsAdjacent: true)),
+                new("hooks-review", new PromptSpec(
+                    "Hooks need review",
+                    "›",
+                    ConfirmSkipFooter(),
+                    "idle",
+                    Onboarding: false,
+                    JoinLabels: true,
+                    OptionsSpaced: false,
+                    [LabelMatcher.Of("Review hooks"), LabelMatcher.Of("Trust all and continue"), LabelMatcher.Of("Continue without trusting (hooks won't run)")])),
                 new("login", new PromptSpec(
                     "Sign in with ChatGPT",
                     ">",

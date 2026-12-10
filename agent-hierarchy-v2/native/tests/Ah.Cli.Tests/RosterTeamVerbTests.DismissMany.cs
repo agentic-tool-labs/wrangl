@@ -131,8 +131,8 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal("closed", results["proj-a"]);
         Assert.Equal("failed", results["proj-b"]);
         Assert.Equal("not-attempted", results["proj-c"]);
-        Assert.DoesNotContain("proj-a", _sandbox.TeamText(TeamPath("proj")), StringComparison.Ordinal);
-        Assert.Contains("proj-b", _sandbox.TeamText(TeamPath("proj")), StringComparison.Ordinal);
+        Assert.DoesNotContain("proj-a", RowNames("proj"));
+        Assert.Contains("proj-b", RowNames("proj"));
     }
 
     [Fact]

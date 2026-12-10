@@ -186,6 +186,38 @@
         "› Ask Codex to do anything\n  gpt-5 · ~/repo\n  ? for shortcuts\n  extra row"
       ],
       "expect": false
+    },
+    {
+      "id": "codex-0176-after-turn",
+      "args": [
+        "codex",
+        "\n  >_ OpenAI Codex (v0.176.0-alpha.10)\n     /private/tmp/ahprobe.hhmniN\n\n  To get started, describe a task or try one of these commands:\n\n  /init - create an AGENTS.md file with instructions for Codex\n  /status - show current session configuration\n  /permissions - choose what Codex is allowed to do\n  /model - choose what model and reasoning effort to use\n  /review - review any changes and find issues\n\n\n› say ok\n\n\n• ☎️ Doctor Strangelove — the spinner has entered the War Room.\n\n  ok\n\n  Worked for 2s • 11:45 AM\n\n\n\n\n\n\n\n\n\n\n\n\n\n───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n› Ask Codex to do anything\n───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  Say ok · GPT-6-Astra medium · /private/tmp/ahprobe.hhmniN · medium · Workspace · Context 98% left · 5h 97% left ·\n  weekly 99% left · 828K window\n  ← for agents · ? for shortcuts                                                             ⚠ 9 warnings · f2 to view\n"
+      ],
+      "expect": true
+    },
+    {
+      "id": "codex-0176-narrow",
+      "args": [
+        "codex",
+        "\n  >_ OpenAI Codex (v0.176.0-alpha.10)\n     /private/tmp/ahprobe.hhmniN\n\n  To get started, describe a task or try one of these\ncommands:\n\n  /init - create an AGENTS.md file with instructions for\nCodex\n  /status - show current session configuration\n  /permissions - choose what Codex is allowed to do\n  /model - choose what model and reasoning effort to use\n  /review - review any changes and find issues\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n─────────────────────────────────────────────────────────\n› Ask Codex to do anything\n─────────────────────────────────────────────────────────\n  01a260da-271d-7d83-bf82-227f2570d766 · GPT-6-Astra\n  medium · /private/tmp/ahprobe.hhmniN · medium ·\n  Workspace · Context 100% left · 5h 97% left · weekly…\n  ← for agents                 ⚠ 9 warnings · f2 to view\n"
+      ],
+      "expect": true
+    },
+    {
+      "id": "codex-0176-draft",
+      "args": [
+        "codex",
+        "out\n────────\n› hi\n────────\n  a · b · /tmp\n  c\n         ⚠ 9 warnings · f2 to view\n"
+      ],
+      "expect": false
+    },
+    {
+      "id": "codex-0176-rule-with-text-below-row",
+      "args": [
+        "codex",
+        "out\n› Ask Codex to do anything\n──────── x\n  a · b · /tmp\n  c\n  ← for agents\n"
+      ],
+      "expect": false
     }
   ]
 }

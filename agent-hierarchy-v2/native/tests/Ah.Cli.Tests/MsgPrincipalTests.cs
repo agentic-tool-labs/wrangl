@@ -1509,6 +1509,23 @@ public sealed class MsgPrincipalTests : IDisposable
         Assert.Contains(id, step.Refs ?? []);
     }
 
+    /// <summary>ah2-1511: an item a reviewer's PASS reply closed takes a follow-up request; the negative is the explicit-done refusal below.</summary>
+    [Fact]
+    public void ANewRequestForAnItemClosedByAReviewerPassReopensItDispatched()
+    {
+        AsOrchestrator();
+        const string review = "20261113-100000-aaaa", id = "20261113-110002-dddd";
+        Assert.Null(_graph.Hierarchy.Progress.RecordChecklist(ChecklistPool, "tm", "_run", "orchestrator@tm", [new PlanInput("passed", "add", "Passed"), new PlanInput("passed", "done", Note: "verdict PASS") { Cause = new PlanCause(HierarchyModule.ChecklistEventReply, review, "2026-11-13T10:30:00Z") }], "o").Refused);
+
+        var (code, err) = NextStep("passed", id);
+
+        Assert.True(code == 0, err);
+        var item = RunItems().Single(i => i.Item == "passed");
+        Assert.Equal("in_progress", item.State);
+        Assert.Equal($"reopened by request {id} after reply {review}", item.Note);
+        Assert.Contains(id, item.Refs ?? []);
+    }
+
     [Fact]
     public void NegativeANewRequestForAnItemClosedByChecklistDoneIsRefusedAsToday()
     {

@@ -19,7 +19,7 @@
     "stdin": null
   },
   "expect": {
-    "stdout": "{\"entry\":{\"v\":1,\"id\":\"e-contract\",\"from\":\"user\",\"to\":\"tm-implementor@tm\",\"kind\":\"note\",\"route\":\"fallback\",\"created\":\"<ISO:1>\",\"text\":\"hello\"},\"address\":\"tm-implementor@tm\",\"delivery\":\"fallback\",\"carrier\":\"prompt\",\"receiver_unregistered\":true}\n",
+    "stdout": "{\"entry\":{\"v\":1,\"id\":\"e-contract\",\"from\":\"user\",\"to\":\"tm-implementor@tm\",\"kind\":\"note\",\"route\":\"fallback\",\"created\":\"<ISO:1>\",\"text\":\"hello\"},\"address\":\"tm-implementor@tm\",\"delivery\":\"fallback\",\"carrier\":\"prompt\",\"recipient_claude\":true,\"receiver_unregistered\":true}\n",
     "stderr": "",
     "exit": 0,
     "tree_diff": {
