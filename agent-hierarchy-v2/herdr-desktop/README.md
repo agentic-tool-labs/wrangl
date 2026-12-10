@@ -121,7 +121,8 @@ The Orchestrator's own row shows **Working** with the spinner while its turn is 
 when it is at rest between turns, so a quiet Orchestrator never looks like a stuck spinner.
 
 When exactly one live Herdr terminal belongs to the member, clicking the row focuses that terminal. Otherwise the row
-is not clickable.
+is not clickable. The row of the terminal Herdr has focused is highlighted, and the highlight follows focus;
+nothing is highlighted while focus is on a panel.
 
 **Teams running in Herdr's terminal app (TUI).** A team whose members run in the Herdr TUI, not in this desktop app,
 is listed under its own **In herdr TUI** header, after the desktop teams, and carries a **TUI** badge beside its name.

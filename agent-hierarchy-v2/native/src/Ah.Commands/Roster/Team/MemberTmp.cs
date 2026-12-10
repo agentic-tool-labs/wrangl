@@ -98,7 +98,7 @@ internal static class MemberTmp
             SweepAll(c, scratch);
             if (!scratch.InGitRepository(c.TeamHome))
             {
-                warnings.Add($"{member}: no member tmp and TMPDIR is not set: {IRosterScratch.NotGitRepository}");
+                warnings.Add($"{member}: no member tmp, so it keeps the TMPDIR it inherits: {IRosterScratch.NotGitRepository}");
                 return new PreparedTmp(string.Empty, string.Empty, "none", IRosterScratch.NotGitRepository);
             }
 

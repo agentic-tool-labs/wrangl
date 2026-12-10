@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { sidebarModel, teamTree, treeRows, teamTotals, teamScope, soOnce, memberClick, terminalFinder } from "../../herdr-desktop/mods/ah2/model.js";
+import { sidebarModel, teamTree, treeRows, teamTotals, teamScope, soOnce, memberClick, terminalFinder, focusMark } from "../../herdr-desktop/mods/ah2/model.js";
 import { cardStyle, rowMark, memberPageLink } from "../../herdr-desktop/mods/ah2/graph-model.js";
 import { isActive } from "../../herdr-desktop/mods/ah2/flow-model.js";
 
@@ -327,4 +327,21 @@ test("on WSL a bare pane never matches an unprefixed (Windows-side) terminal", (
 test("on WSL a row its label finds keeps that terminal over a pane suffix", () => {
   const { coder } = clickTeam({ chief: "t1", lead: "t5", so: "t5" });
   assert.equal(focusOf(coder, [term("wsl/t6"), term("wsl/t8", "coder")], WSL), "wsl/t8");
+});
+
+// ah2-1461 (adr-118): a row is marked iff its click address (the real memberClick + terminalFinder) is herdr's focused terminal
+test("a member row is marked focused only when its live terminal is the focused one", () => {
+  const { chief, coder } = clickTeam({ chief: "t1", lead: "t5", so: "t5" });
+  const terms = [term("t1"), term("t5"), term("t6", "coder")];
+  const marked = (row, focus, list = terms) => focusMark(memberClick(row, terminalFinder(list, { kind: "local" }))?.focus ?? null, focus);
+  const cases = [
+    [chief, "t1", true, "its own terminal is focused"],
+    [coder, "t6", true, "a labelled member's terminal is focused"],
+    [chief, "t6", false, "another terminal is focused"],
+    [chief, null, false, "focus is on a mod pane (terminal null)"],
+    [{ ...chief, flavour: "tui" }, "t1", false, "a tui member opens a page, never marked"],
+  ];
+  for (const [row, focus, want, why] of cases) assert.equal(marked(row, focus), want, why);
+  assert.equal(marked(chief, "t1", [term("t9")]), false, "no live terminal: never marked");
+  assert.equal(focusMark(null, null), false, "null/null is not a match");
 });

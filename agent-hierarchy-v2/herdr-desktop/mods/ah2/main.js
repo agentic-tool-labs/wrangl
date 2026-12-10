@@ -10,9 +10,9 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Button, Popover } from "gpui-base";
-import { readTextFile, writeTextFile, appHome, theme, run, props, agents, terminals, setAgentOrder, closeOverlay, notify, shared, setShared, placement, checking, nextCommand } from "herdr";
+import { readTextFile, writeTextFile, appHome, theme, run, props, agents, terminals, focused, setAgentOrder, closeOverlay, notify, shared, setShared, placement, checking, nextCommand } from "herdr";
 import { REBUILD_KEY, REBUILD_EVERY_MS, REBUILD_WATCH_MS, rebuildStep, rebuildGaveUp, rebuildNotify } from "./rebuild-model.js";
-import { STATES, applyReply, age, counts, deskModel, needsMark, blockedText, sidebarModel, sitrepModel, qaModel, qaSubs, loadingOf, terminalFinder, memberClick, STUCK, retryMs, activitySubs, dotSubs, rowTrack, paneTree, teamTotals } from "./model.js";
+import { STATES, applyReply, age, counts, deskModel, needsMark, blockedText, sidebarModel, sitrepModel, qaModel, qaSubs, loadingOf, terminalFinder, memberClick, focusMark, STUCK, retryMs, activitySubs, dotSubs, rowTrack, paneTree, teamTotals } from "./model.js";
 import { runText, underTip } from "./flow-model.js";
 import { qaInit, qaPrune, qaTake, qaView, qaScope } from "./qa.js";
 import { boardSubs } from "./board-model.js";
@@ -552,6 +552,7 @@ export default class Ah2 extends View {
     const shown = (list) => list.reduce((n, x) => n + 1 + shown(x.lanes), 0);
     const hiddenN = m.count - shown(teams);
     const terminalOf = terminalFinder(terminals(), target());
+    const focusedTerm = focused()?.terminal ?? null; // ah2-1461 (adr-118): herdr's focus, read each render, never kept
     const order = [];
     const linked = new Set();
     const rows = [];
@@ -704,7 +705,7 @@ export default class Ah2 extends View {
         } else if (n.item) {
           rows.push(this.under(t, n.item, lead, parent, lt, now));
         } else {
-          rows.push(this.member(t, n, lead, lt, terminalOf, order, linked, n.flavour === "tui" && !tuiTeamOf.get(n.key)));
+          rows.push(this.member(t, n, lead, lt, terminalOf, order, linked, focusedTerm, n.flavour === "tui" && !tuiTeamOf.get(n.key)));
           for (const a of n.alerts) rows.push(alert(tm.id, a, r));
         }
         if (r.kids && !r.open) for (const a of hidden(n)) rows.push(alert(tm.id, a, r));
@@ -741,14 +742,16 @@ export default class Ah2 extends View {
         const s = { state, ...STATES[state] };
         order.push(a.address);
         const name = a.program?.name || a.title || a.address;
+        const on = focusMark(a.address, focusedTerm);
         return this.ring(t, Button.new(`other-${a.address}`), t.chrome)
           .h(30).pl(14).pr(8).gap(8).flex().items_center().rounded(6).cursor_pointer().text_size(12.5)
-          .when(a.focused, (el) => el.bg(t.selected))
+          .selected(on).when(on, (el) => el.bg(t.selected))
           .hover((el) => el.bg(t.hover))
-          .tooltip(`${name} · ${a.space_name} · ${s.word}`)
-          .accessibility_label(`${name} in ${a.space_name}, ${s.word}. Focus its terminal`)
+          .tooltip(`${name} · ${a.space_name} · ${s.word}${on ? " · focused" : ""}`)
+          .accessibility_label(`${name} in ${a.space_name}, ${s.word}${on ? ", focused" : ""}. Focus its terminal`)
           .on_click(() => run("pane.focus", { pane: a.pane }))
           .child(this.glyph(t, s))
+          .when(on, (el) => el.child(this.focusArrow(t)))
           .child(div().w(86).flex_none().truncate().text_color(t.foreground).child(name))
           .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(a.space_name || ""));
       }),
@@ -822,10 +825,13 @@ export default class Ah2 extends View {
   // rowMark), the name, what it is on, the age. The glyph and the words carry the state; the colour only adds to it.
   // ah2-848: the click is the model's (memberClick): a `tui` member opens its web page, never looked up as a terminal; `badge` (the
   // member is `tui`, its team is not) draws the TUI badge after what it is on, before the age.
-  member(t, mb, lead, lt, terminalOf, order, linked, badge = false) {
+  // ah2-1461: `focusedTerm` (focused()?.terminal) marks the row whose terminal it is (model.js focusMark); `tui` rows never.
+  member(t, mb, lead, lt, terminalOf, order, linked, focusedTerm, badge = false) {
     const click = memberClick(mb, terminalOf);
     const address = click?.focus ?? null;
     const web = Boolean(click?.web);
+    const on = focusMark(address, focusedTerm);
+    const focusWord = on ? ", focused" : "";
     if (address && !linked.has(address)) {
       order.push(address);
       linked.add(address);
@@ -841,14 +847,15 @@ export default class Ah2 extends View {
     const row = this.ring(t, address || web ? Button.new(`m-${mb.key}`) : h_flex().id(`m-${mb.key}`), t.chrome)
       .flex_1().min_w(0).h(30).pl(4).pr(8).gap(6).flex().items_center().rounded(6).text_size(12.5)
       // ah2-225 B4: told apart from a subagent row without colour; ah2-1272: a row with no live terminal says so
-      .tooltip(`${full} · peer session${web ? " · herdr TUI · opens in the browser" : address ? "" : " · no pane to open"}`)
+      .tooltip(`${full} · peer session${web ? " · herdr TUI · opens in the browser" : address ? (on ? " · focused" : "") : " · no pane to open"}`)
       .accessibility_label(web ? `${full}, peer session in herdr TUI. Open its page in the browser`
-        : address ? `${full}, peer session. Focus its terminal` : `${full}, peer session. No pane to open`)
+        : address ? `${full}, peer session${focusWord}. Focus its terminal` : `${full}, peer session. No pane to open`)
       .child(svg(roleIcon(mb.role)).size(14).flex_none().text_color(mb.role === "orchestrator" ? (crownOverride() ?? (lt ? "#8a6100" : "#e6b84a")) // ah2-274: the Orchestrator's crown is gold
           : laneHue(mb.role, mb.column, lt) ?? t.foreground)
         .when(mb.state === "gone" || mb.state === "unknown", (el) => el.opacity(0.4)))
       .child(div().w(14).flex_none().flex().justify_center().text_size(11).text_color(mk.mark ?? t.blocked).child(mk.glyph))
       // what it is on gives way first, then the name (to 40 px); a bare state word ("idle") never does, so the state is never lost
+      .when(on, (el) => el.child(this.focusArrow(t)))
       .child(div().flex_auto().min_w(40).truncate().text_color(quiet ? t.muted : t.foreground).child(mb.label))
       .child(div().when(word, (el) => el.flex_none()).when(!word, (el) => el.flex_shrink(100).min_w(0)).truncate().text_size(12).text_color(t.muted).child(mb.what))
       // gives way after what it is on, before the name; a bare state word keeps its width over it
@@ -857,8 +864,14 @@ export default class Ah2 extends View {
     return div().flex().w_full().gap(4).child(lead).child(web
       ? row.cursor_pointer().hover((el) => el.bg(t.hover)).on_click((_e, cx) => this.openPage(mb.key, cx))
       : address
-      ? row.cursor_pointer().hover((el) => el.bg(t.hover)).on_click(() => run("pane.focus", { terminal: address }))
+      ? row.selected(on).when(on, (el) => el.bg(t.selected)).cursor_pointer().hover((el) => el.bg(t.hover)).on_click(() => run("pane.focus", { terminal: address }))
       : row);
+  }
+
+  // ah2-1461 Amendment 1: the focused row's leading ▸, in the foreground colour, so the mark is not the faint tint alone; only the
+  // focused row draws it, so the others keep their content and alignment
+  focusArrow(t) {
+    return div().flex_none().text_size(11).text_color(t.foreground).child("▸");
   }
 
   // ah2-848: a list section's header ("In herdr TUI", "Other agents")

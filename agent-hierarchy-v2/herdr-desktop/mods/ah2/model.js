@@ -99,6 +99,11 @@ export function memberClick(mb, find) {
   return focus ? { focus } : null;
 }
 
+// ah2-1461 (adr-118): whether a row is the focused one: its click address (memberClick's `focus`, or an Other agents row's address)
+// is the terminal herdr reports focused (`focused()?.terminal`). Neither may be null: a mod pane, no focus, or a row with no terminal
+// marks nothing.
+export const focusMark = (address, focusedTerminal) => address != null && focusedTerminal != null && address === focusedTerminal;
+
 // ah2-207 Amendment 1: a member's role, for its icon and hue. The served role; else the orchestrator (a lane's is its sub-orchestrator);
 // else the role its name carries (plans-model.js roleOf, as the Board reads it); else "" (the generic icon, the neutral hue).
 // ah2-272 D2: a name that carries no role is tried again without its own team's "<team>-" prefix, for a daemon that serves no role.
