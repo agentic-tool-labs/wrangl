@@ -4,6 +4,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.115] - 2026-12-09
+
+### Fixed
+- The Wrangl panel in Herdr highlights the agent whose terminal is focused, and follows focus across panes, tabs and workspaces (ah2-1461).
+- A spawn outside a git repository warns that the member keeps the TMPDIR it inherits, instead of claiming TMPDIR is not set (ah2-1159).
+
 ## [2.0.114] - 2026-12-09
 
 ### Added

@@ -160,7 +160,7 @@ public sealed partial class RosterTeamVerbTests
         Assert.True(code == 0, stdout + stderr);
         var warnings = Warnings(stdout);
         Assert.Single(warnings, w => w == NotGitLine);
-        Assert.DoesNotContain(warnings, w => w.Contains("no member tmp and TMPDIR is not set", StringComparison.Ordinal));
+        Assert.DoesNotContain(warnings, w => w.Contains("no member tmp, so it keeps the TMPDIR it inherits", StringComparison.Ordinal));
         Assert.Single(stderr.Split('\n'), l => l == "ah roster: warning — " + NotGitLine);
     }
 
@@ -211,7 +211,7 @@ public sealed partial class RosterTeamVerbTests
         {
             var said = doc.Member(part)?.Member("warnings") is { IsArray: true } w ? w.AsArray().Select(x => x.AsString()).ToList() : [];
             Assert.True(said.Count(l => l == NotGitLine) == 1, $"{part}: {stdout}");
-            Assert.DoesNotContain(said, l => l.Contains("no member tmp and TMPDIR is not set", StringComparison.Ordinal));
+            Assert.DoesNotContain(said, l => l.Contains("no member tmp, so it keeps the TMPDIR it inherits", StringComparison.Ordinal));
         }
     }
 
@@ -226,6 +226,6 @@ public sealed partial class RosterTeamVerbTests
 
         Assert.True(code == 0, stdout + stderr);
         Assert.DoesNotContain(NotGitLine, stdout + stderr, StringComparison.Ordinal);
-        Assert.Equal(2, Warnings(stdout).Count(w => w.Contains("no member tmp and TMPDIR is not set", StringComparison.Ordinal)));
+        Assert.Equal(2, Warnings(stdout).Count(w => w.Contains("no member tmp, so it keeps the TMPDIR it inherits", StringComparison.Ordinal)));
     }
 }
