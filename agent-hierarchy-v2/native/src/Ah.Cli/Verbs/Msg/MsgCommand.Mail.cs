@@ -874,7 +874,7 @@ internal sealed partial class MsgCommand
             "\n",
             ids.Select(id => acked.Contains(id) ? (exchanges.Contains(id) ? $"acked {id} (exchange)" : $"acked {id}")
                 : refused.TryGetValue(id, out var reason) ? $"{reason} {id}"
-                : $"unknown {id}"));
+                : $"unknown {id}: neither an entry id (the id in [ah-entry <id>]) in this session's boxes nor the id of a request this session dispatched"));
         return Print(result, text, unknown.Count > 0 || refused.Count > 0 ? 1 : 0);
     }
 

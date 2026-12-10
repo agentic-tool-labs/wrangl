@@ -614,7 +614,14 @@ internal sealed partial class Mailbox
                 ? _core.EnvelopeLine(link.Member("id"), link.Member("from")) + "\n"
                 : string.Empty;
             string tail;
-            if (e.Get("ref") is { IsTruthy: true } reference)
+            if (e.Get("kind") is { IsText: true } kind && kind.AsString() == "note")
+            {
+                tail = MailCore.NoteBody(
+                    e.Get("text") is { IsTruthy: true } nt ? JsConvert.ToJsString(nt) : string.Empty,
+                    e.Get("ref") is { IsTruthy: true } nr ? JsConvert.ToJsString(nr) : string.Empty,
+                    MsgPointer.Display);
+            }
+            else if (e.Get("ref") is { IsTruthy: true } reference)
             {
                 tail = MsgPointer.Display(JsConvert.ToJsString(reference));
             }

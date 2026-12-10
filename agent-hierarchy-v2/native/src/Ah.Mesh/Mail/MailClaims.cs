@@ -162,6 +162,14 @@ internal static class ClaimMachine
     internal static string StateOf(JsonObject? record) =>
         record?.Get("state") is { IsText: true } s ? s.AsString() : "none";
 
+    /// <summary>
+    /// Whether no relay can ever take this claim: it is pending and its carrier is not <c>relay</c> (an absent carrier reads <c>prompt</c>).
+    /// Take refuses such a claim (<c>carrier-prompt</c>), and the relay alarm and the gate read this same rule (ah2-1500).
+    /// </summary>
+    internal static bool NotRelayable(JsonObject? record) => record is not null && StateOf(record) == ClaimStates.Pending && Carrier(record) != "relay";
+
+    private static string Carrier(JsonObject o) => o.Get("carrier") is { IsText: true } c ? c.AsString() : "prompt";
+
     internal static Step Apply(JsonObject? record, string action, JsonObject args, DateTimeOffset now, bool acked)
     {
         if (record is null)
@@ -200,7 +208,7 @@ internal static class ClaimMachine
             {
                 if (state == ClaimStates.Pending)
                 {
-                    if (Carrier(record) != "relay")
+                    if (NotRelayable(record))
                     {
                         return Done(false, "carrier-prompt");
                     }
@@ -401,8 +409,6 @@ internal static class ClaimMachine
             default:
                 return Done(false, "unknown-action");
         }
-
-        static string Carrier(JsonObject o) => o.Get("carrier") is { IsText: true } c ? c.AsString() : "prompt";
 
         static string? ToolUseOf(JsonObject a) => a.Get("tool_use_id") is { IsText: true } t && t.AsString().Length > 0 ? t.AsString() : null;
 

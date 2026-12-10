@@ -4,6 +4,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.118] - 2026-12-10
+
+### Fixed
+
+- A mail batch that holds a note now comes to a plugin-prompt (claude-mod) member in full, so the member sees the note's text or its `--ref` file's first line and pointer, never a bare `- note from X`. `ah msg inbox` and `ah msg next --peek` show a note the same way (ah2-1530).
+### Changed
+- The close-time unshipped question names the team and branch count in its header, and its detail lists each branch, up to 50, with its count and tip. Branches that the team's open close-time question already lists are not asked about again (ah2-1531).
+- A session whose SessionStart hook was cut off at its 5 s bound runs that hook again within seconds, with no prompt needed, so a freshly spawned member registers and gets its first brief, with its role notice, instead of waiting for the delivery ladder (ah2-1500).
+- ah no longer asks for a relay of an entry the plugin prompt is carrying, which the mail-claim gate then refused as "already delivered". The relay notice says no relay is needed (ah2-1500).
+- The mail-claim gate's refusal of a hand-written pointer says the delivery ladder delivers an entry whose prompt claim was released, instead of naming the plugin prompt (ah2-1500).
+- A deputy on duty always has `orchestrator@<team>` in its mailbox registration, even when its member row records no session or pid, so it reads, pulls and acks that box; `duty off` takes it away. The mail notice counts a ringing note as a note, not an alarm; `ah msg ack` of an unknown id names the two id kinds it takes (ah2-1532, ah2-1533, ah2-1534).
+
 ## [2.0.117] - 2026-12-10
 
 ### Changed

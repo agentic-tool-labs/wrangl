@@ -265,7 +265,7 @@ public sealed class RelayVoidTests
     {
         var rig = new Rig();
         Directory.CreateDirectory(rig.Member + "/claims");
-        File.WriteAllText(rig.Member + "/claims/e1.json", "{\"state\":\"pending\",\"carrier\":\"prompt\",\"at\":\"2026-10-12T00:00:30.000Z\"}");
+        File.WriteAllText(rig.Member + "/claims/e1.json", "{\"state\":\"pending\",\"carrier\":\"relay\",\"at\":\"2026-10-12T00:00:30.000Z\"}"); // a pending prompt claim is void (ah2-1500)
 
         var prompt = (await rig.Due())["prompt"].AsString();
 

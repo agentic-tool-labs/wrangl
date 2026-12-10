@@ -223,12 +223,21 @@ public sealed class MailDueRouteTests
     }
 
     [Fact]
-    public async Task TheAnswerCarriesTheCompactFormWhenSomethingWasShortenedAndNullWhenNothingWas()
+    public async Task TheAnswerCarriesTheCompactFormWhenSomethingWasShortenedAndNullWhenNothingWasOrTheBatchHoldsANote()
     {
+        // ah2-1530: a compact note line has no body, so a batch holding a note is submitted in full.
         var note = new Rig();
         note.Append("e1");
-        var shortened = (await note.Get(Rig.Query(Rig.Input()))).Body.AsObject();
-        Assert.Equal("ah mail for imp@tm (1):\n- note from user\n[ah-entry e1]", shortened["compact"].AsString());
+        var withNote = (await note.Get(Rig.Query(Rig.Input()))).Body.AsObject();
+        Assert.True(withNote["compact"].IsNull);
+        Assert.Equal("ah mail for imp@tm (1):\n- note from user: hi\n[ah-entry e1]", withNote["prompt"].AsString());
+
+        var report = new Rig();
+        File.AppendAllText(
+            report.Dir + "/entries.jsonl",
+            "{\"id\":\"r1\",\"kind\":\"report\",\"from\":\"rev@tm\",\"ref\":\"/nowhere/r.md\",\"route\":\"pull\",\"created\":\"2026-10-12T00:00:00.000Z\"}\n");
+        var shortened = (await report.Get(Rig.Query(Rig.Input()))).Body.AsObject();
+        Assert.Equal("ah mail for imp@tm (1):\n- report from rev@tm\n[ah-entry r1]", shortened["compact"].AsString());
         Assert.NotEqual(shortened["prompt"].AsString(), shortened["compact"].AsString());
 
         var relay = new Rig();

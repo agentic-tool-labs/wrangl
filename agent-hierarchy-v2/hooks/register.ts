@@ -57,6 +57,10 @@ let held: string[] = [] // additionalContext waiting for the next prompt.submit
 let starting: { out: Promise<string[]>; ms: Promise<number> } | undefined // the session.start run not yet taken by a prompt.submit, and its rows' summed timeouts
 let pendingSource: string | undefined // a SessionStart owed on the next prompt (after /clear, or one that did not run)
 let owed = false // pendingSource is a retry of a SessionStart that did not run, not a /clear's first
+let owedRows: { source: string; hooks: Set<string>; failed?: true } | undefined // SessionStart rows that gave up at their bound, owed a re-run (adr-123); `failed`: a re-run failed, so only a prompt runs them
+let rerunTimer: { cancel: () => void } | undefined // the armed one-shot that re-runs owedRows
+let rerunInFlight = false // a timed re-run of owedRows is running
+let rerunGen = 0 // bumped by a prompt: a timed re-run that ends after it arms no further attempt
 let stopContinued = false // the last Stop block queued a follow-up turn: classic stop_hook_active
 
 // The text this bridge passed to $.prompt.submit and has not seen arrive, one at a time. It is forgotten when it arrives (once), when
@@ -122,9 +126,13 @@ async function base($: any, classic: string, agentId?: string): Promise<Record<s
   return fields
 }
 
-// The bridge: one native hook unit, classic payload in, classic output back. Never throws; `failed` is called when the run failed.
+// The line HookVerb.cs prints on stderr, exit 0, when a unit gave up at its bound: the fixed parts are matched.
+const GAVE_UP = /^ah: the [a-z0-9-]+ hook gave up after \d+ s and was skipped$/m
+
+// The bridge: one native hook unit, classic payload in, classic output back. Never throws; `failed` is called when the run failed,
+// `gaveUp` when it exited 0 having given up at its bound.
 // bridge to bin/ah-hook: 2026-11-11, atp-1592
-async function runHook($: any, row: Row, payload: Record<string, unknown>, failed?: () => void): Promise<Out | undefined> {
+async function runHook($: any, row: Row, payload: Record<string, unknown>, failed?: () => void, gaveUp?: () => void): Promise<Out | undefined> {
   try {
     const root: string = $.plugin.root
     const ran = await $.process.run(['sh', `${root}/bin/ah-hook`, row.hook], {
@@ -142,6 +150,7 @@ async function runHook($: any, row: Row, payload: Record<string, unknown>, faile
       log($, `hook ${row.hook} (${row.classic}) exited ${ran.exitCode}: ${ran.stderr.slice(0, 500)}`)
       return undefined
     }
+    if (GAVE_UP.test(ran.stderr ?? '')) gaveUp?.()
     const text = ran.stdout.trim()
     return text.startsWith('{') ? JSON.parse(text) : undefined
   } catch (err) {
@@ -151,13 +160,15 @@ async function runHook($: any, row: Row, payload: Record<string, unknown>, faile
   }
 }
 
-// Runs one classic event's matching rows in order; an async row is not awaited. Returns each awaited output; `failed` as runHook's, awaited rows only.
-async function runEvent($: any, classic: string, value: string, payload: Record<string, unknown>, failed?: () => void): Promise<Out[]> {
+// Runs one classic event's matching rows in order; an async row is not awaited. Returns each awaited output; `failed` as runHook's,
+// awaited rows only; `gaveUp` with the row that gave up; `only` limits the run to those rows' hooks.
+async function runEvent($: any, classic: string, value: string, payload: Record<string, unknown>, failed?: () => void, gaveUp?: (row: Row) => void, only?: Set<string>): Promise<Out[]> {
   const outs: Out[] = []
   for (const row of await rowsFor($, classic, value)) {
+    if (only && !only.has(row.hook)) continue
     if (row.async) void runHook($, row, payload)
     else {
-      const out = await runHook($, row, payload, failed)
+      const out = await runHook($, row, payload, failed, gaveUp && (() => gaveUp(row)))
       if (out) outs.push(out)
     }
   }
@@ -176,10 +187,13 @@ const REFUSED = /^ah: .*, so ah did not run\. Ask the user to trust this home fr
 // try per prompt, until one runs through the binary; the mod's status line says so meanwhile. A retry (`retry`) that still did not
 // run adds no context: the session was told at its start.
 // ponytail: a machine that never builds pays one `sh bin/ah-hook sessionstart` per prompt for the session's life; nothing else stops it.
-async function sessionStart($: any, source: string, retry = false): Promise<string[]> {
+// A row that gave up at its bound (adr-123) ran the binary, so it does not turn the hooks off: it alone is owed in owedRows, re-run
+// by the timer (armRerun) or the next prompt. `only` runs just those rows; one that still fails stays owed for the next prompt.
+async function sessionStart($: any, source: string, retry = false, only?: Set<string>): Promise<string[]> {
   let off = false
+  const gave = new Set<string>()
   try {
-    const context = contextOf(await runEvent($, 'SessionStart', source, { ...(await base($, 'SessionStart')), source }, () => (off = true)))
+    const context = contextOf(await runEvent($, 'SessionStart', source, { ...(await base($, 'SessionStart')), source }, () => (off = true), row => gave.add(row.hook), only))
     if (context.some(c => NOT_BUILT.test(c) || REFUSED.test(c))) off = true
     return off && retry ? [] : context
   } catch (err) {
@@ -187,7 +201,9 @@ async function sessionStart($: any, source: string, retry = false): Promise<stri
     log($, `SessionStart (${source}) failed: ${String(err)}`)
     return []
   } finally {
-    if (off && pendingSource === undefined) {
+    if (only) owedRows = off ? { source, hooks: only, failed: true } : gave.size ? { source, hooks: gave } : undefined
+    else owedRows = !off && gave.size ? { source, hooks: gave } : undefined
+    if (off && !only && pendingSource === undefined) {
       pendingSource = source
       owed = true
     }
@@ -204,6 +220,48 @@ async function sessionStart($: any, source: string, retry = false): Promise<stri
 const BUDGET_MARGIN_MS = 500
 export function waitBound(rowsMs: number, remainingMs: number | undefined): number {
   return typeof remainingMs === 'number' && Number.isFinite(remainingMs) ? Math.min(rowsMs, Math.max(0, remainingMs - BUDGET_MARGIN_MS)) : rowsMs
+}
+
+// A SessionStart run the next prompt waits for (b206) and carries the text of. A second run before that prompt is chained on the
+// first: the prompt waits for both and carries both texts, first run's first.
+function hold(out: Promise<string[]>, ms: Promise<number>) {
+  const prev = starting
+  starting = prev
+    ? { out: Promise.all([prev.out, out]).then(([a, b]) => [...a, ...b]), ms: Promise.all([prev.ms, ms]).then(([a, b]) => a + b) }
+    : { out, ms }
+}
+
+const rowsMs = async ($: any, source: string, only?: Set<string>) =>
+  (await rowsFor($, 'SessionStart', source)).filter(r => !r.async && (!only || only.has(r.hook))).reduce((sum, r) => sum + r.timeoutSec * 1000, 0)
+
+// adr-123: rows that gave up at their bound are re-run with no prompt needed, 2 s, then 10 s, then 25 s after the previous attempt
+// ends, so a fresh idle member registers before the ladder's no-poller release (59 s). Past the last, they wait for the next prompt.
+const RERUN_DELAYS_MS = [2000, 10000, 25000]
+function armRerun($: any, attempt: number) {
+  rerunTimer?.cancel()
+  rerunTimer = undefined
+  if (!owedRows || owedRows.failed || attempt >= RERUN_DELAYS_MS.length) return
+  const gen = rerunGen
+  try {
+    // clock.every used as a one-shot (b206 Amendment 3)
+    const timer = $.clock.every(RERUN_DELAYS_MS[attempt], () => {
+      timer.cancel()
+      if (rerunTimer !== timer) return
+      rerunTimer = undefined
+      const o = owedRows
+      if (!o) return
+      rerunInFlight = true
+      const out = sessionStart($, o.source, false, o.hooks)
+      hold(out, rowsMs($, o.source, o.hooks).catch(() => 0))
+      void out.finally(() => {
+        rerunInFlight = false
+        if (gen === rerunGen) armRerun($, attempt + 1)
+      })
+    })
+    rerunTimer = timer
+  } catch {
+    // no timer: the owed rows wait for the next prompt
+  }
 }
 
 // One module may hook an event once without a matcher, and the UI mod already hooks session.start, prompt.submit,
@@ -229,13 +287,10 @@ export const register: Register = (on, options) => {
       log($, `session.start failed: ${String(err)}`)
       return [] as string[]
     })
-    const ms = sourced.then(async source => (await rowsFor($, 'SessionStart', source)).filter(r => !r.async).reduce((sum, r) => sum + r.timeoutSec * 1000, 0), () => 0)
-    // A second run before the first prompt is chained on the first: the prompt waits for both and carries both texts, first run's first.
-    const prev = starting
-    starting = prev
-      ? { out: Promise.all([prev.out, out]).then(([a, b]) => [...a, ...b]), ms: Promise.all([prev.ms, ms]).then(([a, b]) => a + b) }
-      : { out, ms }
+    const ms = sourced.then(source => rowsMs($, source), () => 0)
+    hold(out, ms)
     await out
+    armRerun($, 0)
     return next(e)
   })
 
@@ -243,6 +298,11 @@ export const register: Register = (on, options) => {
   // prompt text; a blocking UserPromptSubmit drops the prompt.
   on('prompt.submit', { text: ANY }, async ($, e, next) => {
     let added: string[] = []
+    // adr-123: a prompt takes over the owed rows. One arriving during a timed re-run waits for it below and does not run them again.
+    const handOver = !rerunInFlight
+    rerunGen++
+    rerunTimer?.cancel()
+    rerunTimer = undefined
     try {
       // The session.start run's text, taken once; waited for at most its rows' own timeouts and this hook's own budget (waitBound),
       // past which the prompt goes on and the text rides on a later prompt.
@@ -277,6 +337,13 @@ export const register: Register = (on, options) => {
         pendingSource = undefined
         owed = false
         held.push(...(await sessionStart($, source, retry)))
+      } else if (handOver && !rerunInFlight && owedRows) {
+        // a timer armed while this prompt waited (the start run settling) is stopped too: a row is never run by both
+        rerunGen++
+        rerunTimer?.cancel()
+        rerunTimer = undefined
+        const o = owedRows
+        held.push(...(await sessionStart($, o.source, false, o.hooks)))
       }
       // A prompt this bridge submitted itself is marked, so the units never take it for the user's.
       const mine = own.take(e.text)
@@ -303,6 +370,8 @@ export const register: Register = (on, options) => {
     if (!e.agentId) lastCount = e.messageCount
     if (shrank) {
       const text = (await sessionStart($, 'compact')).join('\n\n')
+      rerunGen++ // a start re-run still in flight arms nothing; this run's owed rows stand
+      armRerun($, 0)
       if (text) {
         try {
           await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } })
@@ -433,6 +502,9 @@ export const register: Register = (on, options) => {
       pendingSource = 'clear'
       owed = false
       lastCount = undefined
+      owedRows = undefined // the clear's full run replaces them
+      rerunGen++ // a re-run still in flight arms no further attempt
+      armRerun($, 0) // with nothing owed: stops any armed re-run
     }
     return next(e)
   })

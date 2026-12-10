@@ -98,6 +98,7 @@ internal static class HookVerb
 
         // Past the bound the body is abandoned (the process exits on return) and the session goes on without this hook.
         var seconds = (int)(bound ?? Bound).TotalSeconds;
+        // hooks/register.ts (GAVE_UP) matches this text to re-run a SessionStart row that gave up (adr-123).
         var line = $"ah: the {name} hook gave up after {seconds} s and was skipped";
         try
         {

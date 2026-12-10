@@ -141,6 +141,7 @@ internal static class MsgStatus
         "declined" => $"declined by {RelayVoid.Field(marker, "by")} ({RelayVoid.Field(marker, "reason")})",
         "claimed" => $"claimed {RelayVoid.Field(marker, "state")}",
         "released" => "released to the delivery ladder",
+        "prompt" => "the plugin prompt carries it",
         _ => "delivered",
     };
 

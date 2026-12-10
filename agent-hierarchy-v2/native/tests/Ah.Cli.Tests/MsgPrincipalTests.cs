@@ -652,6 +652,34 @@ public sealed class MsgPrincipalTests : IDisposable
         FakeRunner.RegisterSelf(_graph.Mailbox, "s-dep", _teamFile, "tm-deputy-chief@tm", "orchestrator@tm");
     }
 
+    /// <summary>
+    /// ah2-1534: the deputy on duty acks a delivered entry of orchestrator@tm by its entry id; an id in no box says what ack takes.
+    /// Nearest non-match: a member not on duty acking an entry of that box gets unknown and the entry stays unread.
+    /// </summary>
+    [Fact]
+    public void TheDeputyOnDutyAcksAnEntryIdAndAnUnknownIdNamesBothIdKindsAndNegativeAMemberCannotAckTheBox()
+    {
+        PlantDeputyTeam(onDuty: true);
+        AsMember();
+        var box = _graph.Mailbox.BoxDirFor(_teamFile, "orchestrator");
+        foreach (var id in new[] { "o-1", "o-2" })
+        {
+            Assert.True(_graph.Mailbox.AppendEntry(box, new JsonObject { ["v"] = 1, ["id"] = id, ["kind"] = "note", ["from"] = "chief@tm", ["to"] = "orchestrator@tm", ["created"] = "2026-03-01T12:00:00+00:00", ["text"] = "for the deputy", ["route"] = "fallback" }).Ok);
+        }
+
+        var (ack, ackErr) = Run("ack", "o-1", "--session", "s-dep");
+        var (unknown, _) = Run("ack", "o-none", "--session", "s-dep");
+        var unknownText = _lastOut;
+        var (member, _) = Run("ack", "o-2", "--session", "s-impl");
+
+        Assert.True(ack == 0, ackErr);
+        Assert.True(_graph.Mailbox.IsAcked(box, "o-1"));
+        Assert.Equal(1, unknown);
+        Assert.Contains("unknown o-none: neither an entry id (the id in [ah-entry <id>])", unknownText, StringComparison.Ordinal);
+        Assert.Equal(1, member);
+        Assert.False(_graph.Mailbox.IsAcked(box, "o-2"));
+    }
+
     /// <summary>ah2-1162 A2.1: the deputy on duty, member marker set, writes a request with no --body-file.</summary>
     [Fact]
     public void TheDeputyOnDutyWritesARequestWithNoBodyFileDespiteTheMemberMarker()

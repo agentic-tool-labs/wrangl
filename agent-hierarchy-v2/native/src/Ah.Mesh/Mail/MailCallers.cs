@@ -187,15 +187,21 @@ internal sealed class MailCallers(
         var owned = mailbox.WithoutYieldedImplicit(all);
         RetireYieldedImplicit(all.Except(owned), invoker);
         var member = MemberBoxOf(r, dir, homes);
+        var duty = DutyBoxOf(member);
         if (owned.Count == 0)
         {
-            return member is null ? [] : [member];
+            return member is null ? [] : duty is null ? [member] : [duty, member];
         }
 
         var boxes = owned.Select(t => ChiefWhileDeputyOnDuty(t, member, r.SessionId)
             ? new CallerBox(HierarchyModule.ChiefAddress(t.Team), mailbox.BoxDirFor(t.TeamFile, "chief"), t.Team, "chief", t.TeamFile)
             : new CallerBox(HierarchyModule.OrchestratorAddress(t.Team), mailbox.BoxDirFor(t.TeamFile, "orchestrator"), t.Team, "orchestrator", t.TeamFile)).ToList();
         boxes.AddRange(owned.Select(ChiefLeftover).OfType<CallerBox>().Where(c => boxes.All(b => b.Address != c.Address)).ToList());
+        if (duty is not null && boxes.All(b => b.Address != duty.Address))
+        {
+            boxes.Insert(0, duty);
+        }
+
         member ??= owned.Select(LaneLeadBoxOf).OfType<CallerBox>().FirstOrDefault();
         if (member is not null && boxes.All(b => b.Address != member.Address))
         {
@@ -300,6 +306,16 @@ internal sealed class MailCallers(
 
         return new CallerBox($"{name}@{manager}", mailbox.BoxDirFor(file, name), manager, name, file);
     }
+
+    /// <summary>
+    /// ah2-1532: <c>orchestrator@T</c> for the session that holds <paramref name="member"/> while T's <c>duty.deputy</c> names that member,
+    /// whether or not its row records a session and pid; null otherwise.
+    /// </summary>
+    private CallerBox? DutyBoxOf(CallerBox? member) =>
+        member is { Name: { } name, Team: { } team, TeamFile: { } file }
+        && roster.ReadTeamFileAt(file).Member("duty")?.Member("deputy") is { IsText: true } deputy && deputy.AsString() == name
+            ? new CallerBox(HierarchyModule.OrchestratorAddress(team), mailbox.BoxDirFor(file, "orchestrator"), team, "orchestrator", file)
+            : null;
 
     /// <summary>The box of the member row the caller's pane belongs to, or null when no member row answers for it.</summary>
     private CallerBox? MemberBoxOf(CallerRequest r, string dir, List<string> homes)
