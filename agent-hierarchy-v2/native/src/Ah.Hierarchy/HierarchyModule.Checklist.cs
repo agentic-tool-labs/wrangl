@@ -420,15 +420,19 @@ public static partial class HierarchyModule
         // b525: a ship closed one step of a multi-step item; the next step's request reopens it
         if (ShipClosed(entry.Item))
         {
-            var shipSha = entry.Item.DoneCause!.Ref;
-            rows.InsertRange(0, [new PlanInput(id, "reopen"), new PlanInput(id, "note", Note: $"reopened by request {requestId} after ship {(shipSha.Length > 8 ? shipSha[..8] : shipSha)}")]);
+            var (closedBy, closer) = (entry.Item.DoneCause!.Event, entry.Item.DoneCause.Ref);
+            var shown = closedBy == ChecklistEventShip && closer.Length > 8 ? closer[..8] : closer;
+            rows.InsertRange(0, [new PlanInput(id, "reopen"), new PlanInput(id, "note", Note: $"reopened by request {requestId} after {closedBy} {shown}")]);
         }
 
         return ChecklistWriteCaused(progress, pool, team, entry, by, session, ChecklistCauseDispatch, requestId, at, [.. rows]);
     }
 
-    /// <summary>Whether <paramref name="item"/> is done by a ship's close (its done row's cause is <c>ship</c>), not by an explicit <c>checklist done</c>.</summary>
-    private static bool ShipClosed(PlanItem item) => item is { State: PlanStates.Done, DoneCause.Event: ChecklistEventShip };
+    /// <summary>
+    /// Whether <paramref name="item"/> was closed by an event (a ship, an ack's nothing-to-ship, a reviewer's PASS reply), not by an explicit
+    /// <c>checklist done</c> or a msg close (ah2-1511): a new request on it reopens it.
+    /// </summary>
+    private static bool ShipClosed(PlanItem item) => item is { State: PlanStates.Done, DoneCause.Event: ChecklistEventShip or ChecklistEventAck or ChecklistEventReply };
 
     private static bool OwesAnswer(PlanItem item) => item.Todo is { } todo && todo.StartsWith("answer ", StringComparison.Ordinal);
 

@@ -4,6 +4,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.117] - 2026-12-10
+
+### Changed
+- `ah msg new --body-file` over 64 KiB names the cap and says to put the bulk in a file and name its path in the body (ah2-1514).
+- A Codex spawn refused for an untrusted folder names the fix, `ah roster codex-trust <root> --yes`, in its message (ah2-1513).
+### Fixed
+- A new request with `--item` on an item a report closed on its own (a reviewer's PASS, an ack with nothing to ship) reopens it, as after a ship, instead of refusing it as done; an item closed with `checklist done` is still refused (ah2-1511).
+- `ah msg fill --section <n>` replaces section n only up to the next `#` or `##` heading of any kind, so a brief with plain `## Context`-style headings keeps the text below them (ah2-1510).
+- `ah msg send` to a Codex or other non-Claude member no longer says "plugin prompt — nothing more to do". It says ah types the brief into the member's pane and that the Orchestrator is told if that fails, or names the adapter's pull (ah2-1508).
+- A brief to a member that does not read its mailbox is no longer marked delivered when its pane has no status. ah retries, then sends the Orchestrator a delivery-failed event (ah2-1508).
+- A new member of the same role can now report on a request its predecessor left open; the report is recorded as the new member's, noting who abandoned the request, and is no longer refused (ah2-1509).
+- A request's refusal no longer tells you to ask for a reopen that does not exist; it says to ask for a new brief (ah2-1509).
+- A brief pasted to a pane member, and the instructions of a non-Claude member, name `ah msg show <id>` and `ah msg fill --id <id>` instead of message file paths that are not on disk (ah2-1509).
+- A dismissed member's derived name is never handed out again in its team: the team record keeps leaving members' names (`past_names`), so `spawn-ad-hoc` numbers past them even when the member left no mailbox box (ah2-1512).
+- spawn, `ah roster deliver` and the daemon recognise the new Codex start screen as an empty composer, by the composer's shape rather than the screen's banner (ah2-1507).
+
 ## [2.0.116] - 2026-12-10
 
 ### Changed

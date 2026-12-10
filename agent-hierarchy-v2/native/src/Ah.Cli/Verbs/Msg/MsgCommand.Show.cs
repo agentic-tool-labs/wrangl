@@ -482,7 +482,7 @@ internal sealed partial class MsgCommand
             return (tail.Length == 0 ? string.Empty : tail + "\n") + $"## [{n}]\n" + section;
         }
 
-        var end = Array.FindIndex(markers, at + 1, static m => m is not null);
+        var end = Array.IndexOf(HierarchyModule.SectionBreaks(body), true, at + 1);
         var before = string.Join('\n', body.Take(at + 1)) + "\n";
         var after = end < 0 ? string.Empty : string.Join('\n', body.Skip(end));
         return before + section + after;

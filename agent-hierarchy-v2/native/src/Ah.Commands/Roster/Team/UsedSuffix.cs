@@ -15,7 +15,7 @@ internal static class UsedSuffix
 
     /// <summary>
     /// The maximum suffix over the team's current members and the names they were renamed from (the old session may still answer to
-    /// one), its box directories and its history entries. A history entry keeps
+    /// one), the names of members that left the team record (<c>past_names</c>), its box directories and its history entries. A history entry keeps
     /// roles without names, so its <paramref name="role"/> members count as the suffixes 1 to their number.
     /// </summary>
     internal static int Highest(RosterContext c, string dir, string role, string prefix)
@@ -29,6 +29,14 @@ internal static class UsedSuffix
             {
                 highest = Math.Max(highest, Of(MemberPlanning.Text(m.Member("name")) ?? string.Empty, prefix, role));
                 highest = Math.Max(highest, Of(MemberPlanning.Text(m.Member("renamed_from")) ?? string.Empty, prefix, role));
+            }
+        }
+
+        if (team.Member("past_names") is { IsArray: true } past)
+        {
+            foreach (var p in past.AsArray())
+            {
+                highest = Math.Max(highest, Of(MemberPlanning.Text(p) ?? string.Empty, prefix, role));
             }
         }
 

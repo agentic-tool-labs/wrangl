@@ -65,7 +65,7 @@ if want R05; then begin R05
 \$AH roster reap --commit --cwd "\$REPO"; echo "reapc rc=\$?"
 EOF
   keep r05; sleep 5
-  chk "row gone from the team file" "! grep -q '\"$UN\"' '$TF'"
+  chk "row gone from the team file" "! grep -Eq '\"name\": *\"$UN\"' '$TF'"
   chk "pane stays for untrack" "tm list-panes -a -F '#{pane_id}' | grep -qx '$U1' && ! pane_dead '$U1'"
   chk "reap verbs exit 0" "out_of r05 | grep -q 'reap rc=0' && out_of r05 | grep -q 'reapc rc=0'"
   kill_pane "$U1"; sleep 200

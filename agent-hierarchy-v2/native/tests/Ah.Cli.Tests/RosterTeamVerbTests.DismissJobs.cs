@@ -174,7 +174,7 @@ public sealed partial class RosterTeamVerbTests
         Assert.True(code == 0, stderr);
         Assert.False(Assert.Single(result.Member("jobs_stopped")!.Value.AsArray()).Member("row_ended")!.Value.AsBool());
         Assert.Contains(result.Member("warnings")!.Value.AsArray(), w => w.AsString().Contains("j-mine", StringComparison.Ordinal));
-        Assert.False(_sandbox.TeamExists(TeamPath("proj")) && _sandbox.TeamText(TeamPath("proj")).Contains("\"proj-a\"", StringComparison.Ordinal));
+        Assert.DoesNotContain("proj-a", RowNames("proj"));
         Assert.Null(Row(mine).Member("ended_at"));
     }
 

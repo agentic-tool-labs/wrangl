@@ -482,6 +482,8 @@ internal sealed partial class HierLib
             ["reqPath"] = req ?? JsonValue.Null,
             ["body"] = args.Member("body") ?? JsonValue.Null,
             ["part"] = !amend && args.Member("part") is { IsTruthy: true },
+            ["fromName"] = args.Member("fromName") ?? JsonValue.Null,
+            ["team"] = args.Member("team") ?? JsonValue.Null,
         };
     }
 

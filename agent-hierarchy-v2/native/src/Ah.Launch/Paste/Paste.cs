@@ -307,7 +307,7 @@ public sealed record PasteService(
                 if (s.Ok && !retried)
                 {
                     var seen = Screens.RecognizeScreen(kind, s.Screen, s.Status);
-                    var text = ComposerText(kind, s.Screen, seen);
+                    var text = ComposerText(kind, seen);
                     if (text is not null && Squash(text) == Squash(payload))
                     {
                         Run("herdr", ["agent", "send-keys", target, "Enter"], instance);
@@ -352,7 +352,7 @@ public sealed record PasteService(
             if (s.Ok)
             {
                 var seen = Screens.RecognizeScreen(kind, s.Screen, s.Status);
-                var text = ComposerText(kind, s.Screen, seen);
+                var text = ComposerText(kind, seen);
                 var squashed = text is not null ? Squash(text) : null;
                 var busy = seen.Get("busy") is { IsTruthy: true };
                 var draft = seen.Get("draft") is { IsTruthy: true };
@@ -452,36 +452,6 @@ public sealed record PasteService(
         return new Surface(read.Ok && status is not null, read.Ok ? read.Stdout : string.Empty, status, notFound, statusless);
     }
 
-    /// <summary>The text in a Codex composer row, or null when the screen does not end in its composer shape.</summary>
-    private string? CodexComposerText(string? screen)
-    {
-        var lines = (screen ?? string.Empty).Split('\n').ToList();
-        while (lines.Count > 0 && JsText.Trim(lines[^1]).Length == 0)
-        {
-            lines.RemoveAt(lines.Count - 1);
-        }
-
-        if (lines.Count < 4)
-        {
-            return null;
-        }
-
-        var row = new StringBuilder(lines[^3].Length);
-        foreach (var c in lines[^3])
-        {
-            row.Append(c is >= '⠀' and <= '⣿' ? ' ' : c);
-        }
-
-        var text = row.ToString();
-        var glyphs = Harnesses.ComposerGlyphs("codex");
-        if (text.Length >= 2 && glyphs.Contains(text[0].ToString()) && text[1] == ' ')
-        {
-            return JsText.Trim(text[2..]);
-        }
-
-        return null;
-    }
-
     /// <summary>
     /// A narrow pane wraps the composer at word boundaries and splits a token longer than the pane at the column, so the rows rejoin to
     /// the payload only once all whitespace is dropped from both sides.
@@ -500,14 +470,11 @@ public sealed record PasteService(
         return sb.ToString();
     }
 
-    private string? ComposerText(string kind, string screen, JsonObject seen)
+    /// <summary>The composer row's text as <see cref="IScreenRules.RecognizeScreen"/> found it, or null when it found none to read.</summary>
+    private static string? ComposerText(string kind, JsonObject seen)
     {
-        if (kind == "codex")
-        {
-            return CodexComposerText(screen);
-        }
-
-        return seen.Get("recognized") is { IsTruthy: true } && seen.Get("prompt") is not { IsTruthy: true }
+        var readable = kind == "claude" ? seen.Get("recognized") is { IsTruthy: true } : seen.Get("text") is not null;
+        return readable && seen.Get("prompt") is not { IsTruthy: true }
             ? JsConvert.ToJsString(seen.Get("text") ?? string.Empty)
             : null;
     }
@@ -528,10 +495,11 @@ public sealed record PasteService(
         var hash = Screens.ScreenHash(surface.Screen);
         if (seen.Get("prompt") is { IsTruthy: true } prompt)
         {
+            // Codex's hooks dialog is not a no-attempt wait: its own reason spends an attempt each pass, so it ends in delivery-failed.
             return new JsonObject
             {
                 ["ready"] = false,
-                ["reason"] = "blocked",
+                ["reason"] = prompt is { IsText: true } named && named.AsString() == "hooks-review" ? "hooks-review" : "blocked",
                 ["prompt"] = prompt,
                 ["block"] = seen.Get("block") ?? new JsonArray(),
                 ["screen_hash"] = hash,

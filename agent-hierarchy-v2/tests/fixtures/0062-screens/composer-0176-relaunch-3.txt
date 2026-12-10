@@ -1,0 +1,40 @@
+
+  >_ OpenAI Codex (v0.176.0-alpha.10)
+     /private/tmp/ahprobe.hhmniN
+
+  To get started, describe a task or try one of these commands:
+
+  /init - create an AGENTS.md file with instructions for Codex
+  /status - show current session configuration
+  /permissions - choose what Codex is allowed to do
+  /model - choose what model and reasoning effort to use
+  /review - review any changes and find issues
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  01a260dc-1cc2-7b32-82d2-7d625c0208d9 · GPT-6-Astra medium · /private/tmp/ahprobe.hhmniN · medium · Workspace ·
+  Context 100% left · 5h 97% left · weekly 99% left · 872K window
+  ← for agents · ? for shortcuts                                                             ⚠ 9 warnings · f2 to view

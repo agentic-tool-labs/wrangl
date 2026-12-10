@@ -140,7 +140,7 @@ TOKEN7=$(plan_token)
 run dismiss myrepo-architect --close --confirm --plan-token "$TOKEN7" --ignore-release
 check "7: --close: exit 0, closed true" '[ "$RC" -eq 0 ] && echo "$OUT" | grep -q "\"closed\": true"'
 check "7 (0046 §2.1): --close drops the row itself and says so" \
-  '! ah_team_doc "$TEAM_FILE" | grep -q "myrepo-architect" && echo "$OUT" | grep -q "\"untracked\": true"'
+  'ah_team_doc "$TEAM_FILE" | node -e "const t=JSON.parse(require(\"fs\").readFileSync(0,\"utf8\"));process.exit(t.members.some(m=>m.name===\"myrepo-architect\")?1:0)" && echo "$OUT" | grep -q "\"untracked\": true"'
 run untrack myrepo-architect --commit --keep-sessions
 check "7: a following --commit removes it" \
   'ah_team_doc "$TEAM_FILE" | node -e "const t=JSON.parse(require(\"fs\").readFileSync(0,\"utf8\"));process.exit(t.members.some(m=>m.name===\"myrepo-architect\")?1:0)"'
@@ -329,7 +329,7 @@ check "next: absolute-path close command naming the member, the token and --cwd"
 : > "$INVOKED_LOG"
 OUT=$(eval "HOME=\"\$FAKEHOME\" PATH=\"\$SANDBOX/bin:\$NODE_DIR\" FAKE_HERDR_STATE=\"\$SANDBOX/agents.json\" FAKE_HERDR_INVOKED_LOG=\"\$INVOKED_LOG\" $NEXT" 2>&1); RC=$?
 check "next: runs verbatim -> exit 0, pane closed, row untracked" \
-  '[ "$RC" -eq 0 ] && echo "$OUT" | grep -q "\"untracked\": true" && grep -q "\"close\"" "$INVOKED_LOG" && ! ah_team_doc "$TEAM_FILE" | grep -q "myrepo-architect"'
+  '[ "$RC" -eq 0 ] && echo "$OUT" | grep -q "\"untracked\": true" && grep -q "\"close\"" "$INVOKED_LOG" && ah_team_doc "$TEAM_FILE" | node -e "const t=JSON.parse(require(\"fs\").readFileSync(0,\"utf8\"));process.exit(t.members.some(m=>m.name===\"myrepo-architect\")?1:0)"'
 
 write_team
 ah_team_doc "$TEAM_FILE" | node -e 'const fs=require("fs");const t=JSON.parse(fs.readFileSync(0,"utf8"));

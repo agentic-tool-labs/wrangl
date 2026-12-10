@@ -89,7 +89,7 @@ internal sealed partial class HierLib
 
         var fillArgs = FillArgsOf(args, path);
         var id = fillArgs.Get("id") is { IsText: true } idText ? idText.AsString() : string.Empty;
-        RefuseIfExchangeClosed(tx, dir, id, path);
+        RefuseIfExchangeClosed(tx, dir, id, path, fillArgs);
         var plan = FillPlan(fillArgs).AsObject();
         var bytes = Utf8Text.Encode(plan["content"].AsString());
         var (rev, _) = SealNewBytes(tx, dir, path, bytes);
@@ -362,10 +362,11 @@ internal sealed partial class HierLib
     }
 
     /// <summary>Refuses a fill into the response of an exchange whose stored response closes or withdraws it, with the refusal a fill into the file gives.</summary>
-    private void RefuseIfExchangeClosed(IDbOpTransaction tx, string dir, string id, string path)
+    private void RefuseIfExchangeClosed(IDbOpTransaction tx, string dir, string id, string path, JsonObject fillArgs)
     {
         var closed = tx.Query("SELECT m.pk FROM msg_exchanges e JOIN msg_messages m ON m.pk = e.response_pk WHERE e.pool_dir = ?1 AND e.id = ?2 AND e.state = 'closed'", MsgRows.PoolKey(dir), id);
-        if (closed.Count > 0 && NewestBody(tx, (long)closed[0][0]!) is { } body && MessageText.ParseFrontmatter(Encoding.UTF8.GetString(body))?.Fields is { } fields)
+        if (closed.Count > 0 && NewestBody(tx, (long)closed[0][0]!) is { } body && MessageText.ParseFrontmatter(Encoding.UTF8.GetString(body))?.Fields is { } fields
+            && (fillArgs.Get("reqPath") is not { IsText: true } req || AbandonedReply(fillArgs, req.AsString(), fields) is null))
         {
             RefuseIfClosed(path, id, fields);
         }

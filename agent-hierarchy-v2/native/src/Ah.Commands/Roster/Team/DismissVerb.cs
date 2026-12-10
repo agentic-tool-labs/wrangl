@@ -345,6 +345,7 @@ internal static class DismissVerb
                 // A peer has no team row, so it is the role's only member when no row of the team holds that role.
                 var role = MemberPlanning.Text(peer.Member("role"));
                 AbandonOpenBriefs(c, dir, MemberPlanning.Text(peer.Member("name")) ?? name, peer, warnings, summary, soleOfRole: role is { Length: > 0 } && !Members(team).Any(m => MemberPlanning.Text(m.Member("role")) == role));
+                SayAbandonedStayAnswerable(c, summary, role);
             }
 
             var finished = ReleaseGate.Finish(c, summary, release);
@@ -544,6 +545,7 @@ internal static class DismissVerb
         ParentAction.Notify(c, dir, journaled, "dismissed");
         var role = MemberPlanning.Text(target.Member("role"));
         AbandonOpenBriefs(c, dir, name, target, warnings, summary, soleOfRole: role is { Length: > 0 } && Members(read.Team).Count(m => MemberPlanning.Text(m.Member("role")) == role) == 1);
+        SayAbandonedStayAnswerable(c, summary, role);
 
         summary["untracked"] = true;
         // the row is already gone: a store that cannot answer is a warning, so the caller still stops the member's jobs
@@ -638,6 +640,15 @@ internal static class DismissVerb
         if (closed.Count > 0)
         {
             summary["briefs_abandoned"] = closed;
+        }
+    }
+
+    /// <summary>ah2-1509: tells the caller that the briefs a dismiss abandoned can still be answered by id by a new member of the role.</summary>
+    private static void SayAbandonedStayAnswerable(RosterContext c, JsonObject summary, string? role)
+    {
+        if (summary.Get("briefs_abandoned") is { IsArray: true } ids)
+        {
+            c.Stderr.WriteLine($"dismiss: {ids.AsArray().Count} brief(s) abandoned; a new {(string.IsNullOrEmpty(role) ? "member of the role" : role)} can still answer them by id");
         }
     }
 

@@ -714,7 +714,7 @@ internal sealed class StallWatch
         var inFlight = new List<string>();
         if (abandoned.Count > 0)
         {
-            inFlight.Add($"{abandoned.Count} open request(s) to it ({string.Join(", ", abandoned)}), now abandoned and their checklist items back with you");
+            inFlight.Add($"{abandoned.Count} open request(s) to it ({string.Join(", ", abandoned)}), now abandoned and their checklist items back with you; a new member of its role can still answer them by id");
         }
 
         if (stillOpen.Count > 0)

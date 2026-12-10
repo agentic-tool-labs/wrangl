@@ -370,7 +370,7 @@ internal sealed partial class MsgCommand
                 held.Write(buffer, 0, read);
                 if (held.Length > max)
                 {
-                    throw _out.Fail($"--body-file is over {max} bytes");
+                    throw _out.Fail($"--body-file is over the {max}-byte cap; put the bulk in a file and name its path in the body instead");
                 }
             }
 
@@ -864,6 +864,11 @@ internal sealed partial class MsgCommand
         args["reqPath"] = req;
         args["amend"] = amend;
         args["part"] = part;
+        // ah2-1509: who writes, for a fill over a request closed as abandoned; the name resolves as a reply skeleton's from_name does
+        var fromName = _env.GetVariable(Ah.Mesh.MeshModule.MemberMarkerEnv) is { Length: > 0 } marker ? marker : PaneMemberName() is { IsText: true } pane ? pane.AsString() : null;
+        var fromTeam = _opts.Text("from") is { } fromText ? Me().Select(b => _graph.Mailbox.SplitAddress(b.Address)?.Team).FirstOrDefault(t => t is not null && IsOwnName(fromText, t)) : null;
+        args["fromName"] = fromName is null ? JsonValue.Null : fromName;
+        args["team"] = fromTeam is null ? JsonValue.Null : fromTeam;
         if (reqKnown && !amend && Hier.Messages.ResponsePlan(req) is { IsMap: true } plan && plan.Member("path") is { IsText: true } responsePath
             && !Hier.Core.MsgExists(responsePath.AsString()))
         {
@@ -909,7 +914,7 @@ internal sealed partial class MsgCommand
             StoreEvidence(id, evidence);
             try
             {
-                res = Hier.StateCalls.FillResponse(id, _opts.Text("from")!, req, body!, amend: amend, part: part);
+                res = Hier.StateCalls.FillResponse(id, _opts.Text("from")!, req, body!, amend: amend, part: part, fromName: fromName, team: fromTeam);
             }
             catch when (evidence.Count > 0)
             {
@@ -1071,7 +1076,8 @@ internal sealed partial class MsgCommand
         var lines = stored.Split('\n');
         var start = BodyStart(lines);
         if (!MessageFront.HasAuthoredContent(stored)
-            || lines.Take(start).Any(static l => l.StartsWith("parts:", StringComparison.Ordinal) || l.StartsWith("partial:", StringComparison.Ordinal)))
+            || lines.Take(start).Any(static l => l.StartsWith("parts:", StringComparison.Ordinal) || l.StartsWith("partial:", StringComparison.Ordinal)
+                || l == "closed: true")) // ah2-1509: a closure is refused, or replaced by the report when abandoned; it is never an earlier report
         {
             return null;
         }

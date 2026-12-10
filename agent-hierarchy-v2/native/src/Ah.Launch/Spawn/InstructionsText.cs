@@ -82,9 +82,9 @@ internal static class InstructionsText
             : "- **Your limits.** Your role's class could not be resolved. Read files and write your response only: no other file writes and no code execution. Say in your report that your class could not be resolved.";
         return string.Join(
             '\n',
-            "- **How a brief arrives.** A prompt whose first line is `[hierarchy-msg <abs request path>]` and whose second is `Report to: <abs response path>`. Read the request file; it is the whole task.",
-            "- **How to report.** Write your report as the body of the response file, below its frontmatter, and never edit the frontmatter. Use bullets with the status first, then end your turn. Nothing you print is read, except a blocker when the response file is unusable: `deliver` shows the Orchestrator the pane's last lines when no report arrives.",
-            "- **Writing the response (every role).** Read the assigned response file first; write only its body below the existing frontmatter, and preserve that frontmatter. This narrowly scoped reporting exception applies even to review and advise roles. Do not run `ah msg`, create a replacement response, or use SendMessage: the Orchestrator has supplied the response file. If the response file is missing or inaccessible, state the blocker in your turn's final output; do not fabricate its frontmatter or report success.",
+            "- **How a brief arrives.** A prompt that starts [hierarchy-msg <id>] read it with `ah msg show <id>`, then Report with: `ah msg fill --id <id> --from <role> --body-file -`. Run `ah msg show <id>`; the request it prints is the whole task.",
+            "- **How to report.** Pass your report on stdin to the `ah msg fill` command the brief names. Use bullets with the status first, then end your turn. Nothing you print is read, except a blocker when the fill is refused: `deliver` shows the Orchestrator the pane's last lines when no report arrives.",
+            "- **Writing the response (every role).** Report only through that `ah msg fill` for your own brief. This narrowly scoped reporting exception applies even to review and advise roles. Run no `ah msg` verb other than `show` and `fill` for your own brief, write no message file, and do not use SendMessage. If the fill is refused, state the blocker and the refusal in your turn's final output; do not report success.",
             "- **Hierarchy facilities.** Claude's peer-messaging workflow is unavailable in this lane. Never spawn a chain-role subagent. Where your contract says to message someone, or to route a need (`NEEDS-<ROLE>`, NEEDS-EVIDENCE), put it in the report. Use a supplied skill only through the tools available here and within these limits.",
             delegation,
             "- **Tool mapping and limits.** Use the action-based mapping and the limits below, not a literal ban on a tool name from another harness. These are advisory instructions, not enforcement or a sandbox grant.",
@@ -92,6 +92,6 @@ internal static class InstructionsText
             "- **Reading (every role).** `cat`, `sed -n`, `grep`, `rg`, `ls` and `head` with read-only arguments are the equivalents of Read/Grep/Glob. Read-only Git inspection (`git diff`, `git status`, `git show`) is also allowed; disable external diff and text-conversion helpers (`--no-ext-diff`, `--no-textconv`) so inspection does not run project code. No in-place flags, executing search actions, output redirection to files, or embedded commands that mutate or run code become permitted merely because the outer command is a reader.",
             kindLine,
             limitsLine,
-            "- **Pings.** A prompt that starts `Ping n/3:` means the report is overdue: write it now.");
+            "- **Pings.** A prompt that starts `Ping n/3:` means the report is overdue: file it now with the `ah msg fill` it names.");
     }
 }

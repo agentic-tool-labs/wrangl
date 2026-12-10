@@ -996,7 +996,8 @@ public sealed record MemberLauncher(
             }
 
             var resolved = NodePath.Resolve(context.Cwd, context.Cwd);
-            var message = $"Codex has not been told to trust `{resolved}`. That is your decision: run `codex` there once and answer its trust question, then re-run.";
+            var root = t.Member("trustRoot") is { IsText: true } tr ? tr.AsString() : resolved;
+            var message = $"Codex has not been told to trust `{resolved}`. That is your decision: run `{RosterCommand} codex-trust {ArgWord(root)} --yes`, then re-run.";
             var refusal = new JsonObject
             {
                 ["reason"] = "refused",

@@ -32,6 +32,10 @@ check() {
   local name=$1; shift
   if eval "$@"; then PASS=$((PASS+1)); echo "PASS: $name"; else FAIL=$((FAIL+1)); echo "FAIL: $name (RC=$RC OUT=${OUT:0:300} ERR=${ERR:0:300})"; fi
 }
+# row_gone <team file> <name>: the stored team has no members[] row of that name (past_names may still hold it).
+row_gone() {
+  ah_team_doc "$1" | node -e 'const t=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(t.members.some(m=>m.name===process.argv[1])?1:0)' "$2"
+}
 
 # An empty HOME and a fresh repo whose repo-level file holds a default block and a named roster.
 fresh() {
@@ -128,7 +132,7 @@ spoil "$REPO_CFG" trunc
 cp "$REPO_CFG" "$SANDBOX/before"
 rm_ untrack myrepo-implementor-2 --commit --keep-sessions --also-config --level repo --cwd "$PROJ"
 check "U3 untrack on an unparsable config file completes" '[ $RC = 0 ]'
-check "U3 ... the team row is gone" '! ah_team_doc "$PROJ/.claude/ah2/team.json" | grep -q "myrepo-implementor-2"'
+check "U3 ... the team row is gone" 'row_gone "$PROJ/.claude/ah2/team.json" myrepo-implementor-2'
 check "U3 ... the config file's bytes are unchanged" 'cmp -s "$REPO_CFG" "$SANDBOX/before"'
 check "U3 ... stderr names the path" '[[ "$ERR" == *"$REPO_CFG"* ]]'
 check "U3 ... its output shows the member not removed, with the reason" '[ "$(jget o.config.removed)" = false ] && [[ "$(jget o.config.reason)" == "$REPO_CFG is not valid JSON ("* ]]'
@@ -144,7 +148,7 @@ spoil "$REPO_USER_CFG" trunc
 cp "$REPO_USER_CFG" "$SANDBOX/before"
 rm_ untrack myrepo-implementor-2 --commit --keep-sessions --also-config --cwd "$PROJ"
 check "U3 untrack with no level resolving completes" '[ $RC = 0 ]'
-check "U3 ... the team row is gone" '! ah_team_doc "$PROJ/.claude/ah2/team.json" | grep -q "myrepo-implementor-2"'
+check "U3 ... the team row is gone" 'row_gone "$PROJ/.claude/ah2/team.json" myrepo-implementor-2'
 check "U3 ... the config file's bytes are unchanged" 'cmp -s "$REPO_USER_CFG" "$SANDBOX/before"'
 check "U3 ... the warning gives the reason and names the skipped file" '[[ "$ERR" == *"no roster resolves at any level ($REPO_USER_CFG is not valid JSON ("* ]]'
 check "U3 ... its output shows the member not removed, with the reason" '[ "$(jget o.config.removed)" = false ] && [[ "$(jget o.config.reason)" == "no roster resolves at any level"* ]]'
@@ -159,7 +163,7 @@ cp "$REPO_CFG" "$SANDBOX/before"
 rm_ untrack myrepo-architect --commit --keep-sessions --also-config --cwd "$PROJ"
 chmod 644 "$REPO_CFG"
 check "U3 untrack with an unwritable config file completes" '[ $RC = 0 ]'
-check "U3 ... the team row is gone" '! ah_team_doc "$PROJ/.claude/ah2/team.json" | grep -q "myrepo-architect"'
+check "U3 ... the team row is gone" 'row_gone "$PROJ/.claude/ah2/team.json" myrepo-architect'
 check "U3 ... the config file's bytes are unchanged" 'cmp -s "$REPO_CFG" "$SANDBOX/before"'
 check "U3 ... its output shows the member not removed, with the reason" '[ "$(jget o.config.removed)" = false ] && [[ "$(jget o.config.reason)" == "$REPO_CFG could not be written ("* ]] && [[ "$ERR" == *"could not be written"* ]]'
 
@@ -193,7 +197,7 @@ spoil "$REPO_CFG" trunc
 cp "$REPO_CFG" "$SANDBOX/before"
 dismiss_close --level repo
 check "U3 dismiss --close --also-config on an unparsable config file completes" '[ -n "$TOK" ] && [ $RC = 0 ] && [ "$(jget o.closed)" = true ]'
-check "U3 ... the team row is gone" '! ah_team_doc "$PROJ/.claude/ah2/teams/hotfix.json" | grep -q "hotfix-implementor"'
+check "U3 ... the team row is gone" 'row_gone "$PROJ/.claude/ah2/teams/hotfix.json" hotfix-implementor'
 check "U3 ... the config file's bytes are unchanged" 'cmp -s "$REPO_CFG" "$SANDBOX/before"'
 check "U3 ... stderr names the path" '[[ "$ERR" == *"$REPO_CFG"* ]]'
 check "U3 ... its output shows the member not removed, with the reason" '[ "$(jget o.config.removed)" = false ] && [[ "$(jget o.config.reason)" == "$REPO_CFG is not valid JSON ("* ]]'
@@ -204,7 +208,7 @@ spoil "$REPO_USER_CFG" trunc
 cp "$REPO_USER_CFG" "$SANDBOX/before"
 dismiss_close
 check "U3 dismiss with no level resolving completes" '[ -n "$TOK" ] && [ $RC = 0 ] && [ "$(jget o.closed)" = true ]'
-check "U3 ... the team row is gone" '! ah_team_doc "$PROJ/.claude/ah2/teams/hotfix.json" | grep -q "hotfix-implementor"'
+check "U3 ... the team row is gone" 'row_gone "$PROJ/.claude/ah2/teams/hotfix.json" hotfix-implementor'
 check "U3 ... the config file's bytes are unchanged" 'cmp -s "$REPO_USER_CFG" "$SANDBOX/before"'
 check "U3 ... the warning gives the reason and names the skipped file" '[[ "$ERR" == *"no roster resolves at any level ($REPO_USER_CFG is not valid JSON ("* ]]'
 check "U3 ... its output shows the member not removed, with the reason" '[ "$(jget o.config.removed)" = false ] && [[ "$(jget o.config.reason)" == "no roster resolves at any level"* ]]'

@@ -1965,7 +1965,8 @@ internal static class SpawnOne
         }
 
         var resolved = Path.GetFullPath(launchCwd);
-        var message = $"Codex has not been told to trust `{resolved}`. That is your decision: run `codex` there once and answer its trust question, then re-run.";
+        var grantRoot = MemberPlanning.Text(check, "trustRoot") ?? resolved;
+        var message = $"Codex has not been told to trust `{resolved}`. That is your decision: run `{c.SelfCommand} codex-trust {RosterContext.ArgWord(grantRoot)} --yes`, then re-run.";
         if (problem is not null)
         {
             message += " " + problem;

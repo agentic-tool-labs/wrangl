@@ -1434,6 +1434,44 @@ public sealed class TeardownPasteTests
         Assert.Equal(1, rig.Mux.Calls.Count(c => c == "tmux send-keys -t %1 Enter"));
     }
 
+    [Fact]
+    public void CodexStagedPayloadIsFoundAboveTheRuleOnThe0176Layout()
+    {
+        var rig = ScenarioRig.Create();
+        static string Shown(string text) =>
+            "  earlier\n────────\n› " + text + "\n────────\n  s · GPT · /tmp · Workspace ·\n  Context 100% left\n  ← for agents · ? for shortcuts";
+        var screen = "  Hooks need review\n\n› 1. Review hooks\n  2. Trust all and continue\n  3. Continue without trusting (hooks won't run)\n\n  enter confirm · esc skip";
+        rig.Mux.Tmux = argv =>
+        {
+            var sub = argv.Count > 1 ? argv[1] : string.Empty;
+            switch (sub)
+            {
+                case "capture-pane":
+                    return FakeMux.Out(screen);
+                case "load-buffer":
+                    rig.Mux.Buffers[argv[3]] = File.ReadAllText(argv[4]);
+                    return FakeMux.Exit(0);
+                case "paste-buffer":
+                    screen = Shown(rig.Mux.Buffers[argv[6]]);
+                    return FakeMux.Exit(0);
+                case "send-keys":
+                    screen = "  earlier\n  • Working (1s)";
+                    return FakeMux.Exit(0);
+                default:
+                    return null;
+            }
+        };
+        var member = Member(extra: new JsonObject { ["kind"] = "codex" });
+
+        var refused = PasteOver(rig).Paste(Options(member, "a long brief"));
+        screen = Shown("Ask Codex to do anything");
+        var result = PasteOver(rig).Paste(Options(member, "a long brief"));
+
+        Assert.Equal("hooks-review", Text(refused.Get("reason")));
+        Assert.Equal("unconfirmed", Text(result.Get("outcome")));
+        Assert.Equal(1, rig.Mux.Calls.Count(c => c == "tmux send-keys -t %1 Enter"));
+    }
+
     private static Func<IReadOnlyList<string>, ProcessResult?> CodexComposer(ScenarioRig rig, Func<string, string> afterPaste, Action<string>? onLoad = null)
     {
         const string Idle = "  earlier\n\n› Ask Codex to do anything\n\n  gpt-5 · ~/repo";

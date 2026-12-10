@@ -467,6 +467,12 @@ public sealed partial class RosterTeamVerbTests : IDisposable
 
     private string TeamPath(string name) => Path.Combine(Hierarchy, "teams", name + ".json");
 
+    /// <summary>The names of the team's member rows; none when the file is gone. Not the file text: <c>past_names</c> holds leavers.</summary>
+    private List<string> RowNames(string team) =>
+        _sandbox.TeamExists(TeamPath(team)) && _sandbox.ReadTeam(TeamPath(team)).Member("members") is { IsArray: true } rows
+            ? [.. rows.AsArray().Select(static m => m.Member("name") is { IsText: true } n ? n.AsString() : string.Empty)]
+            : [];
+
     private void WriteTeam(string name, string json)
     {
         _sandbox.PlantTeam(TeamPath(name), json);
@@ -3485,6 +3491,20 @@ public sealed partial class RosterTeamVerbTests : IDisposable
         var left = GrantedMembers();
         Assert.DoesNotContain("proj-implementor", left.Keys);
         Assert.Contains("proj-reviewer", left.Keys);
+    }
+
+    [Fact]
+    public void ADismissedMembersNameIsNotDerivedAgainEvenWithNoBoxOrHistory()
+    {
+        WriteTeam("proj", LiveTeamJson("tmux", TwoPeers));
+        var token = TokenOf(Roster("dismiss", "proj-implementor", "--plan", "--team", "proj").Stdout);
+
+        var (code, _, err) = Roster("dismiss", "proj-implementor", "--close", "--confirm", "--plan-token", token, "--team", "proj");
+
+        Assert.True(code == 0, err);
+        var past = _sandbox.ReadTeam(TeamPath("proj")).Member("past_names")!.Value.AsArray().Select(static p => p.AsString()).ToList();
+        Assert.Equal(["proj-implementor"], past); // the reviewer stayed, so it is not a past name
+        Assert.Equal("proj-implementor-2", NextImplementorName());
     }
 
     [Fact]

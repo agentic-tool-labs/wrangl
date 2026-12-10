@@ -111,12 +111,14 @@ internal static class DeliverVerb
             }
 
             var slug = _plan.Get("fields") is { IsMap: true } fields ? MemberPlanning.JsConvertText(fields.Member("slug")) : "undefined";
+            // ah2-1509: in db mode neither file is on disk, and a body written at the response path is not read, so the paste names the verbs
+            var fill = $"`ah msg fill --id {MsgPointer.Id(req)} --from {(_plan.Get("fields") is { IsMap: true } f ? MemberPlanning.JsConvertText(f.Member("from")) : "<your role>")} --body-file -`";
             var text = _ping is { } n
-                ? $"Ping {n}/3: you owe a report on task {slug} — write it to {_response}, then end your turn."
+                ? $"Ping {n}/3: you owe a report on task {slug} — file it with {fill}, then end your turn."
                 : string.Join(
                     " · ",
-                    $"[hierarchy-msg {req}]",
-                    $"Report to: {_response}",
+                    MsgPointer.ShowLine(req),
+                    $"Report with: {fill}",
                     $"Standing instructions: {_launch.Shapes.InstructionsPath(MemberName, c.LaunchContext())} — read it first if you have not read it this session.");
             if (place.Get("pasteable") is not { IsTruthy: true })
             {

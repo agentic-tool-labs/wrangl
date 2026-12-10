@@ -188,6 +188,7 @@ internal static class LaneDissolve
 
                 var updated = doc.AsObject().Clone();
                 updated["members"] = next;
+                Ah.Launch.LaunchModule.KeepPastNames(doc, updated);
                 return TeamFileOutcome.Write(updated);
             });
 

@@ -389,6 +389,8 @@ internal static class LaunchComposition
                     members.AddRange(picked);
                     var written = doc.AsObject().Clone();
                     written["members"] = members;
+                    LaunchModule.KeepPastNames(doc, written);
+
                     if (journal is not null)
                     {
                         written["parent_actions"] = LaunchModule.AppendedParentAction(doc, journal);
