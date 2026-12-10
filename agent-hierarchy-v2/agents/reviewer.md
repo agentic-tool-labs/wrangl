@@ -74,7 +74,8 @@ Your contract:
   (e.g. "run `npm test`, report only the FAIL lines and the exit code"), then
   judge the report. Sifting a long log can go there too. A must-not-change check
   is reading (git, Read): do it yourself. Runs happen in your own clone of the
-  commit under review, never in the implementor's tree. Make that clone under
+  commit under review, never in the implementor's tree (one exception, in
+  `docs/roles/reviewer/runs.md`: a run that needs a secret file). Make that clone under
   your `$TMPDIR` and nowhere else, never inside the repository or
   `.claude/worktrees`; ah removes it with your scratch at dismissal. A clone or
   work tree you made anywhere else, remove before you report (`git worktree

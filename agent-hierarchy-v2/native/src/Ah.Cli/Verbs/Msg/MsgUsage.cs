@@ -12,7 +12,7 @@ internal static class MsgUsage
                       [--serves "<how this serves the team goal>" | --serves "off-goal: <why>"]   (request only; guidance, never refused: cut to 160 characters)
                       [--title <a few plain English words, verb first, at most 60 characters>]   (request only: the human title of the exchange, like "Make UI slick";
                       required from orchestrator and sub-orchestrator; at least two words, not a slug, id or path; no control characters, no " #", no ---, not the word null)
-                      [--req <abs request path>]   (response only: write it beside that request)
+                      [--req <request id or abs request path>]   (response only: write it beside that request; an id means the same as --id <id>)
                       [--body-file <path>|-]   (write this text, or standard input for -, as the body under the frontmatter in the same call, instead of the skeleton;
                       at most 64 KiB, UTF-8, no line that is exactly ---, and more than the skeleton. A repeat of the same call returns the same file)
                       (pass --to-name when the brief is for a specific member; the UI's per-member view relies on it; the member name exactly as in the team file)

@@ -530,9 +530,12 @@ internal sealed class BareHost(ServiceGraph g, StallHost stall, Func<IReadOnlyLi
     public ShipBranchHints UnshippedHints(string dir, WorkRow row, PlanItem plan) =>
         Verbs.ShipHints.Of(g, g.Environment.AhHome, dir, row, plan, (candidate, message) => stall.Log($"unshipped hints {row.Item}: {candidate} lookup failed: {message}"));
 
+    public UnshippedSettings UnshippedSettings(string dir) => HierarchyModule.UnshippedSettingsOf(g.Io.Files, dir, g.Environment.HomeDirectory);
+
     public UnshippedFacts? UnshippedFacts(string dir, string? team)
     {
-        if (g.OpenReader(g.Environment.AhHome).Reader is not { } reader)
+        // adr-120 (D6.1): a team list that cannot be read could hide a tracked branch, so the dir is unread, never "no streams"
+        if (Ah.Commands.CommandsModule.StreamBranches(g.Roster, dir) is not { } streams || g.OpenReader(g.Environment.AhHome).Reader is not { } reader)
         {
             return null;
         }
@@ -568,7 +571,7 @@ internal sealed class BareHost(ServiceGraph g, StallHost stall, Func<IReadOnlyLi
             }
 
             var (parked, answered) = Verbs.UnshippedPark.Keys(g, dir, team);
-            return new UnshippedFacts(HierarchyModule.WorkPrefix(reader.Query, dir) ?? "w", items, commits, abandoned, answered, parked);
+            return new UnshippedFacts(HierarchyModule.WorkPrefix(reader.Query, dir) ?? "w", items, commits, abandoned, answered, parked, streams);
         }
     }
 
@@ -659,7 +662,7 @@ internal sealed class BareHost(ServiceGraph g, StallHost stall, Func<IReadOnlyLi
     private UnshippedApplied ParkUnshipped(UnshippedWrite w)
     {
         var q = w.Question!;
-        var (id, created, error) = Verbs.UnshippedPark.Park(g, w.Dir, w.Team.Length == 0 ? null : w.Team, new Verbs.UnshippedPark.Notice(q.Key, q.Header, q.Text, q.Options, q.Default, q.Class, q.Detail));
+        var (id, created, error) = Verbs.UnshippedPark.Park(g, w.Dir, w.Team.Length == 0 ? null : w.Team, new Ah.Commands.UnshippedNotice(q.Key, q.Header, q.Text, q.Options, q.Default, q.Class, q.Detail));
         return new UnshippedApplied(w, id ?? throw new InvalidOperationException(error ?? "the question was not parked"), null, created);
     }
 

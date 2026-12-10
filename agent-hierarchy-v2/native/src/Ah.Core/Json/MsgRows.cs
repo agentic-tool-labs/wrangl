@@ -204,9 +204,15 @@ public static class MsgRows
             || IsPartial(System.Text.Encoding.UTF8.GetString(responseBody));
     }
 
-    /// <summary>Whether a response holds only partial reports (<c>ah msg fill --part</c>, front matter <c>partial: true</c>): its request is still open.</summary>
+    /// <summary>
+    /// Whether a response holds only partial reports (<c>ah msg fill --part</c>, front matter <c>partial: true</c>): its request is still open.
+    /// ah2-1472: <c>ah msg close</c> keeps the parts and marks the response <c>closed: true</c> (or withdraw <c>withdrawn: true</c>); that closes it.
+    /// </summary>
     public static bool IsPartial(string text) =>
-        MessageFront.ParseFrontmatter(text)?.Fields.Get("partial") is { IsText: true } p && p.AsString() == "true";
+        MessageFront.ParseFrontmatter(text)?.Fields is { } f
+        && f.Get("partial") is { IsText: true } p && p.AsString() == "true"
+        && !(f.Get("closed") is { IsText: true } c && c.AsString() == "true")
+        && !(f.Get("withdrawn") is { IsText: true } w && w.AsString() == "true");
 
     /// <summary>
     /// The exchanges of the rows: one per (pool, id) that has a request. The last request and the last response by name, compared

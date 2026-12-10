@@ -95,8 +95,8 @@ check "...but /tmp/ahprobe. with nothing after the dot is refused (exit 2) and n
 OUT=$(AH_SLOTS_DIR="/tmp/${SB#/private/tmp/}/../ahprobe.up" AH_TEST_TOKENS=2 bash "$WS" --eta 600 echo no 2>&1); RC=$?
 check "...and a /tmp/ahprobe.* path with .. is still refused (exit 2)" '[ $RC = 2 ] && echo "$OUT" | grep -q "with \.\.:" && [ ! -e /tmp/ahprobe.up ]'
 OUT=$(unset AH_SLOTS_DIR; . "$PLUGIN/tests/lib-tokens.sh"; ah_pool_dir)
-if [ -d /private/tmp ]; then WANT=/private/tmp/ahprobe.slots; else WANT=/tmp/ahprobe.slots; fi
-check "with no AH_SLOTS_DIR the pool is ahprobe.slots in /private/tmp where that exists, else in /tmp" '[ "$OUT" = "$WANT" ]'
+if [ "$(uname -s)" = Darwin ]; then WANT=/private/tmp/ahprobe.slots; else WANT=/tmp/ahprobe.slots; fi
+check "with no AH_SLOTS_DIR the pool is ahprobe.slots in /private/tmp on macOS, else in /tmp" '[ "$OUT" = "$WANT" ]'
 OUT=$(AH_SLOTS_DIR="$SB/slots7" AH_TEST_SLOTS=x bash "$WS" --eta 600 echo no 2>&1); RC=$?
 check "a non-numeric AH_TEST_SLOTS is refused (exit 2)" '[ $RC = 2 ]'
 

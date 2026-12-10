@@ -71,26 +71,37 @@ public sealed class WorkChecklistAliasTests : IDisposable
     [Fact]
     public void ChecklistAddNudgesOnStderrWithStdoutAndExitUnchangedAndTheNudgedIdResolvesAtOnce()
     {
-        var added = Checklist("add", "Fix the widget");
+        var added = Checklist("add", "Fix the widget", "--stream", "feat");
 
         Assert.Equal(0, added.Code);
         Assert.Equal("checklist: fix-the-widget → queued\n", added.Out);
-        Assert.Equal("ah: _run/fix-the-widget has no description; add one: ah work record _run/fix-the-widget --type description --title Description --body-file - (see the write-ticket skill)\n", added.Err);
+        Assert.Equal("ah: feat/fix-the-widget has no description; add one: ah work record feat/fix-the-widget --type description --title Description --body-file - (see the write-ticket skill)\n", added.Err);
 
         using var stdout = new StringWriter(CultureInfo.InvariantCulture);
         using var stderr = new StringWriter(CultureInfo.InvariantCulture);
         var context = new CliContext(_env, new RecordingExec(), new FakeRunner(), "ah", _sandbox.Executable("install/ah"), _sandbox.Home, 501, null, new Lazy<ServiceGraph>(_graph));
-        var code = WorkVerb.Run(context, ["record", "_run/fix-the-widget", "--type", "description", "--title", "Description", "--body", "What is asked", "--cwd", _cwd], stdout, stderr);
+        var code = WorkVerb.Run(context, ["record", "feat/fix-the-widget", "--type", "description", "--title", "Description", "--body", "What is asked", "--cwd", _cwd], stdout, stderr);
         Assert.True(code == 0, stderr.ToString());
-        Assert.Contains("description:\nWhat is asked\n", WorkShow("_run/fix-the-widget"), StringComparison.Ordinal);
+        Assert.Contains("description:\nWhat is asked\n", WorkShow("feat/fix-the-widget"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ChecklistAddOfARunItemDoesNotNudgeAndANamedStreamItemStillDoes()
+    {
+        var run = Checklist("add", "Fix the widget");
+        Assert.Equal(0, run.Code);
+        Assert.DoesNotContain("has no description", run.Err, StringComparison.Ordinal);
+
+        // negative: the nearest input that must still nudge, a new item in a named stream
+        Assert.Contains("ah: feat/fix-the-gadget has no description", Checklist("add", "Fix the gadget", "--stream", "feat").Err, StringComparison.Ordinal);
     }
 
     [Fact]
     public void AChecklistTwinAddsNothingAndDoesNotNudge()
     {
-        Assert.Contains("has no description", Checklist("add", "Fix the widget").Err, StringComparison.Ordinal);
+        Assert.Contains("has no description", Checklist("add", "Fix the widget", "--stream", "feat").Err, StringComparison.Ordinal);
 
-        var twin = Checklist("add", "Fix the widget");
+        var twin = Checklist("add", "Fix the widget", "--stream", "feat");
 
         Assert.Equal(0, twin.Code);
         Assert.Empty(twin.Err);

@@ -198,7 +198,7 @@ internal static class TeamScopes
     {
         var config = c.Services.Config;
         var suffixes = transport == "herdr"
-            ? PaneNames(c, block, name).Select(n => n[name.Length..]).ToList()
+            ? PaneNames(c, block, name).Select(n => SuffixOf(n, name, block)).ToList()
             : [];
         JsonValue suggestionValue;
         if (transport == "herdr")
@@ -216,6 +216,29 @@ internal static class TeamScopes
         }
 
         return (suggestionValue.IsText ? suggestionValue.AsString() : null, suffixes);
+    }
+
+    /// <summary>
+    /// What member name <paramref name="member"/> adds after team name <paramref name="name"/>. ah2-1477: a name over 32 characters is
+    /// fitted (its prefix cut and hashed), so it no longer starts with the team name; its suffix is then the <c>-&lt;role&gt;[-n]</c> it kept.
+    /// </summary>
+    private static string SuffixOf(string member, string name, TeamBlock block)
+    {
+        if (member.StartsWith(name, StringComparison.Ordinal))
+        {
+            return member[name.Length..];
+        }
+
+        foreach (var role in block.Members.Select(m => MemberPlanning.Text(m, "role")).OfType<string>().Distinct(StringComparer.Ordinal))
+        {
+            var n = Ah.Core.Text.MemberNames.Ordinal(member, name, role);
+            if (n > 0)
+            {
+                return "-" + role + (n > 1 ? "-" + n : string.Empty);
+            }
+        }
+
+        return member;
     }
 
     /// <summary>

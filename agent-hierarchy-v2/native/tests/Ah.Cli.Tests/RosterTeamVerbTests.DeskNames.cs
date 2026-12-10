@@ -114,6 +114,27 @@ public sealed partial class RosterTeamVerbTests
     }
 
     [Fact]
+    public void ALongUnusableFolderNameIsReplacedTheSameByCreateAndCreatePlanWithNoTeam()
+    {
+        // ah2-1477: the folder name is longer than its fitted member name (my-very-long-…-implementor cut to 32), which threw startIndex
+        WriteGlobalRosterMembers("""[{"role":"implementor","model":"opus"}]""");
+        _extraEnv["HERDR_ENV"] = "1";
+        var folder = Path.Combine(_sandbox.Root, "My-Very-Long-Repository-Name-Here");
+        Directory.CreateDirectory(folder);
+
+        var (planCode, planOut, planErr) = Roster("create", "--plan", "--roster-level", "global", "--orchestrator-pid", Self, "--cwd", folder);
+        var (bareCode, bareOut, bareErr) = Roster("create", "--roster-level", "global", "--orchestrator-pid", Self, "--cwd", folder);
+
+        Assert.True(planCode == 0, planOut + planErr);
+        Assert.Equal(bareCode, planCode);
+        Assert.Equal(bareOut, planOut);
+        Assert.Equal(bareErr, planErr);
+        var replaced = JsonText.Parse(planOut).Member("team_name_replaced")!.Value;
+        Assert.Equal("basename", replaced.Member("source")!.Value.AsString());
+        Assert.Equal("my-very-long-reposit", replaced.Member("to")!.Value.AsString());
+    }
+
+    [Fact]
     public void ARoleNoTeamNameCanFitIsStillRefusedWithNoReplacement()
     {
         // the nearest input that must not be replaced: no name is safe, so the refusal stands

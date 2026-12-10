@@ -131,7 +131,18 @@ internal sealed partial class MsgCommand
     /// </summary>
     private int Show()
     {
-        var (path, id) = HandleFromPositional("show");
+        string path, id;
+        try
+        {
+            (path, id) = HandleFromPositional("show");
+        }
+        catch (MsgExit e) when (e.Code == 1 && _opts.Positional is [var asked, "response", ..])
+        {
+            // ah2-1475: output is always JSON, so a missing response also prints {"id","response":null}; the stderr line and exit 1 stay
+            _out.Json(new JsonObject { ["id"] = asked, ["response"] = JsonValue.Null });
+            throw;
+        }
+
         var text = MessageTextAt(path, id);
         var sections = _opts.Texts("section");
         if (sections.Count > 0)

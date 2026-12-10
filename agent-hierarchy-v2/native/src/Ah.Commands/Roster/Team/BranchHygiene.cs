@@ -99,15 +99,17 @@ internal static class BranchHygiene
     }
 
     /// <summary>The streams of every team in this hierarchy dir, the default team included (the keys <c>ComputeStatus</c> walks).</summary>
-    internal static List<StreamRow> AllStreams(RosterContext c)
+    internal static List<StreamRow> AllStreams(RosterContext c) => StreamsIn(c.Services.Roster, c.Dir, c.Services.Roster.ListTeamNames(c.Dir));
+
+    /// <summary>The streams of the default team and of <paramref name="names"/> in hierarchy dir <paramref name="dir"/>.</summary>
+    internal static List<StreamRow> StreamsIn(Ah.Roster.IRosterCore roster, string dir, IReadOnlyList<string> names)
     {
         var rows = new List<StreamRow>();
-        var roster = c.Services.Roster;
         var teams = new List<string?> { null };
-        teams.AddRange(roster.ListTeamNames(c.Dir).Distinct(StringComparer.Ordinal));
+        teams.AddRange(names.Distinct(StringComparer.Ordinal));
         foreach (var team in teams)
         {
-            if (roster.ReadTeamRecord(c.Dir, team).Member("streams") is not { IsMap: true } map)
+            if (roster.ReadTeamRecord(dir, team).Member("streams") is not { IsMap: true } map)
             {
                 continue;
             }

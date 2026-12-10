@@ -10,6 +10,26 @@ public static class CommandsModule
 
     public static ModuleRegistry Registry => GeneratedRegistry.Instance;
 
+    /// <summary>The <c>source</c> stamp of every unshipped question.</summary>
+    public const string UnshippedSource = UnshippedPark.Source;
+
+    /// <summary>The one unshipped park (spec unshipped-tracking G8): the question id, whether this call wrote it, else why not.</summary>
+    public static (string? Id, bool New, string? Error) ParkUnshipped(IFileReader files, Ah.Hierarchy.HierarchyServices hierarchy, IClock clock, string dir, string? team, UnshippedNotice notice) =>
+        UnshippedPark.Park(files, hierarchy, clock, dir, team, notice);
+
+    /// <summary>The keys of the unshipped questions in <paramref name="team"/>'s store (else <paramref name="dir"/>'s): all, and those answered.</summary>
+    public static (IReadOnlySet<string> Parked, IReadOnlySet<string> Answered) UnshippedKeys(IFileReader files, Ah.Hierarchy.HierarchyServices hierarchy, string dir, string? team) =>
+        UnshippedPark.Keys(files, hierarchy, dir, team);
+
+    /// <summary>
+    /// adr-120 (D6.1): the branch of every stream, open or done, of every team in hierarchy dir <paramref name="dir"/>, read as
+    /// <c>roster stream-list</c> reads them; null when the dir's team list cannot be read.
+    /// </summary>
+    public static IReadOnlyList<string>? StreamBranches(Ah.Roster.IRosterCore roster, string dir) =>
+        roster.ListTeamNamesChecked(dir) is { } names
+            ? [.. BranchHygiene.StreamsIn(roster, dir, names).Select(static r => r.Branch).OfType<string>().Where(static b => b.Length > 0).Distinct(StringComparer.Ordinal)]
+            : null;
+
     /// <summary>Where verbs that read standard input read it from; the process's own standard input when never composed.</summary>
     public static void Compose(Func<Stream> standardInput)
     {

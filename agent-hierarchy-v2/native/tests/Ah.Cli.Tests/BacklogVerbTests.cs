@@ -120,6 +120,21 @@ public sealed class BacklogVerbTests : IDisposable
         Assert.Equal("done", StateIn());
     }
 
+    [Theory]
+    [InlineData("--help")]
+    [InlineData("-h")]
+    [InlineData("help")]
+    public void HelpPrintsUsageAndNegativeAnUnknownFlagStillFails(string help)
+    {
+        var r = Ah(help);
+        Assert.Equal(0, r.Code);
+        Assert.StartsWith("usage: ah backlog", r.Out, StringComparison.Ordinal);
+
+        var bad = Ah("--helpme");
+        Assert.Equal(2, bad.Code);
+        Assert.Contains("unknown flag --helpme", bad.Err, StringComparison.Ordinal);
+    }
+
     private (int Code, string Out, string Err) AhAs(string by, params string[] args)
     {
         var deps = new BacklogDeps(_graph.Writer, _graph.Hierarchy.Messages.PoolContext(_dir), _sandbox.AhHome, _dir, "git@github.com:o/r.git", by, DirItems: () => _dirItems, Runner: _graph.Runner);

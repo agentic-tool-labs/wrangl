@@ -181,6 +181,8 @@ Seven steps, in order:
    `Release ref: <run branch> (set by this run)` in the anchor. If
    `ah.releaseRef` is already set, leave it alone and write no line. The
    run's close unsets it (`reference/run-anchor.md` § Closing the anchor).
+   The unshipped check still counts work on the default branch as shipped,
+   so other branches are judged as before.
 7. **Send the one run-start notification** (§ Notification) through
    `PushNotification`, plan and issues alike; skip it while the terminal is active.
 
@@ -348,14 +350,19 @@ order:
    dismiss mail's data: `branch`, `worktree`, `tip`, `unshipped` (at most 50 shas),
    `unshipped_count`, and `unverified` (the head's `failure`, when it has one), with
    `<ah> msg send orchestrator@<team> --kind note --text "ah: unshipped orphans at run end: …"`
-   (`--ref <abs file>` when over 1000 characters). The unshipped watch's next pass
-   makes the items. Writes nothing else.
+   (`--ref <abs file>` when over 1000 characters). Writes nothing else. The note to
+   `orchestrator@<team>` is stored for the record and the watch, and is not delivered
+   back as a prompt, so there is nothing to drain. The user's ask about these branches
+   is the one question `disband` or `stream-done` parks when the team or lane closes.
 
 **A plan run then sends its final message**, once all three steps pass and its
 last push is made: the run's outcome, with the report "Decisions made on your
 behalf" and "Waiting for you" (`reference/decisions.md`); without `--stacked-prs` it opens no
 PR, so the report lives only here; with it, each PR body carries its item's decisions
-(`reference/plan-prs.md`). **It then closes its anchor:** write a response file
+(`reference/plan-prs.md`). **It then closes its anchor:** first list the run's
+other open exchanges and withdraw (`<ah> msg withdraw <id> --reason <text>`) or
+close (`<ah> msg close <id> --reason …`) each, as `reference/run-anchor.md`
+§ Closing the anchor says; then write a response file
 for it with `<ah> msg new --type response`, and if the anchor has a
 `Release ref:` line, unset the ref as `reference/run-anchor.md` § Closing the
 anchor says. A run that halts leaves its anchor

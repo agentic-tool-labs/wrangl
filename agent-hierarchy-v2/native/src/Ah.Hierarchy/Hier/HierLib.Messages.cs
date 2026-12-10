@@ -528,9 +528,22 @@ internal sealed partial class HierLib : IHierarchyMessages
         }
         else
         {
+            // ah2-1471: --req takes a request id as well as a path; an id means the same as --id <id>
+            if (options.Get("reqPath") is { IsText: true } reqWord && MessageText.IsId(reqWord.AsString()))
+            {
+                var word = reqWord.AsString();
+                if (options.Get("id") is { IsTruthy: true } given && JsConvert.ToJsString(given) != word)
+                {
+                    throw new InvalidOperationException($"--req: request id {Show(word)} does not match --id {Show(given)}");
+                }
+
+                options["reqPath"] = JsonValue.Null;
+                options["id"] = word;
+            }
+
             if (options.Get("id") is not { IsTruthy: true } idv)
             {
-                throw new InvalidOperationException("--id is required for a response");
+                throw new InvalidOperationException("--id is required for a response: use --id <id> (or --req <request id or path>)");
             }
 
             var idText = JsConvert.ToJsString(idv);

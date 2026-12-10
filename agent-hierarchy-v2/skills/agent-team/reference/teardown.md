@@ -54,7 +54,9 @@ herdr pane id, so a tmux peer surfaces with `command: null`.
    Closing a pane does not touch the work tree. Tell the user what the warnings
    name; they do not stop the close. `--ignore-release <name>` closes a held member anyway, with a warning. A held close prints what it found (what the member is doing, its last sign of life, open request, uncommitted work, unshipped commits, processes it started) and the exact command to close anyway in `next`. Read it, then run that command in a second call. Any lead may run it (the user, the Orchestrator, a sub-orchestrator on its own lane, the deputy on duty). The close loses the turn in progress, the member's tmp and the processes it started; the work tree and branch are kept (`kept`).
 2. Prompt the user once: "this will close N live sessions — proceed?",
-   naming the members. Stop here if they decline. This conversational
+   naming the members. When the plan's `tracked_unshipped` is not empty, add
+   "… and N branch(es) with unshipped work; you will be asked about them in
+   Needs-you", naming the branches. Stop here if they decline. This conversational
    confirmation is still required; step 3's harness prompt does not replace it.
 3. Call `<ah> roster disband --close` (one call; `--confirm` and
    `--plan-token` are accepted and ignored). The harness permission prompt

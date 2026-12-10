@@ -37,8 +37,8 @@ internal sealed partial class MsgCommand
 
         var who = ResolveDecisionCaller();
         var team = _teamArg;
-        var memberOfAnchorTeam = team is not null && who.OrchestratorPids.Count > 0 && IsMemberOfTeam(who.OrchestratorPids, team);
-        var teamDirIsThisDir = who.TeamHierDir is { Length: > 0 } && Path.GetFullPath(who.TeamHierDir) == Path.GetFullPath(HierarchyDir);
+        var memberOfAnchorTeam = team is not null && who.OrchestratorPids.Count > 0 && IsMemberOfTeam(dir, who.OrchestratorPids, team);
+        var teamDirIsThisDir = who.TeamHierDir is { Length: > 0 } && Path.GetFullPath(who.TeamHierDir) == Path.GetFullPath(dir);
         var verdict = DecisionProof.Judge(who.Class, team, memberOfAnchorTeam, teamDirIsThisDir);
         var code = verdict.Code;
         string? surrogateClass = null;
@@ -54,7 +54,7 @@ internal sealed partial class MsgCommand
                 {
                     code = "surrogate-not-allowed: class";
                 }
-                else if (!SurrogateConfirmed(dir, verdict.Caller == "deputy-chief" ? RecordedOrchestratorSession(team) : who.SessionId))
+                else if (!SurrogateConfirmed(dir, verdict.Caller == "deputy-chief" ? RecordedOrchestratorSession(dir, team) : who.SessionId))
                 {
                     code = "surrogate-not-allowed: authority";
                 }
@@ -74,7 +74,11 @@ internal sealed partial class MsgCommand
 
         if (code is not null)
         {
-            exit = RefuseDecisionProof(action, id, code, null, team);
+            // ah2-1470: a refusal caused by a directory mismatch names both directories and the --cwd that resolves to the team's
+            var dirDetail = code == DecisionProof.NotTheRunOrchestrator && who.TeamHierDir is { Length: > 0 } teamDir && !teamDirIsThisDir
+                ? $"--cwd {Where} resolves to {Path.GetFullPath(dir)}, but your team {DecisionProof.TeamOf(who.Class.Detail) ?? team} is recorded under {Path.GetFullPath(teamDir)}; run with --cwd {Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(teamDir).TrimEnd(Path.DirectorySeparatorChar)))}"
+                : null;
+            exit = RefuseDecisionProof(action, id, code, dirDetail, team);
             return null;
         }
 
@@ -127,8 +131,8 @@ internal sealed partial class MsgCommand
         return [.. dirs.Distinct(StringComparer.Ordinal)];
     }
 
-    private bool IsMemberOfTeam(IReadOnlyList<int> pids, string team) =>
-        RosterCore.ReadTeamRecord(HierarchyDir, team) is { IsMap: true } record
+    private bool IsMemberOfTeam(string dir, IReadOnlyList<int> pids, string team) =>
+        RosterCore.ReadTeamRecord(dir, team) is { IsMap: true } record
         && record.AsObject().Get("members") is { IsArray: true } members
         && members.AsArray().Any(m => m.IsMap && pids.Any(p => DaemonCutoverFacts.NamesPid(m.AsObject(), p)));
 
@@ -195,8 +199,8 @@ internal sealed partial class MsgCommand
     /// The session the record of <paramref name="team"/> names as its Orchestrator, the one the user answered Authority in: a deputy on
     /// duty's surrogate grant is read for it, as <c>whoami</c> reads it (adr-58). Null when the record names none.
     /// </summary>
-    private string? RecordedOrchestratorSession(string? team) =>
-        team is not null && RosterCore.ReadTeamRecord(HierarchyDir, team).Member("orchestrator")?.Member("session_id") is { IsText: true } session && session.AsString().Length > 0
+    private string? RecordedOrchestratorSession(string dir, string? team) =>
+        team is not null && RosterCore.ReadTeamRecord(dir, team).Member("orchestrator")?.Member("session_id") is { IsText: true } session && session.AsString().Length > 0
             ? session.AsString()
             : null;
 

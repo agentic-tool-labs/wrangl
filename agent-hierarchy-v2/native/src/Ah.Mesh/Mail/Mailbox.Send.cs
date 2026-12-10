@@ -112,6 +112,21 @@ internal sealed partial class Mailbox
 
     private static string HierarchyChief(string team) => "chief@" + team;
 
+    private const string SelfNoteReason = "self-note";
+
+    /// <summary>The sender resolves to the recipient's own box (ah2-1468): box identity, so an alias or the deputy holding the address counts; an unresolvable sender does not.</summary>
+    private bool IsSelfNote(JsonObject entry, ResolvedAddress to, RequestContext context)
+    {
+        try
+        {
+            return string.Equals(Resolve(Js(entry.Get("from")), context).Dir, to.Dir, StringComparison.Ordinal);
+        }
+        catch (MailboxError)
+        {
+            return false;
+        }
+    }
+
     public string NewId() => NewIdAt(clock.UtcNow);
 
     /// <summary>The mint of an id as of <paramref name="now"/>, in the writer's local time.</summary>
@@ -257,6 +272,22 @@ internal sealed partial class Mailbox
                 }
 
                 entry["ref"] = noteRef;
+
+                // ah2-1467: a rewritten ref is a new note; unreadable bytes leave the key path-only, as before
+                byte[]? refBytes;
+                try
+                {
+                    refBytes = files.Stat(noteRef.AsString()) is { Kind: FileKind.File } ? files.ReadBytes(noteRef.AsString()) : hierarchy.Core.MsgBytes(noteRef.AsString());
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    refBytes = null;
+                }
+
+                if (refBytes is not null)
+                {
+                    entry["ref_sha256"] = Convert.ToHexStringLower(SHA256.HashData(refBytes));
+                }
             }
 
             if (req.Get("text") is { IsText: true } text && text.AsString().Length > 0)
@@ -366,12 +397,20 @@ internal sealed partial class Mailbox
             return WithRowError(Unchanged(stored, to), rowError);
         }
 
+        // ah2-1468: a note to the sender's own box is stored for the record but never delivered back, so it is acked as it lands
+        var selfNote = kind == "note" && IsSelfNote(entry, to, context);
+        if (selfNote)
+        {
+            _ = AckIds(to.Dir, [Js(stored.Get("id"))], Js(entry.Get("from")), req.Get("session_id") is { IsText: true } sender ? sender.AsString() : null, SelfNoteReason);
+        }
+
         if (replaced.Count > 0 && appended.Get("existed") is not { IsTruthy: true })
         {
             _ = AckIds(to.Dir, replaced, "superseded");
         }
 
-        if (DrainIfHeld(to, context, req, stored) is { } drained)
+        // a self-note acked above is never drained, so a resume never redelivers it (ah2-1468 Amendment 1)
+        if (!selfNote && DrainIfHeld(to, context, req, stored) is { } drained)
         {
             return WithRowError(drained, rowError);
         }
@@ -574,7 +613,7 @@ internal sealed partial class Mailbox
     /// The entry of <paramref name="dir"/> that <paramref name="entry"/> repeats, or null. A report is a repeat of any entry, acked or
     /// not, with the same sender, ref file and content digest; an entry written before digests were stored never matches. A note or
     /// event is a repeat of one with the same sender, kind and content created within <see cref="RepeatWindow"/> that is not withdrawn
-    /// or superseded.
+    /// or superseded; a note with a ref also needs the same ref content digest.
     /// </summary>
     private JsonObject? RepeatOf(string dir, JsonObject entry, string? realRef, DateTimeOffset now)
     {
@@ -593,7 +632,7 @@ internal sealed partial class Mailbox
         }
 
         static string Content(JsonObject e) =>
-            Js(e.Get("event")) + "\n" + Js(e.Get("text")) + "\n" + Js(e.Get("reply_to")) + "\n" + Js(e.Get("to_session")) + "\n" + Js(e.Get("ref")) + "\n" + (e.Get("data") is { } data ? JsonText.Stringify(data, 0) : string.Empty);
+            Js(e.Get("event")) + "\n" + Js(e.Get("text")) + "\n" + Js(e.Get("reply_to")) + "\n" + Js(e.Get("to_session")) + "\n" + Js(e.Get("ref")) + "\n" + Js(e.Get("ref_sha256")) + "\n" + (e.Get("data") is { } data ? JsonText.Stringify(data, 0) : string.Empty);
 
         var content = Content(entry);
         foreach (var v in ReadEntries(dir).Entries)

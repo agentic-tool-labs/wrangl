@@ -220,6 +220,25 @@ public sealed class MsgsDbWriteTests : IDisposable
         Assert.False(row["changed"].AsBool());
     }
 
+    [Fact]
+    public void ANoteRefToAFileOnDiskNeverReadsAsChangedInTheView()
+    {
+        var rig = NewRig();
+        var team = Path.Combine(rig.Dir, "teams", "tm.json");
+        TestPlant.Team(rig.Graph.Roster, rig.Graph.Writer, team, "{\"version\":1,\"team_id\":\"t-tm\",\"members\":[{\"name\":\"impl\",\"role\":\"implementor\",\"kind\":\"claude\"},{\"name\":\"rev\",\"role\":\"reviewer\",\"kind\":\"claude\"}],\"orchestrator\":{\"pid\":1}}");
+        var note = Path.Combine(rig.Dir, "note.md");
+        File.WriteAllText(note, "one");
+        Assert.NotNull(rig.Graph.Mailbox.Send(new JsonObject { ["to"] = "rev@tm", ["from"] = "impl@tm", ["kind"] = "note", ["ref"] = note, ["id"] = "n1", ["cwd"] = rig.Dir, ["hierarchy_dir"] = rig.Dir }).Value);
+        var source = Ah.Watch.WatchModule.CreateViewSource(new Ah.Watch.ViewSourceServices(
+            rig.Graph.Io.Files, new Ah.Hierarchy.StreamDerivations(), new DaemonServices.ViewPlacement(rig.Graph),
+            State: new StateServiceReader(rig.Graph.InternalStateRead), Layout: new MailboxLayout(rig.Graph.Mailbox, rig.Graph.Environment), Config: new ViewConfig(rig.Graph.Config),
+            StoredBytes: rig.Graph.Hierarchy.Core.StoredBytes));
+
+        var box = rig.Graph.Mailbox.BoxDirFor(team, "rev");
+        Assert.NotNull(Assert.Single(rig.Graph.Mailbox.ReadEntries(box).Entries).Member("ref_sha256"));
+        Assert.False(Assert.Single(source.BoxEntries(box, 10))["changed"].AsBool());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -461,6 +480,25 @@ public sealed class MsgsDbWriteTests : IDisposable
         Assert.Contains("## [1] findings\n- one finding\n", section.Out, StringComparison.Ordinal);
         Assert.DoesNotContain("- none", section.Out, StringComparison.Ordinal);
         Assert.DoesNotContain("## [0]", section.Out, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ShowOfAMissingResponsePrintsJsonWithANullResponseAndStillExitsOne()
+    {
+        var rig = NewRig();
+        Assert.True(rig.Create(RequestName, Request()).Ok);
+        rig.ProveOrchestrator();
+
+        // ah2-1475: the request has no response yet
+        var none = rig.Cli("show", Id, "response");
+        Assert.True(none.Code == 1, none.Err);
+        Assert.Equal($"{{\"id\":\"{Id}\",\"response\":null}}\n", none.Out);
+        Assert.Contains($"no response {Id}", none.Err, StringComparison.Ordinal);
+
+        // negative: a missing request prints no JSON, only the stderr line
+        var missing = rig.Cli("show", "20990101-000000-zzzz", "request");
+        Assert.Equal(1, missing.Code);
+        Assert.Equal(string.Empty, missing.Out);
     }
 
     [Fact]

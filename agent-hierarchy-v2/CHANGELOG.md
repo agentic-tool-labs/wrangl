@@ -4,6 +4,31 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.116] - 2026-12-10
+
+### Changed
+- The unshipped check sends a notice (a toast and a feed entry) instead of a Needs-you question and no longer opens a work item per branch; `unshipped.surface: needs-you` in agent-hierarchy.json restores the old behaviour (ah2-1497).
+- The unshipped check watches only branches ah made or recorded (stream and lane branches, item branches, `ah/…`); `unshipped.scope` sets `all` or `off` (ah2-1497).
+- Disbanding a team or finishing a stream with unshipped tracked branches parks one question for the user listing them, and still closes (ah2-1497).
+
+### Fixed
+- The unshipped check now finds an `origin/main` integration branch instead of reporting it unresolved (ah2-1494).
+- `ah msg new --type response --req <request id>` writes the response as `--id <request id>` does, instead of failing with "--id is required for a response"; with neither flag the error names both forms, and the run-anchor reference passes the id (ah2-1471).
+- `ah roster checklist add` no longer prints the "has no description" warning for a new item in the `_run` stream (the pipeline's per-dispatch rows); a new item in any other stream still gets it (ah2-1474).
+- `ah msg close` of a request whose response holds only `--part` reports now really closes it: `msg list` reads it closed, not open; the pipeline run close lists the run's open exchanges with `ah msg withdraw` or `ah msg close` for each (ah2-1472).
+- A note a member sends to its own address (for example the pipeline's orphan notes to `orchestrator@<team>`) is stored and listed but no longer comes back to the sender as a prompt to drain (ah2-1468).
+- A delivered `--ref` note shows the first line of its file before the `[hierarchy-msg …]` pointer instead of the bare path (ah2-1468).
+- The reviewer run instructions now forbid copying `.env`, keys or other secret files into a review clone, and say where to run tests that need them (ah2-1476).
+- `ah backlog --help` (also `-h` and `help`) prints the usage and exits 0, instead of failing with "unknown flag --help" (ah2-1473).
+- `ah msg show <id> response` with no response yet also prints `{"id":"<id>","response":null}` on stdout; the stderr line and exit 1 are unchanged (ah2-1475).
+- `ah roster create` and `create --plan` with no `--team` no longer crash with a startIndex error under herdr when the folder name is too long and can't be used as is; the name is replaced as for a short one (ah2-1477).
+- `ah msg send --kind note --ref <file>` sent again after the file was rewritten delivers the new note instead of answering "already delivered; unchanged" (ah2-1467).
+- `ah test run` and the shell suites use `/tmp/ahprobe.slots` on every platform but macOS, even where a `/private/tmp` directory exists (as on some WSL2 hosts); macOS keeps `/private/tmp/ahprobe.slots` (ah2-1478).
+- The idle-capacity alarm offers only ready items in a theme the team already holds work in (all ready items when it holds none), and does not repeat the same items while the idle members only come and go (ah2-1469).
+- `ah msg decision` verbs run from a linked worktree of the repo resolve the run, its decision log and the Orchestrator's authority from the main checkout, as they do from the main checkout itself; a refusal caused by a directory mismatch names both directories and the `--cwd` to use (ah2-1470).
+- A pipeline run on a feature branch no longer makes the unshipped check flag branches already on the default branch: with ah.releaseRef set, work on the default branch still counts as shipped (ah2-1466).
+- The release watch no longer records "pushed <branch>" for a local commit when ah.releaseRef names a local branch; it watches that branch's remote-tracking ref (ah2-1466).
+
 ## [2.0.115] - 2026-12-09
 
 ### Fixed

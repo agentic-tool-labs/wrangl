@@ -433,7 +433,8 @@ internal sealed partial class ProductionViewSource(ViewSourceServices s) : IView
     {
             var id = entry.Str("id");
             var refPath = entry.Str("ref");
-            var digest = entry.Str("ref_sha256");
+            // ah2-1467: only a report's ref can have changed since delivery; a note's digest is its repeat key
+            var digest = entry.Str("kind") == "report" ? entry.Str("ref_sha256") : null;
             var changed = false;
             string? spec = null;
             if (!index && !string.IsNullOrEmpty(refPath))

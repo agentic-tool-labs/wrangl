@@ -393,7 +393,7 @@ public sealed class QueueEventsTests
     }
 
     [Fact]
-    public void IdleCapacityFiresForIdleMembersWithReadyBacklogOnceUntilTheIdleSetChangesAndForOneMemberAlone()
+    public void IdleCapacityFiresForIdleMembersWithReadyBacklogOnceWhileTheIdleSetGrowsAndForOneMemberAlone()
     {
         var stamped = new Dictionary<string, (double At, string Signature)>(StringComparer.Ordinal);
         IReadOnlyList<WatchEvent> Idle(double minutes, OwnedTeam team)
@@ -416,7 +416,8 @@ public sealed class QueueEventsTests
         Assert.Contains("b260 Prevent idle members while ready work waits", first.Text, StringComparison.Ordinal);
         Assert.Empty(Idle(16, pair));
         Assert.Empty(Idle(42, pair));
-        Assert.Single(Idle(42, Team(Member("implementor-96"), Member("reviewer-94", "reviewer"), Member("qa-3", "qa"))));
+        // ah2-1469: the idle set grew and the items are the same: not told again
+        Assert.Empty(Idle(42, Team(Member("implementor-96"), Member("reviewer-94", "reviewer"), Member("qa-3", "qa"))));
 
         // ah2-180 A2: one idle member is enough
         stamped.Clear();
@@ -435,7 +436,7 @@ public sealed class QueueEventsTests
     }
 
     [Fact]
-    public void AnIdleCapacityDroppedAtDeliveryFiresAgainWhenTheSameMembersAreIdleAgain()
+    public void AnIdleCapacityIsNotRepeatedWhileOneNamedMemberStaysIdleAndFiresAgainOnceAllWereBusy()
     {
         var stamped = new Dictionary<string, (double At, string Signature)>(StringComparer.Ordinal);
         IReadOnlyList<WatchEvent> Idle(double minutes, OwnedTeam team)
@@ -455,10 +456,38 @@ public sealed class QueueEventsTests
         Assert.Single(Idle(11, Team(Member("implementor-96"), Member("reviewer-94", "reviewer"))));
         // negative: with no break in their idleness the same pair is not told again
         Assert.Empty(Idle(15, Team(Member("implementor-96"), Member("reviewer-94", "reviewer"))));
-        // ah2-180 A2: the episode ended and the one member still idle is enough on its own
-        Assert.Contains("reviewer-94", Assert.Single(Idle(16, Team(Member("implementor-96", activity: "working"), Member("reviewer-94", "reviewer")))).Text, StringComparison.Ordinal);
+        // ah2-1469: the set shrank, reviewer-94 stayed idle and the items are the same: the episode goes on, not told again
+        Assert.Empty(Idle(16, Team(Member("implementor-96", activity: "working"), Member("reviewer-94", "reviewer"))));
+        Assert.Empty(Idle(47, Team(Member("implementor-96", idleAt: 16), Member("reviewer-94", "reviewer"))));
 
-        Assert.Single(Idle(47, Team(Member("implementor-96", idleAt: 16), Member("reviewer-94", "reviewer"))));
+        // every named member busy ends the episode; one idle again with the same items is a new episode and is told
+        Assert.Empty(Idle(48, Team(Member("implementor-96", activity: "working"), Member("reviewer-94", "reviewer", activity: "working"))));
+        Assert.Contains("implementor-96", Assert.Single(Idle(60, Team(Member("implementor-96", idleAt: 49), Member("reviewer-94", "reviewer", activity: "working")))).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void IdleCapacityOffersOnlyItemsInAThemeTheTeamHoldsAndAllItemsWhenItHoldsNone()
+    {
+        IReadOnlySet<string>? seen = null;
+        WatchEvent Idle(IReadOnlySet<string> themes, OwnedTeam? team = null) => Assert.Single(QueueEvents.Evaluate("s1", Ms(11), [team ?? Team(Member("implementor-96"))], [], _ => [], _ => false, new HashSet<string>(), out _,
+            readyBacklog: _ => [new ReadyBacklogItem("b1", "Tooling bug", "now", 1, "ah-tooling"), new ReadyBacklogItem("b2", "Feature step", "now", 2, " feature-x "), new ReadyBacklogItem("b3", "Unthemed", "now", 3)],
+            idleCapacityAt: new Dictionary<string, (double At, string Signature)>(StringComparer.Ordinal),
+            teamThemes: (_, names) =>
+            {
+                seen = names;
+                return themes;
+            }), static e => e.Name == "idle-capacity");
+
+        var scoped = Idle(new HashSet<string>(StringComparer.Ordinal) { "feature-x" });
+        Assert.Equal("b2", QueueEvents.IdleCapacitySignature(scoped).Split('|')[1]);
+        // Amendment 1: member names and, for a top-level team, "orchestrator"; never a shared role word
+        Assert.Equal(["implementor-96", "orchestrator"], seen!.Order(StringComparer.Ordinal));
+        // negative: a lane (team with a parent) does not count "orchestrator"
+        _ = Idle(new HashSet<string>(), new OwnedTeam("tm-lane", new JsonObject { ["parent"] = new JsonObject { ["team"] = "tm", ["stream"] = "ws" } }, [Member("implementor-96")]));
+        Assert.Equal(["implementor-96"], seen!);
+
+        // negative: a team holding no themed work is offered every ready item
+        Assert.Equal("b1,b2,b3", QueueEvents.IdleCapacitySignature(Idle(new HashSet<string>())).Split('|')[1]);
     }
 
     [Theory]

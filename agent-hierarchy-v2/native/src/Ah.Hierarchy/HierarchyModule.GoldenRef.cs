@@ -27,13 +27,12 @@ public static partial class HierarchyModule
     /// fallthrough), then <c>origin/HEAD</c>'s target, then <c>origin/main</c>, <c>origin/master</c>, then local <c>main</c>,
     /// <c>master</c>. Never fetches and never asks the remote.
     /// </summary>
-    public static GoldenRef ReleaseRef(IProcessRunner runner, string root)
-    {
-        if (ConfiguredReleaseRef(runner, root) is { } configured)
-        {
-            return configured;
-        }
+    public static GoldenRef ReleaseRef(IProcessRunner runner, string root) =>
+        ConfiguredReleaseRef(runner, root) ?? DefaultReleaseRef(runner, root);
 
+    /// <summary>The default ref: <see cref="ReleaseRef"/>'s rules after the <c>ah.releaseRef</c> override, as if it were not set.</summary>
+    public static GoldenRef DefaultReleaseRef(IProcessRunner runner, string root)
+    {
         var candidates = new List<string>();
         if (TreeGit(runner, root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD") is { Ok: true } head && head.Stdout.Trim() is { Length: > 0 } target)
         {
@@ -60,6 +59,17 @@ public static partial class HierarchyModule
             ? new GoldenRef(RefResolves(runner, root, value) ? GoldenRefState.Valid : GoldenRefState.Invalid, value)
             : null;
     }
+
+    /// <summary>
+    /// adr-119 (ah2-1466): the default ref and its commit the unshipped check also counts as shipped on, when golden (at <paramref name="goldenSha"/>)
+    /// came from a valid <c>ah.releaseRef</c>; null when it did not, when the default ref does not resolve, or when it is at golden's commit.
+    /// </summary>
+    public static (string Ref, string Sha)? ShipDefaultRef(IProcessRunner runner, string root, string goldenSha) =>
+        ConfiguredReleaseRef(runner, root) is { State: GoldenRefState.Valid }
+        && DefaultReleaseRef(runner, root) is { State: GoldenRefState.Valid, Ref: { } defaultRef }
+        && GitRefOf(runner, root, defaultRef) is { } sha && sha != goldenSha
+            ? (defaultRef, sha)
+            : null;
 
     /// <summary>Golden's local name: <c>main</c> for <c>origin/main</c> or <c>refs/heads/main</c>.</summary>
     public static string ReleaseBranchPart(IProcessRunner runner, string root, string releaseRef)

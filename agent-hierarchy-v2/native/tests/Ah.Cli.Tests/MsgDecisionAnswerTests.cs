@@ -35,20 +35,27 @@ public sealed class MsgDecisionAnswerTests : IDisposable
 
     private string TmpDir => Path.Combine(_sandbox.Root, "tmp");
 
-    /// <summary>A context whose state home is <paramref name="ahHome"/>, with this process registered as the team's Orchestrator there.</summary>
-    private (CliContext Context, ServiceGraph Graph) ContextFor(string ahHome)
+    /// <summary>
+    /// A context whose state home is <paramref name="ahHome"/>, with this process registered as the team's Orchestrator there. With
+    /// <paramref name="teamFile"/> no hierarchy override is set, so the hierarchy is derived from <c>--cwd</c> and that file is registered.
+    /// </summary>
+    private (CliContext Context, ServiceGraph Graph) ContextFor(string ahHome, string? teamFile = null)
     {
         var variables = new Dictionary<string, string?>
         {
             ["AH_TEST"] = "1",
             ["AH_HOME"] = ahHome,
             ["HOME"] = _sandbox.Home,
-            ["WRANGL_HIERARCHY_DIR"] = _hierarchy,
             ["TMPDIR"] = TmpDir,
         };
+        if (teamFile is null)
+        {
+            variables["WRANGL_HIERARCHY_DIR"] = _hierarchy;
+        }
+
         var env = new FakeEnv(_sandbox.Home, ahHome, variables, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
         var graph = ServiceGraph.Build(PlatformModule.CreateIo(null), env, FakeRunner.KnowingSelf(), new FakeDaemonClient { Reply = _ => new DaemonReply(0, default, "down") });
-        FakeRunner.RegisterSelf(graph.Mailbox, "o", TeamFile, "orchestrator@tm");
+        FakeRunner.RegisterSelf(graph.Mailbox, "o", teamFile ?? TeamFile, "orchestrator@tm");
         return (new CliContext(env, new RecordingExec(), new FakeRunner(), "ahd", _sandbox.Executable("install/ahd"), _sandbox.Home, 501, null, new Lazy<ServiceGraph>(graph)), graph);
     }
 
@@ -643,6 +650,51 @@ public sealed class MsgDecisionAnswerTests : IDisposable
         Assert.True(answered.Exit == 0, answered.Out + answered.Err);
         Assert.Equal(3, dangerous.Exit);
         Assert.Equal(DecisionProof.DangerousNeedsUser, Reason(dangerous.Out));
+    }
+
+    /// <summary>
+    /// ah2-1470: from a linked worktree whose team is recorded only in the main checkout, the run Orchestrator's add lands in main's
+    /// log; an Orchestrator whose team is recorded elsewhere is refused with both directories and the <c>--cwd</c> to use.
+    /// </summary>
+    [Fact]
+    public void ADecisionAddFromALinkedWorktreeUsesTheMainCheckoutAndNegativeAForeignTeamDirIsNamed()
+    {
+        var main = Path.Combine(_sandbox.Root, "main");
+        var worktree = Path.Combine(main, ".claude", "worktrees", "w");
+        var gitdir = Path.Combine(main, ".git", "worktrees", "w");
+        Directory.CreateDirectory(worktree);
+        Directory.CreateDirectory(gitdir);
+        File.WriteAllText(Path.Combine(worktree, ".git"), "gitdir: " + gitdir + "\n");
+        File.WriteAllText(Path.Combine(gitdir, "gitdir"), Path.Combine(worktree, ".git") + "\n");
+        var mainHier = Path.Combine(main, ".claude", "ah2");
+        var teamFile = Path.Combine(mainHier, "teams", "tm.json");
+        _sandbox.PlantTeam(teamFile, TeamJson);
+        var (context, _) = ContextFor(_sandbox.AhHome, teamFile);
+        (int Exit, string Out, string Err) At(CliContext c, string cwd, string? stdin, params string[] args)
+        {
+            var stdout = new StringWriter();
+            var stderr = new StringWriter();
+            var exit = MsgVerb.Run(stdin is null ? c : c with { ReadStdin = () => System.Text.Encoding.UTF8.GetBytes(stdin) }, [.. args, "--cwd", cwd, "--team", "tm"], stdout, stderr);
+            return (exit, stdout.ToString(), stderr.ToString());
+        }
+
+        var opened = At(context, main, null, "new", "--type", "request", "--to", "orchestrator", "--from", "orchestrator", "--slug", HierarchyModule.PipelineAnchorSlug, "--title", "Fix test titles", "--id", "20260601-000001-aaaa");
+        Assert.True(opened.Exit == 0, opened.Out + opened.Err);
+
+        var added = At(context, worktree, Parked(), "decision", "add");
+        var listed = At(context, main, null, "decision", "list");
+        var foreignDir = Path.Combine(_sandbox.Root, "other", ".claude", "ah2");
+        var foreign = context with { DecisionCaller = () => new DecisionCaller(new CutoverCaller(CutoverCallerKind.TopOrchestrator, "orchestrator@tm"), [], "o", System.Environment.ProcessId, "start", "ttys000", foreignDir) };
+        var refused = At(foreign, worktree, Parked(), "decision", "add");
+
+        Assert.True(added.Exit == 0, added.Out + added.Err);
+        Assert.Single(JsonText.Parse(listed.Out).AsObject()["decisions"].AsArray());
+        Assert.Equal(3, refused.Exit);
+        Assert.Equal(DecisionProof.NotTheRunOrchestrator, Reason(refused.Out));
+        var detail = JsonText.Parse(refused.Out).AsObject()["detail"].AsString();
+        Assert.Contains("--cwd " + worktree + " resolves to " + mainHier, detail, StringComparison.Ordinal);
+        Assert.Contains(foreignDir, detail, StringComparison.Ordinal);
+        Assert.Contains("--cwd " + Path.Combine(_sandbox.Root, "other"), detail, StringComparison.Ordinal);
     }
 
     [Fact]

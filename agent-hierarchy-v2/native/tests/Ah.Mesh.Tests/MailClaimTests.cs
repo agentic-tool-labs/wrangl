@@ -86,6 +86,75 @@ public sealed class MailClaimTests
     }
 
     [Fact]
+    public void ARefNoteResentAfterItsFileIsRewrittenIsDeliveredAgain()
+    {
+        var rig = Create();
+        var file = rig.Hierarchy + "/note.md";
+        JsonObject SendRef(string id)
+        {
+            var outcome = rig.Fx.Mailbox.Send(new JsonObject { ["to"] = "b@tm", ["from"] = "a@tm", ["id"] = id, ["kind"] = "note", ["ref"] = file, ["cwd"] = rig.Hierarchy, ["hierarchy_dir"] = rig.Hierarchy, ["session_id"] = "s-a" });
+            Assert.True(outcome.Ok, outcome.Failure?.Message);
+            return outcome.Value!;
+        }
+
+        File.WriteAllText(file, "one");
+        Assert.Null(SendRef("r1").Get("unchanged"));
+        Assert.NotNull(rig.Fx.Mailbox.ReadEntries(rig.BoxB).Entries.Single(e => e.Member("id")!.Value.AsString() == "r1").Member("ref_sha256"));
+
+        Assert.True(SendRef("r2").Get("unchanged")?.AsBool());
+
+        File.WriteAllText(file, "two");
+        Assert.Null(SendRef("r3").Get("unchanged"));
+        Assert.Contains(rig.Fx.Mailbox.ReadEntries(rig.BoxB).Entries, e => e.Member("id")!.Value.AsString() == "r3");
+    }
+
+    [Fact]
+    public void ASelfNoteIsStoredButAckedAndARefNoteToAnotherMemberShowsItsFirstLine()
+    {
+        var rig = Create(withHolds: true);
+        void Send(string to, string id, string field, string value)
+        {
+            var outcome = rig.Fx.Mailbox.Send(new JsonObject { ["to"] = to, ["from"] = "orchestrator@tm", ["id"] = id, ["kind"] = "note", [field] = value, ["cwd"] = rig.Hierarchy, ["hierarchy_dir"] = rig.Hierarchy, ["session_id"] = "o1" });
+            Assert.True(outcome.Ok, outcome.Failure?.Message);
+        }
+
+        string Prompt(string box, string address) => rig.Fx.Mailbox.BuildPrompt(address, rig.Fx.Mailbox.Inbox(box).Entries);
+
+        var own = rig.Fx.Mailbox.BoxDirFor(rig.TeamFile, "orchestrator");
+        Send("orchestrator@tm", "self", "text", "orphans");
+        Assert.Contains(rig.Fx.Mailbox.ReadEntries(own).Entries, e => e.Member("id")!.Value.AsString() == "self");
+        Assert.True(rig.Fx.Mailbox.IsAcked(own, "self"));
+        Assert.DoesNotContain("note from orchestrator@tm", Prompt(own, "orchestrator@tm"), StringComparison.Ordinal);
+
+        // negative: a note to another member is not acked, and its --ref body is the file's first non-blank line, then today's pointer once the file is gone
+        var file = rig.Hierarchy + "/note.md";
+        File.WriteAllText(file, "\n  hello world  \nmore\n");
+        Send("b@tm", "other", "ref", file);
+        Assert.False(rig.Fx.Mailbox.IsAcked(rig.BoxB, "other"));
+        Assert.Contains($"- note from orchestrator@tm: hello world {MsgPointer.Token(file)}", Prompt(rig.BoxB, "b@tm"), StringComparison.Ordinal);
+        File.Delete(file);
+        Assert.Contains($"- note from orchestrator@tm: {MsgPointer.ShowLine(file)}", Prompt(rig.BoxB, "b@tm"), StringComparison.Ordinal);
+
+        // at the digest's 200-character body limit a 200-character first line is clipped and the token kept whole
+        File.WriteAllText(file, new string('x', 200) + "\n");
+        var digest = MailDoorbell.DigestText([new DigestEntry(rig.BoxB, "d", "note", "orchestrator@tm", null, MailCore.NoteBody(string.Empty, file, static r => r, 200), "c")], [], out _);
+        Assert.Contains(MsgPointer.Token(file), digest, StringComparison.Ordinal);
+
+        // a self-note sent while the team is held is not drained, so the resume delivers nothing back
+        using (Ah.StateDb.StateDbModule.Open(rig.Fx.Environment.AhHome, mayCreate: true))
+        {
+        }
+
+        var teamHome = Ah.Roster.RosterModule.TeamFileHome(rig.TeamFile) ?? string.Empty;
+        Ah.StateDb.StateDbModule.CreateHolds(rig.Fx.Environment.AhHome).Change(teamHome, "tm", _ => new HoldWrite("{\"kind\": \"quit\"}\n"));
+        var hold = rig.Fx.Roster.HoldOf(teamHome, "tm");
+        Assert.NotNull(hold);
+        Send("orchestrator@tm", "held", "text", "held orphans");
+        _ = rig.Fx.Mailbox.RedeliverDrained(rig.TeamFile, "tm", hold!);
+        Assert.DoesNotContain("note from orchestrator@tm", Prompt(own, "orchestrator@tm"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ALiveClaudeSenderToALiveClaudeReceiverGetsARelayClaimInPending()
     {
         var rig = Create();

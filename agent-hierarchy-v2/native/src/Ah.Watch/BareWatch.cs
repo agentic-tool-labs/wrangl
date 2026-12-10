@@ -204,6 +204,9 @@ public interface IBareHost
     /// <summary>What the unshipped pass reads of <paramref name="dir"/> (Amendment 11 A11.1), answered keys from <paramref name="team"/>'s park store; null when the state cannot be read. Read-only.</summary>
     UnshippedFacts? UnshippedFacts(string dir, string? team) => null;
 
+    /// <summary>The unshipped settings of hierarchy dir <paramref name="dir"/> (adr-120); the product defaults when the host reads none.</summary>
+    global::Ah.Hierarchy.UnshippedSettings UnshippedSettings(string dir) => global::Ah.Hierarchy.UnshippedSettings.Default;
+
     /// <summary>The runner the unshipped pass classifies with (A11.8); null when this host runs no git, and the pass does nothing.</summary>
     IProcessRunner? UnshippedGit => null;
 

@@ -896,6 +896,15 @@ internal static partial class WorkVerb
             };
         }
 
+        /// <summary>adr-119 (Amendment 2): <paramref name="classify"/> against golden, then the S1 union on the default ref, both within <paramref name="budget"/>, as the watch judges.</summary>
+        private ShipBranch Classified(string root, TimeSpan budget, Func<TimeSpan, ShipBranch> classify)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var first = classify(budget);
+            var left = budget - clock.Elapsed;
+            return HierarchyModule.CoverOnDefault(g.Runner, root, first, () => HierarchyModule.ShipDefaultRef(g.Runner, root, first.GoldenSha)?.Ref, left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1)).Branch;
+        }
+
         /// <summary>The item's branch, from the one candidate list (A12.2): its record, its stream's branch, <c>ah/&lt;ref slug&gt;</c>, its logged commits, its newest commit.</summary>
         private string? BranchOf(string root, WorkRow row, PlanItem plan, string? goldenLocal)
         {
@@ -938,7 +947,7 @@ internal static partial class WorkVerb
                     heads.Add(new ShipHead(itemBranch, itemBranch, null));
                 }
 
-                recorded = HierarchyModule.ClassifyCommits(g.Runner, root, golden, plan.Commits, TimeSpan.FromSeconds(30));
+                recorded = Classified(root, TimeSpan.FromSeconds(30), budget => HierarchyModule.ClassifyCommits(g.Runner, root, golden, plan.Commits, budget));
             }
             else if (F("branch") is { } branch)
             {
@@ -1046,7 +1055,7 @@ internal static partial class WorkVerb
         /// <summary>One head classified: counts, the commits that are not shipped (T4 listed, never clearing), the open items naming it, and its drift when it has unshipped commits.</summary>
         private JsonObject HeadJson(string root, string golden, ShipHead head, WorkBoard board, string prefix)
         {
-            var b = HierarchyModule.ClassifyBranch(g.Runner, root, golden, head.Tip, TimeSpan.FromSeconds(30));
+            var b = Classified(root, TimeSpan.FromSeconds(30), budget => HierarchyModule.ClassifyBranch(g.Runner, root, golden, head.Tip, budget));
             var counts = new JsonObject();
             foreach (var tier in Enum.GetValues<ShipTier>())
             {
@@ -1179,7 +1188,7 @@ internal static partial class WorkVerb
             ShipBranch? b = null;
             if (Golden(root) is { Ref: { } golden })
             {
-                b = HierarchyModule.ClassifyBranch(g.Runner, root, golden, head, HierarchyModule.ShipBudget);
+                b = Classified(root, HierarchyModule.ShipBudget, budget => HierarchyModule.ClassifyBranch(g.Runner, root, golden, head, budget));
                 reason = b.Failure;
             }
             else
@@ -1304,7 +1313,7 @@ internal static partial class WorkVerb
                 // Amendment 3 G6 (3): recorded and notified, never refused; the notice is one Needs-you question per item and tip
                 var ask = Ah.Watch.UnshippedQuestion.Abandoned(id, decidedBy, why, branch, tip);
                 var (storeDir, storeTeam) = UnshippedPark.AbandonStore(g, dir);
-                var (parked, _, parkError) = UnshippedPark.Park(g, storeDir, storeTeam, new UnshippedPark.Notice(ask.Key, ask.Header, ask.Text, ask.Options, ask.Default, ask.Class));
+                var (parked, _, parkError) = UnshippedPark.Park(g, storeDir, storeTeam, new Ah.Commands.UnshippedNotice(ask.Key, ask.Header, ask.Text, ask.Options, ask.Default, ask.Class));
                 stderr.WriteLine($"ah work: note — {id} is decided by the user and was abandoned by {decidedBy}: {why}; {(parked is { } q ? "asked the user as " + q : "the question could not be parked: " + parkError)}");
             }
 

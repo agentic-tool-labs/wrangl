@@ -10,7 +10,7 @@ public static partial class WatchModule
     public static string JobsDir(string hierarchyDir, string? team) =>
         Path.Combine(hierarchyDir, "jobs", string.IsNullOrEmpty(team) ? "_default" : team);
 
-    /// <summary>The with-slot journal, where a cap kill is recorded: <c>journal.jsonl</c> in <see cref="SlotsRoot"/>.</summary>
+    /// <summary>The with-slot journal, where a cap kill is recorded: <c>journal.jsonl</c> in <see cref="SlotsRoot(IAhEnvironment)"/>.</summary>
     public static string SlotsJournal(IAhEnvironment environment) => Path.Combine(SlotsRoot(environment), "journal.jsonl");
 
     /// <summary>The cap kills of the journal's lines, parsed once; see <c>JobEvents.CapKills</c> for the <c>cap-watch</c> mark and <paramref name="markMissing"/>.</summary>

@@ -400,6 +400,9 @@ public sealed partial class RosterTeamVerbTests : IDisposable
 
     private bool _withJournal;
 
+    /// <summary>The verbs read files through the graph's reader (asks from the state database), as <c>RosterComposition</c> does in production.</summary>
+    private bool _graphFiles;
+
     private readonly Dictionary<string, Ah.Hierarchy.MemberRegistrationLiveness?> _registrationsLater = [];
 
     private (int Code, string Stdout, string Stderr) Roster(params string[] args)
@@ -445,7 +448,7 @@ public sealed partial class RosterTeamVerbTests : IDisposable
             ? new ScriptedRows(scripted, _registrationsLater, io.Processes)
             : new PidOnlyRows(graph.Hierarchy.Core.Liveness!, io.Processes, _realPidRunning);
         graph.Launch.PaneState = _graphPanes ?? _panes;
-        var services = new Services(graph, io.Files, (IClock?)_stepClock ?? io.Clock, fake, Project, _callers) { OnSleep = _stepClock is null ? null : span => { _stepClock.UtcNow += span; _onQuitSleep?.Invoke(); }, ExposeMailbox = _exposeMailbox, WithPanes = _withPanes, SpawnAdmission = _spawnAdmission, StallReported = _stallReported, Wake = _withJournal ? new WakeComposition(graph, fake) : null,WrapStateCalls = _wrapStateCalls, EventMail = _eventMail, Detached = _detached, HookErrors = _hookErrors, Briefs = SendBriefFake, LocalOnlyRun = _localOnly, OwnerProof = _realWalk ? new RosterComposition(graph, io.Clock, fake).OwnerProof : new AllowingProof(() =>
+        var services = new Services(graph, _graphFiles ? graph.Io.Files : io.Files, (IClock?)_stepClock ?? io.Clock, fake, Project, _callers) { OnSleep = _stepClock is null ? null : span => { _stepClock.UtcNow += span; _onQuitSleep?.Invoke(); }, ExposeMailbox = _exposeMailbox, WithPanes = _withPanes, SpawnAdmission = _spawnAdmission, StallReported = _stallReported, Wake = _withJournal ? new WakeComposition(graph, fake) : null,WrapStateCalls = _wrapStateCalls, EventMail = _eventMail, Detached = _detached, HookErrors = _hookErrors, Briefs = SendBriefFake, LocalOnlyRun = _localOnly, OwnerProof = _realWalk ? new RosterComposition(graph, io.Clock, fake).OwnerProof : new AllowingProof(() =>
         {
             _nearestAsked++;
             return _nearest;

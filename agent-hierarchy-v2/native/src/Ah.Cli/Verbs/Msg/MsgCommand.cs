@@ -486,7 +486,7 @@ internal sealed partial class MsgCommand
 
         if (_opts.IsBare("req"))
         {
-            throw _out.Fail("--req needs the request file's absolute path");
+            throw _out.Fail("--req needs a request id or the request file's absolute path");
         }
 
         var reqPath = _opts.Text("req");
@@ -1913,10 +1913,22 @@ internal sealed partial class MsgCommand
         }
     }
 
+    /// <summary>
+    /// The hierarchy directory every decision sub-verb works in: this checkout's, unless it lacks the team's record and the main
+    /// checkout of this linked worktree holds it (ah2-1470). Same pair and order as <c>OwnMemberTeam</c>.
+    /// </summary>
+    private string DecisionHome()
+    {
+        var dir = HierarchyDir;
+        return _teamArg is not null && Config.MainHierarchyDir(_cwd) is { Length: > 0 } main
+            && !RosterCore.TeamExistsAt(RosterCore.TeamPathAt(dir, _teamArg)) && RosterCore.ReadTeamRecord(main, _teamArg).IsMap
+            ? main : dir;
+    }
+
     private int Decision()
     {
         var sub = _opts.Positional.Count > 0 ? _opts.Positional[0] : null;
-        var dir = HierarchyDir;
+        var dir = DecisionHome();
         if (sub == "add")
         {
             // the object is a --json value, an --input file or stdin, never a positional; a terminal stdin would wait forever (ah2-759)

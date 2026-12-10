@@ -25,7 +25,7 @@
 #   AH_TEST_SLOTS      0 disables the limiter: the command runs at once. Any other number is the legacy name of AH_TEST_TOKENS.
 #   AH_TEST_ADAPT      0 skips the registry step: no row tokens, no environment, no added arguments (the default size then applies).
 #   AH_TEST_SLOT_WAIT  longest wait for the tokens in seconds (default 3600); then exit 75 and the command does not run.
-#   AH_SLOTS_DIR       the pool directory (default /private/tmp/ahprobe.slots, or /tmp/ahprobe.slots where there is no /private/tmp);
+#   AH_SLOTS_DIR       the pool directory (default /private/tmp/ahprobe.slots on macOS, else /tmp/ahprobe.slots);
 #                      only a /private/tmp/ahprobe.* or /tmp/ahprobe.* path is accepted.
 #   AH_SLOT_POOL       a named pool (lower-case letters, digits, '-'): its own bucket and queue, so one kind of work excludes only
 #                      its own kind. Unset is the default test pool.

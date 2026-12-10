@@ -17,4 +17,15 @@ Runs happen in your own clone of the commit under review, never in the implement
   status and diff, read-only); runs you would have made go under `Not run`. A build that fails
   with no `error CS` line is retried once before you report it.
 
+Never copy, link or recreate a gitignored secret file (`.env`, credentials,
+  keys) into an `rv-` clone or any scratch path, and never ask a
+  sub-agent to. A run that needs such a file belongs in the work tree that
+  already has it, the one exception to running in your own clone:
+  - have the runner run `ah test run` from that work tree, only when it is
+    clean, at the commit under review and not being worked in; the run may
+    write ignored build output there and nothing else;
+  - or ask for the implementor to run it (NEEDS-EVIDENCE);
+  - or leave it to QA, listed under `Not run`.
+  When none of these is possible, mark the claim unverified.
+
 Run heavy build and test commands, in any language (dotnet, npm, go, cargo …), through `ah test run --eta small|medium|large -- <command>`: it takes a slot from the machine-wide token queue and waits its turn when none is free.

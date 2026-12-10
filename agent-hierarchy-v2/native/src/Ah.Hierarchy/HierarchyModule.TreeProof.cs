@@ -93,6 +93,15 @@ public static partial class HierarchyModule
             : null;
 
     /// <summary>
+    /// The commit <paramref name="refName"/> names as given, by git's own lookup order (so a golden of <c>origin/main</c> resolves), or null
+    /// when it does not resolve or starts with <c>-</c>. For the golden/release ref; a local branch stays <see cref="GitHeadOf"/>.
+    /// </summary>
+    public static string? GitRefOf(IProcessRunner runner, string root, string refName) =>
+        !refName.StartsWith('-') && TreeGit(runner, root, "rev-parse", "--verify", "--quiet", refName + "^{commit}") is { Ok: true } r && r.Stdout.Trim() is { Length: > 0 } sha
+            ? sha
+            : null;
+
+    /// <summary>
     /// The branch each work tree of the repo has checked out, and whether it is locked (<c>git worktree list --porcelain</c>); empty
     /// when git fails.
     /// </summary>
