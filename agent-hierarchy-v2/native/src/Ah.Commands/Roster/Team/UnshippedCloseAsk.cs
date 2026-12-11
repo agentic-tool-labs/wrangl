@@ -28,7 +28,8 @@ internal static class UnshippedCloseAsk
         string golden;
         try
         {
-            (list, golden) = Gather(c, team, streams, skip);
+            var laneBase = stream is null ? null : c.Opts.Text("merged-into") ?? MemberPlanning.Text(streams[0].Record.Member("base"));
+            (list, golden) = Gather(c, team, streams, skip, laneBase);
         }
         catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
         {
@@ -118,8 +119,11 @@ internal static class UnshippedCloseAsk
         return id;
     }
 
-    /// <summary>The scope's tracked branches with work not on golden, and golden's name; empty when the tree is no checkout or golden does not resolve.</summary>
-    private static (List<Branch> List, string Golden) Gather(RosterContext c, string team, IReadOnlyList<(string Name, JsonValue Record)> streams, string? skip)
+    /// <summary>
+    /// The scope's tracked branches with work not on the ref they are judged against, and its name: golden, or <paramref name="laneBase"/> (stream-done's
+    /// stream base); empty when the tree is no checkout or golden does not resolve.
+    /// </summary>
+    private static (List<Branch> List, string Golden) Gather(RosterContext c, string team, IReadOnlyList<(string Name, JsonValue Record)> streams, string? skip, string? laneBase)
     {
         if (c.Services.Launch is null || c.Services.Config.CheckoutRoot(c.Cwd) is not { Length: > 0 } root)
         {
@@ -133,6 +137,21 @@ internal static class UnshippedCloseAsk
             || HierarchyModule.GitRefOf(runner, root, golden.Ref!) is not { } goldenSha)
         {
             return ([], golden.Ref ?? string.Empty);
+        }
+
+        // ah2-1545 (close-q-2 Amendment 1): stream-done judges against the stream's base (its --merged-into target first) and names it; a base that
+        // is golden's branch, a bare commit id or does not resolve keeps golden, as does disband
+        var target = golden.Ref!;
+        Func<string?> fallbackRef = () => null;
+        if (laneBase is { Length: > 0 } lb && !System.Text.RegularExpressions.Regex.IsMatch(lb, "^[0-9a-f]{7,64}$")
+            && BranchHygiene.BranchPart(c, root, lb) != BranchHygiene.BranchPart(c, root, golden.Ref!) && HierarchyModule.GitRefOf(runner, root, lb) is not null)
+        {
+            target = lb;
+        }
+        else
+        {
+            var fallback = HierarchyModule.ShipDefaultRef(runner, root, goldenSha);
+            fallbackRef = () => fallback?.Ref;
         }
 
         // branch → the items naming it, in first-seen order
@@ -166,7 +185,6 @@ internal static class UnshippedCloseAsk
             }
         }
 
-        var fallback = HierarchyModule.ShipDefaultRef(runner, root, goldenSha);
         var list = new List<Branch>();
         foreach (var (branch, items) in named)
         {
@@ -176,8 +194,8 @@ internal static class UnshippedCloseAsk
             }
 
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var first = HierarchyModule.ClassifyBranch(runner, root, golden.Ref!, tip, BranchBudget);
-            var (b, _) = HierarchyModule.CoverOnDefault(runner, root, first, () => fallback?.Ref, BranchBudget - clock.Elapsed is var left && left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1));
+            var first = HierarchyModule.ClassifyBranch(runner, root, target, tip, BranchBudget);
+            var (b, _) = HierarchyModule.CoverOnDefault(runner, root, first, fallbackRef, BranchBudget - clock.Elapsed is var left && left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1));
             if (b.Failure is not null)
             {
                 list.Add(new Branch(branch, tip, 0, items, true));
@@ -191,7 +209,7 @@ internal static class UnshippedCloseAsk
             }
         }
 
-        return (list, golden.Ref!);
+        return (list, target);
     }
 
     private static string Tip7(string tip) => tip.Length > 7 ? tip[..7] : tip;

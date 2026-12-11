@@ -182,7 +182,11 @@ internal static class MemberTmp
     /// points there, and sweeps what was dismissed more than 72 hours ago. A Codex tmp is the adapter's and is left alone.
     /// Returns what became of it (<see cref="TmpCleanup"/>), with a warning when something could not be done.
     /// </summary>
-    internal static TmpCleanup Dismiss(RosterContext c, string member)
+    /// <remarks>
+    /// ah2-1550: <paramref name="rowTmp"/> is the tmp the member's row recorded and <paramref name="teamId"/> the team id, both read before
+    /// a dismiss or disband dropped that row (and perhaps the team file).
+    /// </remarks>
+    internal static TmpCleanup Dismiss(RosterContext c, string member, string? rowTmp = null, string? teamId = null)
     {
         var services = c.Services;
         if (services.Scratch is not { } scratch)
@@ -197,11 +201,12 @@ internal static class MemberTmp
             var realTop = services.Files.Exists(top) ? services.Files.RealPath(top) : top;
             // a team with no grants row records no tmp: the member's directory at its spawn path is still its own (b435)
             var spawned = NodePath.Join(realTop, TeamName(c), member);
-            var keyed = NodePath.Join(AliasRoot(c), Keys(TeamId(c), member)[0]);
+            var keys = Keys(teamId ?? TeamId(c), member);
+            var keyed = NodePath.Join(AliasRoot(c), keys[0]);
             var tmp = WorkTreeAssignment.RecordedTmp(c, member)
                 ?? (services.Files.Exists(NodePath.Join(TeamRoot(c), member))
-                    ? new Ah.Config.GrantTmp(spawned, Keys(TeamId(c), member).Select(k => NodePath.Join(AliasRoot(c), k)).FirstOrDefault(a => scratch.AliasTarget(a) == spawned) ?? string.Empty, "claude")
-                    : RowTmp(c, member) == keyed ? new Ah.Config.GrantTmp(keyed, keyed, "claude") : null);
+                    ? new Ah.Config.GrantTmp(spawned, keys.Select(k => NodePath.Join(AliasRoot(c), k)).FirstOrDefault(a => scratch.AliasTarget(a) == spawned) ?? string.Empty, "claude")
+                    : (rowTmp ?? RowTmp(c, member)) == keyed ? new Ah.Config.GrantTmp(keyed, keyed, "claude") : null);
             if (tmp is null || tmp.Kind == "none")
             {
                 return TmpCleanup.Absent;

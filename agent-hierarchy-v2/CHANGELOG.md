@@ -4,6 +4,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.119] - 2026-12-10
+
+### Fixed
+
+- The HIERARCHY STATE block lists every workstream: a finished one says `done` with its age, not `unknown unreported`, and one with no lead yet is listed as `open, no lead`; done lanes are capped at the 5 newest from the last 24 h, the rest counted; `open exchanges` counts lane (child team) exchanges too (ah2-1548).
+- `ah msg decision list --waiting` (text and `--json`) now shows a parked question's detail, and `ah msg decision show <q-id> [--json]` prints one question whole: text, detail, options, default and the answer command. A close-time unshipped question parked before 2.0.118 that is still open now counts when de-duplicating, so its branches are not asked about again. `stream-done`'s close question judges a stream's branches against the stream's base (or its `--merged-into` target) and names it, so a lane based on run15 asks only about what is not on run15; a main-based stream, `disband` and `checklist done` still use the integration branch (ah2-1543, ah2-1544, ah2-1545).
+- A deputy whose row records a session and pid reads `orchestrator@<team>` in the turn `ah roster duty on` runs, and loses it at `duty off`: duty writes the box into its own bound registration, which refused the rewrite before (ah2-1542).
+- The session holding `chief@<team>` can `ah msg ack` an entry left in `orchestrator@<team>` of the same team, such as mail sent while a deputy held the box and handed to the chief after `duty off` (ah2-1546).
+- `ah where` takes `--cwd`; a dismiss or disband removes the member tmp its team-file row recorded when no grants record it, and reports `herdr.matched` from before the close; the `spawn-ad-hoc` brief hint carries `--body-file -`, and workstreams.md gives the lane's finish order and `--summary` (ah2-1549, ah2-1550, ah2-1552, ah2-1553).
+
 ## [2.0.118] - 2026-12-10
 
 ### Fixed

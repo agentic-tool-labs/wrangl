@@ -212,14 +212,17 @@ internal static class DutyVerb
     {
         var warnings = new List<string>();
         var team = c.Services.Roster.ReadTeamRecord(dir ?? c.Dir, teamName);
-        // ah2-1532: a deputy row with no session and pid is re-registered through the registration that holds its member box
+        // ah2-1532: the deputy is re-registered through the registration that holds its member box. ah2-1542: with or without a session
+        // and pid on its row, since the deputy's own registration is bound and refuses the unbound rewrite this process would make.
         var moved = false;
-        if (deputy is not null && c.Services.Mailbox is { } mailbox
-            && DismissVerb.Members(team).FirstOrDefault(m => MemberPlanning.Text(m.Member("name")) == deputy) is var row
-            && (MemberPlanning.Text(row.Member("session_id")) is null || row.Member("pid") is not { IsNumber: true }))
+        if (deputy is not null && c.Services.Mailbox is { } mailbox)
         {
             var on = MemberPlanning.Text(team.Member("duty")?.Member("deputy")) == deputy;
-            moved = mailbox.SetDutyBox($"{deputy}@{teamName}", c.Services.Roster.TeamPath(dir ?? c.Dir, teamName), teamName, on) > 0;
+            var member = $"{deputy}@{teamName}";
+            // a registration that already held the box as the duty wants it counts as moved, so no false "refused" warning follows
+            moved = mailbox.SetDutyBox(member, c.Services.Roster.TeamPath(dir ?? c.Dir, teamName), teamName, on) > 0
+                || mailbox.LiveRegistrations().Any(r => mailbox.RegistrationBoxes(r) is var boxes && boxes.Any(b => b.Address == member)
+                    && boxes.Any(b => b.Address == $"orchestrator@{teamName}") == on);
         }
 
         if (c.Services.Callers is not { } callers)
@@ -235,13 +238,13 @@ internal static class DutyVerb
 
         foreach (var (name, holder) in holders)
         {
+            if (moved && name == deputy)
+            {
+                continue;
+            }
+
             if (MemberPlanning.Text(holder.Member("session_id")) is not { } session || holder.Member("pid") is not { IsNumber: true } pid)
             {
-                if (moved && name == deputy)
-                {
-                    continue;
-                }
-
                 warnings.Add($"duty: {name} has no recorded session and pid; its mailbox registration was not rewritten, so its boxes have not moved");
                 continue;
             }

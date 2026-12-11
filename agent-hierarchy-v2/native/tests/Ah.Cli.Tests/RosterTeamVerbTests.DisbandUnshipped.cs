@@ -118,4 +118,109 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal(3, after.Count);
         Assert.Equal(["x"], JsonText.Parse(after[2]).Member("unshipped_branches")!.Value.AsArray().Select(static b => b.AsString()));
     }
+
+    /// <summary>
+    /// ah2-1545 (Amendment 1): a stream based on run15 is judged against run15 at stream-done: y, not on run15, is asked about and the question
+    /// names run15. Negative: x, merged into run15 but not on golden, is not asked about.
+    /// </summary>
+    [Fact]
+    public void AStreamDoneOnANonMainBaseAsksOnlyAboutBranchesNotOnThatBaseAndNamesIt()
+    {
+        _graphFiles = true;
+        ArrangeCleanImplementor(authority: "user");
+        var seeded = false;
+        _seedGraph = graph =>
+        {
+            if (seeded)
+            {
+                return;
+            }
+
+            seeded = true;
+            Assert.Null(graph.Hierarchy.Progress.RecordChecklist(Hierarchy, "proj", "s", "orchestrator@proj", [.. XY.SelectMany(br => new[] { new Ah.Hierarchy.PlanInput("on-" + br, "add", br), new Ah.Hierarchy.PlanInput("on-" + br, "done", Branch: br) })]).Refused);
+        };
+        RealGit("branch", "run15");
+        var (open, openOut, openErr) = Roster("stream-open", "s", "--base", "run15", "--team", "proj", "--orchestrator-pid", Self);
+        Assert.True(open == 0, openOut + openErr);
+
+        // x is merged into run15 (run15 moves to it); y is on neither
+        var tree = StreamRecord("s").Member("worktree")!.Value.AsString();
+        foreach (var br in XY)
+        {
+            File.WriteAllText(Path.Combine(tree, br + ".txt"), br);
+            RealGit("-C", tree, "add", br + ".txt");
+            RealGit("-C", tree, "commit", "-q", "-m", br);
+            RealGit("-C", tree, "branch", br);
+            if (br == "x")
+            {
+                RealGit("-C", tree, "branch", "-f", "run15", "x");
+            }
+
+            RealGit("-C", tree, "reset", "-q", "--hard", "HEAD~1");
+        }
+
+        var (code, stdout, stderr) = Roster("stream-done", "s", "--team", "proj");
+        Assert.True(code == 0, stdout + stderr);
+        var asked = JsonText.Parse(Assert.Single(CloseQuestions()));
+        Assert.Equal(["y"], asked.Member("unshipped_branches")!.Value.AsArray().Select(static b => b.AsString()));
+        Assert.StartsWith("proj/s is closing with 1 branch(es) not on run15: y (1 commits).", asked.Member("question")!.Value.Member("question")!.Value.AsString(), StringComparison.Ordinal);
+    }
+
+    private static readonly string[] XY = ["x", "y"];
+
+    /// <summary>
+    /// ah2-1544: an open close-time question parked before 2.0.118 (a stream-scoped key, no branch list) counts: its text names y, so b asks only
+    /// about x. Negative: an answered old question naming x does not suppress x.
+    /// </summary>
+    [Fact]
+    public void AnOpenPre118CloseQuestionCountsByItsTextAndNegativeAnAnsweredOneDoesNot()
+    {
+        _graphFiles = true;
+        ArrangeCleanImplementor(authority: "user");
+        var seeded = false;
+        _seedGraph = graph =>
+        {
+            if (seeded)
+            {
+                return;
+            }
+
+            seeded = true;
+            Assert.Null(graph.Hierarchy.Progress.RecordChecklist(Hierarchy, "proj", "b", "orchestrator@proj", [.. XY.SelectMany(br => new[] { new Ah.Hierarchy.PlanInput("on-" + br, "add", br), new Ah.Hierarchy.PlanInput("on-" + br, "done", Branch: br) })]).Refused);
+        };
+        var (open, openOut, openErr) = Roster("stream-open", "b", "--team", "proj", "--orchestrator-pid", Self);
+        Assert.True(open == 0, openOut + openErr);
+
+        var tree = StreamRecord("b").Member("worktree")!.Value.AsString();
+        foreach (var br in new[] { "x", "y" })
+        {
+            File.WriteAllText(Path.Combine(tree, br + ".txt"), br);
+            Assert.Equal(0, RealRunner().Run(new Ah.Abstractions.ProcessRequest(["git", "-C", tree, "add", br + ".txt"], Timeout: TimeSpan.FromSeconds(30))).ExitCode);
+            Assert.Equal(0, RealRunner().Run(new Ah.Abstractions.ProcessRequest(["git", "-C", tree, "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "-q", "-m", br], Timeout: TimeSpan.FromSeconds(30))).ExitCode);
+            Assert.Equal(0, RealRunner().Run(new Ah.Abstractions.ProcessRequest(["git", "-C", tree, "branch", br], Timeout: TimeSpan.FromSeconds(30))).ExitCode);
+            Assert.Equal(0, RealRunner().Run(new Ah.Abstractions.ProcessRequest(["git", "-C", tree, "reset", "-q", "--hard", "HEAD~1"], Timeout: TimeSpan.FromSeconds(30))).ExitCode);
+        }
+
+        // the two old questions, as 2.0.116 parked them: no unshipped_branches
+        var calls = ComposeServices().Hierarchy.StateCalls;
+        void Old(string id, string scope, string list)
+        {
+            var question = new JsonObject { ["question"] = $"{scope} is closing with 1 branch(es) not on main: {list}. Keep, merge, or abandon?", ["header"] = $"Unshipped work at close: {scope}", ["multiSelect"] = false, ["options"] = new JsonArray() };
+            var line = Ah.Hierarchy.ParkedQuestions.ParkedLine(id, "2026-12-09T12:00:00.000Z", string.Empty, null, null, 0, question, "ah:unshipped", "Keep the branches");
+            line["unshipped_key"] = $"unshipped-close:{Project}:{scope}:{id}digest";
+            calls.AppendParkedQuestion(Hierarchy, line, new Ah.Abstractions.StateCallOptions(OperationId: "seed:" + id));
+        }
+
+        Old("q90", "proj/old", "y (1 commits)");
+        Old("q91", "proj", "x (1 commits)");
+        Ah.Hierarchy.ParkedQuestions.Answer(calls, Hierarchy, "q91", "2026-12-10T12:00:00.000Z", ["Keep the branches"], "decision-answer", "ans:q91");
+
+        var (bCode, bOut, bErr) = Roster("stream-done", "b", "--team", "proj");
+        Assert.True(bCode == 0, bOut + bErr);
+        var all = CloseQuestions();
+        Assert.True(all.Count == 3, string.Join("\n", all) + "\n" + bErr);
+        var asked = JsonText.Parse(all[^1]);
+        Assert.Equal(["x"], asked.Member("unshipped_branches")!.Value.AsArray().Select(static b => b.AsString()));
+        Assert.Contains("; 1 already asked as q90; closing anyway", bErr, StringComparison.Ordinal);
+    }
 }

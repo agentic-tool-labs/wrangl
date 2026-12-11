@@ -1679,6 +1679,31 @@ public sealed partial class RosterTeamVerbTests : IDisposable
     }
 
     [Fact]
+    public void DisbandCloseWithNoGrantsRemovesTheKeyedTmpEachRowRecordedAndLeavesAnUnkeyedOne()
+    {
+        // ah2-1550: the rows are pruned before the tmp is judged, so each row's recorded tmp must still be seen
+        var keyed = Path.Combine(_sandbox.AhHome, "t", Ah.Launch.LaunchModule.MemberTmpKeys("t-1", "proj-implementor")[0]);
+        var unkeyed = Path.Combine(_sandbox.AhHome, "t", "ffff0002");
+        Directory.CreateDirectory(keyed);
+        Directory.CreateDirectory(unkeyed);
+        var members = TwoPeers
+            .Replace("\"model\":\"sonnet\"},", $"\"model\":\"sonnet\",\"tmp\":\"{keyed}\"}},", StringComparison.Ordinal)
+            .Replace("\"transport_id\":\"%2\",\"model\":\"sonnet\"", $"\"transport_id\":\"%2\",\"model\":\"sonnet\",\"tmp\":\"{unkeyed}\"", StringComparison.Ordinal);
+        WriteTeam("proj", LiveTeamJson("tmux", members));
+        var token = TokenOf(Roster("disband", "--ignore-release", "--team", "proj").Stdout);
+        _callers = new RecordingCallers { ProcessTable = new CwdTable([]) };
+
+        var (code, stdout, stderr) = Roster("disband", "--close", "--confirm", "--ignore-release", "--plan-token", token, "--team", "proj");
+
+        Assert.True(code == 0, stderr);
+        var cleanup = JsonText.Parse(stdout).Member("cleanup")!.Value;
+        Assert.Equal("removed", cleanup.Member("proj-implementor")!.Value.Member("tmp")!.Value.AsString());
+        Assert.Equal("absent", cleanup.Member("proj-reviewer")!.Value.Member("tmp")!.Value.AsString());
+        Assert.False(Directory.Exists(keyed));
+        Assert.True(Directory.Exists(unkeyed));
+    }
+
+    [Fact]
     public void DisbandCloseWhoseGrantsStoreIsUnavailableWarnsForEachPrunedMemberAndStillFinishes()
     {
         WriteTeam("proj", LiveTeamJson("tmux", TwoPeers));
@@ -4461,6 +4486,33 @@ public sealed partial class RosterTeamVerbTests : IDisposable
         Assert.True(cleanup.Member("tmp_bytes")!.Value.AsNumber() > 0);
         Assert.Empty(cleanup.Member("left_behind")!.Value.AsArray());
         Assert.DoesNotContain("left behind", err, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADismissalWithNoGrantsRemovesTheKeyedTmpItsRowRecordedAndLeavesAnUnkeyedOne()
+    {
+        // ah2-1550: the row is dropped before the tmp is judged, so the row's recorded tmp must still be seen
+        var keyed = Path.Combine(_sandbox.AhHome, "t", Ah.Launch.LaunchModule.MemberTmpKeys("t-1", "proj-implementor")[0]);
+        var unkeyed = Path.Combine(_sandbox.AhHome, "t", "ffff0002");
+        Directory.CreateDirectory(keyed);
+        Directory.CreateDirectory(unkeyed);
+        File.WriteAllText(Path.Combine(keyed, "f"), "x");
+        var members = TwoPeers
+            .Replace("\"model\":\"sonnet\"},", $"\"model\":\"sonnet\",\"tmp\":\"{keyed}\"}},", StringComparison.Ordinal)
+            .Replace("\"transport_id\":\"%2\",\"model\":\"sonnet\"", $"\"transport_id\":\"%2\",\"model\":\"sonnet\",\"tmp\":\"{unkeyed}\"", StringComparison.Ordinal);
+        WriteTeam("proj", LiveTeamJson("tmux", members));
+        _callers = new RecordingCallers { ProcessTable = new CwdTable([]) };
+
+        foreach (var name in new[] { "proj-implementor", "proj-reviewer" })
+        {
+            var token = TokenOf(Roster("dismiss", name, "--plan", "--team", "proj").Stdout);
+            var (code, stdout, err) = Roster("dismiss", name, "--close", "--confirm", "--plan-token", token, "--team", "proj");
+            Assert.True(code == 0, err);
+            Assert.Equal(name == "proj-implementor" ? "removed" : "absent", JsonText.Parse(stdout).Member("cleanup")!.Value.Member("tmp")!.Value.AsString());
+        }
+
+        Assert.False(Directory.Exists(keyed));
+        Assert.True(Directory.Exists(unkeyed));
     }
 
     /// <summary>A fake process table: each pid's cwd, alive (a start time) until a signal it does not ignore ends it.</summary>

@@ -2025,6 +2025,11 @@ internal sealed partial class MsgCommand
             return IsQuestionId(target) ? QuestionAnswer(dir) : IsItemKey(target) ? ItemAnswer(dir) : DecisionAnswer(dir);
         }
 
+        if (sub == "show")
+        {
+            return DecisionShow(dir);
+        }
+
         if (sub == "list")
         {
             if (_opts.Has("waiting"))
@@ -2126,7 +2131,7 @@ internal sealed partial class MsgCommand
         }
 
         throw _out.Fail(
-            $"usage: {DecisionAddUsage} | decision answer <id> --choice <a|b|c|d|other:<text>> [--team <name>] | decision list [--team <name>] [--run <anchor id>] [--item <slug>] [--summary] | decision list --waiting [--team <name>] [--json] | decision list --line (--run <anchor id> | --since <instant> [--until <instant>])");
+            $"usage: {DecisionAddUsage} | decision answer <id> --choice <a|b|c|d|other:<text>> [--team <name>] | decision list [--team <name>] [--run <anchor id>] [--item <slug>] [--summary] | decision list --waiting [--team <name>] [--json] | decision show <q-id> [--team <name>] [--json] | decision list --line (--run <anchor id> | --since <instant> [--until <instant>])");
     }
 
     private const string DecisionAddUsage = "ah msg decision add [--team <name>] [--json '<object>' | --input <path>] (one JSON object from the argument or the file, else stdin)";

@@ -1556,7 +1556,7 @@ internal static class SpawnOne
             ["name"] = memberName,
             ["terminal"] = newRecord.Get("transport_id") ?? JsonValue.Null,
             ["tab"] = newRecord.Get("tab_id") ?? JsonValue.Null,
-            ["brief"] = $"{services.Config.CliCommand(CliTool.Msg)} new --to {MemberPlanning.Text(member, "role")} --from {briefer} --to-name {memberName} --slug <slug> --title \"<title>\" --cwd {c.Cwd}",
+            ["brief"] = $"{services.Config.CliCommand(CliTool.Msg)} new --to {MemberPlanning.Text(member, "role")} --from {briefer} --to-name {memberName} --slug <slug> --title \"<title>\" --body-file - --cwd {c.Cwd}",
         };
         return new SpawnOutcome(spawnOut, 0);
     }

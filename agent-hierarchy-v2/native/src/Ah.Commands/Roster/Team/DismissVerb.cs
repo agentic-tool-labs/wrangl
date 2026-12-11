@@ -334,11 +334,13 @@ internal static class DismissVerb
             }
 
             TeardownSupport.GateClose(c, "dismiss", release.Closable);
+            // ah2-1553: read herdr before the close, so herdr.matched still counts the pane this closes
+            var closeSources = sources();
             var verified = TeardownSupport.CloseAndVerify(c, release.Closable, null, warnings);
             var summary = TeardownSupport.CloseSummary(c, release.Closable, verified, warnings);
             summary["source"] = "peers";
             summary["results"] = DisbandVerb.ResultsOf(verified);
-            summary["sources"] = sources();
+            summary["sources"] = closeSources;
             var peerClosed = verified.Results.All(r => r.Get("closed") is { IsTruthy: true } && r.Get("appserver_unverified") is not { IsTruthy: true });
             if (peerClosed)
             {
@@ -433,12 +435,14 @@ internal static class DismissVerb
         TeardownSupport.GateClose(
             c, "dismiss", closable,
             new CleanClose.Subject(dir, team, [CleanClose.MemberOf(name, healedTarget, release)]));
+        // ah2-1553: read herdr before the close, so herdr.matched still counts the pane this closes
+        var closeSources = teardown.SourcesField(dir, TeardownSupport.ScopeOf(c), team, c.LaunchContext());
         var verified = TeardownSupport.CloseAndVerify(c, closable, transport, warnings);
         var allClosed = verified.Results.All(r => r.Get("closed") is { IsTruthy: true } && r.Get("appserver_unverified") is not { IsTruthy: true });
         var summary = TeardownSupport.CloseSummary(c, closable, verified, warnings);
         summary["results"] = DisbandVerb.ResultsOf(verified);
         summary["untracked"] = false;
-        summary["sources"] = teardown.SourcesField(dir, TeardownSupport.ScopeOf(c), team, c.LaunchContext());
+        summary["sources"] = closeSources;
         if (allClosed)
         {
             var closedStreams = closable.Select(m => MemberPlanning.Text(m.Member("stream"))).Where(s => !string.IsNullOrEmpty(s)).Select(s => s!);
@@ -553,7 +557,8 @@ internal static class DismissVerb
         TmpCleanup tmp = TmpCleanup.Absent;
         try
         {
-            releaseWarning = WorkTreeAssignment.Release(c, name, out tmp);
+            // ah2-1550: the row (and with the last row perhaps the team file) is gone by now, so its recorded tmp and the team id are passed in
+            releaseWarning = WorkTreeAssignment.Release(c, name, out tmp, MemberPlanning.Text(target.Member("tmp")), MemberPlanning.Text(read.Team.Member("team_id")));
         }
         catch (Ah.Core.Json.StoreUnavailableException e)
         {

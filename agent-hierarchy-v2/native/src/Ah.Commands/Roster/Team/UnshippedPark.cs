@@ -81,8 +81,10 @@ internal static class UnshippedPark
     }
 
     /// <summary>
-    /// ah2-1531: the branches listed by the still-open questions of <paramref name="dir"/>'s store whose key starts with <paramref name="prefix"/>,
-    /// each with the id of the first question listing it; empty when the store cannot be read.
+    /// ah2-1531: the branches listed by the still-open questions of <paramref name="dir"/>'s store whose key starts with <paramref name="prefix"/>
+    /// (<c>unshipped-close:&lt;repo&gt;:&lt;team&gt;:</c>), each with the id of the first question listing it; empty when the store cannot be read.
+    /// ah2-1544: a question parked before 2.0.118 counts too: its stream-scoped key (<c>&lt;team&gt;/&lt;stream&gt;:</c>) matches, and its branches
+    /// are read from its question text, as it stored no branch list.
     /// </summary>
     internal static IReadOnlyDictionary<string, string> OpenBranches(IFileReader files, HierarchyServices hierarchy, string dir, string prefix)
     {
@@ -94,21 +96,37 @@ internal static class UnshippedPark
             return asked;
         }
 
+        var streamPrefix = prefix[..^1] + "/";
         var open = ParkedQuestions.Fold(string.Join('\n', lines)).Where(static q => q.Open).Select(static q => q.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var line in lines)
         {
             if (JsonText.TryParse(System.Text.Encoding.UTF8.GetBytes(line), out var row) && row.Member("kind") is { IsText: true } kind && kind.AsString() == "parked"
-                && row.Member("unshipped_key") is { IsText: true } k && k.AsString().StartsWith(prefix, StringComparison.Ordinal)
-                && row.Member("id") is { IsText: true } id && open.Contains(id.AsString()) && row.Member("unshipped_branches") is { IsArray: true } branches)
+                && row.Member("unshipped_key") is { IsText: true } k && (k.AsString().StartsWith(prefix, StringComparison.Ordinal) || k.AsString().StartsWith(streamPrefix, StringComparison.Ordinal))
+                && row.Member("id") is { IsText: true } id && open.Contains(id.AsString()))
             {
-                foreach (var b in branches.AsArray().Where(static b => b.IsText))
+                var branches = row.Member("unshipped_branches") is { IsArray: true } listed
+                    ? listed.AsArray().Where(static b => b.IsText).Select(static b => b.AsString())
+                    : BranchesInText(row.Member("question") is { IsMap: true } q && q.Member("question") is { IsText: true } t ? t.AsString() : string.Empty);
+                foreach (var b in branches)
                 {
-                    asked.TryAdd(b.AsString(), id.AsString());
+                    asked.TryAdd(b, id.AsString());
                 }
             }
         }
 
         return asked;
+    }
+
+    /// <summary>
+    /// The branches a close-time question's text names: "&lt;scope&gt; is closing with N branch(es) not on &lt;ref&gt;: a (3 commits), b (not classified). Keep,
+    /// merge, or abandon?"; a "+N more" entry is skipped. Empty when the text is not of that form.
+    /// </summary>
+    private static IEnumerable<string> BranchesInText(string text)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(text, @" not on [^:\s]+: (?<list>.+)\. Keep, merge, or abandon\?$");
+        return match.Success
+            ? match.Groups["list"].Value.Split(", ").Select(static e => e.Split(' ')[0]).Where(static b => b.Length > 0 && !b.StartsWith('+'))
+            : [];
     }
 
     /// <summary>The store a team parks in: its team's home, else the hierarchy dir.</summary>
