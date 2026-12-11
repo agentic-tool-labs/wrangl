@@ -28,13 +28,21 @@ const DECIDED = [
   ["d1", 500, null, "Show card age from state_since or from the item's creation?", ["state_since", "created"], "state_since", "architect", "The board asks how long an item has sat in its column."],
 ];
 
+// What choosing an option does, by label (needs-you-cards §3.6); options not named here have none.
+const NOTES = {
+  "Keep three": "Nothing changes; the tab keeps now, next and later.",
+  "Add someday": "The tab gains a fourth wave, someday, for parked ideas the team does not plan to start. Existing items keep their wave; the groomer may move stale later items there on its next pass.",
+  "Reports still wake": "A report raised while the screen is off turns the screen on, as today.",
+};
 const item = (key) => (key ? { header: key } : null);
 // The slice's caps as the lane rules them (qa-full-text §2), in UTF-8 bytes with the cut ending in "…": open ≤ 10 with text and
 // detail under ceilings (4096, 2048) and at most 4 option labels under 512 (options_total when there are more), header/asker/source/
-// default 40; recent ≤ 10 with text 100, answer 48. A ceiling only stops one pathological row; the budget is met by whole rows.
+// default 40, each option's description under 1024; recent ≤ 10 with text 100, answer 48. A ceiling only stops one pathological row; the budget is met by whole rows.
 export const SLICE_BUDGET = 10240;
 export const OPEN_TEXT_BYTES = 4096;
 export const LABEL_BYTES = 512;
+// an option's description (what choosing it does), cut at twice the label ceiling and left out when it has none
+export const DESCRIPTION_BYTES = LABEL_BYTES * 2;
 export const DETAIL_BYTES = 2048;
 const RANK = { blocker: 0, soon: 1, eventually: 2 };
 const rankOf = (cls) => RANK[cls] ?? RANK.soon;
@@ -60,7 +68,7 @@ export function questionsBody(now, asked = OPEN.length, items = []) {
   const open = OPEN.slice(0, asked);
   const openRows = [...open].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id, ago, asker, key, text, options, def, multi, recommended, detail]) => ({
     id, at: now - ago * MIN, ...capped({ asker }, "asker", 40), source: "ah msg decision add", ...capped(item(key) ?? {}, "header", 40), text: cut(text, OPEN_TEXT_BYTES),
-    options: options.slice(0, 4).map((label) => ({ label: cut(label, LABEL_BYTES) })), ...(options.length > 4 ? { options_total: options.length } : null), ...capped({ default: def }, "default", 40),
+    options: options.slice(0, 4).map((label) => ({ label: cut(label, LABEL_BYTES), ...(NOTES[label] ? { description: cut(NOTES[label], DESCRIPTION_BYTES) } : null) })), ...(options.length > 4 ? { options_total: options.length } : null), ...capped({ default: def }, "default", 40),
     ...(multi ? { multi: true } : null), ...(recommended ? { recommended } : null), ...(detail ? { detail: cut(detail, DETAIL_BYTES) } : null),
   }));
   const waiting = [...openRows.map((row) => ({ open: true, row, at: row.at })), ...items.slice(0, 20).map((row) => ({ open: false, row, at: Date.parse(row.since ?? "") || Infinity }))]

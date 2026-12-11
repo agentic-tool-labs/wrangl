@@ -707,6 +707,13 @@ internal sealed class ParkedLane(Func<string, IReadOnlyList<Ah.Hierarchy.ParkedQ
                 options.Add(label);
             }
 
+            // needs-you-cards §3.6: each option's description, parallel to options, null for none
+            var notes = new JsonArray();
+            foreach (var note in q.OptionNotes)
+            {
+                notes.Add(note is null ? JsonValue.Null : note);
+            }
+
             var row = new JsonObject
             {
                 ["id"] = q.Id,
@@ -715,6 +722,7 @@ internal sealed class ParkedLane(Func<string, IReadOnlyList<Ah.Hierarchy.ParkedQ
                 ["header"] = q.Header,
                 ["question"] = QuestionsLane.Cut(q.Text, QuestionsLane.OpenTextBytes),
                 ["options"] = options,
+                ["option_notes"] = notes,
                 ["default"] = Ah.Hierarchy.ParkedQuestions.DefaultText(q.Default),
                 ["class"] = q.Class is null ? JsonValue.Null : q.Class,
                 ["asked_for"] = q.AskedFor is null ? JsonValue.Null : q.AskedFor,

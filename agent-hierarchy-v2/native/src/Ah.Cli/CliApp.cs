@@ -217,7 +217,7 @@ internal static class CliApp
 
     /// <summary>Every command group <see cref="RunAh"/> dispatches, in the order the usage lists them; the bin/ah shim prints the same line.</summary>
     internal static readonly string[] AhGroups =
-        ["roster", "progress", "ledger", "msg", "qa", "looks", "alarm", "proc", "admin", "view", "allow", "rules", "lessons", "test", "usage", "usage-report", "spend", "herdr", "backlog", "work", "adr", "db", "issue-intake", "hook", "where", "doctor"];
+        ["roster", "progress", "ledger", "msg", "qa", "looks", "alarm", "proc", "admin", "view", "allow", "rules", "lessons", "test", "usage", "usage-report", "spend", "herdr", "backlog", "work", "adr", "db", "issue-intake", "feedback", "hook", "where", "doctor"];
 
     /// <summary>What <c>ah</c> with no arguments prints.</summary>
     internal static string AhUsage => $"usage: ah <{string.Join('|', AhGroups)}> [args]";
@@ -323,6 +323,14 @@ internal static class CliApp
                 return RunRoster(["progress", .. args[1..]], stdout, stderr, registries);
             case "ledger":
                 return RunRoster(["ledger", .. args[1..]], stdout, stderr, registries);
+            case "feedback":
+                if (args.Length == 1 || args[1] is "--help" or "-h" or "help")
+                {
+                    (args.Length == 1 ? stderr : stdout).WriteLine(Ah.Commands.CommandsModule.FeedbackUsage);
+                    return args.Length == 1 ? 2 : 0;
+                }
+
+                return RunRoster(["feedback", .. args[1..]], stdout, stderr, registries);
             default:
                 stderr.WriteLine($"ah: unknown command '{args[0]}'");
                 return 2;

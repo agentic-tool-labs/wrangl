@@ -173,18 +173,22 @@ public sealed class UnshippedCheckTests : IDisposable
         var text = asked.Member("question")!.Value.Member("question")!.Value.AsString();
         Assert.Matches(@"^[a-z0-9]+-[0-9]+$", header);
         Assert.DoesNotContain('\n', text);
-        Assert.StartsWith("Merge, keep held, or abandon feat? 1 commit(s) not on ", text, StringComparison.Ordinal);
-        // main holds "golden work" and the cherry-pick: behind 2
-        Assert.Contains("; behind 2, ", text, StringComparison.Ordinal);
-        Assert.EndsWith($"; held by {header}.", text, StringComparison.Ordinal);
+        // needs-you-cards §3.6: one plain sentence naming the item, no command in it
+        Assert.StartsWith($"Work on branch feat for {header} \"Unshipped branch feat: 1 commits, no item\" was never merged: 1 commit(s) are not on ", text, StringComparison.Ordinal);
+        Assert.EndsWith(". Merge it, keep it waiting, or abandon it?", text, StringComparison.Ordinal);
+        Assert.Equal([header], asked.Member("unshipped_items")!.Value.AsArray().Select(static i => i.AsString()));
         // §3.2 through the host path (BareHost.ParkUnshipped): the commit list and why/left/drift lines are the line's detail
         // AM1.3: inside the question object, never top-level
         Assert.Null(asked.Member("detail"));
         var detail = asked.Member("question")!.Value.Member("detail")!.Value.AsString().Split('\n');
-        Assert.EndsWith(" feat work", detail[0], StringComparison.Ordinal);
-        Assert.StartsWith("why: ", detail[1], StringComparison.Ordinal);
-        Assert.StartsWith("left: ", detail[2], StringComparison.Ordinal);
-        Assert.StartsWith("drift: behind 2", detail[3], StringComparison.Ordinal);
+        // main holds "golden work" and the cherry-pick: behind 2
+        Assert.StartsWith("Behind ", detail[0], StringComparison.Ordinal);
+        Assert.Contains(" by 2; ", detail[0], StringComparison.Ordinal);
+        Assert.EndsWith(" feat work", detail[1], StringComparison.Ordinal);
+        Assert.StartsWith("why: ", detail[2], StringComparison.Ordinal);
+        Assert.StartsWith("left: ", detail[3], StringComparison.Ordinal);
+        Assert.StartsWith("drift: behind 2", detail[4], StringComparison.Ordinal);
+        Assert.Equal("Commands:", detail[^3]);
 
         Pass();
 

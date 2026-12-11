@@ -332,6 +332,24 @@ test("the open form and the log's Options badge only the options the slice marks
   assert.deepEqual(await options("d2"), [["Yes", [], []], ["No", [], []]]);
 });
 
+test("the open form draws each option's description under its label as the input's description; negative: an option without one draws none", async () => {
+  const root = installDom();
+  const open = [{ id: "q1", at: 10, text: "Merge?", options: [{ label: "Merge it", description: "The team merges it." }, { label: "Hold" }, { label: "Drop", description: "" }], default: "Hold" }];
+  render(html`<${AttentionView} store=${still([[`questions:${DIR}/ship`, { version: 1, body: { run: "r", open, items: [], recent: [], open_total: 1, waiting_total: 1, truncated: false } }]])} teamId=${TEAM} />`, root);
+  await settle();
+  const opts = find(root, "label.qa-opt");
+  const note = (l) => find(l, "span.qa-opt-note");
+  assert.deepEqual(opts.map((l) => text(find(l, "span.qa-label")[0])), ["Merge it", "Hold", "Drop", "Other"], "labels unchanged");
+  const [n] = note(opts[0]);
+  assert.equal(text(n), "The team merges it.");
+  assert.equal(n.getAttribute("aria-hidden"), "true", "kept out of the label's name");
+  assert.equal(find(opts[0], "input")[0].getAttribute("aria-describedby"), n.getAttribute("id"), "read as the input's description");
+  for (const l of opts.slice(1)) {
+    assert.equal(note(l).length, 0, "no description, no note");
+    assert.equal(find(l, "input")[0].getAttribute("aria-describedby"), null);
+  }
+});
+
 test("the board item dialog badges the options the slice marks Recommended; negative: an unmarked option has none", async () => {
   const { ItemDialog } = await import("../../web/ui/item-dialog.js");
   const root = installDom();

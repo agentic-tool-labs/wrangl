@@ -164,7 +164,8 @@ const classRank = (r) => CLASSES.findIndex(([k]) => k === classOf(r.cls));
 export const openRow = (q) => ({
   id: q.id, at: q.at ?? null, asker: q.asker ?? null, item: q.header ?? null, text: q.text ?? "",
   // `rec`: the daemon marked the option as the agent's recommendation (it strips the mark from the label)
-  options: (q.options ?? []).map((o, i) => ({ label: typeof o === "string" ? o : o.label, rec: (q.recommended ?? []).includes(i) })), def: q.default ?? null, multi: q.multi === true,
+  // `note`: what choosing the option does (needs-you-cards §3.6), absent when the daemon sent none
+  options: (q.options ?? []).map((o, i) => ({ label: typeof o === "string" ? o : o.label, rec: (q.recommended ?? []).includes(i), ...(typeof o?.description === "string" && o.description !== "" ? { note: o.description } : {}) })), def: q.default ?? null, multi: q.multi === true,
   // capped rows: the options not sent, and whether the text was cut; both are whole in the Q&A list
   more: Math.max(0, (q.options_total ?? 0) - (q.options ?? []).length), cut: (q.text ?? "").endsWith("…"), cls: classOf(q.class),
   // the question's supporting lines (the unshipped check's commit list, qa-full-text §3.2), drawn folded under it; absent on most

@@ -132,5 +132,8 @@ public static class CommandsModule
         return IssueIntake.Run(services, args, stdout);
     }
 
+    /// <summary>The usage of <c>ah feedback</c> (ah2-1561), printed by the CLI for <c>ah feedback</c> alone or with <c>--help</c>.</summary>
+    public const string FeedbackUsage = FeedbackVerb.Usage;
+
     internal static Stream StandardInput() => (Volatile.Read(ref s_standardInput) ?? Console.OpenStandardInput)();
 }

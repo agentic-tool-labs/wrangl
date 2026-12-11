@@ -35,6 +35,8 @@ internal static class MsgUsage
           ah msg roster
           ah msg decision add [--team <name>] [--json '<object>' | --input <path>]   (one JSON object from the argument or the file, else stdin: a /wrangl:pipeline run's decision log)
           ah msg decision list [--team <name>] [--run <anchor id>] [--item <slug>] [--summary]
+          ah msg decision list --closed [--team <name>] [--json]   (the cards a machine check closed as settled, with why)
+          ah msg decision sweep [--commit] [--team <name>] [--json]   (re-checks every open card; --commit closes the settled ones)
           ah msg decision answer <parked id> --choice <a|b|c|d|other:<text>> [--team <name>]   (the user's answer to a parked decision)
           ah msg decision park --header <h> --question <q> --option <label> --option <label>... --default <text> [--class blocker|soon|eventually]   (the Orchestrator's question for the user, without holding its turn)
           ah msg send <name@team|name> (--ref <id> | --text <s> | --event <name>) [--kind brief|report|note|event]

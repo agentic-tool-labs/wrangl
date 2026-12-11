@@ -1164,7 +1164,8 @@ internal sealed partial class HierLib : IHierarchyDecisions
             return Refused("unknown_question", $"No parked question {id} for this team.");
         }
 
-        if (!question.Open)
+        // needs-you-cards §3.1: only an answer ends a question for good; a closed one may still be answered, and the answer wins in the fold
+        if (question.Answered)
         {
             return Refused("already_answered", $"{id} was already answered \"{string.Join(", ", question.AnsweredLabels)}\" at {question.AnsweredAt}");
         }
@@ -1213,13 +1214,22 @@ internal sealed partial class HierLib : IHierarchyDecisions
         _ = progress.AppendLedger(pool, question.Team, AskRecord.Ruling(questions, response, null));
         var text = $"{id} answered: {question.Header} = {string.Join(", ", chosen)}{answered?.Invoke(question, chosen, freeText)}";
         string? eventError = null;
+        var orchestrator = $"orchestrator@{question.Team}";
         if (byUser)
         {
-            eventError = notify($"orchestrator@{question.Team}", "question-answered", text);
+            eventError = notify(orchestrator, "question-answered", text);
         }
 
+        // needs-you-cards §3.7: orchestrator@T is the team's alias, not a members[] row; it gets the event once, with no membership check
+        if (question.AskedFor == orchestrator)
+        {
+            if (!byUser && notify(orchestrator, "question-answered", text) is { } failure)
+            {
+                noted.Add($"the question-answered event to {orchestrator} was not sent: {failure}");
+            }
+        }
         // b19: the member it was parked for gets the same event, re-checked as still on the question's team; a skip or a failed send is noted, never fatal
-        if (question.AskedFor is { } gone && HierarchyModule.AskerRefusal(gone, question.Team, readTeam) is { } notMember)
+        else if (question.AskedFor is { } gone && HierarchyModule.AskerRefusal(gone, question.Team, readTeam) is { } notMember)
         {
             noted.Add($"the question-answered event to the asker was not sent: {notMember}");
         }

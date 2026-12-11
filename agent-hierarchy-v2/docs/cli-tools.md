@@ -138,7 +138,7 @@ through two groups:
 The top-level verbs of `ah` are `roster` (teams and members), `msg` (messages and mail), `qa` (the QA job queue),
 `progress` (a short form of `roster progress`), and the smaller ones described in
 [Other `ah` commands](#other-ah-commands): `proc`, `ledger`, `admin`, `alarm`, `looks`, `backlog`, `work`, `adr`, `db`,
-`allow`, `rules`, `test`, `usage`, `usage-report`, `view`, `herdr`, `issue-intake` and `hook`. (`gate` and
+`allow`, `rules`, `test`, `usage`, `usage-report`, `view`, `herdr`, `issue-intake`, `feedback` and `hook`. (`gate` and
 `push-guard` still exist but only print that they were removed.) `ah` has no top-level `--help`: run `ah roster`,
 `ah msg` or `ah qa` with no verb, or with `--help`, for that group's usage. The daemon has its own command, `ahd`
 (see [The daemon CLI](#the-daemon-cli-ahd)).
@@ -784,6 +784,17 @@ Run or no run: the open run's parked, unanswered decisions (`d<k>`), the team's 
 It also lists proposed ADRs waiting on you that nobody has asked about yet (`adr-<n>`, options `accepted`/`rejected`), answered with `ah adr settle adr-<n> accepted|rejected`; an ADR already asked with `ah adr ask` shows once, as its `q<k>`.
 
 `--json` prints `{waiting: [{kind: "decision"|"item"|"question"|"adr", id, text, options, default?, since, answer_command}], total}`. Nothing waiting: `nothing waits on you` (`total: 0`), exit 0. This is the one CLI listing of everything on Needs-you.
+
+#### Close cards whose subject is settled
+
+```
+<ah> msg decision sweep [--commit] [--team <t>] [--json]
+<ah> msg decision list --closed [--team <t>] [--json]
+```
+
+A parked question (`q<k>`) closes itself when its subject is settled: an unshipped-branch card when the tip it asked about is on the integration branch or every item it names is done or dropped; a close-time card when every branch it lists is on the integration branch; an ADR card when the ADR is no longer `proposed`; a gate ask or Abandoned card when its item is done; the "integration branch unresolved" card when it resolves again. A waiting-user checklist item whose parent backlog item is done or dropped is dropped with the note `parent <id> done|dropped` and listed as `<stream>:<item>`. The unshipped watch, `ah adr settle|supersede|deprecate` and `ah work done|drop` close them as they go; `sweep` re-checks every open card of the store `--waiting` reads, git rules in the caller's repository.
+
+Without `--commit` it writes nothing and prints one line per card a rule covers: `q<k> settled: <reason>` or `q<k> open: <why>` (`open: could not tell: …` when git or a store could not answer). With `--commit` each settled card gets one `closed` line and prints `q<k> closed: <reason>`; a second run writes nothing. `--json` prints `[{id, team, header, outcome: "settled"|"closed"|"open"|"unknown", reason}]`. Exit 0 whatever it found. A closed card leaves Needs-you; an answer to it is still accepted, and an answer always wins over a close. `list --closed` lists closed cards as `q<k> | <header> | closed <at> by <by>: <reason>` (`--json`: `{closed: [{id, team, header, closed_at, closed_by, reason}], total}`).
 
 #### Answer a waiting-user item
 
@@ -2050,6 +2061,70 @@ Prints one JSON object, exit 0: `repo`, `trigger_label`, `trusted_actors`, `item
 Run-level failure: exit 1 with `{"error": "<code>: <detail>"}`, `<code>` one of `origin-not-github`, `conventions-absent`, `conventions-invalid`, `no-trigger-label`, `org-needs-trusted-actors`, `gh-unavailable` (gh missing, or `gh auth status --hostname github.com` fails), `usage` (bad arguments) or `intake-failed` (any other gh or I/O failure; the detail is fixed text naming the step and issue).
 
 On exit 1 nothing under `--out-dir` is meaningful. gh's own output is never printed. Conventions: [pipeline-conventions.md](pipeline-conventions.md).
+
+<a id="ah-feedback"></a>
+
+#### Feedback to Wrangl (`ah feedback`)
+
+```
+<ah> feedback mode [auto|ask|off] [--project] [--cwd <dir>]
+<ah> feedback draft --json - [--cwd <dir>]
+<ah> feedback send <fb-id> [--answer q<k>] [--cwd <dir>]
+```
+
+Files Wrangl's own friction as an issue on `agentic-tool-labs/wrangl`, governed by `feedback.mode`
+([the setting](shipping.md#reporting-wrangls-own-friction-upstream)). Each prints one JSON object and exits 0; malformed usage
+exits 2 with `{refused: "usage", detail}` (an unknown draft id: `refused: "unknown-id"`). A decline is
+`{status: "not-sent", reason, id, path}`, never an error.
+
+`mode` with no value prints `{mode, layers: {project, user}}`, each layer `auto`, `ask`, `off` or null; `mode` is the
+effective one: `off` when any layer says `off`, `unset` while your user layer is unset (a project or per-repo value does
+not choose for you), otherwise the most restrictive layer. With a value it writes `feedback.mode` into your user
+file (`--project`: the project's file), keeping every other key, then prints the same, with a `note` when the layer you
+wrote is not the effective one. `auto` also notes that issues are posted under your GitHub account (`gh auth`).
+
+`draft` reads one JSON object on stdin with only these fields: `component` (`ah`, `ahd`, `plugin`, `hooks`, `herdr`, `web`,
+`tui`, `docs` or `other`; anything else is `other`), `summary` (100 characters, the title), `command` (200), `happened`
+(1000), `expected` (500), `error_text` (2000, 30 lines), `repro` (up to 10 steps of 200) and `workaround` (500). Any other
+key is dropped and listed in `dropped`; longer text is cut with `…` after the scrub below. `command` keeps only a leading `ah`, `ahd`, `herdr`,
+`gh` or `git`, at most two verb words after it and `--flag` names; every other word becomes `<v>`, and any other command
+is `<command>`. Every field is then scrubbed: your home path, user name, git name and email, host name, repository paths
+and names, team, member and branch names, emails, tokens, UUIDs, runs of 32 or more hex or base64url characters, IP
+addresses, URLs other than `github.com/agentic-tool-labs/wrangl…` and absolute paths become placeholders (`<home>`,
+`<user>`, `<path>`, …); a path into `~/.claude/ah2/` or `~/.claude/plugins/cache/wrangl/` keeps that part. An `@login`
+or `@org/team` mention and an `owner/repo#n` reference are put in backticks after the cut, so GitHub neither notifies nor links them.
+The issue adds only the running version, OS family and architecture, harness and dispatch mode. Mode `off` prints
+`{status: "not-sent", reason: "mode-off"}` and writes nothing. A draft with the signature of one you answered
+`Don't send` prints `{status: "not-sent", reason: "declined", signature}` and writes nothing. Otherwise the draft is written to
+`state/feedback/<id>.md` (title on the first line as `# <title>`, then the body) and `<id>.json` under
+`<passwd home>/.claude/ah2`, and it prints `{status: "drafted", id, path, title, body, signature, mode, dropped, scrubbed,
+next}`: `next` first restates what counts as Wrangl friction (a fix that would land in Wrangl, not in the user's project,
+and never when the project is Wrangl itself; the usage prints the same test), then gives the exact next step, an
+`ah msg decision park` command for `ask` or `ah feedback send <id>` for `auto`. While the mode is `unset`, the draft
+parks one question in Needs you (header `Wrangl feedback`, the draft text as its detail) with the options
+`Automatically send feedback`, `Always ask if to send` and `Never ask and don't send`; a later draft finds it and parks
+nothing, and `next` says to run `ah feedback send <id>` once it is answered. Any `ah feedback` call after the answer
+writes `auto`, `ask` or `off` into your user file. The question's id is kept there as `feedback.asked` when parked
+and `feedback.applied` once applied, so you are asked once per user and the answer is applied once: while `asked` is
+open, or parked in another team's store, no draft parks another. Clear `feedback.mode` and both ids are cleared, so the
+next draft asks again; a question closed without one of the three answers is parked again by the next draft. Team, member, branch and repository names
+are replaced as whole tokens only, so a branch named `main` does not touch `domain`; the home path, user and host names
+and the git email are replaced wherever they appear. A path under the repository is `<path>` too.
+
+`send` posts a draft with `gh issue create` (no label; the title starts `[feedback]`), and declines with `not-sent` when:
+the mode now is `off` (`mode-off`, `dropped: true`: the draft files are deleted); the mode is still `unset`
+(`awaiting-mode`); the mode is `ask` and `--answer` does not name an answered question whose text names
+`feedback:<id>` and whose answer is `Send` (`awaiting-approval`, with `next`: the park command); 3 posts were made in the last 24 hours (`cap`); `gh` is
+missing (`no-gh`) or `gh auth status` fails (`gh-auth`); gh reports that the repository cannot be reached or written
+(`no-access`); or another gh failure (`gh-error`, with gh's first error line, scrubbed). A draft already sent, a signature
+already posted or matched from this machine, or an open issue that already carries the signature (found with
+`gh issue list --search`) is `{status: "duplicate", url}` and posts nothing. The draft file is scrubbed again before it is
+posted only when it was edited (a hash of the drafted title and body is kept in `<id>.json`): then the caller text is
+re-scrubbed (the known values and the shapes) and the template (the `[feedback]` prefix, the header line, the `### `
+headings and the signature footer) never is (`sent` carries `rescrubbed`: true when that changed something). Every decline but
+`mode-off`, `awaiting-mode` and `awaiting-approval` carries `manual`, a prefilled `issues/new` URL you can open yourself (null when it
+would be over 8000 characters; then the draft `path` is the hand-off). Success is `{status: "sent", url, id, rescrubbed}`. Each
+post or match is recorded in `state/feedback-sent.jsonl` (`id`, `signature`, `status`, `url`, `at`).
 
 
 A team file that exists but does not read as a team record (unparseable, or parsing to something

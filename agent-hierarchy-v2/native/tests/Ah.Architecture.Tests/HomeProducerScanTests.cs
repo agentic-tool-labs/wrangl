@@ -41,11 +41,13 @@ public sealed partial class HomeProducerScanTests
         [("src/Ah.Hooks/Gates/TolerantAhCall.cs", Tilde)] = "reads a leading ~/ in the program word and expands it with the environment's HomeDirectory, the one producer; the expanded path is only read as a candidate program path",
         [("src/Ah.Hooks/Surface/MemberPermissionsGenerator.cs", Tilde)] = "rule text for Claude Code's sandbox (allowWrite/denyRead); nothing is read",
         [("src/Ah.Cli/CliApp.cs", AhHomeRead)] = "echoes the raw variable in the gate's refusal message; it builds no path from it",
+        [("src/Ah.Commands/Reports/FeedbackReport.cs", Tilde)] = "writes ~/ as the scrub placeholder for a home prefix in report text; nothing is read",
     };
 
     private static readonly Dictionary<(string File, string Check), string> TestsAllowed = new()
     {
         [("tests/Ah.Hooks.Tests/MemberPermissionsGeneratorTests.cs", Tilde)] = "asserts the sandbox rule text; nothing is read",
+        [("tests/Ah.Cli.Tests/FeedbackVerbTests.cs", Tilde)] = "asserts the scrubbed report text keeps a ~/ placeholder; nothing is read",
     };
 
     private static readonly string[] HomeProcesses = ["id", "dscl", "getent"];

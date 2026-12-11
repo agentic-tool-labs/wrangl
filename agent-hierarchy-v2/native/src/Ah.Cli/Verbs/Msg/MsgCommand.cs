@@ -2030,11 +2030,21 @@ internal sealed partial class MsgCommand
             return DecisionShow(dir);
         }
 
+        if (sub == "sweep")
+        {
+            return DecisionSweep(dir);
+        }
+
         if (sub == "list")
         {
             if (_opts.Has("waiting"))
             {
                 return DecisionWaiting(dir);
+            }
+
+            if (_opts.Has("closed"))
+            {
+                return DecisionClosed(dir);
             }
 
             if (_opts.Has("line"))

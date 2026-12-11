@@ -204,6 +204,12 @@ public interface IBareHost
     /// <summary>What the unshipped pass reads of <paramref name="dir"/> (Amendment 11 A11.1), answered keys from <paramref name="team"/>'s park store; null when the state cannot be read. Read-only.</summary>
     UnshippedFacts? UnshippedFacts(string dir, string? team) => null;
 
+    /// <summary>
+    /// needs-you-cards §3.3: closes every open card in the store of <paramref name="team"/>'s home (else <paramref name="dir"/>) whose subject is
+    /// settled, git rules run in <paramref name="root"/> for common dir <paramref name="repo"/>; returns <c>q&lt;k&gt;: reason</c> per card closed.
+    /// </summary>
+    IReadOnlyList<string> CloseSettledCards(string dir, string? team, string repo, string root) => [];
+
     /// <summary>The unshipped settings of hierarchy dir <paramref name="dir"/> (adr-120); the product defaults when the host reads none.</summary>
     global::Ah.Hierarchy.UnshippedSettings UnshippedSettings(string dir) => global::Ah.Hierarchy.UnshippedSettings.Default;
 

@@ -33,6 +33,7 @@ Read these first:
   since the last groom (`last_groom_at` in the health output).
 - `<project>/.claude/ah2/backlog-sync.md`, if it exists: the sync the user agreed.
 - `<ah> lessons list --all --json`: every lesson, open and retired.
+- `<ah> msg decision sweep --commit`: run once per groom (see "Settled cards").
 
 ## What you may change, through `<ah> backlog` only
 
@@ -144,6 +145,14 @@ its "Decision needed first" section as above with `--class eventually` and
 When a decision entry or a release or `done` note stops you, do not park it:
 report the item as "looks shipped, still open".
 
+## Settled cards
+
+Each groom, run `<ah> msg decision sweep --commit`. It closes every open card on
+Needs-you whose subject is already settled (its branch shipped, its item done, its
+ADR decided), each with its reason. Put every `closed` line in your report under
+"Closed cards", and every `open: could not tell …` line under "Cards I could not
+check". Do not answer, dismiss or re-park any card.
+
 ## How you end
 
 1. Record the pass:
@@ -155,6 +164,7 @@ report the item as "looks shipped, still open".
    themselves are the waiting-user items, not report text. List each item
    that looks shipped, still open, with the entry or note that shows it. List
    the lessons you retired (`L<n>: <why>`), those you could not retire, and the
-   backlog items you added for recurring lessons.
+   backlog items you added for recurring lessons. Then "Closed cards" and
+   "Cards I could not check" from the sweep.
 
 Chain of command: your parent is your only conduit; you never reach the user (see your directive).

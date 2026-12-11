@@ -112,6 +112,81 @@ internal sealed partial class MsgCommand
         return 0;
     }
 
+    /// <summary>
+    /// needs-you-cards §3.4: <c>decision sweep [--commit] [--json]</c>: the card rules over every open card of the store <see cref="DecisionWaiting"/>
+    /// reads, git rules in the caller's repository. Without <c>--commit</c> nothing is written. Exit 0 whatever it found.
+    /// </summary>
+    private int DecisionSweep(string dir)
+    {
+        var commit = _opts.Has("commit");
+        _ = ParkedQuestions.MatchRecorded(_graph.Io.Files, Hier.StateCalls, dir);
+        var (repo, root) = NeedsYouCards.RepoOf(_graph, _cwd);
+        var facts = NeedsYouCards.Facts(_graph, BacklogVerb.DirOf(_graph, _cwd), repo, root, root is null ? null : _graph.Runner);
+        var caller = BacklogVerb.Caller(_env, _graph, dir);
+        var by = commit ? $"ah:sweep{(caller is { Length: > 0 } ? " " + caller : string.Empty)}" : null;
+        var swept = HierarchyModule.CardSweep(_graph.Io.Files, Hier, dir, facts, by, Ah.Core.Time.Timestamps.ToIsoString(_graph.Io.Clock.UtcNow));
+        var rows = new JsonArray();
+        foreach (var r in swept)
+        {
+            var outcome = r.Closed ? "closed" : r.Outcome.Settled ? "settled" : r.Outcome.Unknown ? "unknown" : "open";
+            rows.Add(new JsonObject { ["id"] = r.Question.Id, ["team"] = r.Question.Team, ["header"] = r.Question.Header, ["outcome"] = outcome, ["reason"] = r.Outcome.Reason });
+            if (!_opts.Has("json"))
+            {
+                _out.Text($"{r.Question.Id} {(outcome is "unknown" ? "open" : outcome)}: {r.Outcome.Reason}");
+            }
+        }
+
+        // Amendments 1–2: a waiting-user item whose parent is done or dropped is dropped, its parent named
+        foreach (var e in HierarchyModule.ChecklistCloseUnderFinished(Hier.Progress, ChecklistPool, NeedsYouCards.Teams(_graph, ChecklistPool), facts.ItemState, by, _graph.Io.Clock.UtcNow))
+        {
+            var key = e.Stream + ":" + e.Item;
+            var outcome = e.Closed ? "closed" : "settled";
+            rows.Add(new JsonObject { ["id"] = key, ["team"] = e.Team, ["header"] = e.Title, ["outcome"] = outcome, ["reason"] = e.Reason });
+            if (!_opts.Has("json"))
+            {
+                _out.Text($"{key} {outcome}: {e.Reason}");
+            }
+        }
+
+        if (_opts.Has("json"))
+        {
+            _out.Json(rows);
+        }
+        else if (rows.Count == 0)
+        {
+            _out.Text("no open card a rule covers");
+        }
+
+        return 0;
+    }
+
+    /// <summary>Amendment 1 Q2: <c>decision list --closed [--json]</c>: the cards a machine check closed, each with when, by whom and why.</summary>
+    private int DecisionClosed(string dir)
+    {
+        var rows = new JsonArray();
+        foreach (var q in ParkedQuestions.Fold(_graph.Io.Files.ReadAskLog(ParkedQuestions.PathIn(dir)).TryLines(out var lines) ? string.Join('\n', lines) : string.Empty).Where(static q => q.IsClosed))
+        {
+            rows.Add(new JsonObject { ["id"] = q.Id, ["team"] = q.Team, ["header"] = q.Header, ["closed_at"] = q.ClosedAt!, ["closed_by"] = q.ClosedBy ?? string.Empty, ["reason"] = q.ClosedReason ?? string.Empty });
+            if (!_opts.Has("json"))
+            {
+                _out.Text($"{q.Id} | {q.Header} | {ClosedText(q)}");
+            }
+        }
+
+        if (_opts.Has("json"))
+        {
+            _out.Json(new JsonObject { ["closed"] = rows, ["total"] = (double)rows.Count });
+        }
+        else if (rows.Count == 0)
+        {
+            _out.Text("no closed cards");
+        }
+
+        return 0;
+    }
+
+    private static string ClosedText(ParkedQuestion q) => $"closed {q.ClosedAt} by {q.ClosedBy}: {q.ClosedReason}";
+
     private static string Indent(string text) => string.Join('\n', text.Split('\n').Select(static l => "  " + l));
 
     /// <summary>
@@ -150,19 +225,27 @@ internal sealed partial class MsgCommand
                 ["options"] = options,
                 ["default"] = ParkedQuestions.DefaultText(q.Default),
                 ["open"] = q.Open,
+                ["closed"] = q.IsClosed ? new JsonObject { ["at"] = q.ClosedAt!, ["by"] = q.ClosedBy ?? string.Empty, ["reason"] = q.ClosedReason ?? string.Empty } : JsonValue.Null,
                 ["answer_command"] = command,
             });
             return 0;
         }
 
-        _out.Text($"{q.Id} | {q.Header}{(q.Open ? string.Empty : " | answered: " + string.Join(", ", q.AnsweredLabels))}");
+        _out.Text($"{q.Id} | {q.Header}{(q.IsClosed ? " | closed: " + q.ClosedReason : q.Open ? string.Empty : " | answered: " + string.Join(", ", q.AnsweredLabels))}");
+        if (q.IsClosed)
+        {
+            _out.Text(ClosedText(q));
+        }
+
         _out.Text(q.Text);
         if (detail is not null)
         {
             _out.Text(Indent(detail));
         }
 
-        _out.Text($"options: {(q.Labels.Count > 0 ? string.Join(", ", q.Labels.Select((l, i) => $"{(char)('a' + i)}) {l}")) : "none")}");
+        // needs-you-cards §3.6: each option's description after its label
+        var notes = q.OptionNotes;
+        _out.Text($"options: {(q.Labels.Count > 0 ? string.Join(", ", q.Labels.Select((l, i) => $"{(char)('a' + i)}) {l}{(i < notes.Count && notes[i] is { } note ? " — " + note : string.Empty)}")) : "none")}");
         _out.Text($"default: {ParkedQuestions.DefaultText(q.Default)}");
         _out.Text($"answer: {command}");
         return 0;

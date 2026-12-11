@@ -192,13 +192,13 @@ internal static class AdrVerb
     private static int Ask(Call c)
     {
         var n = ParseId(c.Word(1, "an id"));
-        var (title, status) = Read(c, r => r.Query("SELECT title, status FROM adrs WHERE hier_dir = ?1 AND n = ?2", c.Key, n) is [var row] ? ((string)row[0]!, (string)row[1]!) : throw new AdrFailure("no such ADR " + Id(n)));
+        var (title, status, decision) = Read(c, r => r.Query("SELECT title, status, decision FROM adrs WHERE hier_dir = ?1 AND n = ?2", c.Key, n) is [var row] ? ((string)row[0]!, (string)row[1]!, row[2] as string) : throw new AdrFailure("no such ADR " + Id(n)));
         if (status != "proposed")
         {
             throw new AdrFailure($"ask {Id(n)}: it is {status}; only a proposed ADR is asked");
         }
 
-        return Msg.MsgCommand.AdrAsk(c.Context, c.G, c.Cwd, n, title, c.Stdout, c.Stderr);
+        return Msg.MsgCommand.AdrAsk(c.Context, c.G, c.Cwd, n, title, decision, c.Stdout, c.Stderr);
     }
 
     /// <summary>
@@ -251,6 +251,12 @@ internal static class AdrVerb
         _ = Write(c, adr);
         var row = Read(c, r => r.Query("SELECT status, external, external_sha256, external_read_ms FROM adrs WHERE hier_dir = ?1 AND n = ?2", c.Key, n)[0]);
         c.Stdout.Write($"{Id(n)} {row[0]}\n");
+
+        // needs-you-cards §3.3: the card asking the user to settle this ADR is settled now (for supersede, the old ADR's only)
+        foreach (var closed in NeedsYouCards.Close(c.G, c.Dir, c.Cwd, "ah:adr", q => q.Adr == n, git: false))
+        {
+            c.Stderr.WriteLine($"ah adr: closed {closed}");
+        }
         if (DocumentFlag(Id(n), row[1] as string, row[2] as string, row[3] as long?) is { } flag)
         {
             c.Stderr.WriteLine("ah adr: " + flag);

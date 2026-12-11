@@ -92,7 +92,7 @@ internal sealed partial class MsgCommand
     /// <c>ah adr ask &lt;id&gt;</c> (b195): parks a q&lt;k&gt; asking the user to settle proposed ADR <paramref name="n"/>, options Accept and Reject, stamped
     /// <see cref="ParkedQuestions.AdrAskSource"/> with the ADR number. The caller rule is park's. Refused when an open question already asks it.
     /// </summary>
-    internal static int AdrAsk(CliContext context, ServiceGraph graph, string cwd, long n, string title, TextWriter stdout, TextWriter stderr)
+    internal static int AdrAsk(CliContext context, ServiceGraph graph, string cwd, long n, string title, string? decision, TextWriter stdout, TextWriter stderr)
     {
         var command = new MsgCommand(context, graph, MsgOptions.Parse(["--cwd", cwd]), "adr-ask", new MsgOutput(stdout, stderr), stdout, stderr);
         try
@@ -105,7 +105,11 @@ internal sealed partial class MsgCommand
             }
 
             var id = AdrVerb.Id(n);
-            var parked = command.Park(command.HierarchyDir, caller, DecisionProof.TeamOf(caller.Class.Detail) ?? string.Empty, id, $"Settle {id}: {title}?", ["Accept", "Reject"], $"{id} stays proposed.", null, HierarchyModule.ChecklistClassOf((string?)null), n);
+            // needs-you-cards §3.6: a plain question; the ADR's decision text and the command go in the detail
+            var detail = decision is { Length: > 0 } d ? $"{(d.Length > 600 ? d[..600] : d)}\nCommands:\nah adr show {id}" : null;
+            var parked = command.Park(
+                command.HierarchyDir, caller, DecisionProof.TeamOf(caller.Class.Detail) ?? string.Empty, id, $"The team proposes decision record {id}: {title}. Accept it or reject it?", ["Accept", "Reject"],
+                $"{id} stays proposed.", null, HierarchyModule.ChecklistClassOf((string?)null), n, detail, [$"{id} becomes accepted and the team follows it.", $"{id} is marked rejected and the team does not follow it."]);
             if (parked == 0)
             {
                 command.TellChief(caller, "adr ask", id, title);
@@ -197,7 +201,7 @@ internal sealed partial class MsgCommand
         return result;
     }
 
-    private int Park(string dir, DecisionCaller caller, string team, string header, string text, IReadOnlyList<string> labels, string assumed, string? askedFor, string cls, long? adr)
+    private int Park(string dir, DecisionCaller caller, string team, string header, string text, IReadOnlyList<string> labels, string assumed, string? askedFor, string cls, long? adr, string? detail = null, IReadOnlyList<string>? notes = null)
     {
         var home = Hier.Messages.TeamHome(dir, null, team) is { Length: > 0 } teamHome ? teamHome : dir;
         var path = ParkedQuestions.PathIn(home);
@@ -218,12 +222,23 @@ internal sealed partial class MsgCommand
 
         var id = ParkedQuestions.NextId(folded);
         var options = new JsonArray();
-        foreach (var label in labels)
+        for (var i = 0; i < labels.Count; i++)
         {
-            options.Add(new JsonObject { ["label"] = label });
+            var option = new JsonObject { ["label"] = labels[i] };
+            if (notes is not null && i < notes.Count)
+            {
+                option["description"] = notes[i];
+            }
+
+            options.Add(option);
         }
 
         var question = new JsonObject { ["question"] = text, ["header"] = header, ["multiSelect"] = false, ["options"] = options };
+        if (detail is not null)
+        {
+            question["detail"] = detail;
+        }
+
         var at = Timestamps.ToIsoString(_graph.Io.Clock.UtcNow);
         var source = adr is null ? null : ParkedQuestions.AdrAskSource;
         var line = ParkedQuestions.ParkedLine(id, at, team, caller.SessionId, null, 0, question, source, assumed);

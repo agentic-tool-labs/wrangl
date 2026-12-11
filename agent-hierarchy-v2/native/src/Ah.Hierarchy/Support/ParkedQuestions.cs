@@ -52,10 +52,49 @@ public sealed class ParkedQuestion(
     /// <summary>The ADR number the question asks the user to settle (b195); set only on a line <c>ah adr ask</c> wrote (<see cref="ParkedQuestions.AdrAskSource"/>), else null.</summary>
     public long? Adr { get; init; }
 
-    internal ParkedQuestion With(bool? pushed = null, string? answeredAt = null, IReadOnlyList<string>? answeredLabels = null) =>
-        new(Id, At, Team, SessionId, ToolUseId, Index, Question, Source, Default, pushed ?? Pushed, answeredAt ?? AnsweredAt, answeredLabels ?? AnsweredLabels) { AskedFor = AskedFor, Class = Class, Adr = Adr };
+    /// <summary>The unshipped check's dedupe key (<c>unshipped_key</c>) of a line it, a close or an abandon parked; null on any other line.</summary>
+    public string? UnshippedKey { get; init; }
 
-    public bool Open => AnsweredAt is null;
+    /// <summary>The items an unshipped watch question names (<c>unshipped_items</c>); null on a line written without it.</summary>
+    public IReadOnlyList<string>? UnshippedItems { get; init; }
+
+    /// <summary>The branches a close-time question lists (<c>unshipped_branches</c>); null on a line written without it.</summary>
+    public IReadOnlyList<string>? UnshippedBranches { get; init; }
+
+    /// <summary>When a machine check closed the question because its subject was settled; null when it is not closed. Never set on an answered question.</summary>
+    public string? ClosedAt { get; init; }
+
+    /// <summary>Who closed it (<c>ah:unshipped-watch</c>, <c>ah:adr</c>, <c>ah:work</c>, <c>ah:sweep</c>); null when it is not closed.</summary>
+    public string? ClosedBy { get; init; }
+
+    /// <summary>Why it was closed; null when it is not closed.</summary>
+    public string? ClosedReason { get; init; }
+
+    internal ParkedQuestion With(bool? pushed = null, string? answeredAt = null, IReadOnlyList<string>? answeredLabels = null)
+    {
+        var next = new ParkedQuestion(Id, At, Team, SessionId, ToolUseId, Index, Question, Source, Default, pushed ?? Pushed, answeredAt ?? AnsweredAt, answeredLabels ?? AnsweredLabels)
+        {
+            AskedFor = AskedFor, Class = Class, Adr = Adr, UnshippedKey = UnshippedKey, UnshippedItems = UnshippedItems, UnshippedBranches = UnshippedBranches,
+        };
+
+        // needs-you-cards §3.1: an answer always wins over a close, so an answered question carries no closed state
+        return answeredAt is null ? next.Closed(ClosedAt, ClosedBy, ClosedReason) : next;
+    }
+
+    internal ParkedQuestion Closed(string? at, string? by, string? reason) =>
+        new(Id, At, Team, SessionId, ToolUseId, Index, Question, Source, Default, Pushed, AnsweredAt, AnsweredLabels)
+        {
+            AskedFor = AskedFor, Class = Class, Adr = Adr, UnshippedKey = UnshippedKey, UnshippedItems = UnshippedItems, UnshippedBranches = UnshippedBranches,
+            ClosedAt = at, ClosedBy = by, ClosedReason = reason,
+        };
+
+    /// <summary>Whether the user (or a relay for them) answered it.</summary>
+    public bool Answered => AnsweredAt is not null;
+
+    /// <summary>Whether a machine check closed it as settled, and it was not answered.</summary>
+    public bool IsClosed => AnsweredAt is null && ClosedAt is not null;
+
+    public bool Open => AnsweredAt is null && ClosedAt is null;
 
     public string Text => Member("question") ?? string.Empty;
 
@@ -63,6 +102,11 @@ public sealed class ParkedQuestion(
 
     public IReadOnlyList<string> Labels => Question.Member("options") is { IsArray: true } options
         ? [.. options.AsArray().Select(o => o.IsText ? o.AsString() : o.Member("label") is { IsText: true } l ? l.AsString() : null).OfType<string>()]
+        : [];
+
+    /// <summary>Each option's description, parallel to <see cref="Labels"/>; null for an option with none (needs-you-cards §3.6).</summary>
+    public IReadOnlyList<string?> OptionNotes => Question.Member("options") is { IsArray: true } options
+        ? [.. options.AsArray().Where(static o => o.IsText || o.Member("label") is { IsText: true }).Select(static o => o.IsMap && o.Member("description") is { IsText: true } d ? d.AsString() : null)]
         : [];
 
     private string? Member(string name) => Question.Member(name) is { IsText: true } t ? t.AsString() : null;
@@ -120,6 +164,9 @@ public static class ParkedQuestions
                         Class = Text(row, "class"),
                         // b195 rule 2: an adr field on a line any other writer made is read as none
                         Adr = Text(row, "source") == AdrAskSource && row.Member("adr") is { IsNumber: true } adr ? (long)adr.AsNumber() : null,
+                        UnshippedKey = Text(row, "unshipped_key"),
+                        UnshippedItems = Texts(row, "unshipped_items"),
+                        UnshippedBranches = Texts(row, "unshipped_branches"),
                     };
                     break;
                 case "pushed" when parked.TryGetValue(id, out var open):
@@ -130,6 +177,9 @@ public static class ParkedQuestions
                         answeredAt: Text(row, "at") ?? string.Empty,
                         answeredLabels: row.Member("labels") is { IsArray: true } labels ? [.. labels.AsArray().Where(l => l.IsText).Select(l => l.AsString())] : []);
                     break;
+                case "closed" when parked.TryGetValue(id, out var settled) && settled.Open && Text(row, "reason") is { Length: > 0 } reason:
+                    parked[id] = settled.Closed(Text(row, "at") ?? string.Empty, Text(row, "by") ?? string.Empty, reason);
+                    break;
             }
         }
 
@@ -137,6 +187,34 @@ public static class ParkedQuestions
     }
 
     private static string? Text(JsonValue row, string field) => row.Member(field) is { IsText: true } t ? t.AsString() : null;
+
+    private static IReadOnlyList<string>? Texts(JsonValue row, string field) =>
+        row.Member(field) is { IsArray: true } list ? [.. list.AsArray().Where(static v => v.IsText).Select(static v => v.AsString())] : null;
+
+    /// <summary>A <c>closed</c> line (needs-you-cards §3.1): a machine check found the question's subject settled.</summary>
+    public static JsonObject ClosedLine(string id, string at, string by, string reason) =>
+        new() { ["kind"] = "closed", ["id"] = id, ["at"] = at, ["by"] = by, ["reason"] = reason };
+
+    /// <summary>
+    /// Closes <paramref name="id"/> in <paramref name="dir"/>'s store with <paramref name="reason"/>: one <c>closed</c> line, then a status refresh.
+    /// Re-reads the store first and writes nothing when the question is not open (answered, already closed, unknown) or the store cannot be read.
+    /// True when it wrote. The reason and the closer must be non-empty.
+    /// </summary>
+    public static bool Close(IFileReader files, HierarchyServices hierarchy, string dir, string id, string at, string by, string reason)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(hierarchy);
+        ArgumentException.ThrowIfNullOrWhiteSpace(by);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (!files.ReadAskLog(PathIn(dir)).TryLines(out var lines) || Fold(string.Join('\n', lines)).FirstOrDefault(q => q.Id == id) is not { Open: true })
+        {
+            return false;
+        }
+
+        hierarchy.StateCalls.AppendParkedQuestion(dir, ClosedLine(id, at, by, reason), new StateCallOptions(OperationId: $"closed:{id}"));
+        hierarchy.Status.RefreshStatus(dir);
+        return true;
+    }
 
     /// <summary>
     /// Whether the question grants authority or consent and so only the user's own terminal answer counts: the Authority bootstrap question

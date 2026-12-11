@@ -4,6 +4,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.120] - 2026-12-11
+
+### Added
+
+- `ah feedback mode|draft|send`: the Orchestrator can file Wrangl's own friction as an issue on `agentic-tool-labs/wrangl`, built by code from an allow-list of fields scrubbed on your machine and posted under your GitHub account. `feedback.mode` in `agent-hierarchy.json` starts unset: the first report asks you once whether to send automatically, ask each time or never, and your answer sets it to `auto`, `ask` or `off`. The most restrictive of the project, user and per-repo files wins (adr-124, ah2-1561).
+### Changed
+
+- Needs-you cards close themselves when their subject is settled, each with a recorded reason (a shipped branch, a done item, a decided ADR, a resolved integration branch); `ah msg decision sweep [--commit]` re-checks every open card and the backlog groomer runs it each groom, `ah msg decision list --closed` lists closed cards, and an answer still wins over a close. Machine-made cards now lead with one plain sentence, each option says what it does, and commands move to the folded detail; answering a card parked for `orchestrator@<team>` no longer warns that it is not a member (ah2-1564).
+- The web Inbox's Needs-you cards show what each option does under its label, read by screen readers as the option's description; the questions slice now sends each option's description (ah2-1568).
+
 ## [2.0.119] - 2026-12-10
 
 ### Fixed

@@ -1249,6 +1249,37 @@ public static partial class HierarchyModule
         return (closed, skipped, first);
     }
 
+    /// <summary>
+    /// needs-you-cards Amendments 1–2: every waiting-user checklist item of <paramref name="teams"/> whose parent backlog item (<paramref name="only"/>, or any) is
+    /// done or dropped by <paramref name="parentState"/> (null: cannot tell, left alone). With <paramref name="by"/> each is dropped with the note
+    /// <c>parent &lt;id&gt; done|dropped</c> and cause <c>parent-closed</c>; without, nothing is written. Returns each as (team, stream, item, title, reason, closed).
+    /// </summary>
+    public static IReadOnlyList<(string Team, string Stream, string Item, string Title, string Reason, bool Closed)> ChecklistCloseUnderFinished(
+        IHierarchyProgress progress, string pool, IEnumerable<string> teams, Func<string, string?> parentState, string? by, DateTimeOffset at, string? only = null)
+    {
+        ArgumentNullException.ThrowIfNull(progress);
+        ArgumentNullException.ThrowIfNull(teams);
+        ArgumentNullException.ThrowIfNull(parentState);
+        var rows = new List<(string, string, string, string, string, bool)>();
+        foreach (var team in teams.Distinct(StringComparer.Ordinal))
+        {
+            foreach (var e in ChecklistEntries(progress, pool, team).Where(e => e.Item.State == PlanStates.WaitingUser && e.Item.Parent is { Length: > 0 } p && (only is null || p == only)).ToList())
+            {
+                if (parentState(e.Item.Parent!) is not ({ } state and ("done" or "dropped")))
+                {
+                    continue;
+                }
+
+                var reason = $"parent {e.Item.Parent} {state}";
+                var closed = by is not null && ChecklistWrite(progress, pool, team, e, by, null,
+                    new PlanInput(e.Item.Item, "drop", Note: reason) { Cause = new PlanCause("parent-closed", e.Item.Parent!, ProgressFormat.PlanTime(at)) }) is null;
+                rows.Add((team, e.Stream, e.Item.Item, ChecklistTitle(e.Item.Title), reason, closed));
+            }
+        }
+
+        return rows;
+    }
+
     /// <summary>Whether <paramref name="item"/> is an answered question with no work queued on it (b528); b204 D1 keeps its close from closing its parent.</summary>
     public static bool ChecklistAnsweredWithNoWork(PlanItem item) => ChecklistRules.AnsweredWithNoWork(item);
 

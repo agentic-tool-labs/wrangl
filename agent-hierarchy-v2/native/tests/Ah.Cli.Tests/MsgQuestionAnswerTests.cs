@@ -938,4 +938,103 @@ public sealed class MsgQuestionAnswerTests : IDisposable
         Assert.DoesNotContain("parked question", routed.Err, StringComparison.Ordinal);
         Assert.Empty(Asks());
     }
+
+    /// <summary>
+    /// needs-you-cards §3.1–3.4, §3.7: a settled card closes once with its reason, an unsettled or uncovered one never does, a dry sweep writes
+    /// nothing, and the user's answer to a closed card is taken and wins, with no "not a member" note for <c>orchestrator@tm</c>.
+    /// </summary>
+    [Fact]
+    public void ASettledCardClosesOnceAndTheUsersAnswerStillWins()
+    {
+        void Card(string id, long adr)
+        {
+            var line = ParkedQuestions.ParkedLine(id, "2026-10-26T01:09:00.000Z", "tm", "o", null, 0, Question($"Settle adr-{adr}?", $"adr-{adr}", "Accept", "Reject"), ParkedQuestions.AdrAskSource, "none");
+            line["adr"] = (double)adr;
+            line["asked_for"] = "orchestrator@tm";
+            _graph.Hierarchy.StateCalls.AppendParkedQuestion(_hierarchy, line);
+        }
+
+        Card("q1", 7);
+        Card("q2", 8);
+        // negative: a plain park no rule covers, and a closed line for an unknown id or with no reason
+        Park("q3", source: "ah:other", header: "Scope");
+        _graph.Hierarchy.StateCalls.AppendParkedQuestion(_hierarchy, ParkedQuestions.ClosedLine("q9", "2026-10-27T00:00:00.000Z", "x", "r"));
+        _graph.Hierarchy.StateCalls.AppendParkedQuestion(_hierarchy, new JsonObject { ["kind"] = "closed", ["id"] = "q3", ["at"] = "2026-10-27T00:00:00.000Z", ["by"] = "x", ["reason"] = "" });
+        var facts = new CardFacts(null, null, null, static _ => null, static n => n == 7 ? new CardAdr("superseded", null, 0, 9) : n == 8 ? new CardAdr("proposed", null, 0, null) : null, static _ => null);
+        int Lines() => Log(StorePath).Split('\n', StringSplitOptions.RemoveEmptyEntries).Length;
+        var before = Lines();
+
+        var dry = HierarchyModule.CardSweep(_graph.Io.Files, _graph.Hierarchy, _hierarchy, facts, null, "2026-10-28T00:00:00.000Z");
+        Assert.Equal(before, Lines());
+        Assert.Equal(["q1 True", "q2 False"], dry.Select(static r => $"{r.Question.Id} {r.Outcome.Settled}"));
+
+        var swept = HierarchyModule.CardSweep(_graph.Io.Files, _graph.Hierarchy, _hierarchy, facts, "ah:sweep", "2026-10-28T00:00:00.000Z");
+        Assert.Equal(["q1"], swept.Where(static r => r.Closed).Select(static r => r.Question.Id));
+        Assert.Equal(before + 1, Lines());
+        Assert.DoesNotContain(HierarchyModule.CardSweep(_graph.Io.Files, _graph.Hierarchy, _hierarchy, facts, "ah:sweep", "2026-10-28T00:00:00.000Z"), static r => r.Closed);
+        Assert.Equal(before + 1, Lines());
+        var folded = ParkedQuestions.Fold(Log(StorePath)).ToDictionary(static q => q.Id);
+        Assert.Equal((false, true, null, "adr-7 was superseded by adr-9 on 1970-01-01"), (folded["q1"].Open, folded["q1"].IsClosed, folded["q1"].AnsweredAt, folded["q1"].ClosedReason));
+        Assert.True(folded["q2"].Open);
+        Assert.True(folded["q3"].Open);
+
+        // the answer to a closed card is taken and wins; the close API then writes nothing
+        var answered = Run("decision", "answer", "q1", "Reject");
+        Assert.True(answered.Exit == 0, answered.Out + answered.Err);
+        Assert.DoesNotContain("not a member", answered.Out + answered.Err, StringComparison.Ordinal);
+        var after = ParkedQuestions.Fold(Log(StorePath)).Single(static q => q.Id == "q1");
+        Assert.Equal((true, false, (string?)null), (after.Answered, after.IsClosed, after.ClosedReason));
+        Assert.False(ParkedQuestions.Close(_graph.Io.Files, _graph.Hierarchy, _hierarchy, "q1", "2026-10-29T00:00:00.000Z", "ah:sweep", "again"));
+
+        // Amendments 1–2: a waiting-user item under a done parent is dropped; one under an open parent is not
+        var progress = _graph.Hierarchy.Progress;
+        Assert.Null(progress.RecordChecklist(_hierarchy, "tm", "_run", "o@tm", [new PlanInput("w1", "add", "W1"), new PlanInput("w1", "parent") { Parent = "b1" }, new PlanInput("w1", "wait-user", Note: "which way?")]).Refused);
+        Assert.Null(progress.RecordChecklist(_hierarchy, "tm", "_run", "o@tm", [new PlanInput("w2", "add", "W2"), new PlanInput("w2", "parent") { Parent = "b2" }, new PlanInput("w2", "wait-user", Note: "which way?")]).Refused);
+        Func<string, string?> parents = static p => p == "b1" ? "done" : "next";
+        Assert.DoesNotContain(HierarchyModule.ChecklistCloseUnderFinished(progress, _hierarchy, ["tm"], parents, null, DateTimeOffset.UnixEpoch), static e => e.Closed);
+        var dropped = Assert.Single(HierarchyModule.ChecklistCloseUnderFinished(progress, _hierarchy, ["tm"], parents, "ah:sweep", DateTimeOffset.UnixEpoch));
+        Assert.Equal(("w1", "parent b1 done", true), (dropped.Item, dropped.Reason, dropped.Closed));
+        var states = HierarchyModule.ChecklistEntries(progress, _hierarchy, "tm").ToDictionary(static e => e.Item.Item, static e => e.Item.State);
+        Assert.Equal(("dropped", "waiting_user"), (states["w1"], states["w2"]));
+
+        // the close-time text, new and legacy, still names its branches
+        Assert.Equal(["a", "b"], HierarchyModule.CloseBranchesInText("tm closed with 2 branch(es) whose work is not on main: a (1 commits), b (not classified). Keep them, merge them, or abandon them?"));
+        Assert.Equal(["a"], HierarchyModule.CloseBranchesInText("tm is closing with 1 branch(es) not on main: a (1 commits). Keep, merge, or abandon?"));
+    }
+
+    private static string Line(JsonObject o) => JsonText.Stringify(o, 0);
+
+    /// <summary>needs-you-cards Amendment 3 (F2): an answer wins over a close in either order; two closers race and the first wins.</summary>
+    [Fact]
+    public void AnAnswerWinsOverACloseInEitherOrder()
+    {
+        var parked = Line(ParkedQuestions.ParkedLine("q1", "t", "tm", null, null, 0, Question("x", "h", "A", "B"), null, "none"));
+        var answered = Line(ParkedQuestions.AnsweredLine("q1", "t1", ["A"], "w", "op"));
+        var closed = Line(ParkedQuestions.ClosedLine("q1", "t2", "x", "first"));
+
+        foreach (var order in new[] { new[] { parked, answered, closed }, [parked, closed, answered] })
+        {
+            var q = ParkedQuestions.Fold(string.Join('\n', order)).Single();
+            Assert.Equal((true, false, false, (string?)null, (string?)null, (string?)null), (q.Answered, q.IsClosed, q.Open, q.ClosedReason, q.ClosedAt, q.ClosedBy));
+        }
+
+        // negative: with no answer the close holds, and the first of two closers wins
+        var raced = ParkedQuestions.Fold(string.Join('\n', parked, closed, Line(ParkedQuestions.ClosedLine("q1", "t3", "y", "second")))).Single();
+        Assert.Equal((false, true, "first"), (raced.Open, raced.IsClosed, raced.ClosedReason));
+    }
+
+    /// <summary>needs-you-cards Amendment 3 (F1): rule (b) closes a watch card without git or a repository, as <c>ah work done|drop</c> calls it.</summary>
+    [Fact]
+    public void AWatchCardWhoseItemsAreAllFinishedSettlesWithNoGit()
+    {
+        var watch = ParkedQuestions.ParkedLine("q1", "t", "tm", null, null, 0, Question("x", "ah2-5", "Merge it"), HierarchyModule.UnshippedSource, "none");
+        watch["unshipped_key"] = "unshipped:/r/.git:feat:abc1234";
+        watch["unshipped_items"] = new JsonArray { "ah2-5", "ah2-6" };
+        var card = ParkedQuestions.Fold(Line(watch)).Single();
+        CardFacts Items(string sixth) => new(null, null, null, id => id == "ah2-5" ? "done" : sixth, static _ => null, static _ => null);
+
+        Assert.Equal((true, "ah2-5, ah2-6 done"), HierarchyModule.CardSettled(card, Items("done")) is { } s ? (s.Settled, s.Reason) : default);
+        // negative: one item still open leaves it open
+        Assert.False(HierarchyModule.CardSettled(card, Items("next"))!.Settled);
+    }
 }
