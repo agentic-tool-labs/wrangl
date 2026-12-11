@@ -671,13 +671,19 @@ public sealed class MsgPrincipalTests : IDisposable
         var (unknown, _) = Run("ack", "o-none", "--session", "s-dep");
         var unknownText = _lastOut;
         var (member, _) = Run("ack", "o-2", "--session", "s-impl");
+        var memberLeft = _graph.Mailbox.IsAcked(box, "o-2");
+        // ah2-1546: the holder of chief@tm acks the entry left in orchestrator@tm
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", _teamFile, "chief@tm");
+        var (chief, chiefErr) = Run("ack", "o-2", "--session", "o");
 
         Assert.True(ack == 0, ackErr);
         Assert.True(_graph.Mailbox.IsAcked(box, "o-1"));
         Assert.Equal(1, unknown);
         Assert.Contains("unknown o-none: neither an entry id (the id in [ah-entry <id>])", unknownText, StringComparison.Ordinal);
         Assert.Equal(1, member);
-        Assert.False(_graph.Mailbox.IsAcked(box, "o-2"));
+        Assert.False(memberLeft);
+        Assert.True(chief == 0, chiefErr);
+        Assert.True(_graph.Mailbox.IsAcked(box, "o-2"));
     }
 
     /// <summary>ah2-1162 A2.1: the deputy on duty, member marker set, writes a request with no --body-file.</summary>

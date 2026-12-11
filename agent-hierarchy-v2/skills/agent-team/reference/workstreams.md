@@ -41,8 +41,11 @@ sub-orchestrator counts its check-in clock from the later of the dispatch and it
 
 ## Result
 
-The sub-orchestrator writes a response beside the brief, runs `stream-report --state done --result <path>`, then sends the
-response with `<ah> msg send orchestrator@<X> --kind report --ref <id>`. Read the response named by the `result` field (`<ah> msg show <id> response --cwd <abs cwd>`).
+The sub-orchestrator first runs `stream-report --state done --summary "<one line>"`: the charter response is refused
+(`charter-open`) until the lane is done, and every `stream-report` needs `--summary`. It then writes the charter response
+(`<ah> msg fill --id <id> --from sub-orchestrator --body-file -`), sends it with
+`<ah> msg send orchestrator@<X> --kind report --ref <id>`, and attaches it with
+`stream-report --state done --summary "<one line>" --result <its response file>`. Read the response named by the `result` field (`<ah> msg show <id> response --cwd <abs cwd>`).
 
 ## Close
 

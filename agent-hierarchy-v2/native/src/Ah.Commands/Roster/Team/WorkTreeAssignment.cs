@@ -564,9 +564,9 @@ internal static class WorkTreeAssignment
     /// A team with no grants document is left alone.
     /// </summary>
     /// <remarks><paramref name="tmp"/> is what became of the member's tmp, set before the grants are touched.</remarks>
-    internal static string? Release(RosterContext c, string member, out TmpCleanup tmp)
+    internal static string? Release(RosterContext c, string member, out TmpCleanup tmp, string? rowTmp = null, string? teamId = null)
     {
-        tmp = MemberTmp.Dismiss(c, member);
+        tmp = MemberTmp.Dismiss(c, member, rowTmp, teamId);
         var tmpWarning = tmp.Warning;
         try
         {

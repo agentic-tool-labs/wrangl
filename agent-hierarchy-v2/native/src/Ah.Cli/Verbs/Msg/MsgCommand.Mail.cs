@@ -792,11 +792,26 @@ internal sealed partial class MsgCommand
             }
         }
 
+        // ah2-1546: the holder of chief@T owns team T, so it acks mail left in orchestrator@T of the same team (mail sent there while a
+        // deputy held the box and handed to the chief after duty off)
+        var ackedDirs = targets.Select(static t => t.Dir).ToList();
+        foreach (var chief in targets.Where(t => _graph.Mailbox.SplitAddress(t.Address) is { } parts
+            && t.Address == Ah.Hierarchy.HierarchyModule.ChiefAddress(parts.Team)))
+        {
+            var rest = ids.Where(id => !acked.Contains(id)).ToList();
+            if (rest.Count > 0 && Path.GetDirectoryName(chief.Dir) is { } teamDir && Path.Combine(teamDir, "orchestrator") is var orchestratorDir
+                && !ackedDirs.Contains(orchestratorDir, StringComparer.Ordinal))
+            {
+                acked.UnionWith(_graph.Mailbox.AckIds(orchestratorDir, rest, "cli", SessionId).Acked);
+                ackedDirs.Add(orchestratorDir);
+            }
+        }
+
         if (SessionId is { Length: > 0 } reportSession)
         {
-            foreach (var target in targets)
+            foreach (var dir in ackedDirs)
             {
-                foreach (var entry in _graph.Mailbox.ReadEntries(target.Dir).Entries)
+                foreach (var entry in _graph.Mailbox.ReadEntries(dir).Entries)
                 {
                     if (entry.Member("kind") is { IsText: true } kind && kind.AsString() == "report"
                         && entry.Member("id") is { IsText: true } entryId && acked.Contains(entryId.AsString())

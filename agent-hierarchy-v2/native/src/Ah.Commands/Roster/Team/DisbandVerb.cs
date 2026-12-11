@@ -190,6 +190,8 @@ internal static class DisbandVerb
         // adr-120 (D7): every refusal passed; a run that holds a member (exit 3) closes no team and asks nothing
         var unshippedQuestion = release.Held.Count == 0 ? UnshippedCloseAsk.Run(c, "disband", TeardownSupport.TeamName(c), null, StreamsOf(c, team), null, plan: false, null) : null;
         var snapshot = TeardownSupport.AutoSnapshot(c, dir, warnings);
+        // ah2-1553: read herdr before the close, so herdr.matched still counts the panes this closes
+        var closeSources = teardown.SourcesField(dir, TeardownSupport.ScopeOf(c), team, context);
         var verified = TeardownSupport.CloseAndVerify(c, release.Closable, transport, warnings);
         var told = TellUnclosable(c, dir, healed, set.Closable);
         var reconciled = teardown.ReconcileAfterClose(dir, team, verified.Results, c.Services.Roster.TeamPath(dir, c.TeamFile), context);
@@ -234,7 +236,7 @@ internal static class DisbandVerb
         summary["results"] = ResultsOf(verified);
         summary["not_closable"] = set.NotClosable;
         summary["team_files"] = read.Files;
-        summary["sources"] = teardown.SourcesField(dir, TeardownSupport.ScopeOf(c), team, context);
+        summary["sources"] = closeSources;
         summary["pruned"] = TeardownSupport.Strings(reconciled.Pruned);
         // each member's own cleanup block, keyed by name, as a dismiss reports it
         var cleanup = new JsonObject();
@@ -245,7 +247,9 @@ internal static class DisbandVerb
             TmpCleanup tmp = TmpCleanup.Absent;
             try
             {
-                releaseWarning = WorkTreeAssignment.Release(c, pruned, out tmp);
+                // ah2-1550: the row and the team file are gone by now, so its recorded tmp and the team id are passed in
+                var rowTmp = Members(eff).Where(m => MemberPlanning.Text(m.Member("name")) == pruned).Select(m => MemberPlanning.Text(m.Member("tmp"))).FirstOrDefault();
+                releaseWarning = WorkTreeAssignment.Release(c, pruned, out tmp, rowTmp, MemberPlanning.Text(team.Member("team_id")));
             }
             catch (Ah.Core.Json.StoreUnavailableException e)
             {

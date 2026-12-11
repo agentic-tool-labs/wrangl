@@ -56,6 +56,37 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal(["proj-deputy-chief@proj"], Held("s-dep"));
     }
 
+    /// <summary>
+    /// ah2-1542: a deputy whose row records a session and pid, and whose own registration is bound, reads orchestrator@proj as soon as duty
+    /// on returns, before it checks in again. Nearest non-match: after duty off the box is gone from its registration.
+    /// </summary>
+    [Fact]
+    public void DutyOnGivesARegisteredDeputyWithASessionOnItsRowTheOrchestratorBoxBeforeItChecksInAndNegativeDutyOffTakesItAway()
+    {
+        WriteTeam("proj", LiveTeamJson("tmux", TwoPeers + "," + DeputyRow.Replace("\"route\"", $"\"session_id\":\"s-dep\",\"pid\":{Self},\"pid_start\":\"{SelfStart}\",\"route\"", StringComparison.Ordinal)));
+        _exposeMailbox = true;
+        ServiceGraph? graph = null;
+        _seedGraph = g =>
+        {
+            if (graph is null)
+            {
+                FakeRunner.RegisterSelf(g.Mailbox, "s-dep", TeamPath("proj"), "proj-deputy-chief@proj");
+            }
+
+            graph = g;
+        };
+        List<string> Held() => [.. graph!.Mailbox.RegistrationBoxes(graph.Mailbox.ReadRegistration("s-dep") ?? new JsonObject()).Select(static b => b.Address)];
+
+        var (on, _, onErr) = Roster("duty", "on", "proj-deputy-chief", "--team", "proj");
+        var heldOn = Held();
+        var (off, _, offErr) = Roster("duty", "off", "--team", "proj");
+
+        Assert.True(on == 0, onErr);
+        Assert.Contains("orchestrator@proj", heldOn);
+        Assert.True(off == 0, offErr);
+        Assert.DoesNotContain("orchestrator@proj", Held());
+    }
+
     [Fact]
     public void DismissingTheDeputyOnDutyClearsTheDuty()
     {

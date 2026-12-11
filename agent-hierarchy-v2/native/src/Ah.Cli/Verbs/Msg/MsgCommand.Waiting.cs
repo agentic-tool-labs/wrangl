@@ -67,6 +67,12 @@ internal sealed partial class MsgCommand
             options.AddRange(q.Labels.Select(static l => (JsonValue)l));
             var row = WaitingRow("question", q.Id, q.Header, options, null, q.At, $"ah msg decision answer {q.Id} \"{ParkedQuestions.AnswerLabel(q)}\"{TeamFlag}");
             row["default"] = ParkedQuestions.DefaultText(q.Default);
+            // ah2-1543: the detail (a close-time question's branch list) is listed with its question
+            if (q.Question.Member("detail") is { IsText: true } detail)
+            {
+                row["detail"] = detail.AsString();
+            }
+
             rows.Add(row);
         }
 
@@ -97,8 +103,68 @@ internal sealed partial class MsgCommand
         foreach (var row in rows)
         {
             _out.Text(WaitingLine(row.AsObject(), now));
+            if (row.Member("detail") is { IsText: true } detail)
+            {
+                _out.Text(Indent(detail.AsString()));
+            }
         }
 
+        return 0;
+    }
+
+    private static string Indent(string text) => string.Join('\n', text.Split('\n').Select(static l => "  " + l));
+
+    /// <summary>
+    /// ah2-1543: <c>decision show &lt;q-id&gt; [--json]</c>: one parked question whole: header, text, detail, options, default and the command that
+    /// answers it, read as <see cref="DecisionWaiting"/> reads the store.
+    /// </summary>
+    private int DecisionShow(string dir)
+    {
+        var id = _opts.Positional.Count > 1 ? _opts.Positional[1] : null;
+        if (!ParkedQuestions.IsId(id))
+        {
+            throw _out.Fail("usage: ah msg decision show <q-id> [--team <name>] [--json]");
+        }
+
+        var files = _graph.Io.Files;
+        _ = ParkedQuestions.MatchRecorded(files, Hier.StateCalls, dir);
+        var q = ParkedQuestions.Fold(files.ReadAskLog(ParkedQuestions.PathIn(dir)).TryLines(out var lines) ? string.Join('\n', lines) : string.Empty)
+            .FirstOrDefault(q => q.Id == id);
+        if (q is null)
+        {
+            throw _out.Fail($"decision show: no question {id} in {dir}");
+        }
+
+        var options = new JsonArray();
+        options.AddRange(q.Labels.Select(static l => (JsonValue)l));
+        var detail = q.Question.Member("detail") is { IsText: true } d ? d.AsString() : null;
+        var command = $"ah msg decision answer {q.Id} \"{ParkedQuestions.AnswerLabel(q)}\"{TeamFlag}";
+        if (_opts.Has("json"))
+        {
+            _out.Json(new JsonObject
+            {
+                ["id"] = q.Id,
+                ["header"] = q.Header,
+                ["text"] = q.Text,
+                ["detail"] = detail is null ? JsonValue.Null : detail,
+                ["options"] = options,
+                ["default"] = ParkedQuestions.DefaultText(q.Default),
+                ["open"] = q.Open,
+                ["answer_command"] = command,
+            });
+            return 0;
+        }
+
+        _out.Text($"{q.Id} | {q.Header}{(q.Open ? string.Empty : " | answered: " + string.Join(", ", q.AnsweredLabels))}");
+        _out.Text(q.Text);
+        if (detail is not null)
+        {
+            _out.Text(Indent(detail));
+        }
+
+        _out.Text($"options: {(q.Labels.Count > 0 ? string.Join(", ", q.Labels.Select((l, i) => $"{(char)('a' + i)}) {l}")) : "none")}");
+        _out.Text($"default: {ParkedQuestions.DefaultText(q.Default)}");
+        _out.Text($"answer: {command}");
         return 0;
     }
 

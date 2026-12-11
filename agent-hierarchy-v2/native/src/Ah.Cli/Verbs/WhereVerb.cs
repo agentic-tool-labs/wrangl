@@ -15,11 +15,24 @@ internal static class WhereVerb
     internal static int Run(CliContext context, string[] rest, TextWriter stdout, TextWriter stderr)
     {
         var plain = false;
-        foreach (var argument in rest)
+        for (var i = 0; i < rest.Length; i++)
         {
+            var argument = rest[i];
             if (argument == "--plain")
             {
                 plain = true;
+                continue;
+            }
+
+            // ah2-1549: every ah command takes --cwd; where reads nothing from it.
+            if (argument.StartsWith("--cwd=", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (argument == "--cwd" && i + 1 < rest.Length)
+            {
+                i++;
                 continue;
             }
 

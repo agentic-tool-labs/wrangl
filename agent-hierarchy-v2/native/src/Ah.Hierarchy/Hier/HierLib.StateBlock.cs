@@ -26,13 +26,25 @@ internal sealed partial class HierLib
     private List<string> TeamStateLines(string dir, JsonObject resolved, string repoBasename, double now)
     {
         var teamValue = resolved.Get("team") is { IsTruthy: true } tv ? tv : JsonValue.Null;
+        var team = _roster.ReadTeamRecord(dir, TextOf(teamValue));
         var open = OpenExchanges(dir, teamValue, ListExchangesOfTeam(dir, teamValue));
+        // ah2-1548: a lane's exchanges live in its child team; the chief counts them as its own
+        if (TextOf(teamValue) is { } parentName && team.Member("streams") is { IsMap: true } laneMap)
+        {
+            foreach (var child in laneMap.AsObject().Keys.Select(ws => _roster.FindChildTeam(dir, parentName, ws)).OfType<string>().Distinct(StringComparer.Ordinal))
+            {
+                foreach (var e in OpenExchanges(dir, JsonValue.FromString(child), ListLiveExchangesAcross(dir, [child])))
+                {
+                    open.Add(e);
+                }
+            }
+        }
+
         var shown = open.Take(10).Select(e =>
             $"{JsConvert.ToJsString(e.Member("id"))} {JsConvert.ToJsString(e.Member("to"))} {JsConvert.ToJsString(e.Member("slug"))} {FmtAge(ExchangeAgeSec(e, now))}");
         var openLine = open.Count > 0
             ? $"open exchanges: {open.Count} — {string.Join(", ", shown)}{(open.Count > 10 ? $" +{open.Count - 10} more: ah msg list" : string.Empty)}"
             : "open exchanges: none";
-        var team = _roster.ReadTeamRecord(dir, TextOf(teamValue));
         string peersLine;
         if (team.Member("members") is { IsArray: true } members && members.AsArray().Count > 0)
         {
@@ -78,17 +90,42 @@ internal sealed partial class HierLib
         }
 
         var streamObjects = streams.AsObject();
-        var names = streamObjects.Keys.Where(k => TextOf(streamObjects[k].Member("sub_orchestrator")) is not null).ToList();
+        var names = streamObjects.Keys.ToList();
         if (names.Count == 0)
         {
             return lines;
         }
 
+        // ah2-1548: a finished lane reads its stream record (done_at, else the older `closed`), not its retired lead. The block shows
+        // the 5 newest done in the last 24 h; the rest (and any with no readable time) are one count line, never removed from the record.
+        var doneMs = names.Where(ws => TextOf(streamObjects[ws].Member("state")) == "done").ToDictionary(ws => ws, ws =>
+            (TextOf(streamObjects[ws].Member("done_at")) ?? TextOf(streamObjects[ws].Member("closed"))) is { } at
+            && DateTimeOffset.TryParse(at, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var t)
+                ? t.ToUnixTimeMilliseconds()
+                : (double?)null);
+        var doneShown = doneMs.Where(d => d.Value is { } ms && now - ms <= 24 * 3600 * 1000).OrderByDescending(d => d.Value).Take(5).Select(d => d.Key).ToHashSet(StringComparer.Ordinal);
         var ros = Roster(dir, resolved, repoBasename, now);
         foreach (var ws in names)
         {
             var record = streamObjects[ws];
-            var so = TextOf(record.Member("sub_orchestrator"))!;
+            if (doneMs.ContainsKey(ws))
+            {
+                if (doneShown.Contains(ws))
+                {
+                    var doneLine = $"workstream {ws}: done {FmtAge(JsonValue.FromNumber(Math.Max(0, (now - doneMs[ws]!.Value) / 1000)))}";
+                    var doneChild = _roster.FindChildTeam(dir, teamName, ws) is { } doneChildName ? _roster.ReadTeamRecord(dir, doneChildName).Member("workstream") : null;
+                    lines.Add(TextOf(doneChild?.Member("result")) is { } doneResult ? $"{doneLine} result {doneResult}" : doneLine);
+                }
+
+                continue;
+            }
+
+            if (TextOf(record.Member("sub_orchestrator")) is not { } so)
+            {
+                lines.Add($"workstream {ws}: {TextOf(record.Member("state")) ?? "open"}, no lead");
+                continue;
+            }
+
             var row = team.Member("members") is { IsArray: true } rows ? rows.AsArray().FirstOrDefault(m => TextOf(m.Member("name")) == so) : default;
             var word = _memberVerdict is { } verdictOf && row.IsMap
                 ? verdictOf(dir, row) switch { "live" => "live", "proven_dead" => "dead", _ => "unknown" }
@@ -122,6 +159,11 @@ internal sealed partial class HierLib
             }
 
             lines.Add(line);
+        }
+
+        if (doneMs.Count > doneShown.Count)
+        {
+            lines.Add($"+{doneMs.Count - doneShown.Count} done: ah roster stream-status");
         }
 
         return lines;
