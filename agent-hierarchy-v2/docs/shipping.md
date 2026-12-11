@@ -100,6 +100,32 @@ once for a branch and comes again only after you answer it and the branch has mo
 asked about the same way. The question about a team's abandonment of work you decided is always asked in Needs you.
 The commands are in [`ah work`](cli-tools.md#unshipped-work).
 
+### Reporting Wrangl's own friction upstream
+
+When the team hits a bug or friction in Wrangl itself (not in your project), the Orchestrator can turn it into an issue on
+`agentic-tool-labs/wrangl`. One setting in `agent-hierarchy.json` decides whether it does, under the object `feedback`:
+
+| Key | Values | Default |
+|---|---|---|
+| `mode` | `auto`, `ask`, `off` (or `false` for `off`) | unset |
+
+While it is unset, the first report asks you once in Needs you, showing its text: "Automatically send feedback",
+"Always ask if to send" or "Never ask and don't send". Your answer is written to your user file as `auto`, `ask` or
+`off` and you are not asked again; the reports waiting on it follow it. `auto` files the issue and tells you its URL.
+`ask` shows you the text and asks in Needs you each time; nothing is sent until you answer Send, and a report you
+answered Don't send is not offered again. `off` drafts, offers and sends nothing, and the Orchestrator is not told the
+feature exists.
+
+Unlike the other settings, the layers do not stack first-wins: the most restrictive value of the project file, your
+user file and your per-repo file wins (`off` over `ask` over `auto`). A checked-in project file saying `auto` never makes
+your machine post (nor answers the question for you), and a project marked `off` stays off whatever your own file says. A value that is not one of these
+leaves that layer unset.
+
+The issue is filed through `gh`, so it is posted under your own GitHub account. Only a fixed list of fields reaches it,
+scrubbed on your machine first (your home path, user and host names, git identity, repository, team, member and branch
+names, emails, tokens, long hashes and paths), with at most 3 posts in any 24 hours. Set the mode with
+`ah feedback mode auto|ask|off [--project]` ([`ah feedback`](cli-tools.md#ah-feedback)), or tell the Orchestrator.
+
 <a id="pipeline"></a>
 
 ## Run a whole plan with `/wrangl:pipeline`

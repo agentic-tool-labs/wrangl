@@ -104,7 +104,8 @@ internal static class IssueIntake
         public string? Diag { get; } = diag;
     }
 
-    private sealed record GhRun(int? Status, string Out, string Err);
+    /// <summary>One <c>gh</c> run: its exit status (null when it timed out or was cut off), standard output and standard error.</summary>
+    internal sealed record GhRun(int? Status, string Out, string Err);
 
     private sealed record Graph(JsonValue? Data, int? Status, string Err);
 
@@ -542,15 +543,19 @@ internal static class IssueIntake
 
     // ---------------------------------------------------------------- gh
 
-    private static GhRun Gh(IssueIntakeServices s, IReadOnlyList<string> args, string? input)
+    private static GhRun Gh(IssueIntakeServices s, IReadOnlyList<string> args, string? input) =>
+        RunGh(s.Runner, args, input) ?? throw new Fail("gh-unavailable", "gh is not installed");
+
+    /// <summary>Runs <c>gh</c> with <paramref name="args"/>; null when gh is not installed. Shared by issue intake and <c>ah feedback send</c>.</summary>
+    internal static GhRun? RunGh(IProcessRunner runner, IReadOnlyList<string> args, string? input)
     {
         var argv = new List<string> { "gh" };
         argv.AddRange(args);
         var request = new ProcessRequest(argv, null, null, input is null ? default : Utf8Text.Encode(input), null, 64 << 20);
-        var result = s.Runner.Run(request);
+        var result = runner.Run(request);
         if (result is { ExitCode: 127, Signal: null, TimedOut: false } && result.Stdout.IsEmpty && result.Stderr.IsEmpty)
         {
-            throw new Fail("gh-unavailable", "gh is not installed");
+            return null;
         }
 
         var stdout = Utf8Text.Decode(result.Stdout.Span);

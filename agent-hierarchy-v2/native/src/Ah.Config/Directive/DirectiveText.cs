@@ -456,6 +456,9 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
         return section.Count > 0 ? Join("\n", section) : key == RoutingKey ? NoRoutingText : null;
     }
 
+    /// <summary>ah2-1561 §2.8: appended to item 16 unless feedback.mode is <c>off</c>; the Sub-Orchestrator rewrite of item 16 drops it.</summary>
+    internal const string FeedbackSentence = "Wrangl bugs: `ah feedback --help`.";
+
     /// <summary>The full line list of the directive, as the top-level Orchestrator read it inline before the index.</summary>
     private List<string> FullLines(JsonObject fullResolved, string? hierarchyDirectory, string? model)
     {
@@ -539,7 +542,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
             lines.Add(routing);
         }
 
-        lines.Add($"{(routing is null ? 15 : 16)}. Friction loop (first-class, every session): any friction, miss or workaround → open a tracked issue now, not at the end (search first; GitHub work goes through the github worker). Every miss gets its root cause and a prevention item in that issue. After each release push, reinstall the pushed build (agent-team reference/dogfood.md) without asking, report it, then dispatch. A fix that makes planned or in-flight work more likely to succeed goes first; other improvements queue normally and never preempt a running slice.");
+        lines.Add($"{(routing is null ? 15 : 16)}. Friction loop (first-class): any friction, miss or workaround → open a tracked issue at once (search first; GitHub work goes through the github worker). Every miss gets its root cause and a prevention item in that issue. After each release push, reinstall it (agent-team reference/dogfood.md) without asking, report it, then dispatch. A fix that makes planned or in-flight work more likely to succeed goes first; other improvements queue normally and never preempt a running slice.{(Str(resolved.Get("feedback")) == "off" ? string.Empty : " " + FeedbackSentence)}");
         lines.Add(BacklogSyncLine);
         lines.Add(PauseLine);
         lines.Add(QueryRulesLine);

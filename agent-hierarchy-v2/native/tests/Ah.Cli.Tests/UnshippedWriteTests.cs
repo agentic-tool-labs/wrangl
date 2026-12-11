@@ -172,6 +172,28 @@ public sealed class UnshippedWriteTests : IDisposable
         Assert.StartsWith("team:", row.Member("abandon")!.Value.Member("decided_by")!.Value.AsString(), StringComparison.Ordinal);
     }
 
+    /// <summary>needs-you-cards Amendment 3 (F2): a closed card never proves <c>--decided-by user</c>; the same card answered does.</summary>
+    [Fact]
+    public void AClosedCardIsNoUsersAnswerForAnAbandon()
+    {
+        Repo();
+        Assert.Equal(0, Backlog("add", "One", "--cwd", _cwd).Code);
+        Assert.True(Work("hold", "b1", "--branch", "feat", "--why", "paused", "--left", "x").Code == 0);
+        var options = new JsonArray { new JsonObject { ["label"] = "Abandon it (archive)" }, new JsonObject { ["label"] = "Keep it held (say why)" } };
+        var question = new JsonObject { ["question"] = "Merge it?", ["header"] = "h", ["multiSelect"] = false, ["options"] = options };
+        _graph.Hierarchy.StateCalls.AppendParkedQuestion(_dir, ParkedQuestions.ParkedLine("q1", "2026-10-26T01:09:00.000Z", "tm", null, null, 0, question, null, "none"));
+        Assert.True(ParkedQuestions.Close(_graph.Io.Files, _graph.Hierarchy, _dir, "q1", "2026-10-27T00:00:00.000Z", "ah:sweep", "settled"));
+
+        var refused = Work("drop", "b1", "--note", "gone", "--abandon", "stale", "--decided-by", "user", "--answer", "q1");
+        Assert.Equal(2, refused.Code);
+        Assert.Equal("unshipped", BacklogItem("b1").State);
+
+        // negative: once the user answers it, the same card is proof
+        ParkedQuestions.Answer(_graph.Hierarchy.StateCalls, _dir, "q1", "2026-10-28T00:00:00.000Z", ["Abandon it (archive)"], "w", "op");
+        var dropped = Work("drop", "b1", "--note", "gone", "--abandon", "stale", "--decided-by", "user", "--answer", "q1");
+        Assert.True(dropped.Code == 0, dropped.Err);
+    }
+
     // ah2-1384 S3 test 1: no branch resolves, so the abandon records the held sha as detached:<sha7>, and the next pass asks nothing
     [Fact]
     public void DropAbandonWithNoBranchRecordsTheHeldCommitAndTheNextPassAsksNothing()

@@ -75,6 +75,8 @@ public sealed class DeputyDirectiveTests
         Assert.Contains("A pick inside your charter may be parked on Needs-you with `ah roster checklist set <item> --state waiting-user", text, StringComparison.Ordinal);
         Assert.Contains("the answer comes to you and your parent", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Decide operational calls yourself; never ask the user.", text, StringComparison.Ordinal);
+        // ah2-1561: item 16's feedback sentence goes with the rewrite; lanes report friction upward and never file
+        Assert.DoesNotContain("ah feedback", DirectiveText.SubOrchestratorLines([.. OrchestratorLines.Select(l => l.Contains("Friction loop", StringComparison.Ordinal) ? l + " " + DirectiveText.FeedbackSentence : l)]), StringComparison.Ordinal);
     }
 
     // ah2-1108 Amendment 3: a sub-orchestrator gets the scratch-tree rule; the Orchestrator's own directive does not

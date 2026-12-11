@@ -13,7 +13,27 @@ internal sealed partial class ConfigCore
 
     private static readonly string[] PackOnlyKeys = ["pin", "slots", "pack"];
 
-    private static readonly string[] PreferenceOnlyKeys = ["version", "teamLayout", "modelTiers", "activeRoster", ParamsKey, ITestingOrders.Key, AlwaysOrchestratorKey];
+    private const string FeedbackKey = "feedback";
+
+    private static readonly string[] PreferenceOnlyKeys = ["version", "teamLayout", "modelTiers", "activeRoster", ParamsKey, ITestingOrders.Key, AlwaysOrchestratorKey, FeedbackKey];
+
+    /// <summary>The feedback modes, least permissive first (ah2-1561, adr-124).</summary>
+    private static readonly string[] FeedbackModes = ["off", "ask", "auto"];
+
+    /// <summary>
+    /// One scope's <c>feedback.mode</c>: <c>auto|ask|off</c> trimmed and case-insensitive, JSON <c>false</c> as <c>off</c>; anything else
+    /// (a bad value, <c>true</c>, no key) leaves the scope unset.
+    /// </summary>
+    private static string? FeedbackModeOf(JsonObject? scope)
+    {
+        var mode = scope?["data"].AsObject().Get(FeedbackKey) is { IsMap: true } block ? block.AsObject().Get("mode") : null;
+        if (mode is { IsBool: true } flag)
+        {
+            return flag.AsBool() ? null : "off";
+        }
+
+        return mode is { IsText: true } text && text.AsString().Trim().ToLowerInvariant() is var t && Array.IndexOf(FeedbackModes, t) >= 0 ? t : null;
+    }
 
     /// <summary>The top-level <c>teamLayout</c> of the global config file when it is a layout; warnings for an invalid one.</summary>
     internal (JsonValue? Layout, List<string> Warnings) TeamLayoutPreferenceTuple()
@@ -350,7 +370,7 @@ internal sealed partial class ConfigCore
                 return keys.All(k => PreferenceOnlyKeys.Contains(k));
             }
 
-            return keys.Count > 0 && keys.All(k => k is "activeRoster" or ITestingOrders.Key);
+            return keys.Count > 0 && keys.All(k => k is "activeRoster" or ITestingOrders.Key or FeedbackKey);
         }
 
         var layers = new List<JsonObject>();
@@ -396,6 +416,16 @@ internal sealed partial class ConfigCore
             }
         }
 
+        // feedback.mode (ah2-1561, adr-124): read from every loaded scope, like the two above, and combined most restrictive first, unlike
+        // every other scalar: a checked-in project file must never widen what leaves a user's machine.
+        var feedbackLayers = new JsonObject
+        {
+            ["user"] = FeedbackModeOf(user) is { } u ? u : JsonValue.Null,
+            ["project"] = FeedbackModeOf(project) is { } p ? p : JsonValue.Null,
+            ["repo-user"] = FeedbackModeOf(repoUser) is { } ru ? ru : JsonValue.Null,
+        };
+        var feedbackSet = feedbackLayers.Keys.Select(k => feedbackLayers.Get(k)!.Value).Where(v => v.IsText).Select(v => Array.IndexOf(FeedbackModes, v.AsString())).ToList();
+
         foreach (var w in TeamLayoutPreferenceTuple().Warnings)
         {
             warnings.Add(w);
@@ -438,6 +468,13 @@ internal sealed partial class ConfigCore
             if (alwaysOrchestrator)
             {
                 result[AlwaysOrchestratorKey] = true;
+            }
+
+            // Only when a scope sets a valid mode; absent means "ask".
+            if (feedbackSet.Count > 0)
+            {
+                result[FeedbackKey] = FeedbackModes[feedbackSet.Min()];
+                result["feedbackLayers"] = feedbackLayers;
             }
 
             // Only when set to a known value, so a config without the key resolves exactly as before.

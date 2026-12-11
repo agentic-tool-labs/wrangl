@@ -32,6 +32,8 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
 
     public const int OptionCap = 4;
 
+    public const int DescriptionBytes = LabelBytes * 2;
+
     public const int FieldBytes = 40;
 
     public const int AnswerBytes = 48;
@@ -247,10 +249,10 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
             SetCut(o, "header", LaneParts.Text(p.Row, "item") ?? LaneParts.Text(p.Row, "header"), FieldBytes);
             o["text"] = Cut(LaneParts.Text(p.Row, "question") ?? "", OpenTextBytes);
             SetCut(o, "detail", LaneParts.Text(p.Row, "detail"), ReplyHeadBytes);
-            var labels = Labels(p.Row).ToList();
+            var labels = Options(p.Row).ToList();
             var options = new JsonArray();
             var recommended = new JsonArray();
-            foreach (var label in labels.Take(OptionCap))
+            foreach (var (label, description) in labels.Take(OptionCap))
             {
                 // strip, then cut: the cut would swallow the mark
                 var (shown, marked) = Recommendation(label);
@@ -259,7 +261,14 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
                     recommended.Add(options.Count);
                 }
 
-                options.Add(new JsonObject { ["label"] = Cut(shown, LabelBytes) });
+                var option = new JsonObject { ["label"] = Cut(shown, LabelBytes) };
+                // needs-you-cards Amendment 5: what choosing it does, left out when the option has none
+                if (description is not null)
+                {
+                    option["description"] = Cut(description, DescriptionBytes);
+                }
+
+                options.Add(option);
             }
 
             o["options"] = options;
@@ -670,21 +679,38 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
     private static string? DeciderOf(JsonValue row) =>
         row.Member("decider") is { IsMap: true } decider ? LaneParts.Text(decider, "name") ?? LaneParts.Text(decider, "role") : LaneParts.Text(row, "decider");
 
-    private static IEnumerable<string> Labels(JsonValue row)
+    private static IEnumerable<string> Labels(JsonValue row) => Options(row).Select(static o => o.Label);
+
+    // needs-you-cards Amendment 5: an option is a label, its description the parked lane's option_notes entry at its index, or a
+    // {label, description} object; never its raw JSON text
+    private static IEnumerable<(string Label, string? Description)> Options(JsonValue row)
     {
         if (row.Member("options") is not { IsArray: true } options)
         {
             yield break;
         }
 
+        var notes = row.Member("option_notes") is { IsArray: true } n ? n.AsArray() : null;
+        var at = -1;
         foreach (var option in options.AsArray())
         {
+            at++;
             if (option.IsNull)
             {
                 continue;
             }
 
-            yield return option.IsText ? option.AsString() : Encoding.UTF8.GetString(JsonText.ToUtf8(option, 0));
+            if (option.IsText)
+            {
+                var note = notes is not null && at < notes.Count && notes[at].IsText ? notes[at].AsString() : null;
+                yield return (option.AsString(), note is { Length: > 0 } ? note : null);
+            }
+            else if (option.IsMap && LaneParts.Text(option, "label") is { } label)
+            {
+                yield return (label, LaneParts.Text(option, "description") is { Length: > 0 } d ? d : null);
+            }
+
+            // anything else has no label to show and is skipped, as ParkedQuestion.Labels does
         }
     }
 

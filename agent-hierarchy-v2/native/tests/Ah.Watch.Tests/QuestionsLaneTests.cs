@@ -246,6 +246,20 @@ public sealed class QuestionsLaneTests
     }
 
     [Fact]
+    public void AnOptionsDescriptionReachesTheOpenRowCutAndAnOptionWithoutOneHasNoDescriptionKey()
+    {
+        var note = new string('n', QuestionsLane.DescriptionBytes + 10);
+        var line = $$"""{"kind":"parked","id":"q1","at":"2026-06-01T10:00:00Z","team":"t1","question":{"question":"Merge?","header":"h","options":[{"label":"Merge it","description":"The team merges it."},{"label":"Hold"},{"label":"Drop","description":"{{note}}"}]},"default":"none"}""";
+        var options = QuestionsLane.Fold(JsonValue.Null, Dir, new([.. ParkedLane.Rows(Ah.Hierarchy.ParkedQuestions.Fold(line))], [])).Body["open"].AsArray()[0].Member("options")!.Value.AsArray();
+
+        Assert.Equal(["Merge it", "Hold", "Drop"], options.Select(static o => o.Member("label")!.Value.AsString()));
+        Assert.Equal("The team merges it.", options[0].Member("description")!.Value.AsString());
+        // negative: no description, no key
+        Assert.Null(options[1].Member("description"));
+        Assert.Equal(new string('n', QuestionsLane.DescriptionBytes) + "…", options[2].Member("description")!.Value.AsString());
+    }
+
+    [Fact]
     public void AParkedQuestionsDetailInItsQuestionObjectReachesTheOpenRowCutAndATopLevelOneDoesNot()
     {
         JsonValue Open(string line) =>

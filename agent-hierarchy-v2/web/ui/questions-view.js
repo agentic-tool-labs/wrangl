@@ -166,8 +166,9 @@ export class AnswerForm extends Component {
       <fieldset class="qa-pick" aria-labelledby=${labelledBy} aria-describedby=${q.multi ? `qm-${uid}` : undefined} disabled=${phase !== "edit"}>
         ${q.multi ? html`<p id=${`qm-${uid}`} class="qa-multi">Pick one or more</p>` : null}
         ${q.options.map((o, i) => (letterOf(i) ? html`<label key=${o.label} class=${pick.picked.includes(i) ? "qa-opt on" : "qa-opt"}>
-          <input type=${kind} name=${name} value=${letterOf(i)} checked=${pick.picked.includes(i)} onChange=${() => this.set(i)} onKeyDown=${noEnter} />
+          <input type=${kind} name=${name} value=${letterOf(i)} checked=${pick.picked.includes(i)} onChange=${() => this.set(i)} onKeyDown=${noEnter} aria-describedby=${o.note ? `qn-${uid}-${i}` : undefined} />
           <span class="qa-letter mono" aria-hidden="true">${letterOf(i)}</span><span class="qa-label">${o.label}</span>${o.rec ? html`<span class="qa-badge">Recommended</span>` : null}${i === def ? html`<span class="qa-default">(default)</span>` : null}
+          ${o.note ? html`<span id=${`qn-${uid}-${i}`} class="qa-opt-note" aria-hidden="true">${o.note}</span>` : null}
         </label>` : null))}
         ${q.kind === "item" && q.options.length === 0 ? null : html`<label class=${pick.other ? "qa-opt on" : "qa-opt"}>
           <input type=${kind} name=${name} value="other" checked=${pick.other} onChange=${() => this.set("other")} onKeyDown=${noEnter} />

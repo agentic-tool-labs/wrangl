@@ -532,6 +532,14 @@ internal sealed class BareHost(ServiceGraph g, StallHost stall, Func<IReadOnlyLi
 
     public UnshippedSettings UnshippedSettings(string dir) => HierarchyModule.UnshippedSettingsOf(g.Io.Files, dir, g.Environment.HomeDirectory);
 
+    public IReadOnlyList<string> CloseSettledCards(string dir, string? team, string repo, string root)
+    {
+        var home = team is not null && g.Hierarchy.Messages.TeamHome(dir, null, team) is { Length: > 0 } teamHome ? teamHome : dir;
+        var facts = Verbs.NeedsYouCards.Facts(g, dir, repo, root, g.Runner);
+        return [.. HierarchyModule.CardSweep(g.Io.Files, g.Hierarchy, home, facts, "ah:unshipped-watch", Ah.Core.Time.Timestamps.ToIsoString(g.Io.Clock.UtcNow))
+            .Where(static r => r.Closed).Select(static r => $"{r.Question.Id}: {r.Outcome.Reason}")];
+    }
+
     public UnshippedFacts? UnshippedFacts(string dir, string? team)
     {
         // adr-120 (D6.1): a team list that cannot be read could hide a tracked branch, so the dir is unread, never "no streams"
@@ -662,7 +670,7 @@ internal sealed class BareHost(ServiceGraph g, StallHost stall, Func<IReadOnlyLi
     private UnshippedApplied ParkUnshipped(UnshippedWrite w)
     {
         var q = w.Question!;
-        var (id, created, error) = Verbs.UnshippedPark.Park(g, w.Dir, w.Team.Length == 0 ? null : w.Team, new Ah.Commands.UnshippedNotice(q.Key, q.Header, q.Text, q.Options, q.Default, q.Class, q.Detail));
+        var (id, created, error) = Verbs.UnshippedPark.Park(g, w.Dir, w.Team.Length == 0 ? null : w.Team, new Ah.Commands.UnshippedNotice(q.Key, q.Header, q.Text, q.Options, q.Default, q.Class, q.Detail, Items: q.Items, Notes: q.Notes));
         return new UnshippedApplied(w, id ?? throw new InvalidOperationException(error ?? "the question was not parked"), null, created);
     }
 

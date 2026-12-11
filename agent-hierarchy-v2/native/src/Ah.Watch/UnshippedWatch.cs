@@ -188,10 +188,14 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             Park(main, [], new UnshippedQuestion(
                 unresolvedKey,
                 "Unshipped check: integration branch unresolved",
-                $"The unshipped check cannot tell what is shipped in {root}: its integration branch is {(golden.State == GoldenRefState.Invalid ? "set by " + HierarchyModule.ReleaseRefKey + " but does not resolve" : "unresolved (no " + HierarchyModule.ReleaseRefKey + ", no origin/HEAD, main or master)")}. Set it with git config {HierarchyModule.ReleaseRefKey} <ref>.",
+                $"The unshipped check cannot tell what has shipped in {root}: its integration branch is not set or does not resolve. Set it, or leave it?",
                 ["Set ah.releaseRef", "Leave it"],
                 "Leave it",
-                "soon"));
+                "soon",
+                $"Its integration branch is {(golden.State == GoldenRefState.Invalid ? "set by " + HierarchyModule.ReleaseRefKey + " but does not resolve" : "unresolved (no " + HierarchyModule.ReleaseRefKey + ", no origin/HEAD, main or master)")}.\nCommands:\ngit config {HierarchyModule.ReleaseRefKey} <ref>")
+            {
+                Notes = ["Someone runs the command below to name the integration branch.", "The unshipped check stays off for this repository."],
+            });
             return;
         }
 
@@ -340,7 +344,8 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         var applied = writes.Count == 0 ? [] : host.ApplyUnshipped(writes);
         foreach (var ask in asks)
         {
-            AskOnce(main, repo, root, goldenRef, runner, items, answered, ask, ask.AddedAt is { } i && i < applied.Count ? applied[i].Id : null);
+            var added = ask.AddedAt is { } i && i < applied.Count ? applied[i] : null;
+            AskOnce(main, repo, root, goldenRef, runner, items, answered, ask, added?.Id, added?.Write.Title);
         }
 
         AskAbandoned(main, read, items, parked);
@@ -356,6 +361,12 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
                 ["Look into it", "Leave it"],
                 "Leave it",
                 "soon"));
+        }
+
+        // needs-you-cards §3.3: after the pass's writes, every open card in the stores it read closes when its subject is settled
+        foreach (var (dir, store) in dirs.Select(static d => (d.Dir, d.Store)).Distinct())
+        {
+            _ = host.CloseSettledCards(dir, store, repo, root);
         }
     }
 
@@ -540,7 +551,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
     /// Parks the branch's question unless its episode already asked (§6.3, Q4): an episode opens when the branch first reads orphan or
     /// held by the user's word, and again only when its tip moved after the last question was answered.
     /// </summary>
-    private void AskOnce(RepoDir home, string repo, string root, string goldenRef, IProcessRunner runner, List<DirItem> items, HashSet<string> answered, Ask ask, string? addedItem)
+    private void AskOnce(RepoDir home, string repo, string root, string goldenRef, IProcessRunner runner, List<DirItem> items, HashSet<string> answered, Ask ask, string? addedItem, string? addedTitle = null)
     {
         var episodeKey = $"unshipped|{repo}|{ask.Branch}";
         // adr-120: a notice has no answer to wait for, so under notify only the same tip is already told
@@ -583,19 +594,37 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         var item = ids.Count > 0 ? ids[0] : "<id>";
         // a detached HEAD is no branch the hold can name: the placeholder stands in
         var holdBranch = ask.Branch.StartsWith("detached:", StringComparison.Ordinal) ? "<branch>" : ask.Branch;
+        lines.Add("Commands:");
         lines.Add($"keep it held: ah work hold {item} --branch {holdBranch} --why \"awaiting-user: <reason>\" --left \"<text>\" --decider user");
         lines.Add($"abandon it: ah work drop {item} --note \"<text>\" --abandon \"<why>\" --decided-by user --answer <this question's id>");
 
+        // needs-you-cards §3.6: one plain sentence leads; the facts and every command go in the detail
         var conflict = drift.Failure is null && drift.Conflict is { } x ? (x ? "conflicts" : "no conflicts") : "conflicts unknown";
+        lines.Insert(0, $"Behind {goldenRef} by {(drift.Failure is null ? drift.Behind.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown")}; {conflict} if merged.");
         var key = UnshippedQuestion.EpisodeKey(repo, ask.Branch, ask.Tip);
+        var title = ids.Count == 0 ? null : ask.Holders.FirstOrDefault(v => v.Id == ids[0])?.Plan.Title ?? addedTitle;
+        var forItem = ids.Count == 0 ? string.Empty
+            : $" for {ids[0]}{(title is { Length: > 0 } ? $" \"{title}\"" : string.Empty)}{(ids.Count > 1 ? $", +{(ids.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} more" : string.Empty)}";
         var question = new UnshippedQuestion(
             key,
             ids.Count > 0 ? ids[0] : "unshipped",
-            $"Merge, keep held, or abandon {ask.Branch}? {ask.Unshipped.Count} commit(s) not on {goldenRef}; behind {(drift.Failure is null ? drift.Behind.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown")}, {conflict}; {(ids.Count > 0 ? "held by " + string.Join(", ", ids) : "held by no item")}.",
+            ids.Count > 0
+                ? $"Work on branch {ask.Branch}{forItem} was never merged: {ask.Unshipped.Count} commit(s) are not on {goldenRef}. Merge it, keep it waiting, or abandon it?"
+                : $"Branch {ask.Branch} has {ask.Unshipped.Count} commit(s) that are not on {goldenRef} and belong to no item. Merge it, keep it waiting, or abandon it?",
             ["Merge it", "Keep it held (say why)", "Abandon it (archive)", $"Attach to item {(ids.Count > 0 ? ids[0] : "<id>")}"],
             "Keep it held (say why)",
             cls,
-            string.Join("\n", lines));
+            string.Join("\n", lines))
+        {
+            Items = ids,
+            Notes =
+            [
+                $"The team merges {ask.Branch} into {goldenRef}.",
+                "Nothing changes; the branch waits. You are asked again only if it gets new commits.",
+                "The item is dropped as abandoned and the branch is archived.",
+                "The branch is recorded as that item's work, and that item tracks it.",
+            ],
+        };
         if (Park(home, ids, question))
         {
             episodes.Put(episodeKey, new JsonObject { ["key"] = key, ["tip"] = ask.Tip });
@@ -784,6 +813,12 @@ public enum UnshippedWriteKind
 /// <summary>A Needs-you question of the unshipped check: dedupe key, header, text, option labels, default label, class, and the optional detail text drawn under the question (qa-full-text §3.2).</summary>
 public sealed record UnshippedQuestion(string Key, string Header, string Text, IReadOnlyList<string> Options, string Default, string Class, string? Detail = null)
 {
+    /// <summary>The items the question names (<c>unshipped_items</c>, needs-you-cards §3.2 rule b); null when it names none.</summary>
+    public IReadOnlyList<string>? Items { get; init; }
+
+    /// <summary>Each option's description, parallel to <see cref="Options"/> (needs-you-cards §3.6); null when it has none.</summary>
+    public IReadOnlyList<string>? Notes { get; init; }
+
     /// <summary>The key of a branch episode (Amendment 3 G8): <paramref name="repo"/> is the git common dir (A12.3); a tip move is a new episode (Q4).</summary>
     public static string EpisodeKey(string repo, string branch, string tip) => $"unshipped:{repo}:{branch}:{Tip7(tip)}";
 
@@ -794,10 +829,14 @@ public sealed record UnshippedQuestion(string Key, string Header, string Text, I
     public static UnshippedQuestion Abandoned(string item, string decidedBy, string why, string branch, string tip) => new(
         AbandonKey(item, tip),
         $"Abandoned: {item}",
-        $"{item} is decided by the user and was abandoned by {decidedBy}: {why}. Branch {branch} at {Tip7(tip)}. Restore reopens it as unshipped (ah work hold {item} --branch {branch}).",
+        $"{decidedBy} abandoned {item}, which is yours to decide. Keep it abandoned, or restore it?",
         ["Keep abandoned", "Restore"],
         "Keep abandoned",
-        "soon");
+        "soon",
+        $"Why: {why}\nBranch {branch} at {Tip7(tip)}\nCommands:\nah work hold {item} --branch {branch}")
+    {
+        Notes = ["The item stays dropped and the branch stays archived.", $"The item reopens as unshipped work on {branch}."],
+    };
 
     private static string Tip7(string tip) => tip.Length > 7 ? tip[..7] : tip;
 }

@@ -5,8 +5,11 @@ using Ah.Hierarchy;
 
 namespace Ah.Commands;
 
-/// <summary>One unshipped question to park: its dedupe key, header, text, option labels, default label, class (<c>blocker</c>, <c>soon</c> or <c>eventually</c>), optional detail text and the branches it asks about.</summary>
-public sealed record UnshippedNotice(string Key, string Header, string Question, IReadOnlyList<string> Options, string Default, string Class, string? Detail = null, IReadOnlyList<string>? Branches = null);
+/// <summary>
+/// One unshipped question to park: its dedupe key, header, text, option labels, default label, class (<c>blocker</c>, <c>soon</c> or <c>eventually</c>), optional detail
+/// text, the branches it asks about, the items it names (<c>unshipped_items</c>), and each option's description, parallel to <see cref="Options"/>.
+/// </summary>
+public sealed record UnshippedNotice(string Key, string Header, string Question, IReadOnlyList<string> Options, string Default, string Class, string? Detail = null, IReadOnlyList<string>? Branches = null, IReadOnlyList<string>? Items = null, IReadOnlyList<string>? Notes = null);
 
 /// <summary>
 /// The one park function of the unshipped feature (spec unshipped-tracking Amendment 3 G8), modelled on the spend cap's park: read the store,
@@ -16,7 +19,7 @@ public sealed record UnshippedNotice(string Key, string Header, string Question,
 internal static class UnshippedPark
 {
     /// <summary>The <c>source</c> stamp of every question parked here.</summary>
-    internal const string Source = "ah:unshipped";
+    internal const string Source = HierarchyModule.UnshippedSource;
 
     /// <summary>
     /// Parks <paramref name="notice"/> in the store of <paramref name="team"/>'s home (else <paramref name="dir"/>), unless a question with its key is
@@ -117,20 +120,11 @@ internal static class UnshippedPark
         return asked;
     }
 
-    /// <summary>
-    /// The branches a close-time question's text names: "&lt;scope&gt; is closing with N branch(es) not on &lt;ref&gt;: a (3 commits), b (not classified). Keep,
-    /// merge, or abandon?"; a "+N more" entry is skipped. Empty when the text is not of that form.
-    /// </summary>
-    private static IEnumerable<string> BranchesInText(string text)
-    {
-        var match = System.Text.RegularExpressions.Regex.Match(text, @" not on [^:\s]+: (?<list>.+)\. Keep, merge, or abandon\?$");
-        return match.Success
-            ? match.Groups["list"].Value.Split(", ").Select(static e => e.Split(' ')[0]).Where(static b => b.Length > 0 && !b.StartsWith('+'))
-            : [];
-    }
+    /// <summary>The branches a close-time question's text names; the one parser is the card rules' (needs-you-cards §3.6).</summary>
+    internal static IEnumerable<string> BranchesInText(string text) => HierarchyModule.CloseBranchesInText(text);
 
     /// <summary>The store a team parks in: its team's home, else the hierarchy dir.</summary>
-    private static string Home(HierarchyServices hierarchy, string dir, string? team)
+    internal static string Home(HierarchyServices hierarchy, string dir, string? team)
     {
         try
         {
@@ -160,9 +154,15 @@ internal static class UnshippedPark
     private static JsonObject Line(IClock clock, string? team, UnshippedNotice notice, string id)
     {
         var options = new JsonArray();
-        foreach (var label in notice.Options)
+        for (var i = 0; i < notice.Options.Count; i++)
         {
-            options.Add(new JsonObject { ["label"] = label });
+            var option = new JsonObject { ["label"] = notice.Options[i] };
+            if (notice.Notes is { } notes && i < notes.Count)
+            {
+                option["description"] = notes[i];
+            }
+
+            options.Add(option);
         }
 
         var question = new JsonObject { ["question"] = notice.Question, ["header"] = notice.Header, ["multiSelect"] = false, ["options"] = options };
@@ -184,6 +184,13 @@ internal static class UnshippedPark
             var array = new JsonArray();
             array.AddRange(branches.Select(static b => (JsonValue)b));
             line["unshipped_branches"] = array;
+        }
+
+        if (notice.Items is { } items)
+        {
+            var array = new JsonArray();
+            array.AddRange(items.Select(static i => (JsonValue)i));
+            line["unshipped_items"] = array;
         }
 
         return line;

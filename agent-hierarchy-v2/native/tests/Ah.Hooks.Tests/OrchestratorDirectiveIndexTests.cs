@@ -159,6 +159,11 @@ public sealed class OrchestratorDirectiveIndexTests
         }
 
         Assert.Contains("Friction loop", directive, StringComparison.Ordinal);
+        // ah2-1561: no feedback.mode reads as ask, so item 16 carries the feedback sentence; off drops it
+        Assert.Contains("`ah feedback --help`", directive, StringComparison.Ordinal);
+        var off = Resolved(f);
+        off["feedback"] = "off";
+        Assert.DoesNotContain("ah feedback", Directive(f).BuildOrchestratorDirective(off, Dir(f)), StringComparison.Ordinal);
         Assert.Contains("**Never call the generic `advisor` tool.**", resident, StringComparison.Ordinal);
         Assert.Contains("**ADRs.**", deferred, StringComparison.Ordinal);
         Assert.Contains("**A brief travels by mailbox.**", deferred, StringComparison.Ordinal);

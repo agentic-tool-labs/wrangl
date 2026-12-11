@@ -427,7 +427,7 @@ internal static partial class WorkVerb
     internal static GateSummary GateSummaryOf(ServiceGraph g, string dir, IReadOnlyList<WorkAttachment> attachments) =>
         HierarchyModule.WorkGate(attachments, ReportVerdicts(g, dir)) with
         {
-            Asked = ParkedAsk(g, dir, attachments) is { Question: var q } ? q.Open ? q.Id + " open" : $"{q.Id} answered {string.Join(", ", q.AnsweredLabels)}" : null,
+            Asked = ParkedAsk(g, dir, attachments) is { Question: var q } ? q.Open ? q.Id + " open" : q.IsClosed ? $"{q.Id} closed: {q.ClosedReason}" : $"{q.Id} answered {string.Join(", ", q.AnsweredLabels)}" : null,
         };
 
     /// <summary>The gate's newest parked question, read from the store of the team that parked it; null when it was never asked or the store cannot be read.</summary>
@@ -682,10 +682,10 @@ internal static partial class WorkVerb
                     "attach" => Attach(),
                     "gate" => Gate(),
                     "export" => Export(),
-                    "done" => Done(),
+                    "done" => CloseCards(Done()),
                     "unshipped" => Unshipped(),
                     "hold" => Hold(),
-                    "drop" => Drop(),
+                    "drop" => CloseCards(Drop()),
                     _ => throw new WorkFailure(Usage, 2),
                 };
             }
@@ -1232,6 +1232,51 @@ internal static partial class WorkVerb
         /// <c>drop</c> (Amendment 3 G7): plain, routed as <c>done</c> is (a backlog row through <c>ah backlog drop</c>, a stream item through
         /// <c>ah roster checklist set --state dropped</c>); with <c>--abandon</c>, a drop carrying the G6 abandonment record, written directly.
         /// </summary>
+        /// <summary>
+        /// needs-you-cards §3.3: after a <c>done</c> or <c>drop</c> that succeeded, the item's open cards whose subject it settled close: its gate ask,
+        /// its Abandoned card, and the unshipped cards naming it (rule b; no git here). Returns <paramref name="code"/>; a failure here closes nothing.
+        /// </summary>
+        private int CloseCards(int code)
+        {
+            if (code != 0 || _words.Count < 2)
+            {
+                return code;
+            }
+
+            try
+            {
+                var row = RowOf(_words[1]);
+                var id = IdOf(row.N);
+                var gate = AskOf(row.N)?.Question;
+                var (abandonDir, abandonTeam) = UnshippedPark.AbandonStore(g, dir);
+                string? Home(string at, string? t) => t is { Length: > 0 } && g.Hierarchy.Messages.TeamHome(at, null, t) is { Length: > 0 } h ? h : at;
+                bool Names(ParkedQuestion q) =>
+                    (gate is not null && q.Id == gate.Id && q.Team == gate.Team)
+                    || q.UnshippedKey?.StartsWith($"abandon:{id}:", StringComparison.Ordinal) == true
+                    || (q.UnshippedItems ?? [q.Header]).Contains(id, StringComparer.Ordinal);
+                foreach (var closed in NeedsYouCards.Close(g, dir, cwd, "ah:work", Names, git: false, Home(abandonDir, abandonTeam), gate is null ? null : Home(dir, gate.Team)))
+                {
+                    stderr.WriteLine($"ah work: closed {closed}");
+                }
+
+                // Amendments 1–2: the waiting-user items under a finished backlog item are dropped with it
+                if (row.IsBacklog)
+                {
+                    var facts = NeedsYouCards.Facts(g, dir, null, null, null);
+                    foreach (var e in HierarchyModule.ChecklistCloseUnderFinished(g.Hierarchy.Progress, dir, NeedsYouCards.Teams(g, dir), facts.ItemState, "ah:work", g.Io.Clock.UtcNow, row.Item).Where(static e => e.Closed))
+                    {
+                        stderr.WriteLine($"ah work: closed {e.Stream}:{e.Item} ({e.Reason})");
+                    }
+                }
+            }
+            catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
+            {
+                stderr.WriteLine($"ah work: note — settled cards were not closed: {e.Message}");
+            }
+
+            return code;
+        }
+
         private int Drop()
         {
             var text = _words.Count > 1 ? _words[1] : throw new WorkFailure($"drop needs an id; {Usage}", 2);
@@ -1313,7 +1358,7 @@ internal static partial class WorkVerb
                 // Amendment 3 G6 (3): recorded and notified, never refused; the notice is one Needs-you question per item and tip
                 var ask = Ah.Watch.UnshippedQuestion.Abandoned(id, decidedBy, why, branch, tip);
                 var (storeDir, storeTeam) = UnshippedPark.AbandonStore(g, dir);
-                var (parked, _, parkError) = UnshippedPark.Park(g, storeDir, storeTeam, new Ah.Commands.UnshippedNotice(ask.Key, ask.Header, ask.Text, ask.Options, ask.Default, ask.Class));
+                var (parked, _, parkError) = UnshippedPark.Park(g, storeDir, storeTeam, new Ah.Commands.UnshippedNotice(ask.Key, ask.Header, ask.Text, ask.Options, ask.Default, ask.Class, ask.Detail, Notes: ask.Notes));
                 stderr.WriteLine($"ah work: note — {id} is decided by the user and was abandoned by {decidedBy}: {why}; {(parked is { } q ? "asked the user as " + q : "the question could not be parked: " + parkError)}");
             }
 
@@ -1354,7 +1399,7 @@ internal static partial class WorkVerb
             foreach (var home in new[] { dir, team is { } t ? g.Hierarchy.Messages.TeamHome(dir, null, t) : null }.OfType<string>().Where(static h => h.Length > 0).Distinct(StringComparer.Ordinal))
             {
                 if (g.Io.Files.ReadAskLog(ParkedQuestions.PathIn(home)).TryLines(out var lines)
-                    && ParkedQuestions.Fold(string.Join('\n', lines)).FirstOrDefault(q => q.Id == answer) is { Open: false, AnsweredLabels.Count: > 0 })
+                    && ParkedQuestions.Fold(string.Join('\n', lines)).FirstOrDefault(q => q.Id == answer) is { Answered: true, AnsweredLabels.Count: > 0 })
                 {
                     return true;
                 }
@@ -1495,7 +1540,7 @@ internal static partial class WorkVerb
         private (string Ref, ParkedQuestion Question)? AskOf(long n) => ParkedAsk(g, dir, Read(q => HierarchyModule.WorkAttachments(q, dir, n), []));
 
         /// <summary>The user's answer to the gate's parked question, or null when unanswered or never asked.</summary>
-        private string? AnswerOf(long n) => AskOf(n) is { Question: { Open: false } answered } ? string.Join(", ", answered.AnsweredLabels) : null;
+        private string? AnswerOf(long n) => AskOf(n) is { Question: { Answered: true } answered } ? string.Join(", ", answered.AnsweredLabels) : null;
 
         /// <summary>Where gate <paramref name="n"/> stands, its reports and its parked question read now.</summary>
         private GateSummary GateOf(long n) => GateSummaryOf(g, dir, Read(q => HierarchyModule.WorkAttachments(q, dir, n), []));

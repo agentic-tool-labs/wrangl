@@ -95,17 +95,20 @@ internal static class UnshippedCloseAsk
         // lane-run4 K2 (S5): the commands that apply an answer, as the watch writes them; text only, nothing applies them
         var first = list[0];
         var item = first.Items.Count > 0 ? first.Items[0] : "<id>";
+        lines.Add("Commands:");
         lines.Add($"keep it held: ah work hold {item} --branch {first.Name} --why \"awaiting-user: <reason>\" --left \"<text>\" --decider user");
         lines.Add($"abandon it: ah work drop {item} --note \"<text>\" --abandon \"<why>\" --decided-by user --answer <this question's id>");
         var notice = new UnshippedNotice(
             prefix + digest,
             $"Unshipped work at close: {team}: {list.Count} branches",
-            $"{scope} is closing with {list.Count} branch(es) not on {golden}: {string.Join(", ", list.Take(10).Select(static b => b.Unverified ? $"{b.Name} (not classified)" : $"{b.Name} ({b.Count} commits)"))}{(list.Count > 10 ? $", +{list.Count - 10} more" : string.Empty)}. Keep, merge, or abandon?",
+            // needs-you-cards §3.6: the tail is one CardSettle.BranchesInText reads
+            $"{scope} closed with {list.Count} branch(es) whose work is not on {golden}: {string.Join(", ", list.Take(10).Select(static b => b.Unverified ? $"{b.Name} (not classified)" : $"{b.Name} ({b.Count} commits)"))}{(list.Count > 10 ? $", +{list.Count - 10} more" : string.Empty)}. Keep them, merge them, or abandon them?",
             ["Keep the branches", "Merge them", "Abandon them (archive)"],
             "Keep the branches",
             "eventually",
             string.Join("\n", lines),
-            names);
+            names,
+            Notes: ["Nothing changes; the branches stay for later.", $"The team merges each branch into {golden}.", "Each branch is archived and its items are dropped as abandoned."]);
         var (id, isNew, error) = UnshippedPark.Park(c.Services.Files, c.Services.Hierarchy, c.Services.Clock, c.Dir, null, notice);
         if (id is null)
         {

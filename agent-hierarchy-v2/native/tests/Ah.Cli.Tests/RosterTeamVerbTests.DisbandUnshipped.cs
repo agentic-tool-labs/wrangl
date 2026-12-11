@@ -163,7 +163,7 @@ public sealed partial class RosterTeamVerbTests
         Assert.True(code == 0, stdout + stderr);
         var asked = JsonText.Parse(Assert.Single(CloseQuestions()));
         Assert.Equal(["y"], asked.Member("unshipped_branches")!.Value.AsArray().Select(static b => b.AsString()));
-        Assert.StartsWith("proj/s is closing with 1 branch(es) not on run15: y (1 commits).", asked.Member("question")!.Value.Member("question")!.Value.AsString(), StringComparison.Ordinal);
+        Assert.StartsWith("proj/s closed with 1 branch(es) whose work is not on run15: y (1 commits).", asked.Member("question")!.Value.Member("question")!.Value.AsString(), StringComparison.Ordinal);
     }
 
     private static readonly string[] XY = ["x", "y"];
