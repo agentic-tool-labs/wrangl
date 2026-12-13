@@ -32,8 +32,10 @@ internal static partial class FeedbackReport
     /// <summary>
     /// Reads the caller's object into the allow-listed fields: unknown keys are dropped and named in <paramref name="dropped"/>, a
     /// non-string where a string belongs reads as empty, over-length text is cut with <c>…</c>, then every text field is scrubbed.
+    /// A non-empty <c>component</c> outside <see cref="Components"/> reads as <c>other</c>; its scrubbed value is returned in
+    /// <paramref name="unknownComponent"/> (feedback-128), otherwise null.
     /// </summary>
-    internal static FeedbackFields Read(JsonObject input, FeedbackKnown known, List<string> dropped, out int scrubbed)
+    internal static FeedbackFields Read(JsonObject input, FeedbackKnown known, List<string> dropped, out int scrubbed, out string? unknownComponent)
     {
         foreach (var key in input.Keys)
         {
@@ -70,6 +72,9 @@ internal static partial class FeedbackReport
         var component = input.Get("component") is { IsText: true } c && Array.IndexOf(Components, c.AsString().Trim().ToLowerInvariant()) >= 0
             ? c.AsString().Trim().ToLowerInvariant()
             : "other";
+        unknownComponent = component == "other" && input.Get("component") is { IsText: true } u && u.AsString().Trim() is { Length: > 0 } given && !given.Equals("other", StringComparison.OrdinalIgnoreCase)
+            ? Scrub(given, known, out _, removeFences: true)
+            : null;
         var command = Quote(Cap(Scrub(ReduceCommand(input.Get("command") is { IsText: true } cmd ? cmd.AsString() : string.Empty), known, out var commandCount, removeFences: true), 200));
         count += commandCount;
         var repro = new List<string>();

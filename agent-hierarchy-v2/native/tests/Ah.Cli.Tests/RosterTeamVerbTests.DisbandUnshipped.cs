@@ -164,6 +164,44 @@ public sealed partial class RosterTeamVerbTests
         var asked = JsonText.Parse(Assert.Single(CloseQuestions()));
         Assert.Equal(["y"], asked.Member("unshipped_branches")!.Value.AsArray().Select(static b => b.AsString()));
         Assert.StartsWith("proj/s closed with 1 branch(es) whose work is not on run15: y (1 commits).", asked.Member("question")!.Value.Member("question")!.Value.AsString(), StringComparison.Ordinal);
+
+        // #128: the card is judged against run15, the ref it records, not golden: open while y is off run15, settled once run15 holds y
+        var line = Assert.Single(CloseQuestions());
+        var key = asked.Member("unshipped_key")!.Value.AsString();
+        var root = key["unshipped-close:".Length..key.LastIndexOf(":proj:", StringComparison.Ordinal)];
+        var facts = new Ah.Hierarchy.CardFacts(null, root, RealRunner(), static _ => null, static _ => null, static _ => null) { Stream = (t, s) => t == "proj" ? StreamRecord(s) : (JsonValue?)null };
+        string Settle(string l, Ah.Hierarchy.CardFacts? with = null) =>
+            Ah.Hierarchy.HierarchyModule.CardSettled(Ah.Hierarchy.ParkedQuestions.Fold(l).Single(), with ?? facts) is { } s ? $"{s.Settled} {s.Reason}" : "none";
+        Assert.Equal("False y has commits not on run15", Settle(line));
+        RealGit("branch", "-f", "run15", "y");
+        Assert.Equal("True all 1 branches are on run15", Settle(line));
+        // a pre-#128 line with no recorded target is judged against the ref its text names
+        var legacy = line.Replace(",\"unshipped_target\":\"run15\"", string.Empty, StringComparison.Ordinal);
+        Assert.NotEqual(line, legacy);
+        Assert.Equal("True all 1 branches are on run15", Settle(legacy));
+        // Amendment 1: a pre-2.0.119 lane card (text names golden, key names proj/s) is judged against stream s's base, run15
+        var golden = Ah.Hierarchy.HierarchyModule.ReleaseRef(RealRunner(), root).Ref!;
+        var pre119 = legacy.Replace("not on run15:", $"not on {golden}:", StringComparison.Ordinal).Replace($"unshipped-close:{root}:proj:", $"unshipped-close:{root}:proj/s:", StringComparison.Ordinal);
+        Assert.Equal("True all 1 branches are on run15", Settle(pre119));
+        // Amendment 3: the text's ref matches golden by branch part (main for origin/main)
+        Assert.Equal("True all 1 branches are on run15", Settle(pre119.Replace($"not on {golden}:", "not on main:", StringComparison.Ordinal)));
+        // negative: with no stream record it stays judged against golden, as before
+        Assert.Equal($"False y has commits not on {golden}", Settle(pre119, facts with { Stream = static (_, _) => null }));
+        // negative (Amendment 3): a stream whose base is a bare commit id keeps golden, as stream-done does
+        var shaBase = JsonText.Parse($"{{\"base\":\"{RealGit("rev-parse", "run15")}\"}}");
+        Assert.Equal($"False y has commits not on {golden}", Settle(pre119, facts with { Stream = (_, _) => shaBase }));
+        // Amendment 2: a 2.0.118 card (team-only key) takes its stream from the text's "<team>/<stream> is closing with" scope
+        var text118 = $"proj/s is closing with 1 branch(es) not on {golden}: y (1 commits). Keep, merge, or abandon?";
+        var pre118 = System.Text.RegularExpressions.Regex.Replace(legacy, "\"question\":\"proj/s closed with [^\"]*\"", $"\"question\":\"{text118}\"");
+        Assert.NotEqual(legacy, pre118);
+        Assert.Equal("True all 1 branches are on run15", Settle(pre118));
+        // negative: a 2.0.118 scope that names no stream stays judged against golden
+        Assert.Equal($"False y has commits not on {golden}", Settle(pre118.Replace("proj/s is closing", "proj is closing", StringComparison.Ordinal)));
+        // negative: the recorded target deleted is "could not tell", never a fallback to golden; a stream base that no longer resolves keeps
+        // golden, as stream-done does (Amendment 3)
+        RealGit("branch", "-D", "run15");
+        Assert.Equal("False could not tell: run15 does not resolve", Settle(line));
+        Assert.Equal($"False y has commits not on {golden}", Settle(pre119));
     }
 
     private static readonly string[] XY = ["x", "y"];

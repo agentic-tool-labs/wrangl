@@ -7,9 +7,10 @@ namespace Ah.Commands;
 
 /// <summary>
 /// One unshipped question to park: its dedupe key, header, text, option labels, default label, class (<c>blocker</c>, <c>soon</c> or <c>eventually</c>), optional detail
-/// text, the branches it asks about, the items it names (<c>unshipped_items</c>), and each option's description, parallel to <see cref="Options"/>.
+/// text, the branches it asks about, the items it names (<c>unshipped_items</c>), each option's description, parallel to <see cref="Options"/>,
+/// and the ref the branches were judged against (<c>unshipped_target</c>, #128).
 /// </summary>
-public sealed record UnshippedNotice(string Key, string Header, string Question, IReadOnlyList<string> Options, string Default, string Class, string? Detail = null, IReadOnlyList<string>? Branches = null, IReadOnlyList<string>? Items = null, IReadOnlyList<string>? Notes = null);
+public sealed record UnshippedNotice(string Key, string Header, string Question, IReadOnlyList<string> Options, string Default, string Class, string? Detail = null, IReadOnlyList<string>? Branches = null, IReadOnlyList<string>? Items = null, IReadOnlyList<string>? Notes = null, string? Target = null);
 
 /// <summary>
 /// The one park function of the unshipped feature (spec unshipped-tracking Amendment 3 G8), modelled on the spend cap's park: read the store,
@@ -184,6 +185,11 @@ internal static class UnshippedPark
             var array = new JsonArray();
             array.AddRange(branches.Select(static b => (JsonValue)b));
             line["unshipped_branches"] = array;
+        }
+
+        if (notice.Target is { } target)
+        {
+            line["unshipped_target"] = target;
         }
 
         if (notice.Items is { } items)

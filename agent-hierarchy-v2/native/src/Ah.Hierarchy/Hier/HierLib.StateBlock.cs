@@ -28,10 +28,12 @@ internal sealed partial class HierLib
         var teamValue = resolved.Get("team") is { IsTruthy: true } tv ? tv : JsonValue.Null;
         var team = _roster.ReadTeamRecord(dir, TextOf(teamValue));
         var open = OpenExchanges(dir, teamValue, ListExchangesOfTeam(dir, teamValue));
+        // #128: one scan of the team files for every stream below, not one per stream
+        IReadOnlyDictionary<string, string> children = TextOf(teamValue) is { } parentTeam ? _roster.ChildTeams(dir, parentTeam) : new Dictionary<string, string>();
         // ah2-1548: a lane's exchanges live in its child team; the chief counts them as its own
-        if (TextOf(teamValue) is { } parentName && team.Member("streams") is { IsMap: true } laneMap)
+        if (TextOf(teamValue) is not null && team.Member("streams") is { IsMap: true } laneMap)
         {
-            foreach (var child in laneMap.AsObject().Keys.Select(ws => _roster.FindChildTeam(dir, parentName, ws)).OfType<string>().Distinct(StringComparer.Ordinal))
+            foreach (var child in laneMap.AsObject().Keys.Select(ws => children.GetValueOrDefault(ws)).OfType<string>().Distinct(StringComparer.Ordinal))
             {
                 foreach (var e in OpenExchanges(dir, JsonValue.FromString(child), ListLiveExchangesAcross(dir, [child])))
                 {
@@ -77,11 +79,11 @@ internal sealed partial class HierLib
         }
 
         var lines = new List<string> { openLine, peersLine };
-        lines.AddRange(WorkstreamLines(dir, resolved, repoBasename, TextOf(teamValue), team, now));
+        lines.AddRange(WorkstreamLines(dir, resolved, repoBasename, TextOf(teamValue), team, children, now));
         return lines;
     }
 
-    private List<string> WorkstreamLines(string dir, JsonObject resolved, string repoBasename, string? teamName, JsonValue team, double now)
+    private List<string> WorkstreamLines(string dir, JsonObject resolved, string repoBasename, string? teamName, JsonValue team, IReadOnlyDictionary<string, string> children, double now)
     {
         var lines = new List<string>();
         if (teamName is null || team.Member("streams") is not { IsMap: true } streams)
@@ -113,7 +115,7 @@ internal sealed partial class HierLib
                 if (doneShown.Contains(ws))
                 {
                     var doneLine = $"workstream {ws}: done {FmtAge(JsonValue.FromNumber(Math.Max(0, (now - doneMs[ws]!.Value) / 1000)))}";
-                    var doneChild = _roster.FindChildTeam(dir, teamName, ws) is { } doneChildName ? _roster.ReadTeamRecord(dir, doneChildName).Member("workstream") : null;
+                    var doneChild = children.GetValueOrDefault(ws) is { } doneChildName ? _roster.ReadTeamRecord(dir, doneChildName).Member("workstream") : null;
                     lines.Add(TextOf(doneChild?.Member("result")) is { } doneResult ? $"{doneLine} result {doneResult}" : doneLine);
                 }
 
@@ -130,7 +132,7 @@ internal sealed partial class HierLib
             var word = _memberVerdict is { } verdictOf && row.IsMap
                 ? verdictOf(dir, row) switch { "live" => "live", "proven_dead" => "dead", _ => "unknown" }
                 : ros.Keys.Any(k => ros[k] is { IsArray: true } a && a.AsArray().Any(i => i.Member("name") is { } n && TextOf(n) == so)) ? "live" : "unknown";
-            var child = (_roster.FindChildTeam(dir, teamName, ws) is { } childName ? _roster.ReadTeamRecord(dir, childName) : JsonValue.Null).Member("workstream");
+            var child = (children.GetValueOrDefault(ws) is { } childName ? _roster.ReadTeamRecord(dir, childName) : JsonValue.Null).Member("workstream");
             var state = TextOf(child?.Member("state")) ?? "unreported";
             var summary = TextOf(child?.Member("summary")) ?? string.Empty;
             var age = child?.Member("updated") is { IsText: true } updated

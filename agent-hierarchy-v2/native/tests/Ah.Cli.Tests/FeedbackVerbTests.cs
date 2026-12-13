@@ -249,6 +249,25 @@ public sealed class FeedbackVerbTests : IDisposable
         Assert.DoesNotContain(_runner.Calls, argv => argv is ["gh", ..]);
     }
 
+    [Fact]
+    public void AnUnknownComponentDraftsAsOtherAndIsListedInDropped()
+    {
+        string Input(string component) => JsonText.Stringify(JsonValue.FromObject(new JsonObject { ["component"] = component, ["summary"] = "a refusal" }), 0);
+        Feedback(null, "mode", "ask");
+
+        var (_, unknown) = Feedback(Input($"ah msg {Email}"), "draft", "--json", "-");
+        var (_, known) = Feedback(Input("Ahd"), "draft", "--json", "-");
+
+        Assert.StartsWith("[feedback] other: ", unknown["title"].AsString(), StringComparison.Ordinal);
+        var entry = Assert.Single(unknown["dropped"].AsArray()).AsObject();
+        Assert.Equal("component", entry["field"].AsString());
+        Assert.Equal("ah msg <email>", entry["value"].AsString());
+        Assert.Equal("unknown component; used other", entry["reason"].AsString());
+        // negative: a known component, in any case, adds nothing
+        Assert.StartsWith("[feedback] ahd: ", known["title"].AsString(), StringComparison.Ordinal);
+        Assert.Empty(known["dropped"].AsArray());
+    }
+
     private string Posted(string[] argv)
     {
         _postedBody = File.ReadAllText(argv[Array.IndexOf(argv, "--body-file") + 1]);

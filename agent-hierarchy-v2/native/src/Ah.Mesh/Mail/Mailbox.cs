@@ -317,6 +317,9 @@ public interface IMailbox
     /// </summary>
     JsonObject? EntryStatus(string id, IReadOnlyList<CallerBox> callers);
 
+    /// <summary>#128: the address of the box that holds entry <paramref name="id"/>, or null when no box does. Reads only; no scope check.</summary>
+    string? EntryBoxAddress(string id) => null;
+
     /// <summary>False when a file that holds the ladder rows, the entries or the ack of entry <paramref name="id"/> in <paramref name="dir"/> exists and cannot be read; the readers answer empty for such a file.</summary>
     bool RecordsReadable(string dir, string id);
 

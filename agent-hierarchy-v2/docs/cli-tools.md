@@ -2084,7 +2084,8 @@ file (`--project`: the project's file), keeping every other key, then prints the
 wrote is not the effective one. `auto` also notes that issues are posted under your GitHub account (`gh auth`).
 
 `draft` reads one JSON object on stdin with only these fields: `component` (`ah`, `ahd`, `plugin`, `hooks`, `herdr`, `web`,
-`tui`, `docs` or `other`; anything else is `other`), `summary` (100 characters, the title), `command` (200), `happened`
+`tui`, `docs` or `other`; anything else is `other` and adds `{field: "component", value, reason: "unknown component; used
+other"}` to `dropped`, the value scrubbed like the fields), `summary` (100 characters, the title), `command` (200), `happened`
 (1000), `expected` (500), `error_text` (2000, 30 lines), `repro` (up to 10 steps of 200) and `workaround` (500). Any other
 key is dropped and listed in `dropped`; longer text is cut with `…` after the scrub below. `command` keeps only a leading `ah`, `ahd`, `herdr`,
 `gh` or `git`, at most two verb words after it and `--flag` names; every other word becomes `<v>`, and any other command

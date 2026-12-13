@@ -686,9 +686,10 @@ internal sealed class ProgressRecords(IFileReader files, IClock clock, IHierarch
             if (includeLanes)
             {
                 var streams = !record.IsNull && record.Member("streams") is { IsMap: true } map ? map.AsObject().Keys : [];
+                IReadOnlyDictionary<string, string>? children = null;
                 foreach (var stream in streams)
                 {
-                    if (roster.FindChildTeam(pool, team, stream) is { Length: > 0 } child
+                    if ((children ??= roster.ChildTeams(pool, team)).GetValueOrDefault(stream) is { Length: > 0 } child
                         && LedgerDigest.LastEvent(ReadLedger(pool, child)) is { } last)
                     {
                         lanes.Add(new(child, last));

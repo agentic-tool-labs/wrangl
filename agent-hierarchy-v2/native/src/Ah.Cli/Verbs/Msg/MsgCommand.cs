@@ -258,6 +258,47 @@ internal sealed partial class MsgCommand
     // ---------------------------------------------------------------- new
 
     /// <summary>
+    /// #128: <c>--to-name</c> resolved the way <c>msg send</c> resolves the address (<c>&lt;name&gt;@&lt;team&gt;</c>, or the bare name with no
+    /// team). An unknown name that was a member's (<c>past_names</c>, or a row's <c>renamed_from</c>) is refused with send's message before
+    /// anything is written; any other unknown name is only warned about, since a request may name a member the team does not have yet.
+    /// </summary>
+    private void CheckToName(string toName)
+    {
+        // the team the request is stored under (as at Hier.Messages.TeamHome below), so a null team resolves the bare name across live teams
+        var team = _opts.Text("team") ?? (OwnedTeamRehomes ? _teamArg : null);
+        var address = team is { Length: > 0 } ? $"{toName}@{team}" : toName;
+        if (_graph.Mailbox.ResolveAddress(address, _graph.Callers.RequestContext(Where)).Failure is not { Code: "unknown_address" } failure)
+        {
+            return;
+        }
+
+        if (team is { Length: > 0 })
+        {
+            var homes = new[] { HierarchyDir, Config.MainHierarchyDir(_cwd) }.OfType<string>().Where(static h => h.Length > 0);
+            foreach (var record in homes.Select(h => RosterCore.ReadTeamRecord(h, team)))
+            {
+                var renamed = record.Member("members") is { IsArray: true } rows
+                    ? rows.AsArray().Select(m => m.Member("renamed_from") is { IsText: true } r && r.AsString() == toName ? m.Member("name") : null)
+                        .FirstOrDefault(n => n is { IsText: true })
+                    : null;
+                if (renamed is { IsText: true } now)
+                {
+                    throw _out.Fail($"{failure.Code}: {failure.Message}; \"{toName}\" is a past name in {team}: that member is now {now.AsString()}@{team}");
+                }
+
+                if (record.Member("past_names") is { IsArray: true } past && past.AsArray().Any(p => p.IsText && p.AsString() == toName))
+                {
+                    throw _out.Fail($"{failure.Code}: {failure.Message}; \"{toName}\" is a past name in {team}: that member left the team");
+                }
+            }
+        }
+
+        // the refusal ends "; members of <team>: <addresses>" when the team has named members
+        var list = failure.Message.Split($"; members of {team}: ") is [_, var addresses] ? $" (members: {addresses})" : string.Empty;
+        _out.Note($"warning: {address} names no current member; msg send will refuse it until one exists{list}");
+    }
+
+    /// <summary>
     /// A run anchor is made here, so this is where the grant is checked at its source: a body that says <c>authority: surrogate</c>
     /// needs this session's recorded Authority answer, whoever runs the command.
     /// </summary>
@@ -462,6 +503,11 @@ internal sealed partial class MsgCommand
             throw _out.Fail(titleRefusal);
         }
 
+        if (type == "request" && _opts.Text("to-name") is { } named)
+        {
+            CheckToName(named);
+        }
+
         var linkedItem = ChecklistItemForRequest(type);
         var bodyText = _opts.Has("body-file") ? ReadBodyFile() : null;
         var dir = _graph.Bootstrap.EnsureHierarchyDir(HierarchyDir);
@@ -556,7 +602,7 @@ internal sealed partial class MsgCommand
         }
 
         // ah2-49: a lead-class request records the teams its filer leads, so an assignment counts it only in one of them
-        if (type == "request" && options["from"] is { IsText: true } leadFrom && leadFrom.AsString() is "orchestrator" or "sub-orchestrator" or "deputy-chief")
+        if (type == "request" && options.Get("from") is { IsText: true } leadFrom && leadFrom.AsString() is "orchestrator" or "sub-orchestrator" or "deputy-chief")
         {
             // ResolveCaller, not the stored boxes: it proves ownership afresh, so a registration written before a child team named
             // this process (or after a deputy's duty ended) cannot add or drop a lead

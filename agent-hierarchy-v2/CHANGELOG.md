@@ -4,6 +4,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.121] - 2026-12-11
+
+### Fixed
+
+- `ah feedback draft` no longer turns an unknown `component` into `other` silently: `dropped` names it as `{field, value, reason}` (value scrubbed), and the usage lists the allowed values (wrangl #128).
+- SessionStart is fast again for a team with many streams: since 2.0.119 its HIERARCHY STATE block looked up each stream's lane team separately, so it read every team record once per stream. It now reads them once per block (wrangl#128). Lane-member sessions do not run this path; their #128 timeouts are not explained yet.
+- Message address checks (#128): the chief acks a `chief@<team>` entry already delivered as a prompt after `duty off`, and an id still refused names the box it is in and who may ack it; `ah msg status` finds a brief the chief sent while a deputy is on duty; `ah msg new --to-name` refuses a past name of the team, with `msg send`'s message and the member's current name when it was renamed, before anything is written; any other name that is no current member still writes the request and warns on stderr that `msg send` will refuse it until one exists (ah2-1575, ah2-1585).
+- `ah msg new` with no `--from` is a usage error (exit 2) naming `--from`, as a missing `--to` is, instead of the raw "The given key 'from' was not present in the dictionary."; nothing is written (ah2-1169).
+- `ah msg decision sweep` judges a close-time card against the ref it was asked against (its new `unshipped_target`, else the ref its text names, else golden; a pre-2.0.119 card whose text names golden takes its stream's `--merged-into` target or base), so a lane's card based on a `runN` branch can close once its branches are on that base; a ref that no longer resolves leaves the card open as "could not tell", and every "could not tell" names the ref (#128, ah2-1576).
+
 ## [2.0.120] - 2026-12-11
 
 ### Added

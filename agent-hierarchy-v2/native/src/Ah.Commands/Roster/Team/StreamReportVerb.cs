@@ -164,7 +164,8 @@ internal static class StreamReportVerb
     private static string LaneChild(RosterContext c, JsonValue team, string name)
     {
         var streams = !team.IsNull && team.Member("streams") is { IsMap: true } map ? map.AsObject() : new JsonObject();
-        var lanes = streams.Keys.Select(ws => (Stream: ws, Child: c.Services.Roster.FindChildTeam(c.Dir, name, ws))).Where(l => l.Child is not null).ToList();
+        var children = c.Services.Roster.ChildTeams(c.Dir, name);
+        var lanes = streams.Keys.Select(ws => (Stream: ws, Child: children.GetValueOrDefault(ws))).Where(l => l.Child is not null).ToList();
         var named = c.Opts.Positionals.Count > 0;
         if (named && lanes.FirstOrDefault(l => l.Stream == c.Opts.Positionals[0]).Child is { } child)
         {

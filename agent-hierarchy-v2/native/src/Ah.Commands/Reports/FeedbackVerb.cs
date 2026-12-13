@@ -22,6 +22,7 @@ internal static partial class FeedbackVerb
         "usage: ah feedback mode [auto|ask|off] [--project] [--cwd <dir>]\n" +
         "       ah feedback draft --json - [--cwd <dir>]      (stdin: {component, summary, command, happened, expected, error_text, repro[], workaround})\n" +
         "       ah feedback send <fb-id> [--answer q<k>] [--cwd <dir>]\n" +
+        "  component: one of ah, ahd, plugin, hooks, herdr, web, tui, docs, other; any other value drafts as other and is listed in `dropped`.\n" +
         "  mode: auto sends itself, ask sends only on the user's yes, off never drafts or sends; the most restrictive layer wins.\n" +
         "  unset (the default): the first draft asks the user once which mode to use; the answer sets the user's mode.\n" +
         "  " + Scope + "\n" +
@@ -290,7 +291,7 @@ internal static partial class FeedbackVerb
         }
 
         var dropped = new List<string>();
-        var fields = FeedbackReport.Read(parsed.AsObject(), Known(c), dropped, out var scrubbed);
+        var fields = FeedbackReport.Read(parsed.AsObject(), Known(c), dropped, out var scrubbed, out var unknownComponent);
         var signature = FeedbackReport.Signature(fields);
         if (Declined(c, resolved, signature))
         {
@@ -319,6 +320,11 @@ internal static partial class FeedbackVerb
         foreach (var key in dropped)
         {
             droppedJson.Add(key);
+        }
+
+        if (unknownComponent is not null)
+        {
+            droppedJson.Add(new JsonObject { ["field"] = "component", ["value"] = unknownComponent, ["reason"] = "unknown component; used other" });
         }
 
         string next;
