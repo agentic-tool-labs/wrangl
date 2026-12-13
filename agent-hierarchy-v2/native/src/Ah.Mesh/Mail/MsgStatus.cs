@@ -31,14 +31,18 @@ internal static class MsgStatus
     /// <summary>Whether the caller's box addresses include the entry's recipient box or its sender, or the entry belongs to a team a caller orchestrates.</summary>
     internal static bool InScope(IMailbox mailbox, Located at, IReadOnlyCollection<string> addresses)
     {
-        if (addresses.Contains(at.Address) || addresses.Contains(Text(at.Entry, "from")))
+        // #128: chief@T is the owner of T, which sends as orchestrator@T while a deputy is on duty, so it counts as orchestrator@T here
+        var from = Text(at.Entry, "from");
+        if (addresses.Contains(at.Address) || addresses.Contains(from)
+            || (mailbox.SplitAddress(from) is { Name: "orchestrator" } sender && addresses.Contains($"chief@{sender.Team}")))
         {
             return true;
         }
 
         var team = mailbox.SplitAddress(at.Address)?.Team;
         return team is not null
-            && addresses.Any(a => a.StartsWith("orchestrator@", StringComparison.Ordinal) && mailbox.SplitAddress(a)?.Team == team);
+            && addresses.Any(a => (a.StartsWith("orchestrator@", StringComparison.Ordinal) || a.StartsWith("chief@", StringComparison.Ordinal))
+                && mailbox.SplitAddress(a)?.Team == team);
     }
 
     /// <summary>

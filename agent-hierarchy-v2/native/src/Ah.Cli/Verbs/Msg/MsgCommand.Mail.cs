@@ -807,6 +807,20 @@ internal sealed partial class MsgCommand
             }
         }
 
+        // #128: the owner of team T holds chief@T even when that box is not in its registration (after duty off it is only added while
+        // it holds unacked mail, so an entry already delivered as a prompt dropped out of reach)
+        var heldTeams = targets.Select(t => _graph.Mailbox.SplitAddress(t.Address)).OfType<AddressParts>()
+            .Where(static p => p.Name is "orchestrator" or "chief").Select(static p => p.Team).ToHashSet(StringComparer.Ordinal);
+        foreach (var chief in heldTeams.Count == 0 ? [] : _graph.Callers.OwnedChiefBoxes(CallerFor(WritingSession)).Where(c => heldTeams.Contains(c.Team ?? string.Empty)))
+        {
+            var rest = ids.Where(id => !acked.Contains(id)).ToList();
+            if (rest.Count > 0 && !ackedDirs.Contains(chief.Dir, StringComparer.Ordinal))
+            {
+                acked.UnionWith(_graph.Mailbox.AckIds(chief.Dir, rest, "cli", SessionId).Acked);
+                ackedDirs.Add(chief.Dir);
+            }
+        }
+
         if (SessionId is { Length: > 0 } reportSession)
         {
             foreach (var dir in ackedDirs)
@@ -889,9 +903,19 @@ internal sealed partial class MsgCommand
             "\n",
             ids.Select(id => acked.Contains(id) ? (exchanges.Contains(id) ? $"acked {id} (exchange)" : $"acked {id}")
                 : refused.TryGetValue(id, out var reason) ? $"{reason} {id}"
+                : _graph.Mailbox.EntryBoxAddress(id) is { } holder
+                    ? $"unknown {id}: the entry is in {holder}'s box, which this session does not hold; only {AckerOf(holder)} may ack it"
                 : $"unknown {id}: neither an entry id (the id in [ah-entry <id>]) in this session's boxes nor the id of a request this session dispatched"));
         return Print(result, text, unknown.Count > 0 || refused.Count > 0 ? 1 : 0);
     }
+
+    /// <summary>#128: who may ack an entry of <paramref name="address"/>'s box, for the refusal.</summary>
+    private string AckerOf(string address) => _graph.Mailbox.SplitAddress(address) switch
+    {
+        { Name: "chief" } p => $"the owner of team {p.Team} (the chief@{p.Team} holder)",
+        { Name: "orchestrator" } p => $"the session holding orchestrator@{p.Team} (the deputy on duty, else the owner of team {p.Team}) or the chief@{p.Team} holder",
+        _ => $"the session holding {address}",
+    };
 
     /// <summary>
     /// A report entry that names an exchange was acked: the report for that exchange has been read, so the exchange's alarms for a missing report

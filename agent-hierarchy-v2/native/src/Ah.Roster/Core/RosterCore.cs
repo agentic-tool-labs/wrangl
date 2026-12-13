@@ -185,25 +185,31 @@ internal sealed partial class RosterCore(
         return null;
     }
 
-    public string? FindChildTeam(string hierarchyDirectory, string manager, string stream)
+    public string? FindChildTeam(string hierarchyDirectory, string manager, string stream) =>
+        ChildTeams(hierarchyDirectory, manager).GetValueOrDefault(stream);
+
+    public IReadOnlyDictionary<string, string> ChildTeams(string hierarchyDirectory, string manager)
     {
-        var found = new List<(string Name, JsonValue Record)>();
+        var found = new List<(string Name, string Stream, JsonValue Record)>();
         foreach (var name in ListTeamNames(hierarchyDirectory))
         {
             var record = ReadTeamRecord(hierarchyDirectory, name);
             if (record.Member("parent") is { IsMap: true } parent
                 && parent.Member("team") is { IsText: true } team && team.AsString() == manager
-                && parent.Member("stream") is { IsText: true } ws && ws.AsString() == stream)
+                && parent.Member("stream") is { IsText: true } ws)
             {
-                found.Add((name, record));
+                found.Add((name, ws.AsString(), record));
             }
         }
 
         return found
-            .OrderBy(f => TeamIsOrphaned(f.Record) ? 1 : 0)
-            .ThenByDescending(f => f.Record.Member("created") is { IsText: true } created ? created.AsString() : string.Empty, StringComparer.Ordinal)
-            .Select(f => f.Name)
-            .FirstOrDefault();
+            .GroupBy(f => f.Stream, StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(f => TeamIsOrphaned(f.Record) ? 1 : 0)
+                    .ThenByDescending(f => f.Record.Member("created") is { IsText: true } created ? created.AsString() : string.Empty, StringComparer.Ordinal)
+                    .First().Name,
+                StringComparer.Ordinal);
     }
 
     public IReadOnlyList<string> SubOrchestratorTeams(string hierarchyDirectory, string memberName)

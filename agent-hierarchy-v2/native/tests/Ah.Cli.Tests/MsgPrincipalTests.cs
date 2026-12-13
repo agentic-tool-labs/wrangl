@@ -686,6 +686,76 @@ public sealed class MsgPrincipalTests : IDisposable
         Assert.True(_graph.Mailbox.IsAcked(box, "o-2"));
     }
 
+    /// <summary>
+    /// #128: (2) the owner acks a chief@tm entry already delivered (acked) as a prompt after duty off, though chief@tm left its boxes;
+    /// (3) the chief@tm holder reads the status of a brief it sent as orchestrator@tm. Nearest non-matches: a member acking that
+    /// chief@tm entry is told whose box it is; a member's status of an entry it neither holds nor sent stays unknown.
+    /// </summary>
+    [Fact]
+    public void TheOwnerAcksADrainedChiefEntryAndTheChiefReadsItsBriefStatus()
+    {
+        AsOrchestrator();
+        AsMember();
+        var chiefBox = _graph.Mailbox.BoxDirFor(_teamFile, "chief");
+        var memberBox = _graph.Mailbox.BoxDirFor(_teamFile, "tm-implementor");
+        var orchestratorBox = _graph.Mailbox.BoxDirFor(_teamFile, "orchestrator");
+        JsonObject Entry(string id, string from, string to) =>
+            new() { ["v"] = 1, ["id"] = id, ["kind"] = "note", ["from"] = from, ["to"] = to, ["created"] = "2026-03-01T12:00:00+00:00", ["text"] = "t", ["route"] = "pull" };
+        Assert.True(_graph.Mailbox.AppendEntry(chiefBox, Entry("c-1", "orchestrator@tm", "chief@tm")).Ok);
+        _ = _graph.Mailbox.AckIds(chiefBox, ["c-1"], "prompt-hook", "o");
+        Assert.True(_graph.Mailbox.AppendEntry(memberBox, Entry("b-1", "orchestrator@tm", "tm-implementor@tm")).Ok);
+        Assert.True(_graph.Mailbox.AppendEntry(orchestratorBox, Entry("u-1", "user", "orchestrator@tm")).Ok);
+
+        var (memberAck, _) = Run("ack", "c-1", "--session", "s-impl");
+        var memberAckText = _lastOut;
+        var (ownerAck, ownerAckErr) = Run("ack", "c-1", "--session", "o");
+        var (memberStatus, _) = Run("status", "u-1", "--session", "s-impl");
+        FakeRunner.RegisterSelf(_graph.Mailbox, "o", _teamFile, "chief@tm");
+        var (chiefStatus, chiefStatusErr) = Run("status", "b-1", "--session", "o");
+
+        Assert.Equal(1, memberAck);
+        Assert.Contains("the entry is in chief@tm's box, which this session does not hold; only the owner of team tm", memberAckText, StringComparison.Ordinal);
+        Assert.True(ownerAck == 0, ownerAckErr);
+        Assert.Equal(2, memberStatus);
+        Assert.True(chiefStatus == 0, chiefStatusErr);
+    }
+
+    /// <summary>
+    /// #128 (6): msg new refuses a --to-name that is a past name of the team (left, or renamed) and writes no request. Nearest
+    /// non-matches: a name the team never had is written with one warning; a current member is written with none.
+    /// </summary>
+    [Fact]
+    public void NewRefusesAPastToNameWarnsOnAnUnknownOneAndIsSilentOnAMember()
+    {
+        _sandbox.PlantTeam(
+            _teamFile,
+            "{\"team_id\":\"t-tm\",\"orchestrator\":{\"pid\":" + Self + ",\"pid_start\":\"" + FakeRunner.SelfStart + "\",\"session_id\":\"o\"},"
+            + "\"past_names\":[\"tm-gone\"],\"members\":[{\"role\":\"implementor\",\"name\":\"tm-implementor\",\"renamed_from\":\"tm-old\",\"kind\":\"claude\",\"transport_id\":\"p1\"}]}\n");
+        AsOrchestrator();
+        (int Exit, string Err) New(string toName) => Run(
+            "new", "--type", "request", "--to", "implementor", "--to-name", toName, "--from", "orchestrator", "--team", "tm", "--slug", "s",
+            "--title", "Build it", "--session", "o", "--body-file", BodyFile("do it"));
+        int Requests() => Directory.GetFiles(Path.Combine(_sandbox.Root, "hier"), "*--request.md", SearchOption.AllDirectories).Length;
+
+        var (gone, goneErr) = New("tm-gone");
+        var (old, oldErr) = New("tm-old");
+        var afterPast = Requests();
+        var (never, neverErr) = New("tm-never");
+        var afterNever = Requests();
+        var (member, memberErr) = New("tm-implementor");
+
+        Assert.NotEqual(0, gone);
+        Assert.Contains("unknown_address: no team defines \"tm-gone@tm\"; members of tm: tm-implementor@tm; \"tm-gone\" is a past name in tm", goneErr, StringComparison.Ordinal);
+        Assert.NotEqual(0, old);
+        Assert.Contains("that member is now tm-implementor@tm", oldErr, StringComparison.Ordinal);
+        Assert.Equal(0, afterPast);
+        Assert.True(never == 0, neverErr);
+        Assert.Contains("warning: tm-never@tm names no current member; msg send will refuse it until one exists (members: tm-implementor@tm)", neverErr, StringComparison.Ordinal);
+        Assert.Equal(1, afterNever);
+        Assert.True(member == 0, memberErr);
+        Assert.DoesNotContain("names no current member", memberErr, StringComparison.Ordinal);
+    }
+
     /// <summary>ah2-1162 A2.1: the deputy on duty, member marker set, writes a request with no --body-file.</summary>
     [Fact]
     public void TheDeputyOnDutyWritesARequestWithNoBodyFileDespiteTheMemberMarker()

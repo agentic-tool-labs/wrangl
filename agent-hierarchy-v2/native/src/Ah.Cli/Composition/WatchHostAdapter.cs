@@ -319,18 +319,19 @@ internal class WatchHostAdapter(
         }
 
         var wake = new WakeComposition(graph, graph.Environment) { CommitOf = CommitPerTick };
-        var childTeams = new Dictionary<(string Dir, string Team, string Stream), string?>();
+        var childTeams = new Dictionary<(string Dir, string Team), IReadOnlyDictionary<string, string>>();
         var streamMemo = new Dictionary<(string hdir, string?, string?), (double? UpdatedMs, string? State)>();
         var pauseMemo = new Dictionary<(string hdir, string?, string?), MemberPause?>();
         string? ChildTeam(string hdir, string team, string stream)
         {
-            if (!childTeams.TryGetValue((hdir, team, stream), out var child))
+            // #128: one scan of the team files per team, not one per stream
+            if (!childTeams.TryGetValue((hdir, team), out var children))
             {
-                child = graph.Roster.FindChildTeam(hdir, team, stream);
-                childTeams[(hdir, team, stream)] = child;
+                children = graph.Roster.ChildTeams(hdir, team);
+                childTeams[(hdir, team)] = children;
             }
 
-            return child;
+            return children.GetValueOrDefault(stream);
         }
 
         // b341: the member leads a stream of its team, and that stream's child team holds an open request the member sent (b376: or its orchestrating role sent).

@@ -101,6 +101,28 @@ public sealed class LaneLeadBoxTests
     }
 
     [Fact]
+    public void ChildTeamsPicksWhatFindChildTeamPicksForEveryStreamOfItsManagerOnly()
+    {
+        Lane();
+        Write("L2", new JsonObject
+        {
+            ["orchestrator"] = new JsonObject { ["session_id"] = "new-lead-s" },
+            ["members"] = new JsonArray(),
+            ["parent"] = new JsonObject { ["team"] = "M", ["stream"] = "s" },
+            ["created"] = "2026-03-02T00:00:00.000Z",
+        });
+        Write("L3", new JsonObject { ["members"] = new JsonArray(), ["parent"] = new JsonObject { ["team"] = "M", ["stream"] = "t" } });
+        // negative: another manager's child of a stream with the same name is not M's
+        Write("X", new JsonObject { ["members"] = new JsonArray(), ["parent"] = new JsonObject { ["team"] = "N", ["stream"] = "s" }, ["created"] = "2026-03-03T00:00:00.000Z" });
+
+        var children = _fx.Roster.ChildTeams(_dir, "M");
+
+        Assert.Equal(new Dictionary<string, string> { ["s"] = "L2", ["t"] = "L3" }, children);
+        Assert.Equal(_fx.Roster.FindChildTeam(_dir, "M", "s"), children["s"]);
+        Assert.Equal("X", _fx.Roster.FindChildTeam(_dir, "N", "s"));
+    }
+
+    [Fact]
     public void NegativeADoneStreamAddsNoMemberBox()
     {
         Lane(state: "done");

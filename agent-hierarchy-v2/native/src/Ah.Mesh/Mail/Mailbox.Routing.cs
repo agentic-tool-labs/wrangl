@@ -553,6 +553,8 @@ internal sealed partial class Mailbox
     public JsonObject? EntryStatus(string id, IReadOnlyList<CallerBox> callers) =>
         MsgStatus.Locate(this, id) is { } at && MsgStatus.InScope(this, at, callers.Select(static b => b.Address).ToHashSet(StringComparer.Ordinal)) ? MsgStatus.Of(this, at) : null;
 
+    public string? EntryBoxAddress(string id) => MsgStatus.Locate(this, id)?.Address;
+
     public bool RecordsReadable(string dir, string id)
     {
         if (Stored is { } store)

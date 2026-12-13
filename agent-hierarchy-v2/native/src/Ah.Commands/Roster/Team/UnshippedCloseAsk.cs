@@ -108,7 +108,8 @@ internal static class UnshippedCloseAsk
             "eventually",
             string.Join("\n", lines),
             names,
-            Notes: ["Nothing changes; the branches stay for later.", $"The team merges each branch into {golden}.", "Each branch is archived and its items are dropped as abandoned."]);
+            Notes: ["Nothing changes; the branches stay for later.", $"The team merges each branch into {golden}.", "Each branch is archived and its items are dropped as abandoned."],
+            Target: golden);
         var (id, isNew, error) = UnshippedPark.Park(c.Services.Files, c.Services.Hierarchy, c.Services.Clock, c.Dir, null, notice);
         if (id is null)
         {
@@ -146,8 +147,7 @@ internal static class UnshippedCloseAsk
         // is golden's branch, a bare commit id or does not resolve keeps golden, as does disband
         var target = golden.Ref!;
         Func<string?> fallbackRef = () => null;
-        if (laneBase is { Length: > 0 } lb && !System.Text.RegularExpressions.Regex.IsMatch(lb, "^[0-9a-f]{7,64}$")
-            && BranchHygiene.BranchPart(c, root, lb) != BranchHygiene.BranchPart(c, root, golden.Ref!) && HierarchyModule.GitRefOf(runner, root, lb) is not null)
+        if (HierarchyModule.LaneJudgeRef(runner, root, golden.Ref!, laneBase) is { } lb)
         {
             target = lb;
         }

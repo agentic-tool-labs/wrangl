@@ -118,6 +118,7 @@ internal static class LiveWork
                 continue;
             }
 
+            IReadOnlyDictionary<string, string>? children = null;
             foreach (var stream in streams.AsObject().Keys)
             {
                 if (streams.Member(stream) is not { IsMap: true } record
@@ -127,7 +128,8 @@ internal static class LiveWork
                     continue;
                 }
 
-                var child = s.Roster.FindChildTeam(dir, team, stream);
+                // #128: the child lookups share one scan of the team files; LaneLeaderOf still re-checks each child with its own scan
+                var child = (children ??= s.Roster.ChildTeams(dir, team)).GetValueOrDefault(stream);
                 if (child is null
                     || RosterModule.LaneLeaderOf(s.Roster, dir, child, name => s.Roster.ReadTeamRecord(dir, name), role => s.Config.RoleClass(role, resolved) == "orchestrate") is not { } lane
                     || lane.Manager != team || lane.Member != leader.AsString())

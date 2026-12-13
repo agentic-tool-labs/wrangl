@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Ah.Abstractions;
+using Ah.Core.Json;
 
 namespace Ah.Hierarchy;
 
@@ -22,6 +23,9 @@ public sealed record CardFacts(
 {
     /// <summary>What one git classification may take.</summary>
     public TimeSpan Budget { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>The record of stream (second argument) in team (first)'s team file; null when there is none or it cannot be read (#128 Amendment 1).</summary>
+    public Func<string, string, JsonValue?> Stream { get; init; } = static (_, _) => null;
 }
 
 /// <summary>
@@ -230,26 +234,80 @@ internal static class CardSettle
             return CannotTell("no branch list");
         }
 
-        if (Golden(f) is not { } golden)
+        // #128: judged against the ref the card was asked against: its recorded target, else the ref its text names, else golden
+        // Amendments 1, 3: a recorded target is frozen; a pre-2.0.119 card whose text names golden (by branch part) takes the base stream-done would choose
+        var asked = q.UnshippedTarget ?? RefInText(q.Text);
+        if (q.UnshippedTarget is null && asked is not null && f.Git is { } git && f.Root is { } root
+            && HierarchyModule.ReleaseRef(git, root) is { State: GoldenRefState.Valid, Ref: { } releaseRef }
+            && HierarchyModule.ReleaseBranchPart(git, root, asked) == HierarchyModule.ReleaseBranchPart(git, root, releaseRef)
+            && HierarchyModule.LaneJudgeRef(git, root, releaseRef, LaneBase(q, f)) is { } lane)
+        {
+            asked = lane;
+        }
+
+        string target;
+        if (asked is not null)
+        {
+            if (f.Git is null || f.Root is null)
+            {
+                return CannotTell("no git here");
+            }
+
+            if (HierarchyModule.GitRefOf(f.Git, f.Root, asked) is null)
+            {
+                return CannotTell($"{asked} does not resolve");
+            }
+
+            target = asked;
+        }
+        else if (Golden(f) is { } golden)
+        {
+            target = golden;
+        }
+        else
         {
             return CannotTell(f.Git is null ? "no git here" : "the integration branch does not resolve");
         }
 
         foreach (var branch in branches)
         {
-            var b = HierarchyModule.ClassifyBranch(f.Git!, f.Root!, golden, branch, f.Budget);
+            var b = HierarchyModule.ClassifyBranch(f.Git!, f.Root!, target, branch, f.Budget);
             if (b.Failure is { } failure)
             {
-                return CannotTell($"{branch}: {failure}");
+                return CannotTell($"{branch} vs {target}: {failure}");
             }
 
             if (b.Commits.Any(static c => !HierarchyModule.ShipClears(c.Tier)))
             {
-                return Open($"{branch} has commits not on {golden}");
+                return Open($"{branch} has commits not on {target}");
             }
         }
 
-        return Done($"all {branches.Count.ToString(CultureInfo.InvariantCulture)} branches are on {golden}");
+        return Done($"all {branches.Count.ToString(CultureInfo.InvariantCulture)} branches are on {target}");
+    }
+
+    /// <summary>
+    /// The stream a pre-2.0.119 close card names: its key's (2.0.116–117, <c>unshipped-close:&lt;root&gt;:&lt;team&gt;/&lt;stream&gt;:&lt;digest&gt;</c>), else
+    /// its text's "&lt;team&gt;/&lt;stream&gt; is closing with …" scope (2.0.118, Amendment 2). Its <c>--merged-into</c> target (stamped as verdict
+    /// <c>merged-into:&lt;branch&gt;</c>), else its base; null when neither names a stream or the record has neither.
+    /// </summary>
+    private static string? LaneBase(ParkedQuestion q, CardFacts f)
+    {
+        var scope = q.UnshippedKey is { } key && f.Root is { } root && key.StartsWith($"unshipped-close:{root}:", StringComparison.Ordinal)
+            && key[$"unshipped-close:{root}:".Length..] is var rest && rest.LastIndexOf(':') is > 0 and var cut ? rest[..cut] : null;
+        if (scope?.Contains('/') != true)
+        {
+            scope = Regex.Match(q.Text, @"^(?<scope>\S+) is closing with ") is { Success: true } m ? m.Groups["scope"].Value : null;
+        }
+
+        if (scope?.IndexOf('/') is not (> 0 and var slash) || f.Stream(scope[..slash], scope[(slash + 1)..]) is not { IsMap: true } record)
+        {
+            return null;
+        }
+
+        return record.Member("verdict") is { IsText: true } v && v.AsString().StartsWith("merged-into:", StringComparison.Ordinal) && v.AsString()["merged-into:".Length..] is { Length: > 0 } merged
+            ? merged
+            : record.Member("base") is { IsText: true } b && b.AsString() is { Length: > 0 } bs ? bs : null;
     }
 
     private static CardSettlement GoldenCard(CardFacts f) =>
@@ -272,9 +330,15 @@ internal static class CardSettle
     /// </summary>
     internal static IEnumerable<string> BranchesInText(string text)
     {
-        var match = Regex.Match(text, @" not on [^:\s]+: (?<list>.+)\. Keep(, merge, or abandon| them, merge them, or abandon them)\?$");
+        var match = CloseText(text);
         return match.Success
             ? match.Groups["list"].Value.Split(", ").Select(static e => e.Split(' ')[0]).Where(static b => b.Length > 0 && !b.StartsWith('+'))
             : [];
     }
+
+    /// <summary>The ref a close-time question's text says its branches are not on (#128, a line written before <c>unshipped_target</c>); null when the text is of neither form.</summary>
+    internal static string? RefInText(string text) => CloseText(text) is { Success: true } match ? match.Groups["ref"].Value : null;
+
+    private static Match CloseText(string text) =>
+        Regex.Match(text, @" not on (?<ref>[^:\s]+): (?<list>.+)\. Keep(, merge, or abandon| them, merge them, or abandon them)\?$");
 }

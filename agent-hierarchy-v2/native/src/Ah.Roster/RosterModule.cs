@@ -161,6 +161,12 @@ public interface IRosterCore : ITeamFiles
     /// </summary>
     string? FindChildTeam(string hierarchyDirectory, string manager, string stream);
 
+    /// <summary>
+    /// Every stream of <paramref name="manager"/> that has a child team, mapped to the one <see cref="FindChildTeam"/> picks, from one
+    /// scan of the team files: a caller that looks up many streams reads each team file once, not once per stream (#128).
+    /// </summary>
+    IReadOnlyDictionary<string, string> ChildTeams(string hierarchyDirectory, string manager);
+
     /// <summary>The roster block a live team was built from: the key its file records (null: the default block).</summary>
     string? TeamRosterKey(string dir, string? teamName);
 

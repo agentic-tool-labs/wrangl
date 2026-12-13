@@ -71,6 +71,17 @@ public static partial class HierarchyModule
             ? (defaultRef, sha)
             : null;
 
+    /// <summary>
+    /// ah2-1545, #128 Amendment 3: the ref a stream's close is judged against instead of <paramref name="golden"/>: <paramref name="laneBase"/>
+    /// (its <c>--merged-into</c> target, else its base), unless that is a bare commit id, has golden's branch part, or does not resolve; null keeps golden.
+    /// The one rule stream-done's close question and the close-card settle both use.
+    /// </summary>
+    public static string? LaneJudgeRef(IProcessRunner runner, string root, string golden, string? laneBase) =>
+        laneBase is { Length: > 0 } lb && !System.Text.RegularExpressions.Regex.IsMatch(lb, "^[0-9a-f]{7,64}$")
+        && ReleaseBranchPart(runner, root, lb) != ReleaseBranchPart(runner, root, golden) && GitRefOf(runner, root, lb) is not null
+            ? lb
+            : null;
+
     /// <summary>Golden's local name: <c>main</c> for <c>origin/main</c> or <c>refs/heads/main</c>.</summary>
     public static string ReleaseBranchPart(IProcessRunner runner, string root, string releaseRef)
     {

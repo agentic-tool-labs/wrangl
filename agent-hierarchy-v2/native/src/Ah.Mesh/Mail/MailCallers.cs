@@ -107,6 +107,12 @@ public interface IMailCallers
     IReadOnlyList<CallerBox> CallerBoxes(CallerRequest request);
 
     /// <summary>
+    /// #128: the <c>chief@T</c> box of every team T the caller provably owns (process ancestry, as <see cref="ResolveCaller"/> proves it),
+    /// whether or not that box is in the caller's registration. Nothing is registered or written.
+    /// </summary>
+    IReadOnlyList<CallerBox> OwnedChiefBoxes(CallerRequest request) => [];
+
+    /// <summary>
     /// The Orchestrator boxes of the caller deciding a join, derived from the process tree and the registrations and from nothing the
     /// caller passes: the teams whose recorded Orchestrator pid is alive, is this process or one of its ancestors, and is the pid of a
     /// registration holding <c>orchestrator@&lt;team&gt;</c>. Nothing is registered.
@@ -263,16 +269,18 @@ internal sealed class MailCallers(
             : null;
     }
 
-    private bool ChiefWhileDeputyOnDuty(OwnedTeam owned, CallerBox? member, string? sessionId)
+    private bool ChiefWhileDeputyOnDuty(OwnedTeam owned, CallerBox? member, string? sessionId) => OnDutyDeputyIs(owned, member, sessionId) == false;
+
+    /// <summary>Null when no live deputy is on duty in <paramref name="owned"/>; else whether the caller is that deputy.</summary>
+    private bool? OnDutyDeputyIs(OwnedTeam owned, CallerBox? member, string? sessionId)
     {
         if (roster.ReadTeamFileAt(owned.TeamFile).Member("duty")?.Member("deputy") is not { IsText: true } named || named.AsString().Length == 0
             || hierarchy.Core.Liveness?.ForMember(named.AsString(), owned.Team) is not { Live: true } deputy)
         {
-            return false;
+            return null;
         }
 
-        var isDeputy = member?.Address == $"{named.AsString()}@{owned.Team}" || (!string.IsNullOrEmpty(sessionId) && deputy.SessionId == sessionId);
-        return !isDeputy;
+        return member?.Address == $"{named.AsString()}@{owned.Team}" || (!string.IsNullOrEmpty(sessionId) && deputy.SessionId == sessionId);
     }
 
     /// <summary>
@@ -441,6 +449,20 @@ internal sealed class MailCallers(
 
         // b356: the stamp fast path skips the write while the teams are unchanged; a stamp change still re-derives and re-registers
         return string.IsNullOrEmpty(request.SessionId) ? RegisterCaller(request) : EnsureRegistered(request);
+    }
+
+    public IReadOnlyList<CallerBox> OwnedChiefBoxes(CallerRequest request)
+    {
+        var dir = config.HierarchyDir(request.Cwd);
+        var main = config.MainHierarchyDir(request.Cwd);
+        var homes = string.IsNullOrEmpty(main) ? new List<string> { dir } : [dir, main];
+        var livePid = request.Pid is { } p && hierarchy.Core.PidAlive(JsonValue.FromNumber(p)) ? p : (int?)null;
+        var invoker = new TeamInvoker(livePid, string.IsNullOrEmpty(request.SessionId) ? null : request.SessionId);
+        var member = MemberBoxOf(request, dir, homes);
+        // the deputy on duty proves ownership too (ProvesAsDeputy), but chief@T stays the chief's
+        return [.. mailbox.OwnedTeamsAnywhere(RequestContext(request.Cwd), invoker)
+            .Where(t => OnDutyDeputyIs(t, member, request.SessionId) != true)
+            .Select(t => new CallerBox(HierarchyModule.ChiefAddress(t.Team), mailbox.BoxDirFor(t.TeamFile, "chief"), t.Team, "chief", t.TeamFile))];
     }
 
     public string? ProcessCommand(int pid) => processes.Command(pid);

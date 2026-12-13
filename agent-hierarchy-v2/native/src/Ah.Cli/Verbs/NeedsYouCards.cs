@@ -65,7 +65,20 @@ internal static class NeedsYouCards
                     var id = HierarchyModule.WorkId(HierarchyModule.WorkPrefix(q, dir) ?? "w", ask.N);
                     return StateOf(q, id) is { } state ? (id, state) : null;
                 },
-                null));
+                null))
+        {
+            Stream = (team, stream) =>
+            {
+                try
+                {
+                    return g.Roster.ReadTeamRecord(dir, team).Member("streams")?.Member(stream);
+                }
+                catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
+                {
+                    return null;
+                }
+            },
+        };
     }
 
     /// <summary>

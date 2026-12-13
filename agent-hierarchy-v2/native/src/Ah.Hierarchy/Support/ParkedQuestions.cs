@@ -61,6 +61,9 @@ public sealed class ParkedQuestion(
     /// <summary>The branches a close-time question lists (<c>unshipped_branches</c>); null on a line written without it.</summary>
     public IReadOnlyList<string>? UnshippedBranches { get; init; }
 
+    /// <summary>The ref a close-time question's branches were judged against (<c>unshipped_target</c>, #128); null on a line written without it.</summary>
+    public string? UnshippedTarget { get; init; }
+
     /// <summary>When a machine check closed the question because its subject was settled; null when it is not closed. Never set on an answered question.</summary>
     public string? ClosedAt { get; init; }
 
@@ -74,7 +77,7 @@ public sealed class ParkedQuestion(
     {
         var next = new ParkedQuestion(Id, At, Team, SessionId, ToolUseId, Index, Question, Source, Default, pushed ?? Pushed, answeredAt ?? AnsweredAt, answeredLabels ?? AnsweredLabels)
         {
-            AskedFor = AskedFor, Class = Class, Adr = Adr, UnshippedKey = UnshippedKey, UnshippedItems = UnshippedItems, UnshippedBranches = UnshippedBranches,
+            AskedFor = AskedFor, Class = Class, Adr = Adr, UnshippedKey = UnshippedKey, UnshippedItems = UnshippedItems, UnshippedBranches = UnshippedBranches, UnshippedTarget = UnshippedTarget,
         };
 
         // needs-you-cards §3.1: an answer always wins over a close, so an answered question carries no closed state
@@ -84,7 +87,7 @@ public sealed class ParkedQuestion(
     internal ParkedQuestion Closed(string? at, string? by, string? reason) =>
         new(Id, At, Team, SessionId, ToolUseId, Index, Question, Source, Default, Pushed, AnsweredAt, AnsweredLabels)
         {
-            AskedFor = AskedFor, Class = Class, Adr = Adr, UnshippedKey = UnshippedKey, UnshippedItems = UnshippedItems, UnshippedBranches = UnshippedBranches,
+            AskedFor = AskedFor, Class = Class, Adr = Adr, UnshippedKey = UnshippedKey, UnshippedItems = UnshippedItems, UnshippedBranches = UnshippedBranches, UnshippedTarget = UnshippedTarget,
             ClosedAt = at, ClosedBy = by, ClosedReason = reason,
         };
 
@@ -167,6 +170,7 @@ public static class ParkedQuestions
                         UnshippedKey = Text(row, "unshipped_key"),
                         UnshippedItems = Texts(row, "unshipped_items"),
                         UnshippedBranches = Texts(row, "unshipped_branches"),
+                        UnshippedTarget = Text(row, "unshipped_target"),
                     };
                     break;
                 case "pushed" when parked.TryGetValue(id, out var open):
