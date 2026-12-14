@@ -4,6 +4,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [2.0.122] - 2026-12-14
+
+### Changed
+
+- Questions for you are in plain language: the cards ah builds say what happened, why you are asked and what each option does, with ids only as references; agents are told to write theirs the same way, and `ah msg decision park`, `ah adr ask` and `checklist set --state waiting-user` print a hint on stderr when a question names an internal id outside parentheses. `ah adr ask` takes `--question` and `--detail`, and `ah msg decision park` takes `--detail` (ah2-1589).
+
+### Fixed
+
+- A spawned member never takes a name an earlier session of the team used: `spawn-one` and `spawn-ad-hoc` now also count the names in the team's messages, so a member dismissed before 2.0.117 kept `past_names` no longer gives its number (and its old briefs) to a new one; `spawn-one` applies the rule to roster members with no row, and `--names-in-use` no longer steps back to a past name (ah2-1183).
+
 ## [2.0.121] - 2026-12-11
 
 ### Fixed

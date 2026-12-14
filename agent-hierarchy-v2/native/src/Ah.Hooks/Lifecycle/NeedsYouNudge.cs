@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Ah.Config;
 using Ah.Hierarchy;
 using Ah.Hooks.Gates;
 using Ah.Hooks.Plumbing;
@@ -14,7 +15,8 @@ internal static partial class NeedsYouNudge
 {
     internal const string Reminder =
         "ah: this reply asks the user something, and no waiting-user item was set this turn. If it needs their answer, park it as a Needs-you item with --class: "
-        + "`ah roster checklist set <id> --state waiting-user --note \"<question>\" --class blocker|soon|eventually`, or `ah msg decision park ... --class <c>`.";
+        + "`ah roster checklist set <id> --state waiting-user --note \"<question>\" --class blocker|soon|eventually`, or `ah msg decision park ... --class <c>`. "
+        + IDirectiveText.PlainQuestionRule;
 
     // a "waiting on you" / "needs you" list, or a line ending in "?" that speaks to the user
     [GeneratedRegex(@"\b(waiting on you|needs[ -]you)\b", RegexOptions.IgnoreCase)]

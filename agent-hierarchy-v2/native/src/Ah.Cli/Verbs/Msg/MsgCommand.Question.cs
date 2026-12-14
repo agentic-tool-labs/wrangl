@@ -69,7 +69,7 @@ internal sealed partial class MsgCommand
         var assumed = _opts.Text("default");
         if (string.IsNullOrWhiteSpace(header) || string.IsNullOrWhiteSpace(text) || labels.Count < 2 || string.IsNullOrWhiteSpace(assumed))
         {
-            return Refuse("bad_request", "usage: ah msg decision park --header <h> --question <q> --option <label> --option <label>... --default <what you assume until it is answered> [--for <name@team>] [--class blocker|soon|eventually]", "park");
+            return Refuse("bad_request", "usage: ah msg decision park --header <h> --question <q> --option <label> --option <label>... --default <what you assume until it is answered> [--detail <text>] [--for <name@team>] [--class blocker|soon|eventually]", "park");
         }
 
         var cls = _opts.Text("class") ?? HierarchyModule.ChecklistClassOf((string?)null);
@@ -85,14 +85,31 @@ internal sealed partial class MsgCommand
             return Refuse("not_a_member", notMember, "park");
         }
 
-        return Park(dir, caller, team, header, text, labels, assumed, askedFor, cls, null);
+        var detail = _opts.Text("detail") is { } d && !string.IsNullOrWhiteSpace(d) ? d : null;
+        var parked = Park(dir, caller, team, header, text, labels, assumed, askedFor, cls, null, detail);
+        if (parked == 0)
+        {
+            HintPlain(text);
+        }
+
+        return parked;
+    }
+
+    /// <summary>The wording hint for a question just parked, on stderr.</summary>
+    private void HintPlain(string text)
+    {
+        if (HierarchyModule.PlainQuestionHint(text, WorkRows.Prefix(_graph, _graph.Environment.AhHome, BacklogVerb.DirOf(_graph, _cwd))) is { } hint)
+        {
+            _stderr.WriteLine(hint);
+        }
     }
 
     /// <summary>
     /// <c>ah adr ask &lt;id&gt;</c> (b195): parks a q&lt;k&gt; asking the user to settle proposed ADR <paramref name="n"/>, options Accept and Reject, stamped
     /// <see cref="ParkedQuestions.AdrAskSource"/> with the ADR number. The caller rule is park's. Refused when an open question already asks it.
+    /// <paramref name="question"/> and <paramref name="detail"/> replace the text built here.
     /// </summary>
-    internal static int AdrAsk(CliContext context, ServiceGraph graph, string cwd, long n, string title, string? decision, TextWriter stdout, TextWriter stderr)
+    internal static int AdrAsk(CliContext context, ServiceGraph graph, string cwd, long n, string title, string? decision, string? question, string? detail, TextWriter stdout, TextWriter stderr)
     {
         var command = new MsgCommand(context, graph, MsgOptions.Parse(["--cwd", cwd]), "adr-ask", new MsgOutput(stdout, stderr), stdout, stderr);
         try
@@ -106,12 +123,14 @@ internal sealed partial class MsgCommand
 
             var id = AdrVerb.Id(n);
             // needs-you-cards §3.6: a plain question; the ADR's decision text and the command go in the detail
-            var detail = decision is { Length: > 0 } d ? $"{(d.Length > 600 ? d[..600] : d)}\nCommands:\nah adr show {id}" : null;
+            var details = !string.IsNullOrWhiteSpace(detail) ? detail : decision is { Length: > 0 } d ? $"{(d.Length > 600 ? d[..600] : d)}\nCommands:\nRead the whole decision: ah adr show {id}" : null;
+            var text = !string.IsNullOrWhiteSpace(question) ? question : $"The team wants to make this a standing decision for the project: {title}. Should the team follow it? (Reference: {id})";
             var parked = command.Park(
-                command.HierarchyDir, caller, DecisionProof.TeamOf(caller.Class.Detail) ?? string.Empty, id, $"The team proposes decision record {id}: {title}. Accept it or reject it?", ["Accept", "Reject"],
-                $"{id} stays proposed.", null, HierarchyModule.ChecklistClassOf((string?)null), n, detail, [$"{id} becomes accepted and the team follows it.", $"{id} is marked rejected and the team does not follow it."]);
+                command.HierarchyDir, caller, DecisionProof.TeamOf(caller.Class.Detail) ?? string.Empty, $"Decision to approve ({id})", text, ["Accept", "Reject"],
+                "Nothing is settled until you answer.", null, HierarchyModule.ChecklistClassOf((string?)null), n, details, ["The team follows this from now on.", "The team does not follow this."]);
             if (parked == 0)
             {
+                command.HintPlain(text);
                 command.TellChief(caller, "adr ask", id, title);
             }
 
@@ -164,10 +183,10 @@ internal sealed partial class MsgCommand
     }
 
     /// <summary>
-    /// <c>ah work gate --ask</c> (adr-38 G7): parks a q&lt;k&gt; asking the user to pass a gate, options Pass and Not yet, class soon. The caller rule is park's.
+    /// <c>ah work gate --ask</c> (adr-38 G7): parks a q&lt;k&gt; asking the user to pass gate <paramref name="gate"/> (its id), options Pass and Not yet, class soon. The caller rule is park's.
     /// Returns the exit code, and on success the question id and the team whose store holds it; park's own output is not printed.
     /// </summary>
-    internal static (int Code, string? Id, string? Team) GateAsk(CliContext context, ServiceGraph graph, string cwd, string header, string text, string assumed, TextWriter stderr)
+    internal static (int Code, string? Id, string? Team) GateAsk(CliContext context, ServiceGraph graph, string cwd, string gate, string header, string text, string assumed, TextWriter stderr)
     {
         using var parked = new StringWriter(CultureInfo.InvariantCulture);
         var command = new MsgCommand(context, graph, MsgOptions.Parse(["--cwd", cwd]), "gate-ask", new MsgOutput(parked, stderr), parked, stderr);
@@ -178,11 +197,12 @@ internal sealed partial class MsgCommand
             var caller = command.ResolveDecisionCaller();
             var team = DecisionProof.TeamOf(caller.Class.Detail) ?? string.Empty;
             var code = caller.Class.Kind is CutoverCallerKind.TopOrchestrator or CutoverCallerKind.User or CutoverCallerKind.DeputyChief
-                ? command.Park(command.HierarchyDir, caller, team, header, text, ["Pass", "Not yet"], assumed, null, "soon", null)
+                ? command.Park(command.HierarchyDir, caller, team, header, text, ["Pass", "Not yet"], assumed, null, "soon", null,
+                    notes: ["The team carries on past this checkpoint.", "The checkpoint is not passed. The team keeps working on what comes before it."])
                 : command.Refuse("park_not_orchestrator", "Only a team's Orchestrator parks a question. A member sends its question to its parent.", "park");
             if (code == 0)
             {
-                command.TellChief(caller, "work gate --ask", header, text);
+                command.TellChief(caller, "work gate --ask", gate, text);
             }
 
             result = (code, code == 0 && JsonText.TryParse(System.Text.Encoding.UTF8.GetBytes(parked.ToString()), out var json) && json.Member("id") is { IsText: true } q ? q.AsString() : null, team);

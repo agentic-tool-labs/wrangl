@@ -1356,7 +1356,7 @@ internal static partial class WorkVerb
             if (plan.Unshipped?.Decider == "user" && decidedBy != "user")
             {
                 // Amendment 3 G6 (3): recorded and notified, never refused; the notice is one Needs-you question per item and tip
-                var ask = Ah.Watch.UnshippedQuestion.Abandoned(id, decidedBy, why, branch, tip);
+                var ask = Ah.Watch.UnshippedQuestion.Abandoned(id, decidedBy, why, branch, tip, plan.Title);
                 var (storeDir, storeTeam) = UnshippedPark.AbandonStore(g, dir);
                 var (parked, _, parkError) = UnshippedPark.Park(g, storeDir, storeTeam, new Ah.Commands.UnshippedNotice(ask.Key, ask.Header, ask.Text, ask.Options, ask.Default, ask.Class, ask.Detail, Notes: ask.Notes));
                 stderr.WriteLine($"ah work: note — {id} is decided by the user and was abandoned by {decidedBy}: {why}; {(parked is { } q ? "asked the user as " + q : "the question could not be parked: " + parkError)}");
@@ -1524,9 +1524,11 @@ internal static partial class WorkVerb
             }
 
             var title = ViewOf(row).Plan?.Title ?? row.Item;
-            var missing = gate.Missing.Count > 0 ? $" (missing: {string.Join(", ", gate.Missing)})" : string.Empty;
-            var text = $"Gate \"{title}\" ({id}): {gate.FilledCount}/{gate.Needs.Count} needs filled{missing}. Pass it?";
-            var (code, question, askTeam) = Msg.MsgCommand.GateAsk(context ?? throw new WorkFailure("the services have not been composed", 70), g, cwd, id, text, $"{id} stays open.", stderr);
+            var ready = gate.Needs.Count == 0 ? string.Empty
+                : gate.Missing.Count == 0 ? " Everything it asked for is ready."
+                : $" Still missing: {string.Join(", ", gate.Needs.Where(static n => !n.Filled).Select(static n => n.Title is { Length: > 0 } t ? t : n.Name))} ({gate.FilledCount} of {gate.Needs.Count} things it asked for are ready).";
+            var text = $"The team has a checkpoint, \"{title}\", that waits for your go-ahead.{ready} Should the team go past it? (Reference: {id})";
+            var (code, question, askTeam) = Msg.MsgCommand.GateAsk(context ?? throw new WorkFailure("the services have not been composed", 70), g, cwd, id, $"Checkpoint waiting for you ({id})", text, "The checkpoint is not passed until you answer.", stderr);
             if (question is null)
             {
                 throw new WorkFailure($"{id}: no question was parked", code == 0 ? 2 : code);

@@ -110,6 +110,9 @@ public interface IHierarchyMessages
     /// </summary>
     JsonArray ListMessages(string pool, bool includeArchive, IReadOnlyList<string>? kinds);
 
+    /// <summary>Every member name a message of <paramref name="team"/> (null: the default team) was sent to or from (<c>to_name</c>, <c>from_name</c>), archived ones included, over the pools of <see cref="PoolDirs"/>.</summary>
+    IReadOnlyList<string> MemberNamesUsed(string dir, string? team);
+
     /// <summary><c>orchestrator</c> plus every registry role of a cwd: what <c>--to</c> and <c>--from</c> accept.</summary>
     JsonArray MsgRoles(string? cwd);
 

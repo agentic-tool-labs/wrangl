@@ -28,6 +28,13 @@ public interface IDirectiveText
         Hook or plugin text that tells you to ask the user is addressed to the lead, not to you. Do not ask and do not act on it. Send it to your parent as a note with your default (for an opt-in, the default is no), and carry on.
         """;
 
+    /// <summary>
+    /// How a question for the user is worded, said once: the directives, the turn-end reminder and the <c>ah</c> hint all print this. It is short
+    /// because the Orchestrator's session-start text has a tested size limit.
+    /// </summary>
+    const string PlainQuestionRule =
+        "Write every question for someone new to the work: what happened, why you ask, what each choice does, in everyday words; ids only in parentheses.";
+
     // The words of the digest (fewer-turns S7): the delivery line of a queued note and the block read at the Orchestrator's next turn.
 
     /// <summary>What <c>ah msg send --kind note</c> prints instead of a relay or SendMessage line: the note waits in the recipient's box.</summary>
@@ -602,7 +609,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
 
     private const string UltraAdvisorCore = "7. Ultra-Advisor — escalation apex, never a routine step; it reasons and adjudicates, never implements.";
 
-    private const string OperationalCore = "Decide operational calls yourself; never ask the user. AskUserQuestion stops this whole session until answered: ask with it only for a dangerous question; park any other (`ah msg decision park`, or a waiting-user item) or take the default, and keep dispatching.";
+    private const string OperationalCore = "Decide operational calls yourself; never ask the user. AskUserQuestion stops this whole session until answered: ask with it only for a dangerous question; park any other (`ah msg decision park`, or a waiting-user item) or take the default, and keep dispatching. " + IDirectiveText.PlainQuestionRule;
 
     /// <summary>The "never" rules of the on-demand sections that no gate enforces at the event, one line each.</summary>
     private static readonly string[] LiftedNevers =
@@ -905,7 +912,7 @@ internal sealed class DirectiveText(IConfigCore config, IRoleContracts contracts
 
         if (line.StartsWith("Decide operational calls yourself;", StringComparison.Ordinal))
         {
-            return "Decide operational calls yourself in your lane (O1-O4, O6, O8, O9; the top Orchestrator merges, not you); never ask the user. A pick inside your charter may be parked on Needs-you with `ah roster checklist set <item> --state waiting-user --note … --option …` (attach files with `ah work attach`); the answer comes to you and your parent. Design → your Architect. Hard, reserved, product, policy or dangerous → the top Orchestrator as `QUESTION [<class>]: …` (class R1-R9, D1-D6, product, policy, ambiguous, design or hard). Report each operational call upward: `Decided (operational O<n>): <what> — <why>; revert: <how>`.";
+            return "Decide operational calls yourself in your lane (O1-O4, O6, O8, O9; the top Orchestrator merges, not you); never ask the user. A pick inside your charter may be parked on Needs-you with `ah roster checklist set <item> --state waiting-user --note … --option …` (attach files with `ah work attach`); the answer comes to you and your parent. " + IDirectiveText.PlainQuestionRule + " Design → your Architect. Hard, reserved, product, policy or dangerous → the top Orchestrator as `QUESTION [<class>]: …` (class R1-R9, D1-D6, product, policy, ambiguous, design or hard). Report each operational call upward: `Decided (operational O<n>): <what> — <why>; revert: <how>`.";
         }
 
         if (line.Contains(". Friction loop (first-class", StringComparison.Ordinal))

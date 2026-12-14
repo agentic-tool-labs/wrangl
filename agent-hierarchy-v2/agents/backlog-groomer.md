@@ -121,6 +121,10 @@ the user's Needs-you list with an answer form:
    (pass `--parent` when it belongs to a backlog item); it prints the item id.
 2. `<ah> roster checklist set <id> --state waiting-user --class <blocker|soon|eventually> --note "<the question>" --option "<label>" --option "<label>"...`
    (at most 4 options). End the label of the option you recommend with " (Recommended)" (one or more; none when you have no view). It also works on `<ah> msg decision park --option`.
+   Write the question for someone who has not followed the work: what happened,
+   why it needs them, and what each choice does, in everyday words. An internal
+   id (ADR, work item, question, branch, commit) may appear only as a reference
+   in parentheses, after the plain words for it.
 3. `<ah> work record <stream>/<id> --type description --title Description --body-file -`
    with why it reaches the user, what each option does, and what Not needed
    (Already done, No longer needed) does.

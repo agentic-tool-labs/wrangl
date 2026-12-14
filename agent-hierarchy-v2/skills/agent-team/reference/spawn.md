@@ -135,7 +135,10 @@ default, and writes only the team file.
    next free ordinal for that role, exactly as `create`/`spawn-one` do
    (`myrepo-implementor`, then `myrepo-implementor-2`). A suffix is never handed
    out twice: the next one is above the highest the team has used, counting
-   dismissed members through their mailbox directories and the team history. If the
+   dismissed members through the team record's `past_names`, the names in the team's
+   messages, their mailbox directories and the team history. `spawn-one` gives a
+   roster member with no row its roster name, or the next number when an earlier
+   session of the team used that name (its output then has `renamed_members`). If the
    derived name is already taken in the team file, the command refuses rather than
    overwriting the existing member's record.
 2. **Every member field is accepted** — `--model`, `--effort`, `--kind`,

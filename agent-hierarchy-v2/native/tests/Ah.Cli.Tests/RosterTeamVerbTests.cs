@@ -3532,6 +3532,44 @@ public sealed partial class RosterTeamVerbTests : IDisposable
         Assert.Equal("proj-implementor-2", NextImplementorName());
     }
 
+    /// <summary>ah2-1183: the messages of a team name its earlier members even where <c>past_names</c> does not (they left before it was kept); another team's do not count.</summary>
+    [Fact]
+    public void ANameInTheTeamsMessagesIsNotHandedOutAgainByEitherSpawnVerb()
+    {
+        WriteTeam("proj", LiveTeamJson("tmux", TwoPeers + "," + PeerRow("proj-implementor-2")));
+        var token = TokenOf(Roster("dismiss", "proj-implementor-2", "--plan", "--team", "proj").Stdout);
+        var (code, _, err) = Roster("dismiss", "proj-implementor-2", "--close", "--confirm", "--plan-token", token, "--team", "proj");
+        Assert.True(code == 0, err);
+        Assert.Equal("proj-implementor-3", NextImplementorName());
+
+        WriteTeam("proj", LiveTeamJson("tmux", string.Empty)); // the same team as a record with no past_names
+        Assert.Equal("proj-implementor", NextImplementorName());
+        foreach (var (id, name, team) in new[]
+        {
+            ("20261210-084112-aaaa", "proj-implementor", "proj"),
+            ("20261210-084113-bbbb", "proj-implementor-5", "proj"),
+            ("20261210-084114-cccc", "proj-implementor-9", "other"),
+        })
+        {
+            _ = Ah.TestKit.TestMsgStore.Plant(
+                _sandbox.AhHome,
+                MsgPath(id, "implementor", "brief", "request"),
+                $"---\nid: {id}\ntype: request\nto: implementor\nfrom: orchestrator\nslug: brief\nto_name: {name}\nteam: {team}\ncreated: 2026-12-10T08:41:12-05:00\n---\n\n## [0] tldr\nWork.\n");
+        }
+
+        Assert.Equal("proj-implementor-6", NextImplementorName());
+        var (inUseCode, inUse) = SpawnImplementor("--dry-run", "--names-in-use", "proj-implementor-6");
+        Assert.Equal(0, inUseCode);
+        Assert.Equal("proj-implementor-7", inUse["name"].AsString()); // above the highest, not the free -2
+
+        var config = Path.Combine(_sandbox.Home, ".claude", "ah2", "agent-hierarchy.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+        File.WriteAllText(config, "{\"version\":1,\"enabled\":true,\"roster\":{\"route\":\"peer\",\"members\":[{\"role\":\"implementor\",\"model\":\"sonnet\"}]}}");
+        var (oneCode, oneOut, oneErr) = Roster("spawn-one", "implementor", "--team", "proj", "--orchestrator-pid", Self, "--dry-run");
+        Assert.True(oneCode == 0, oneOut + oneErr);
+        Assert.Equal("proj-implementor-6", JsonText.Parse(oneOut).Member("name")!.Value.AsString());
+    }
+
     [Fact]
     public void DisbandingATeamDropsTheRecordOfEveryMemberItPruned()
     {

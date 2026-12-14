@@ -336,9 +336,11 @@ internal static partial class FeedbackVerb
             string? qid = asked, error = null;
             if (asked.Length == 0 || Store(c, resolved).Questions.FirstOrDefault(q => q.Id == asked) is { Open: false })
             {
-                var question = $"How should Wrangl handle reports of its own bugs from this machine? The first: \"{title}\" (text: {path}). "
-                    + $"Reports are posted to {FeedbackReport.Repo} under your own GitHub login. You are asked this once.";
-                var notice = new UnshippedNotice(ModeQuestionKey(c, resolved), "Wrangl feedback", question, [.. ModeAnswers.Select(static a => a.Label)], "not sent", "eventually", body);
+                var question = "Wrangl, the plugin that runs your agent teams, hit a problem in itself and wrote a report for its makers. How should it handle reports like this from this machine? "
+                    + $"A sent report is posted as a GitHub issue under your own GitHub account. You are asked this once. (First report: \"{title}\"; its text: {path}; posted to {FeedbackReport.Repo})";
+                var notice = new UnshippedNotice(
+                    ModeQuestionKey(c, resolved), "Wrangl feedback", question, [.. ModeAnswers.Select(static a => a.Label)], "not sent", "eventually", body,
+                    Notes: ["This report and later ones are sent without asking you.", "You are asked about each report, and it is sent only if you say yes.", "This report is not sent, and no more are written."]);
                 (qid, _, error) = UnshippedPark.Park(c.Services.Files, c.Services.Hierarchy, c.Services.Clock, c.Dir, Team(c, resolved), notice);
                 if (qid is not null)
                 {
@@ -378,7 +380,9 @@ internal static partial class FeedbackVerb
             return $"{Scope} If this draft fits, run `ah feedback send {id}`, then report the URL to the user in one line.";
         }
 
-        var question = $"Send feedback:{id} \"{title}\" to {FeedbackReport.Repo}? Text: {path} (it posts under your own GitHub account)";
+        // Approved and Declined find the draft by the feedback:<id> in this text
+        var question = "Wrangl, the plugin that runs your agent teams, hit a problem in itself and wrote a report for its makers. Should it be sent? It is posted as a GitHub issue under your own GitHub account. "
+            + $"\"Never ask again\" turns these reports off. (Report: \"{title}\"; its text: {path}; posted to {FeedbackReport.Repo}; reference: feedback:{id})";
         var park = "ah msg decision park --header 'Wrangl feedback' --question " + RosterContext.ShQuote(question)
             + " --option Send --option \"Don't send\" --option 'Never ask again' --default 'not sent' --class eventually";
         return $"{Scope} If this draft fits, run `{park}`. Show the user `body` verbatim in your report. When the q<k> it parked is answered: Send → `ah feedback send {id} --answer q<k>`; Never ask again → `ah feedback mode off`; Don't send → nothing.";

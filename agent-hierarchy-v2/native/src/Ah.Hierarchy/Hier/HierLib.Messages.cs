@@ -171,6 +171,17 @@ internal sealed partial class HierLib : IHierarchyMessages
         return list;
     }
 
+    public IReadOnlyList<string> MemberNamesUsed(string dir, string? team)
+    {
+        using var db = _core.DbMsgs();
+        return [.. PoolDirs(dir, [team ?? "team"])
+            .SelectMany(pool => db.Messages(pool).Concat(db.ArchivedMessages(pool)))
+            .Where(m => (m.Team ?? string.Empty) == (team ?? string.Empty))
+            .SelectMany(static m => new[] { m.ToName, m.FromName })
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)];
+    }
+
     private static string FrontmatterText(JsonObject fields)
     {
         // ah2-49: the one place values become front-matter lines; a control character (a newline above all) would start a line of

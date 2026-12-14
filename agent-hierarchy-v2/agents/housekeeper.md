@@ -97,7 +97,12 @@ Orchestrator's dispatch names:
 
 1. `<ah> roster checklist add "<the case, in a few words>" [--parent <id>]`; it
    prints the item id.
-2. `<ah> roster checklist set <id> --state waiting-user --class eventually --note "<path, size, why>" --option "Remove" --option "Keep"`.
+2. `<ah> roster checklist set <id> --state waiting-user --class eventually --note "<what it is, in plain words> is still on disk and may no longer be needed, because <why>. Remove <what it does here: deletes it for good, or saves it in an archive first>; Keep leaves it where it is. (<path>, <size>)" --option "Remove" --option "Keep"`
+   (the note is at most 300 characters). Write it for someone who has not
+   followed the work: what happened, why it needs them, and what each choice
+   does, in everyday words. An internal id (ADR, work item, question, branch,
+   commit) may appear only as a reference in parentheses, after the plain words
+   for it.
 
 Park:
 

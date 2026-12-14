@@ -135,10 +135,22 @@ public sealed class UnshippedStateTests : IDisposable
     public void TheBranchQuestionNamesTheFilledInHoldCommandAndKeepsItsOptions()
     {
         var (_, x) = StaleRepo();
-        var question = Assert.Single(Pass("unshipped", [x], TeamRecord(x) with { Decider = "user" }).Writes, static w => w.Question?.Header == "w-1").Question!;
+        var question = Assert.Single(Pass("unshipped", [x], TeamRecord(x) with { Decider = "user" }).Writes, static w => w.Question?.Header == "Work not merged yet (w-1)").Question!;
         Assert.Contains("ah work hold w-1 --branch stale --why \"awaiting-user: <reason>\" --left \"<text>\" --decider user", question.Detail, StringComparison.Ordinal);
         Assert.Contains("ah work drop w-1 --note \"<text>\" --abandon \"<why>\" --decided-by user", question.Detail, StringComparison.Ordinal);
-        Assert.Equal(["Merge it", "Keep it held (say why)", "Abandon it (archive)", "Attach to item w-1"], question.Options);
+        Assert.Equal(["Merge it", "Keep it for later", "Abandon it (archive)", "Attach to item w-1"], question.Options);
+    }
+
+    /// <summary>plain-questions Amendment 1: a record's codes are said in words, its own text stays, and a text that is no code passes as it is.</summary>
+    [Fact]
+    public void ARecordsCodesAreSaidInWords()
+    {
+        Assert.Equal("the work waits for your decision (which colour?)", UnshippedQuestion.WhyText("awaiting-user: which colour?"));
+        Assert.Equal("the work was paused", UnshippedQuestion.WhyText("paused"));
+        Assert.Equal("pausedx", UnshippedQuestion.WhyText("pausedx"));
+        Assert.Equal("a recorded commit is not on this branch (abc1234)", UnshippedQuestion.MismatchText("off-branch:abc1234def"));
+        Assert.Null(UnshippedQuestion.LeftText(UnshippedQuestion.LeftUnknown));
+        Assert.Equal("ship the page", UnshippedQuestion.LeftText("ship the page"));
     }
 
     private string StuckGit(params string[] argv)
@@ -193,7 +205,7 @@ public sealed class UnshippedStateTests : IDisposable
         }
 
         Assert.Empty(host.Journalled);
-        return host.Writes.Select(static w => w.Question).FirstOrDefault(static q => q?.Header == "Unshipped check: git cannot classify")?.Text;
+        return host.Writes.Select(static w => w.Question).FirstOrDefault(static q => q?.Header == "Some work could not be checked")?.Text;
     }
 
     /// <summary>check-fixes (ah2-1244): a branch the user is already asked about, and an item whose record names it, are not named again in "cannot classify".</summary>

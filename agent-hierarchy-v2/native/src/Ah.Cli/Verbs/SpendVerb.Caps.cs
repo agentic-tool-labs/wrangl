@@ -12,9 +12,17 @@ namespace Ah.Cli.Verbs;
 /// </summary>
 internal static partial class SpendVerb
 {
-    internal const string ParkHeader = "Spend cap reached";
+    internal const string ParkHeader = "Spending limit reached";
 
-    private static readonly string[] ParkOptions = ["Raise the cap", "Keep going, no more asks for this cap", "Tell the team to stop paid calls"];
+    private static readonly string[] ParkOptions = ["Raise the limit", "Keep going, don't ask again", "Tell the team to stop paid calls"];
+
+    /// <summary>What choosing each of <see cref="ParkOptions"/> does.</summary>
+    private static readonly string[] ParkNotes =
+    [
+        "The team sets a higher limit. To give the new number now, choose Other and type it.",
+        "The limit stays as it is and the team keeps spending. You are asked again only in a new run or if the limit changes.",
+        "The team is told to make no more calls that cost money. Other work goes on.",
+    ];
 
     /// <summary>One cap with its total: the scope as the question names it, the period it sums over, and the op id of its park.</summary>
     private sealed record CapSum(RuleRow Row, string Unit, long Max, long Total, string Scope, string Period, string OpId);
@@ -257,12 +265,16 @@ internal static partial class SpendVerb
     private static JsonObject ParkLine(ServiceGraph g, Counter counter, CapSum cap, string id)
     {
         var options = new JsonArray();
-        foreach (var label in ParkOptions)
+        for (var i = 0; i < ParkOptions.Length; i++)
         {
-            options.Add(new JsonObject { ["label"] = label });
+            options.Add(new JsonObject { ["label"] = ParkOptions[i], ["description"] = ParkNotes[i] });
         }
 
-        var text = $"{cap.Scope}: {HierarchyModule.SpendFormat(cap.Total)}/{HierarchyModule.SpendFormat(cap.Max)} {cap.Unit} ({cap.Period}). Paid calls continue until you answer.";
+        // a team is named as it is; a project or goal is known only by its work id, so that goes in parentheses
+        var whose = cap.Row.Level == RulesOfEngagement.Team ? cap.Scope : $"one {cap.Row.Level} ({cap.Scope[(cap.Row.Level.Length + 1)..]})";
+        var counted = cap.Period switch { "this run" => "in this run", "all runs" => "across all runs", _ => "since the limit was set" };
+        var text = $"The spending limit for {whose} has been reached: {HierarchyModule.SpendFormat(cap.Total)} {cap.Unit} used {counted}, and the limit is {HierarchyModule.SpendFormat(cap.Max)}. "
+            + "The team can keep making calls that cost money until you answer. What should it do?";
         var question = new JsonObject { ["question"] = text, ["header"] = ParkHeader, ["multiSelect"] = false, ["options"] = options };
         var line = ParkedQuestions.ParkedLine(id, Timestamps.ToIsoString(g.Io.Clock.UtcNow), counter.Team ?? string.Empty, counter.Session, null, 0, question, null, ParkOptions[1]);
         if (counter.Team is { } team)

@@ -84,7 +84,7 @@ public sealed class UnshippedNoticeTests : IDisposable
         void Pass() => WatchModule.CheckUnshipped(host, episodes, () => at, [new StallTeam("tm", dir, _repo, "orchestrator@tm", "sess")]);
 
         Pass();
-        Assert.Contains("integration branch unresolved", Assert.Single(host.Mails).Text, StringComparison.Ordinal);
+        Assert.Contains("Main branch not known", Assert.Single(host.Mails).Text, StringComparison.Ordinal);
         at = at.AddDays(6);
         Pass();
         at = at.AddDays(2);
@@ -110,6 +110,6 @@ public sealed class UnshippedNoticeTests : IDisposable
 
         WatchModule.CheckUnshipped(host, episodes, () => DateTimeOffset.UtcNow, [new StallTeam("tm", dir, _repo, "orchestrator@tm", "sess")]);
 
-        Assert.DoesNotContain(host.Mails, m => m.Text.Contains("integration branch unresolved", StringComparison.Ordinal));
+        Assert.DoesNotContain(host.Mails, m => m.Text.Contains("Main branch not known", StringComparison.Ordinal));
     }
 }
