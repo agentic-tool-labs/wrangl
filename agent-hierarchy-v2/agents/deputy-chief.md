@@ -35,7 +35,11 @@ non-trivial changes yourself. Never call the generic `advisor` tool.
   non-dangerous question as the chief does (`<ah> roster checklist set <item>
   --state waiting-user --class …` for an item's question, `<ah> msg decision park`
   otherwise, `not parked` in your brief if that is refused), put it in your
-  brief under Waits on the user, and keep going on your default. Send a
+  brief under Waits on the user, and keep going on your default. Write each
+  question for someone who has not followed the work: what happened, why it
+  needs them, and what each choice does, in everyday words. An internal id
+  (ADR, work item, question, branch, commit) may appear only as a reference in
+  parentheses, after the plain words for it. Send a
   `QUESTION: <question>` note (options and your default) with
   `<ah> msg send chief@<team> --kind note` for what must be seen or cannot
   wait: a dangerous question, a team that cannot go on, or an emergency stop

@@ -360,7 +360,8 @@ internal static class SpawnOne
         var names = config.RosterMemberNames(forNaming, c.RepoBasename);
         var derivedName = MemberPlanning.Text(MemberPlanning.Obj(names[names.Count - 1]), "name") ?? string.Empty;
         var teamPrefix = c.RepoBasename;
-        var highestUsed = UsedSuffix.Highest(c, dir, role, teamPrefix);
+        var used = UsedSuffix.Numbers(c, dir, role, teamPrefix);
+        var highestUsed = used.DefaultIfEmpty().Max();
         if (highestUsed >= UsedSuffix.Of(derivedName, teamPrefix, role))
         {
             derivedName = MemberNames.Fit(teamPrefix, role, highestUsed + 1);
@@ -383,6 +384,12 @@ internal static class SpawnOne
         foreach (var key in renamed.Keys)
         {
             adHoc[key] = renamed[key];
+        }
+
+        if (exactName is null && MemberPlanning.Text(adHoc, "name") != derivedName)
+        {
+            // --names-in-use took the derived name, and RenameInUse counts up from 2: an ad hoc name is always above the highest used
+            adHoc["name"] = UsedSuffix.Next(c, used, role, teamPrefix);
         }
 
         if (exactName is null && MemberPlanning.Text(adHoc, "name") is { } finalName && finalName.Length > MemberNames.MaxLength)
@@ -637,6 +644,18 @@ internal static class SpawnOne
         if (subOrchestratorName is not null)
         {
             member = MemberPlanning.With(member, "name", subOrchestratorName);
+        }
+        else if (adHoc is null && member.Get("record") is null && !Liveness(c, dir, member).IsLive)
+        {
+            // a roster member with no row is a new session: it takes its roster name only if no earlier session of the team had it (ah2-1183).
+            // renamed_from ties the row to its roster member, so the next spawn-one finds it.
+            var rosterName = MemberPlanning.Text(member, "name") ?? string.Empty;
+            var fresh = UsedSuffix.Fresh(c, UsedSuffix.Numbers(c, dir, role!, c.RepoBasename), role!, c.RepoBasename, rosterName);
+            if (fresh != rosterName)
+            {
+                member = MemberPlanning.With(member, "name", fresh);
+                member["renamed_from"] = member.Get("renamed_from") is { IsTruthy: true } from ? from : rosterName;
+            }
         }
 
         var renamedNow = (adHoc is not null ? member.Get("renamed_from") is { IsTruthy: true } : !claimed.Contains(member))

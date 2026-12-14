@@ -84,15 +84,15 @@ public sealed partial class RosterTeamVerbTests
         Assert.True(aCode == 0, aOut + aErr);
         var first = JsonText.Parse(Assert.Single(CloseQuestions()));
         Assert.Equal(["x"], first.Member("unshipped_branches")!.Value.AsArray().Select(static b => b.AsString()));
-        Assert.Equal("Unshipped work at close: proj: 1 branches", first.Member("question")!.Value.Member("header")!.Value.AsString());
+        Assert.Equal("Work left unmerged by team proj", first.Member("question")!.Value.Member("header")!.Value.AsString());
 
         var (bCode, bOut, bErr) = Roster("stream-done", "b", "--team", "proj");
         Assert.True(bCode == 0, bOut + bErr);
         var questions = CloseQuestions();
         Assert.Equal(2, questions.Count);
         var second = JsonText.Parse(questions[1]).Member("question")!.Value;
-        Assert.StartsWith("y ", second.Member("detail")!.Value.AsString(), StringComparison.Ordinal);
-        Assert.DoesNotContain("x ", second.Member("detail")!.Value.AsString(), StringComparison.Ordinal);
+        Assert.StartsWith("y: 1 commit not merged yet (last commit ", second.Member("detail")!.Value.AsString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("x: ", second.Member("detail")!.Value.AsString(), StringComparison.Ordinal);
         Assert.Contains($"; 1 already asked as {first.Member("id")!.Value.AsString()}; closing anyway", bErr, StringComparison.Ordinal);
 
         var (cCode, cOut, cErr) = Roster("stream-done", "c", "--team", "proj");
@@ -163,7 +163,10 @@ public sealed partial class RosterTeamVerbTests
         Assert.True(code == 0, stdout + stderr);
         var asked = JsonText.Parse(Assert.Single(CloseQuestions()));
         Assert.Equal(["y"], asked.Member("unshipped_branches")!.Value.AsArray().Select(static b => b.AsString()));
-        Assert.StartsWith("proj/s closed with 1 branch(es) whose work is not on run15: y (1 commits).", asked.Member("question")!.Value.Member("question")!.Value.AsString(), StringComparison.Ordinal);
+        Assert.Equal("run15", asked.Member("unshipped_target")!.Value.AsString());
+        Assert.Equal(
+            "Team proj has closed its work stream \"s\", but it left work on 1 branch that is not merged into the shared branch (run15) yet. Should the team keep the branches for later, merge them, or abandon them? (Branches: y, 1 commit)",
+            asked.Member("question")!.Value.Member("question")!.Value.AsString());
 
         // #128: the card is judged against run15, the ref it records, not golden: open while y is off run15, settled once run15 holds y
         var line = Assert.Single(CloseQuestions());
@@ -175,8 +178,11 @@ public sealed partial class RosterTeamVerbTests
         Assert.Equal("False y has commits not on run15", Settle(line));
         RealGit("branch", "-f", "run15", "y");
         Assert.Equal("True all 1 branches are on run15", Settle(line));
-        // a pre-#128 line with no recorded target is judged against the ref its text names
-        var legacy = line.Replace(",\"unshipped_target\":\"run15\"", string.Empty, StringComparison.Ordinal);
+        // a pre-#128 line with no recorded target is judged against the ref its text names, in the words of its time
+        var legacy = System.Text.RegularExpressions.Regex.Replace(
+            line.Replace(",\"unshipped_target\":\"run15\"", string.Empty, StringComparison.Ordinal),
+            @"""question"":""(?:[^""\\]|\\.)*""",
+            "\"question\":\"proj/s closed with 1 branch(es) whose work is not on run15: y (1 commits). Keep them, merge them, or abandon them?\"");
         Assert.NotEqual(line, legacy);
         Assert.Equal("True all 1 branches are on run15", Settle(legacy));
         // Amendment 1: a pre-2.0.119 lane card (text names golden, key names proj/s) is judged against stream s's base, run15

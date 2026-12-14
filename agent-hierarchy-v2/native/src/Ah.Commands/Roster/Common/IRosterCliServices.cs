@@ -73,6 +73,9 @@ public interface IRosterCliServices
     /// <summary>The reader and planner of Codex's trust that <c>codex-trust</c> uses in place of the one built over the real config; null in production.</summary>
     ICodexTrust? CodexTrust => null;
 
+    /// <summary>The prefix of the repo's work ids; null when it has none, or no registry is composed.</summary>
+    string? WorkPrefix(string pool) => null;
+
     /// <summary>The <c>stream/slug</c> a work id names in <paramref name="team"/>'s checklist; null when it names none there, or no registry is composed.</summary>
     string? WorkAlias(string pool, string team, string id) => null;
 

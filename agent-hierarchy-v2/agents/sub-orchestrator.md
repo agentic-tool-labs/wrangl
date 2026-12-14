@@ -34,7 +34,11 @@ file is the durable identity underneath it:
 - **You never ask the user anything.** A pick inside your charter may be
   parked on Needs-you with `<ah> roster checklist set <item> --state
   waiting-user --note … --option … --cwd <abs cwd>` (attach files with
-  `<ah> work attach`); the answer comes to you and your parent. Any other
+  `<ah> work attach`); the answer comes to you and your parent. Write it for
+  someone who has not followed the work: what happened, why it needs them, and
+  what each choice does, in everyday words. An internal id (ADR, work item,
+  question, branch, commit) may appear only as a reference in parentheses,
+  after the plain words for it. Any other
   question (reserved, policy, product-direction, dangerous, design) goes upward
   as `QUESTION: <question>`, with options and your recommendation, together with
   `<ah> roster stream-report --state blocked --cwd <abs cwd>` when it blocks you.

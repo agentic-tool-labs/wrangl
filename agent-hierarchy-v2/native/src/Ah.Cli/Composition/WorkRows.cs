@@ -23,6 +23,19 @@ internal static class WorkRows
         }
     }
 
+    /// <summary>The work-item prefix of the repo at <paramref name="dir"/>; null when it has none or the database cannot be read, so a hint that wants it never fails its verb.</summary>
+    internal static string? Prefix(ServiceGraph g, string ahHome, string dir)
+    {
+        try
+        {
+            return Read<string?>(g, ahHome, q => HierarchyModule.WorkPrefix(q, dir), null);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The registered items of one stream, by the key their slice serves: <c>stream:item</c> on a plan, the bare item on the backlog, which an empty team names. An item not yet registered has no card.</summary>
     internal static IReadOnlyDictionary<string, WorkCard> Cards(ServiceGraph g, string ahHome, string dir, string team, string stream) =>
         Read<IReadOnlyDictionary<string, WorkCard>>(

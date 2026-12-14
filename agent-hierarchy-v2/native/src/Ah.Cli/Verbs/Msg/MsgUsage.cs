@@ -3,7 +3,7 @@ namespace Ah.Cli.Verbs.Msg;
 /// <summary>The text <c>msg --help</c> prints: the CLI's own usage block.</summary>
 internal static class MsgUsage
 {
-    internal const string Text = """
+    internal const string Text = $$"""
         agent-hierarchy — message-file CLI.
 
           ah msg new --to <role> --from <role> --slug <s> [--to-name <n>] [--from-name <n>]
@@ -38,7 +38,8 @@ internal static class MsgUsage
           ah msg decision list --closed [--team <name>] [--json]   (the cards a machine check closed as settled, with why)
           ah msg decision sweep [--commit] [--team <name>] [--json]   (re-checks every open card; --commit closes the settled ones)
           ah msg decision answer <parked id> --choice <a|b|c|d|other:<text>> [--team <name>]   (the user's answer to a parked decision)
-          ah msg decision park --header <h> --question <q> --option <label> --option <label>... --default <text> [--class blocker|soon|eventually]   (the Orchestrator's question for the user, without holding its turn)
+          ah msg decision park --header <h> --question <q> --option <label> --option <label>... --default <text> [--detail <text>] [--class blocker|soon|eventually]   (the Orchestrator's question for the user, without holding its turn)
+                      ({{Ah.Config.IDirectiveText.PlainQuestionRule}})
           ah msg send <name@team|name> (--ref <id> | --text <s> | --event <name>) [--kind brief|report|note|event]
                       (a --kind note carries --text of at most 1000 characters, --ref <abs file> for anything longer, or both)
                       [--reply-to <entry id>] [--supersedes <entry id>] [--eta <dur>] [--id <entry id>] [--from <address>] [--session <id>] [--json]

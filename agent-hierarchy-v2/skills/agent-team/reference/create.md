@@ -139,7 +139,7 @@ roster bar-named-roster"), run the steps below once per Team, driven by this lis
    **Renamed members — `renamed_members`.** After any create phase whose
    output has `renamed_members`, tell the user one line per team and ask
    nothing: "Renamed <renamed_from> → <name> (and …): another session
-   already holds that name." The same line follows a `spawn-one` or
+   holds that name, or an earlier one used it." The same line follows a `spawn-one` or
    `spawn-ad-hoc` whose output has `renamed_members`.
 
    **Team name — one question, every create.** A Team's name is chosen here

@@ -17,13 +17,13 @@ internal static class AdrVerb
 {
     private const string Usage =
         "usage: ah adr add <title> [--status proposed|accepted] [--context s] [--decision s] [--consequences s] [--body-file -] [--governs atp-N]... [--source s] [--decided-by s] [--external path|url]"
-        + " | show <id> [--json] | list [--status s] [--governs atp-N] [--waiting] [--json] | settle <id> accepted|rejected [--note s] [--decided-by s] | ask <id> | supersede <old> --by <new>"
+        + " | show <id> [--json] | list [--status s] [--governs atp-N] [--waiting] [--json] | settle <id> accepted|rejected [--note s] [--decided-by s] | ask <id> [--question s] [--detail s] | supersede <old> --by <new>"
         + " | deprecate <id> [--note s] | link <id> (--governs atp-N | --relates adr-N | --spec path | --external path|url) [--remove] | sync <id> [--context s] [--decision s] [--consequences s]"
-        + "   (all take [--cwd dir]; every verb but supersede takes [--by name])";
+        + "   (all take [--cwd dir]; every verb but supersede takes [--by name]; ask --question and --detail replace the text ah builds. " + Ah.Config.IDirectiveText.PlainQuestionRule + ")";
 
     private static readonly HashSet<string> Values = new(StringComparer.Ordinal)
     {
-        "status", "context", "decision", "consequences", "body-file", "governs", "source", "decided-by", "external", "cwd", "by", "note", "relates", "spec",
+        "status", "context", "decision", "consequences", "body-file", "governs", "source", "decided-by", "external", "cwd", "by", "note", "relates", "spec", "question", "detail",
     };
 
     private static readonly HashSet<string> Bools = new(StringComparer.Ordinal) { "json", "waiting", "remove" };
@@ -198,7 +198,7 @@ internal static class AdrVerb
             throw new AdrFailure($"ask {Id(n)}: it is {status}; only a proposed ADR is asked");
         }
 
-        return Msg.MsgCommand.AdrAsk(c.Context, c.G, c.Cwd, n, title, decision, c.Stdout, c.Stderr);
+        return Msg.MsgCommand.AdrAsk(c.Context, c.G, c.Cwd, n, title, decision, c.F("question"), c.F("detail"), c.Stdout, c.Stderr);
     }
 
     /// <summary>
@@ -352,7 +352,7 @@ internal static class AdrVerb
             return null;
         }
 
-        var text = new StringBuilder($"ADRs waiting on you ({rows.Count}), until settled: park the question with ah adr ask <id> (the user's answer on Needs-you settles it), or the user runs in their own terminal: ah adr settle <id> accepted|rejected; ah adr list --waiting shows them.");
+        var text = new StringBuilder($"ADRs waiting on you ({rows.Count}), until settled: park the question with ah adr ask <id> (the user's answer on Needs-you settles it; pass --question when the title would not make sense to someone who has not followed the work), or the user runs in their own terminal: ah adr settle <id> accepted|rejected; ah adr list --waiting shows them.");
         foreach (var row in rows.Take(WaitingMax))
         {
             _ = text.Append(CultureInfo.InvariantCulture, $"\n- {Id(row.N)} {row.Title}");

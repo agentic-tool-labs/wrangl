@@ -65,7 +65,6 @@ internal static class UnshippedCloseAsk
             return null;
         }
 
-        var scope = stream is null ? team : $"{team}/{stream}";
         var repo = c.Services.Config.CheckoutRoot(c.Cwd) ?? c.Dir;
         // ah2-1531: a branch this team's open close-time question already lists is not asked about again
         var prefix = $"unshipped-close:{repo}:{team}:";
@@ -84,31 +83,38 @@ internal static class UnshippedCloseAsk
         // Amendment 2: name and tip, so a branch with new commits after an answer gets a new key and is asked again
         var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
             string.Join('\n', list.Select(static b => $"{b.Name}@{b.Tip}").Order(StringComparer.Ordinal)))))[..12];
-        var lines = list.Take(50).Select(static b => b.Unverified
-            ? $"{b.Name} {Tip7(b.Tip)}: not classified, items {(b.Items.Count > 0 ? string.Join(", ", b.Items) : "none")}"
-            : $"{b.Name} {Tip7(b.Tip)}: {b.Count} commit(s), items {(b.Items.Count > 0 ? string.Join(", ", b.Items) : "none")}").ToList();
+        // Amendment 1: every line above "Commands:" is for the user
+        static string Unmerged(Branch b) => b.Unverified ? "could not be checked" : b.Count == 1 ? "1 commit" : $"{b.Count} commits";
+        var lines = list.Take(50).Select(static b => $"{b.Name}: {(b.Unverified ? "git could not check this branch" : Unmerged(b) + " not merged yet")} (last commit {Tip7(b.Tip)}{(b.Items.Count > 0 ? "; work items: " + string.Join(", ", b.Items) : string.Empty)})").ToList();
         if (list.Count > 50)
         {
-            lines.Add($"+{list.Count - 50} more; all of them: ah work unshipped");
+            lines.Add($"… and {list.Count - 50} more branches");
         }
 
         // lane-run4 K2 (S5): the commands that apply an answer, as the watch writes them; text only, nothing applies them
         var first = list[0];
         var item = first.Items.Count > 0 ? first.Items[0] : "<id>";
         lines.Add("Commands:");
-        lines.Add($"keep it held: ah work hold {item} --branch {first.Name} --why \"awaiting-user: <reason>\" --left \"<text>\" --decider user");
-        lines.Add($"abandon it: ah work drop {item} --note \"<text>\" --abandon \"<why>\" --decided-by user --answer <this question's id>");
+        lines.Add($"Keep the branches: ah work hold {item} --branch {first.Name} --why \"awaiting-user: <reason>\" --left \"<text>\" --decider user");
+        lines.Add($"Abandon them: ah work drop {item} --note \"<text>\" --abandon \"<why>\" --decided-by user --answer <this question's id>");
+        if (list.Count > 50)
+        {
+            lines.Add("See every branch: ah work unshipped");
+        }
+
+        var listed = string.Join("; ", list.Take(10).Select(static b => $"{b.Name}, {Unmerged(b)}"));
         var notice = new UnshippedNotice(
             prefix + digest,
-            $"Unshipped work at close: {team}: {list.Count} branches",
-            // needs-you-cards §3.6: the tail is one CardSettle.BranchesInText reads
-            $"{scope} closed with {list.Count} branch(es) whose work is not on {golden}: {string.Join(", ", list.Take(10).Select(static b => b.Unverified ? $"{b.Name} (not classified)" : $"{b.Name} ({b.Count} commits)"))}{(list.Count > 10 ? $", +{list.Count - 10} more" : string.Empty)}. Keep them, merge them, or abandon them?",
+            $"Work left unmerged by team {team}",
+            // plain-questions: the card rules read the branches and the target from their fields (Branches, Target), never from this text
+            $"{(stream is null ? $"Team {team} has closed" : $"Team {team} has closed its work stream \"{stream}\"")}, but it left work on {(list.Count == 1 ? "1 branch" : $"{list.Count} branches")} that is not merged into the shared branch ({golden}) yet. "
+                + $"Should the team keep the branches for later, merge them, or abandon them? (Branches: {listed}{(list.Count > 10 ? $"; +{list.Count - 10} more" : string.Empty)})",
             ["Keep the branches", "Merge them", "Abandon them (archive)"],
             "Keep the branches",
             "eventually",
             string.Join("\n", lines),
             names,
-            Notes: ["Nothing changes; the branches stay for later.", $"The team merges each branch into {golden}.", "Each branch is archived and its items are dropped as abandoned."],
+            Notes: ["Nothing is merged or deleted. The branches stay as they are for later.", $"The team merges the work on each branch into the shared branch ({golden}).", "The team gives up this work. Each branch is saved in an archive first, and its work items are closed as abandoned."],
             Target: golden);
         var (id, isNew, error) = UnshippedPark.Park(c.Services.Files, c.Services.Hierarchy, c.Services.Clock, c.Dir, null, notice);
         if (id is null)

@@ -24,7 +24,10 @@ check() {
 }
 
 # this shell is the Orchestrator; a call made --from a member runs in a subshell proven as that member
-ah_test_team "$HD" md implementor reviewer ultra-advisor
+# every name a request is addressed to is a member too: `msg new --to-name` warns on stderr about any other, and msg() reads both streams
+ah_test_team "$HD" md implementor reviewer ultra-advisor ultra-advisor:bps-ultra-advisor implementor:bps-implementor \
+  reviewer:peer-a reviewer:peer-b reviewer:peer-c reviewer:peer-e reviewer:peer-f implementor:peer-g reviewer:peer-h implementor:peer-i \
+  reviewer:peer-j reviewer:peer-k
 ah_test_prove_self orchestrator md "$HD/teams/md.json" >/dev/null
 msg() { OUT=$(HOME="$FAKEHOME" WRANGL_HIERARCHY_DIR="$HD" ah_test_run_as_from md "$HD/teams/md.json" "$PLUGIN/bin/ah" msg "$@" 2>&1); RC=$?; OUT=$(ah_drop_checklist_hint <<< "$OUT"); }
 mk_req() { # <to> <from> <slug> <from-name> <to-name> [--parent <id>] -> sets ID/PATH

@@ -226,6 +226,21 @@ public sealed class WorkChecklistAliasTests : IDisposable
         Assert.Equal(["abc1234", "def5678"], item.Commits);
     }
 
+    /// <summary>plain-questions: a waiting-user note naming a work item (the project's own prefix) in its prose hints; in parentheses it does not.</summary>
+    [Fact]
+    public void AWaitingUserNoteNamingAWorkItemInItsProseHints()
+    {
+        var id = BacklogRow("Ship it");
+        Assert.Equal(0, Checklist("add", "Which way", "--parent", "b1").Code);
+
+        var prose = Checklist("set", "which-way", "--state", "waiting-user", "--note", $"Ship {id} today?");
+        var reference = Checklist("set", "which-way", "--state", "waiting-user", "--note", $"Ship the new page today ({id})?");
+
+        Assert.Equal((0, 0), (prose.Code, reference.Code));
+        Assert.Contains($"ah: hint — the question names {id} outside parentheses.", prose.Err, StringComparison.Ordinal);
+        Assert.DoesNotContain("hint", reference.Err, StringComparison.Ordinal);
+    }
+
     /// <summary>A <c>_run</c> row under b1 asked of the user with options, then answered through the UI's answer core, so its answer and <c>answer user:</c> todo are real.</summary>
     private void AnsweredQuestion(string title, string slug)
     {

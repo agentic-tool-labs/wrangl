@@ -187,14 +187,17 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             // §10: golden unresolved → no item writes for orphans; one question per repo (A11.7)
             Park(main, [], new UnshippedQuestion(
                 unresolvedKey,
-                "Unshipped check: integration branch unresolved",
-                $"The unshipped check cannot tell what has shipped in {root}: its integration branch is not set or does not resolve. Set it, or leave it?",
-                ["Set ah.releaseRef", "Leave it"],
+                "Main branch not known",
+                $"Wrangl, the plugin that runs your agent teams, looks for finished work that was never merged. It cannot tell which branch is this project's main one, so it has stopped looking. Should the team set the main branch? (Project folder: {root})",
+                ["Set the main branch", "Leave it"],
                 "Leave it",
                 "soon",
-                $"Its integration branch is {(golden.State == GoldenRefState.Invalid ? "set by " + HierarchyModule.ReleaseRefKey + " but does not resolve" : "unresolved (no " + HierarchyModule.ReleaseRefKey + ", no origin/HEAD, main or master)")}.\nCommands:\ngit config {HierarchyModule.ReleaseRefKey} <ref>")
+                (golden.State == GoldenRefState.Invalid
+                    ? $"This project's settings name a main branch that does not exist (git setting {HierarchyModule.ReleaseRefKey})."
+                    : $"This project's settings name no main branch, and none of the usual ones was found (git setting {HierarchyModule.ReleaseRefKey}; tried origin/HEAD, main and master).")
+                    + $"\nCommands:\nSet the main branch: git config {HierarchyModule.ReleaseRefKey} <ref>")
             {
-                Notes = ["Someone runs the command below to name the integration branch.", "The unshipped check stays off for this repository."],
+                Notes = ["The team tells Wrangl which branch is the main one. To name the branch now, choose Other and type it.", "Nothing changes. Wrangl does not look for unmerged work in this project until the main branch is set."],
             });
             return;
         }
@@ -302,7 +305,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             if (done.Count > 0)
             {
                 // E13, Q2: commits after an item closed reopen it as unshipped
-                const string left = "commits found on the branch after the item closed";
+                const string left = UnshippedQuestion.LeftAfterClose;
                 var flips = new List<int>();
                 foreach (var v in done)
                 {
@@ -321,7 +324,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
                 continue;
             }
 
-            const string found = "nobody recorded what is left: found by the unshipped check";
+            const string found = UnshippedQuestion.LeftUnknown;
             if (_settings.Notify)
             {
                 // adr-120 (D4): no found-by-check item under notify; the ask is still made, so the integration-ref question still sees it
@@ -333,7 +336,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
                 UnshippedWriteKind.AddItem,
                 home,
                 Stream: HierarchyModule.BacklogStream,
-                Title: $"Unshipped branch {head.Branch}: {unshipped.Count} commits, no item",
+                Title: $"{UnshippedQuestion.FoundTitle}{head.Branch}: {unshipped.Count} commits, no item",
                 Record: Record(head.Branch, b.Tip, held, "found-by-check", found, "user", null, null)));
             asks.Add(new Ask(head.Branch, b.Tip, unshipped, [], writes.Count - 1, "found-by-check", found, Orphan: true));
         }
@@ -356,11 +359,14 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', names))))[..12];
             Park(main, [], new UnshippedQuestion(
                 $"unshipped:{repo}:unverified:{digest}",
-                "Unshipped check: git cannot classify",
-                $"For more than {UnverifiedPasses} passes git could not classify these items and branches in {root}, so they read unshipped (unverified): {string.Join(", ", unverified.Concat(unclassified.Select(static u => $"branch {u.Branch} ({u.Failure})")))}.",
+                "Some work could not be checked",
+                $"Wrangl, the plugin that runs your agent teams, checks whether finished work has been merged. For some work, git has failed to answer more than {UnverifiedPasses} times in a row. Until it answers, that work counts as not merged. Should the team find out why? (In {root}: {string.Join(", ", unverified.Concat(unclassified.Select(static u => $"branch {u.Branch} ({u.Failure})")))})",
                 ["Look into it", "Leave it"],
                 "Leave it",
-                "soon"));
+                "soon")
+            {
+                Notes = ["The team finds out why git cannot answer and tells you.", "Nothing changes. This work keeps counting as not merged until git can answer."],
+            });
         }
 
         // needs-you-cards §3.3: after the pass's writes, every open card in the stores it read closes when its subject is settled
@@ -423,16 +429,20 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             lines.Add($"… and {names.Count - 10} more");
         }
 
-        var set = $"git config {HierarchyModule.ReleaseRefKey} {x}";
-        lines.Add(set);
+        lines.Insert(0, $"Branches whose work is all on the other branch ({x}):");
+        lines.Add("Commands:");
+        lines.Add($"Use {x} as the main branch: git config {HierarchyModule.ReleaseRefKey} {x}");
         Park(main, [], new UnshippedQuestion(
             key,
-            "Unshipped check: integration branch looks wrong",
-            $"{names.Count} branches with work not on {goldenRef} are all on {x}; {goldenRef} is {best.Set.Count} commit(s) behind {x}. If {x} is where work integrates, set it: {set}.",
-            [$"Set {HierarchyModule.ReleaseRefKey} to {x}", "Leave it"],
+            "Main branch may be set wrong",
+            $"Wrangl, the plugin that runs your agent teams, looks for finished work that was never merged into this project's main branch ({goldenRef}). Work from {names.Count} branches is missing there, but all of it is on one other branch ({x}), so Wrangl may be looking at the wrong one. Should it treat that other branch as the main one? ({goldenRef} is {best.Set.Count} commit(s) behind {x}.)",
+            [$"Use {x} as the main branch", "Leave it"],
             "Leave it",
             "soon",
-            string.Join("\n", lines)));
+            string.Join("\n", lines))
+        {
+            Notes = [$"The team tells Wrangl that the other branch ({x}) is the main one. No work is moved or merged.", $"Nothing changes. Wrangl keeps comparing work with the current main branch ({goldenRef})."],
+        });
     }
 
     /// <summary>
@@ -452,7 +462,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
                 }
 
                 // adr-120 (D5): guards the user's own decision, so it parks whatever the surface
-                ParkQuestion(home, [v.Id], UnshippedQuestion.Abandoned(v.Id, a.DecidedBy, a.Why, a.Branch, a.Tip));
+                ParkQuestion(home, [v.Id], UnshippedQuestion.Abandoned(v.Id, a.DecidedBy, a.Why, a.Branch, a.Tip, v.Plan.Title));
             }
         }
     }
@@ -573,21 +583,31 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         var cls = holding.Any(static v => v.Plan.Area == "security") ? "blocker" : ask.Why.StartsWith("awaiting-user", StringComparison.Ordinal) ? "eventually" : "soon";
         var drift = HierarchyModule.ShipDriftOf(runner, root, goldenRef, ask.Tip);
         var mismatches = holding.SelectMany(static v => v.Plan.Unshipped?.Mismatches ?? []).Distinct(StringComparer.Ordinal).ToList();
-        var lines = new List<string>();
-        lines.AddRange(ask.Unshipped.Take(10).Select(static c => $"{c.Sha[..Math.Min(7, c.Sha.Length)]} {c.Subject}"));
+        // Amendment 1: every line above "Commands:" is for the user; the record's codes are said in words
+        var lines = new List<string> { $"Why you are asked: {UnshippedQuestion.WhyText(ask.Why)}" };
+        if (UnshippedQuestion.LeftText(ask.Left) is { } left)
+        {
+            lines.Add($"What is left to do: {left}");
+        }
+
+        lines.Add(drift.Failure is null
+            ? $"The shared branch has {(drift.Behind == 1 ? "1 newer commit" : $"{drift.Behind} newer commits")}. {(drift.Conflict is { } c ? (c ? "Merging would cause conflicts." : "Merging would cause no conflicts.") : "Git could not tell whether merging would cause conflicts.")}"
+            : $"Git could not compare this work with the shared branch ({drift.Failure}).");
+        if (drift.Files.Count > 0)
+        {
+            lines.Add($"Files changed on both sides: {string.Join(", ", drift.Files.Take(10))}{(drift.Files.Count > 10 ? $", and {drift.Files.Count - 10} more" : string.Empty)}");
+        }
+
+        if (mismatches.Count > 0)
+        {
+            lines.Add($"The team's record of this work does not match git: {string.Join("; ", mismatches.Select(UnshippedQuestion.MismatchText))}");
+        }
+
+        lines.Add("Work on the branch, by commit:");
+        lines.AddRange(ask.Unshipped.Take(10).Select(static c => $"{c.Subject} ({c.Sha[..Math.Min(7, c.Sha.Length)]})"));
         if (ask.Unshipped.Count > 10)
         {
             lines.Add($"… and {ask.Unshipped.Count - 10} more");
-        }
-
-        lines.Add($"why: {ask.Why}");
-        lines.Add($"left: {ask.Left}");
-        lines.Add(drift.Failure is null
-            ? $"drift: behind {drift.Behind}, conflict {(drift.Conflict is { } c ? (c ? "yes" : "no") : "?")}{(drift.Files.Count > 0 ? ", files " + string.Join(", ", drift.Files.Take(10)) : string.Empty)}"
-            : $"drift: unreadable ({drift.Failure})");
-        if (mismatches.Count > 0)
-        {
-            lines.Add($"mismatches: {string.Join(", ", mismatches)}");
         }
 
         // lane-run4 K2 (S5): the commands that apply an answer, filled in; text only, nothing applies them
@@ -595,34 +615,32 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         // a detached HEAD is no branch the hold can name: the placeholder stands in
         var holdBranch = ask.Branch.StartsWith("detached:", StringComparison.Ordinal) ? "<branch>" : ask.Branch;
         lines.Add("Commands:");
-        lines.Add($"keep it held: ah work hold {item} --branch {holdBranch} --why \"awaiting-user: <reason>\" --left \"<text>\" --decider user");
-        lines.Add($"abandon it: ah work drop {item} --note \"<text>\" --abandon \"<why>\" --decided-by user --answer <this question's id>");
+        lines.Add($"Keep it for later: ah work hold {item} --branch {holdBranch} --why \"awaiting-user: <reason>\" --left \"<text>\" --decider user");
+        lines.Add($"Abandon it: ah work drop {item} --note \"<text>\" --abandon \"<why>\" --decided-by user --answer <this question's id>");
 
-        // needs-you-cards §3.6: one plain sentence leads; the facts and every command go in the detail
-        var conflict = drift.Failure is null && drift.Conflict is { } x ? (x ? "conflicts" : "no conflicts") : "conflicts unknown";
-        lines.Insert(0, $"Behind {goldenRef} by {(drift.Failure is null ? drift.Behind.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown")}; {conflict} if merged.");
+        // needs-you-cards §3.6: plain sentences lead; the facts and every command go in the detail
         var key = UnshippedQuestion.EpisodeKey(repo, ask.Branch, ask.Tip);
         var title = ids.Count == 0 ? null : ask.Holders.FirstOrDefault(v => v.Id == ids[0])?.Plan.Title ?? addedTitle;
         var forItem = ids.Count == 0 ? string.Empty
-            : $" for {ids[0]}{(title is { Length: > 0 } ? $" \"{title}\"" : string.Empty)}{(ids.Count > 1 ? $", +{(ids.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} more" : string.Empty)}";
+            : $"; work item: {ids[0]}{(ids.Count > 1 ? $", +{(ids.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} more" : string.Empty)}";
+        var happened = UnshippedQuestion.OwnTitle(title) is { } named ? $"The team did work on \"{named}\" that was never merged into the shared branch ({goldenRef})."
+            : $"Wrangl, the plugin that runs your agent teams, found work that was never merged into the shared branch ({goldenRef}), and nobody recorded what it is for.";
         var question = new UnshippedQuestion(
             key,
-            ids.Count > 0 ? ids[0] : "unshipped",
-            ids.Count > 0
-                ? $"Work on branch {ask.Branch}{forItem} was never merged: {ask.Unshipped.Count} commit(s) are not on {goldenRef}. Merge it, keep it waiting, or abandon it?"
-                : $"Branch {ask.Branch} has {ask.Unshipped.Count} commit(s) that are not on {goldenRef} and belong to no item. Merge it, keep it waiting, or abandon it?",
-            ["Merge it", "Keep it held (say why)", "Abandon it (archive)", $"Attach to item {(ids.Count > 0 ? ids[0] : "<id>")}"],
-            "Keep it held (say why)",
+            ids.Count > 0 ? $"Work not merged yet ({ids[0]})" : "Work not merged yet",
+            $"{happened} Should the team merge it, keep it for later, or abandon it? (Branch: {ask.Branch}, {(ask.Unshipped.Count == 1 ? "1 commit" : $"{ask.Unshipped.Count} commits")}{forItem})",
+            ["Merge it", "Keep it for later", "Abandon it (archive)", $"Attach to item {(ids.Count > 0 ? ids[0] : "<id>")}"],
+            "Keep it for later",
             cls,
             string.Join("\n", lines))
         {
             Items = ids,
             Notes =
             [
-                $"The team merges {ask.Branch} into {goldenRef}.",
-                "Nothing changes; the branch waits. You are asked again only if it gets new commits.",
-                "The item is dropped as abandoned and the branch is archived.",
-                "The branch is recorded as that item's work, and that item tracks it.",
+                $"The team merges this work into the shared branch ({goldenRef}).",
+                "The work waits on its branch and nothing changes. You are asked again only if more work is added to it.",
+                "The team gives up this work. The branch is saved in an archive first, and its work item is closed as abandoned.",
+                "The team records this branch as part of that work item, which then keeps track of it.",
             ],
         };
         if (Park(home, ids, question))
@@ -826,17 +844,66 @@ public sealed record UnshippedQuestion(string Key, string Header, string Text, I
     public static string AbandonKey(string item, string tip) => $"abandon:{item}:{Tip7(tip)}";
 
     /// <summary>The Keep / Restore question an agent's abandonment of a <c>decider: user</c> item raises, from <c>ah work drop --abandon</c> or the pass (G6 (3), A14.5).</summary>
-    public static UnshippedQuestion Abandoned(string item, string decidedBy, string why, string branch, string tip) => new(
+    public static UnshippedQuestion Abandoned(string item, string decidedBy, string why, string branch, string tip, string? title = null) => new(
         AbandonKey(item, tip),
-        $"Abandoned: {item}",
-        $"{decidedBy} abandoned {item}, which is yours to decide. Keep it abandoned, or restore it?",
+        $"Dropped without asking you ({item})",
+        $"The team gave up {(OwnTitle(title) is { } named ? $"the work on \"{named}\"" : "a piece of unmerged work")}, but that was your decision to make. Should it stay abandoned, or be brought back? (Work item: {item}; abandoned by {decidedBy}; branch: {branch})",
         ["Keep abandoned", "Restore"],
         "Keep abandoned",
         "soon",
-        $"Why: {why}\nBranch {branch} at {Tip7(tip)}\nCommands:\nah work hold {item} --branch {branch}")
+        $"Why the team gave it up: {why}\nWhere the work is: on its own branch ({branch}, last commit {Tip7(tip)})\nCommands:\nRestore: ah work hold {item} --branch {branch}")
     {
-        Notes = ["The item stays dropped and the branch stays archived.", $"The item reopens as unshipped work on {branch}."],
+        Notes = ["The work stays given up. Its branch stays saved in the archive.", $"The work is open again and waits on its branch ({branch}) to be merged."],
     };
+
+    /// <summary>How the title of an item the check adds for a branch with no item starts.</summary>
+    internal const string FoundTitle = "Unshipped branch ";
+
+    /// <summary>An item's title as a question may quote it: null when it has none, or the check wrote it, since that title says nothing about the work.</summary>
+    internal static string? OwnTitle(string? title) => title is { Length: > 0 } && !title.StartsWith(FoundTitle, StringComparison.Ordinal) ? title : null;
+
+    /// <summary>What the check records as left to do when it, and no one else, wrote the record: it says nothing a question's reason does not.</summary>
+    internal const string LeftAfterClose = "commits found on the branch after the item closed", LeftUnknown = "nobody recorded what is left: found by the unshipped check";
+
+    /// <summary>Why a branch is asked about, in words: a record's <c>why</c> code, and the text after it, if any, in parentheses.</summary>
+    internal static string WhyText(string why)
+    {
+        var cut = why.IndexOf(':', StringComparison.Ordinal);
+        var said = (cut < 0 ? why : why[..cut]) switch
+        {
+            "awaiting-merge" => "the work is finished and waits to be merged",
+            "awaiting-user" => "the work waits for your decision",
+            "paused" => "the work was paused",
+            "steps-after-close" => "more work was added to the branch after the work was marked finished",
+            "found-by-check" => "Wrangl's regular check found this branch",
+            "drop-without-abandon" => "the team stopped tracking this work without deciding what to do with the branch",
+            "moved-back" => "the work was put back in the waiting list with unmerged changes",
+            "unverified" => "git could not check whether the work was merged",
+            _ => null,
+        };
+        return said is null ? why : cut < 0 ? said : $"{said} ({why[(cut + 1)..].Trim()})";
+    }
+
+    /// <summary>What a record says is left to do; null when the check wrote it only to repeat its reason or that the work is not merged.</summary>
+    internal static string? LeftText(string left) =>
+        left is LeftAfterClose or LeftUnknown || left.StartsWith("the merge: ", StringComparison.Ordinal) ? null
+        : left.StartsWith("twin of ", StringComparison.Ordinal) ? $"maybe nothing, as the shared branch already has a commit that looks the same ({left["twin of ".Length..]})"
+        : left;
+
+    /// <summary>One mismatch of a record (<c>not-found|predates-item|off-branch:&lt;sha&gt;</c> or <c>none-recorded</c>) in words.</summary>
+    internal static string MismatchText(string mismatch)
+    {
+        var cut = mismatch.IndexOf(':', StringComparison.Ordinal);
+        var sha = cut < 0 ? string.Empty : $" ({Tip7(mismatch[(cut + 1)..])})";
+        return (cut < 0 ? mismatch : mismatch[..cut]) switch
+        {
+            "not-found" => "a recorded commit is not in git" + sha,
+            "predates-item" => "a recorded commit is older than the work item" + sha,
+            "off-branch" => "a recorded commit is not on this branch" + sha,
+            "none-recorded" => "no commits were recorded",
+            _ => mismatch,
+        };
+    }
 
     private static string Tip7(string tip) => tip.Length > 7 ? tip[..7] : tip;
 }

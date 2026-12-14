@@ -123,7 +123,7 @@ public sealed partial class WorkVerbTests
         var gate = AddItem("Beta gate", "--kind", "gate");
         var asked = Run(WorkVerb.Run, As(CutoverCallerKind.TopOrchestrator), ["gate", gate, "--ask", "--cwd", _cwd]);
         Assert.True(asked.Code == 0, asked.Err);
-        Assert.Contains("parked q1 for the user", asked.Err, StringComparison.Ordinal);
+        Assert.Contains($"parked q1 for the user: The team has a checkpoint, \"Beta gate\", that waits for your go-ahead. Should the team go past it? (Reference: {gate})", asked.Err, StringComparison.Ordinal);
         Assert.Contains("asked: q1 open", asked.Out, StringComparison.Ordinal);
 
         // the negative: asking again while q1 is open parks nothing

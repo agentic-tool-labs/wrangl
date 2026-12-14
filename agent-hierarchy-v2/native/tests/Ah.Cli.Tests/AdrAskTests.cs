@@ -108,12 +108,31 @@ public sealed class AdrAskTests : IDisposable
         Assert.Equal(1, q.Adr);
         Assert.Equal(ParkedQuestions.AdrAskSource, q.Source);
         Assert.Equal(["Accept", "Reject"], q.Labels);
+        Assert.Equal($"Decision to approve ({id})", q.Header);
+        Assert.Equal($"The team wants to make this a standing decision for the project: Use one table. Should the team follow it? (Reference: {id})", q.Text);
+        Assert.DoesNotContain("hint", asked.Err, StringComparison.Ordinal);
 
         // negatives: a second ask while q1 is open, and an ADR that is not proposed
         Assert.Contains("adr_already_asked", Adr("ask", id).Err, StringComparison.Ordinal);
         var accepted = Adr("add", "Already decided", "--status", "accepted").Out.Trim();
         Assert.NotEqual(0, Adr("ask", accepted).Code);
         Assert.Single(Parked());
+    }
+
+    /// <summary>plain-questions: --question and --detail replace the built text; the ADR stamp, and so the settle, stays.</summary>
+    [Fact]
+    public void AskTakesItsOwnQuestionAndDetail()
+    {
+        var id = Proposed();
+
+        var asked = Adr("ask", id, "--question", "Should all settings live in one place?", "--detail", "Today they are in three files.");
+
+        Assert.True(asked.Code == 0, asked.Err + asked.Out);
+        var q = Assert.Single(Parked());
+        Assert.Equal("Should all settings live in one place?", q.Text);
+        Assert.Equal("Today they are in three files.", q.Question.Member("detail")!.Value.AsString());
+        Assert.Equal(0, UiAnswer("\"choice\":\"a\"").Exit);
+        Assert.Equal("accepted", Shown(id).Member("status")!.Value.AsString());
     }
 
     /// <summary>adr-58: the deputy on duty asks as the chief does; off duty it is classified a member and refused (the nearest non-match).</summary>

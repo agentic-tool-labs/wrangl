@@ -120,10 +120,13 @@ public sealed partial class SpendTests
         var parked = Assert.Single(Parked());
         var question = parked.Member("question")!.Value;
         Assert.Equal(SpendVerb.ParkHeader, question.Member("header")!.Value.AsString());
-        Assert.Equal(["Raise the cap", "Keep going, no more asks for this cap", "Tell the team to stop paid calls"], question.Member("options")!.Value.AsArray().Select(o => o.Member("label")!.Value.AsString()));
-        Assert.Equal("Keep going, no more asks for this cap", parked.Member("default")!.Value.AsString());
+        Assert.Equal(["Raise the limit", "Keep going, don't ask again", "Tell the team to stop paid calls"], question.Member("options")!.Value.AsArray().Select(o => o.Member("label")!.Value.AsString()));
+        Assert.Equal("Keep going, don't ask again", parked.Member("default")!.Value.AsString());
         Assert.Equal("orchestrator@tm", parked.Member("asked_for")!.Value.AsString());
-        Assert.Equal("team tm: 6/5 credits (this run). Paid calls continue until you answer.", question.Member("question")!.Value.AsString());
+        Assert.Equal(
+            "The spending limit for team tm has been reached: 6 credits used in this run, and the limit is 5. The team can keep making calls that cost money until you answer. What should it do?",
+            question.Member("question")!.Value.AsString());
+        Assert.All(question.Member("options")!.Value.AsArray(), static o => Assert.NotEmpty(o.Member("description")!.Value.AsString()));
 
         Assert.Equal(0, Rules("cap", "--team", "tm", "--unit", "credits", "--max", "5").Code);
         Assert.Contains("asked the user (q2); calls are not stopped.", Spend("add", "1", "credits", "--what", "a").Out, StringComparison.Ordinal);

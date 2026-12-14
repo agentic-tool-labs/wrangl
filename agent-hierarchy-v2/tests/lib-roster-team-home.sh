@@ -42,6 +42,8 @@ reset_state() {
   ah_test_harness_stop
   local d; for d in "$HOME_MAIN" "$HOME_WT" "$OTHER/.claude/ah2" "$T/pinned"; do ah_forget_teams "$d"; ah_clear_roster "$d"; done
   ah_clear_roster "$REPO/.claude/ah2"; ah_clear_roster "$WT/.claude/ah2"
+  # the team history too: its members count as used names, so a later case's spawn would get a suffixed one (ah2-1183)
+  [ ! -f "$AH_HOME/state/ah.db" ] || sqlite3 "$AH_HOME/state/ah.db" "DELETE FROM team_history"
   rm -rf "$STATE" "$HOME_MAIN" "$HOME_WT" "$OTHER/.claude"
   mkdir -p "$STATE"
   HERDR_PANE_VARS=$(ah_test_seed_fake_herdr "$STATE" 180 42)

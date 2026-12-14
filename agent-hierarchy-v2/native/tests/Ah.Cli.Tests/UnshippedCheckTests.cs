@@ -168,27 +168,26 @@ public sealed class UnshippedCheckTests : IDisposable
         Assert.StartsWith("unshipped:", Key(asked), StringComparison.Ordinal);
         Assert.Contains(":feat:", Key(asked), StringComparison.Ordinal);
         Assert.Equal("soon", Class(asked));
-        // qa-full-text §3.1: one line, the holding item's id as header
-        var header = asked.Member("question")!.Value.Member("header")!.Value.AsString();
+        // plain-questions: the item's id is only a reference, in the header and in the text, and the title the check wrote itself is not quoted
+        var item = Assert.Single(asked.Member("unshipped_items")!.Value.AsArray()).AsString();
         var text = asked.Member("question")!.Value.Member("question")!.Value.AsString();
-        Assert.Matches(@"^[a-z0-9]+-[0-9]+$", header);
+        Assert.Matches(@"^[a-z0-9]+-[0-9]+$", item);
+        Assert.Equal($"Work not merged yet ({item})", asked.Member("question")!.Value.Member("header")!.Value.AsString());
         Assert.DoesNotContain('\n', text);
-        // needs-you-cards §3.6: one plain sentence naming the item, no command in it
-        Assert.StartsWith($"Work on branch feat for {header} \"Unshipped branch feat: 1 commits, no item\" was never merged: 1 commit(s) are not on ", text, StringComparison.Ordinal);
-        Assert.EndsWith(". Merge it, keep it waiting, or abandon it?", text, StringComparison.Ordinal);
-        Assert.Equal([header], asked.Member("unshipped_items")!.Value.AsArray().Select(static i => i.AsString()));
+        Assert.StartsWith("Wrangl, the plugin that runs your agent teams, found work that was never merged into the shared branch (", text, StringComparison.Ordinal);
+        Assert.EndsWith($"), and nobody recorded what it is for. Should the team merge it, keep it for later, or abandon it? (Branch: feat, 1 commit; work item: {item})", text, StringComparison.Ordinal);
         // §3.2 through the host path (BareHost.ParkUnshipped): the commit list and why/left/drift lines are the line's detail
         // AM1.3: inside the question object, never top-level
         Assert.Null(asked.Member("detail"));
         var detail = asked.Member("question")!.Value.Member("detail")!.Value.AsString().Split('\n');
         // main holds "golden work" and the cherry-pick: behind 2
-        Assert.StartsWith("Behind ", detail[0], StringComparison.Ordinal);
-        Assert.Contains(" by 2; ", detail[0], StringComparison.Ordinal);
-        Assert.EndsWith(" feat work", detail[1], StringComparison.Ordinal);
-        Assert.StartsWith("why: ", detail[2], StringComparison.Ordinal);
-        Assert.StartsWith("left: ", detail[3], StringComparison.Ordinal);
-        Assert.StartsWith("drift: behind 2", detail[4], StringComparison.Ordinal);
+        Assert.Equal("Why you are asked: Wrangl's regular check found this branch", detail[0]);
+        Assert.Equal("The shared branch has 2 newer commits. Merging would cause no conflicts.", detail[1]);
+        Assert.Equal("Work on the branch, by commit:", detail[^5]);
+        Assert.Matches(@"^feat work \([0-9a-f]{7}\)$", detail[^4]);
         Assert.Equal("Commands:", detail[^3]);
+        Assert.StartsWith("Keep it for later: ah work hold ", detail[^2], StringComparison.Ordinal);
+        Assert.StartsWith("Abandon it: ah work drop ", detail[^1], StringComparison.Ordinal);
 
         Pass();
 
@@ -684,9 +683,9 @@ public sealed class UnshippedCheckTests : IDisposable
         var asked = Assert.Single(Parked());
         Assert.EndsWith(":integration-ref:ah/pipeline-x", Key(asked), StringComparison.Ordinal);
         var q = asked.Member("question")!.Value;
-        Assert.Equal("Unshipped check: integration branch looks wrong", q.Member("header")!.Value.AsString());
-        Assert.StartsWith("3 branches with work not on main are all on ah/pipeline-x; main is ", q.Member("question")!.Value.AsString(), StringComparison.Ordinal);
-        Assert.Equal(["i1", "i2", "i3", "git config ah.releaseRef ah/pipeline-x"], q.Member("detail")!.Value.AsString().Split('\n'));
+        Assert.Equal("Main branch may be set wrong", q.Member("header")!.Value.AsString());
+        Assert.Contains("Work from 3 branches is missing there, but all of it is on one other branch (ah/pipeline-x)", q.Member("question")!.Value.AsString(), StringComparison.Ordinal);
+        Assert.Equal(["Branches whose work is all on the other branch (ah/pipeline-x):", "i1", "i2", "i3", "Commands:", "Use ah/pipeline-x as the main branch: git config ah.releaseRef ah/pipeline-x"], q.Member("detail")!.Value.AsString().Split('\n'));
         // Amendment 1: a held ask's flips are held back too, so the items stay done, and X gets no new item
         Assert.All(ids, id => Assert.Equal("done", Item(id).State));
         Assert.Equal(3, Items().Count);
@@ -755,6 +754,6 @@ public sealed class UnshippedCheckTests : IDisposable
         var featAsk = Assert.Single(Parked(), static l => Key(l).Contains(":feat:", StringComparison.Ordinal));
         using var reader = StateDbModule.OpenReader(_sandbox.AhHome).Reader!;
         var prefix = HierarchyModule.WorkPrefix(reader.Query, _dir) ?? "w";
-        Assert.Equal(HierarchyModule.WorkId(prefix, feat.Row.N), featAsk.Member("question")!.Value.Member("header")!.Value.AsString());
+        Assert.Equal($"Work not merged yet ({HierarchyModule.WorkId(prefix, feat.Row.N)})", featAsk.Member("question")!.Value.Member("header")!.Value.AsString());
     }
 }

@@ -121,6 +121,50 @@ public sealed class MsgQuestionAnswerTests : IDisposable
         Assert.False(Assert.Single(ParkedQuestions.Fold(Log(StorePath))).Open);
     }
 
+    [Fact]
+    public void ParkStoresItsDetail()
+    {
+        AsOrchestrator();
+
+        Assert.Equal(0, Run("decision", "park", "--header", "Scope", "--question", "Ship it?", "--option", "Yes", "--option", "No", "--default", "d", "--detail", "It has been tested.").Exit);
+
+        Assert.Equal("It has been tested.", Assert.Single(ParkedQuestions.Fold(Log(StorePath))).Question.Member("detail")!.Value.AsString());
+    }
+
+    /// <summary>plain-questions: an internal id in the question's prose prints one hint line; the same id in parentheses prints none. Both park as written, exit 0.</summary>
+    [Theory]
+    [InlineData("Should we follow adr-12 now?", true)]
+    [InlineData("Should we keep one settings file (see adr-12)?", false)]
+    public void AnIdInTheQuestionsProseHintsAndOneInParenthesesDoesNot(string question, bool hints)
+    {
+        AsOrchestrator();
+
+        var (exit, stdout, stderr) = Run("decision", "park", "--header", "Scope", "--question", question, "--option", "Yes", "--option", "No", "--default", "d");
+
+        Assert.Equal(0, exit);
+        Assert.Equal("q1", JsonText.Parse(stdout).Member("id")!.Value.AsString());
+        Assert.Equal(question, Assert.Single(ParkedQuestions.Fold(Log(StorePath))).Text);
+        Assert.Equal(hints, stderr.Contains("ah: hint — the question names adr-12 outside parentheses.", StringComparison.Ordinal));
+    }
+
+    /// <summary>The ids the hint knows, and the nearest texts that are none of them.</summary>
+    [Theory]
+    [InlineData("Merge ah2-12 today?", "ah2-12")]
+    [InlineData("Is q7 settled (ask b3)?", "q7")]
+    [InlineData("Drop b3?", "b3")]
+    [InlineData("Take d4?", "d4")]
+    [InlineData("Follow ADR-12?", "ADR-12")]
+    [InlineData("Ready for Q4 and AH2-12?", null)]
+    [InlineData("Merge (the fix (ah2-12) and more) today?", null)]
+    [InlineData("Use other-12, sub2, b3x or web3?", null)]
+    public void TheHintKnowsTheProjectsIds(string question, string? id)
+    {
+        var hint = HierarchyModule.PlainQuestionHint(question, "ah2");
+
+        Assert.Equal(id is null, hint is null);
+        Assert.Contains(id ?? string.Empty, hint ?? string.Empty, StringComparison.Ordinal);
+    }
+
     /// <summary><c>ah msg decision ui-answer</c>, the request table <c>POST /ui/v1/answer</c> shares, with a body of <paramref name="json"/>.</summary>
     private (int Exit, string Out, string Err) UiAnswer(string json)
     {
