@@ -171,6 +171,8 @@ export const openRow = (q) => ({
   // the question's supporting lines (the unshipped check's commit list, qa-full-text §3.2), drawn folded under it; absent on most
   detail: typeof q.detail === "string" && q.detail.trim() !== "" ? q.detail : null,
   ...(q.terminal_only === true ? { terminal_only: true } : {}),
+  // the ADR an approval card asks about: its detail is the decision itself, drawn open
+  ...(typeof q.adr === "number" ? { adr: q.adr } : {}),
 });
 // A checklist item waiting on the user, drawn with the same form: its key answers it, and `since` proves the question is still the one read.
 // Its asker is who set it waiting on the user, not its owner; `workId` names the registered item, whose description the card reads.

@@ -734,6 +734,12 @@ internal sealed class ParkedLane(Func<string, IReadOnlyList<Ah.Hierarchy.ParkedQ
                 row["detail"] = detail.AsString();
             }
 
+            // adr-card-body: marks an approval card, which the Inbox draws with its detail open
+            if (q.Adr is { } adr)
+            {
+                row["adr"] = adr;
+            }
+
             if (q.Question.Member("multiSelect") is { IsBool: true } multi && multi.AsBool())
             {
                 row["multi"] = true;

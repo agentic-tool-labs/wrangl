@@ -258,7 +258,8 @@ class OpenQuestion extends Component {
   <article aria-labelledby=${`qh-${q.id}`}>
     <p class="qa-meta"><span class=${`qa-class qa-class-${q.cls}`}>${classLabel(q.cls)}</span>${q.kind === "item" ? null : html`<span class="qa-id mono">${q.id}</span>`}<span>${team}</span>${q.asker ? (({ label, title }) => html`<span title=${title}>asked by ${label}</span>`)(askerLabel(store?.state?.slices, teamId.slice("team:".length).replace(/\/[^/]*$/, ""), teamName(teamId), q.asker) ?? { label: q.asker, title: undefined }) : null}${q.item && q.item !== q.text ? html`<span class=${q.kind === "item" ? undefined : "mono"} title="Plan item">${q.item}</span>` : null}<span class="qa-age"><${Age} text=${since(q.at)} /></span></p>
     <h3 id=${`qh-${q.id}`} class="qa-header">${q.text}</h3>
-    ${q.detail ? html`<${Fold} id=${`qx-${q.id}`}><p class="mono">${q.detail}</p></${Fold}>` : null}
+    ${q.detail && q.adr !== undefined ? html`<details class="qa-read" open><summary>Read the decision</summary><div id=${`qx-${q.id}`} class="qa-desc"><p>${q.detail}</p></div></details>`
+      : q.detail ? html`<${Fold} id=${`qx-${q.id}`}><p class="mono">${q.detail}</p></${Fold}>` : null}
     ${log ? html`<${CardDescription} store=${store} uid=${q.id} id=${log} />` : null}
     <${AnswerForm} q=${q} team=${team} teamId=${teamId} run=${run} onFull=${onFull} onHold=${onHold} onRelease=${onRelease} onPhase=${this.phase} labelledBy=${`qh-${q.id}`} />
   </article>

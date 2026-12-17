@@ -289,6 +289,12 @@ internal sealed class QuestionsLane(IViewStateReader reader, Func<IReadOnlyList<
                 o["terminal_only"] = true;
             }
 
+            // the ADR an approval card asks about; absent on every other card
+            if (p.Row.Member("adr") is { IsNumber: true } adr)
+            {
+                o["adr"] = adr;
+            }
+
             waitingRows.Add((JsonValue.FromObject(o), true, LaneParts.Text(p.Row, "class"), p.At));
         }
 
