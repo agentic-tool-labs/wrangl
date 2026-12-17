@@ -40,7 +40,7 @@
 .r6 .qa-class { padding: 0 6px; border: 1px solid var(--line, currentColor); border-radius: var(--radius); color: var(--ink-2); font-size: var(--text-12); }
 .r6 .qa-class-blocker { border-color: var(--pill-blocked); background: var(--pill-blocked-bg); color: var(--pill-blocked); font-weight: 600; }
 .r6 .qa-badge { padding: 0 6px; border: 1px solid var(--line, currentColor); border-radius: var(--radius); color: var(--ink-2); font-size: var(--text-12); }
-.r6 .qa-later > summary, .r6 .qa-more-reply > summary { cursor: pointer; color: var(--muted-2); font-size: var(--text-12); margin: 0 0 8px; }
+.r6 .qa-later > summary, .r6 .qa-more-reply > summary, .r6 .qa-read > summary { cursor: pointer; color: var(--muted-2); font-size: var(--text-12); margin: 0 0 8px; }
 .r6 .qa-text, .r6 .qa-full { margin: 0 0 8px; color: var(--ink-2); font-size: var(--text-13); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
 .r6 .qa-options { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; padding: 0; list-style: none; }
 .r6 .qa-options li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: baseline; gap: 0 8px; padding: 4px 8px; border: 1px solid var(--line-soft); border-radius: var(--radius); font-size: var(--text-13); }

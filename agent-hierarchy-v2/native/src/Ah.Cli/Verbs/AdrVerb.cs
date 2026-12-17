@@ -19,7 +19,7 @@ internal static class AdrVerb
         "usage: ah adr add <title> [--status proposed|accepted] [--context s] [--decision s] [--consequences s] [--body-file -] [--governs atp-N]... [--source s] [--decided-by s] [--external path|url]"
         + " | show <id> [--json] | list [--status s] [--governs atp-N] [--waiting] [--json] | settle <id> accepted|rejected [--note s] [--decided-by s] | ask <id> [--question s] [--detail s] | supersede <old> --by <new>"
         + " | deprecate <id> [--note s] | link <id> (--governs atp-N | --relates adr-N | --spec path | --external path|url) [--remove] | sync <id> [--context s] [--decision s] [--consequences s]"
-        + "   (all take [--cwd dir]; every verb but supersede takes [--by name]; ask --question and --detail replace the text ah builds. " + Ah.Config.IDirectiveText.PlainQuestionRule + ")";
+        + "   (all take [--cwd dir]; every verb but supersede takes [--by name]; ask --question replaces the question ah builds, --detail is shown before the ADR's text. " + Ah.Config.IDirectiveText.PlainQuestionRule + ")";
 
     private static readonly HashSet<string> Values = new(StringComparer.Ordinal)
     {
@@ -192,13 +192,26 @@ internal static class AdrVerb
     private static int Ask(Call c)
     {
         var n = ParseId(c.Word(1, "an id"));
-        var (title, status, decision) = Read(c, r => r.Query("SELECT title, status, decision FROM adrs WHERE hier_dir = ?1 AND n = ?2", c.Key, n) is [var row] ? ((string)row[0]!, (string)row[1]!, row[2] as string) : throw new AdrFailure("no such ADR " + Id(n)));
+        var (title, status, record) = Read(c, r =>
+        {
+            if (r.Query("SELECT title, status, context, decision, consequences, external FROM adrs WHERE hier_dir = ?1 AND n = ?2", c.Key, n) is not [var row])
+            {
+                throw new AdrFailure("no such ADR " + Id(n));
+            }
+
+            var documents = r.Query("SELECT target FROM adr_links WHERE hier_dir = ?1 AND adr_n = ?2 AND kind = 'spec' ORDER BY target", c.Key, n).Select(static l => (string)l[0]!)
+                .Append(row[5] as string).Where(static d => !string.IsNullOrWhiteSpace(d));
+            return ((string)row[0]!, (string)row[1]!, new (string Label, string? Text)[]
+            {
+                ("Why this came up", row[2] as string), ("What is decided", row[3] as string), ("What follows from it", row[4] as string), ("Full write-up", string.Join('\n', documents)),
+            });
+        });
         if (status != "proposed")
         {
             throw new AdrFailure($"ask {Id(n)}: it is {status}; only a proposed ADR is asked");
         }
 
-        return Msg.MsgCommand.AdrAsk(c.Context, c.G, c.Cwd, n, title, decision, c.F("question"), c.F("detail"), c.Stdout, c.Stderr);
+        return Msg.MsgCommand.AdrAsk(c.Context, c.G, c.Cwd, n, title, record, c.F("question"), c.F("detail"), c.Stdout, c.Stderr);
     }
 
     /// <summary>

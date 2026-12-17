@@ -4,6 +4,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are the plugin's `version` in `.claude-plugin/plugin.json`. Feature
 detail lives in the README and in [docs/](./docs/).
 
+## [Unreleased]
+
+## [2.0.123] - 2026-12-17
+
+### Fixed
+
+- The card that asks you to approve a decision shows the whole decision: why it came up, what is decided, what follows from it and the linked write-up, open and as readable text in the web Inbox. `ah adr ask --detail` is now shown before that text instead of replacing it, and a text too long for the card ends with the command that shows the rest (wrangl #130).
+
 ## [2.0.122] - 2026-12-14
 
 ### Changed

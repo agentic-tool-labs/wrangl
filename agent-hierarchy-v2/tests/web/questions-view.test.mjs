@@ -134,6 +134,28 @@ test("Attention: a card with a detail draws it folded under its question; a card
   assert.deepEqual(cards.filter((c) => c !== d12).map((c) => find(c, "div.qa-desc").length), [0, 0, 0]);
 });
 
+test("Attention: an approval card shows its decision open, as text and not monospace; the same card without an ADR keeps the fold, and one without a detail draws none (wrangl #130)", async () => {
+  const detail = "What is decided\nOne <b>table</b>.";
+  const open = [{ id: "q1", at: 1, text: "Follow it?", detail, adr: 7 }, { id: "q2", at: 2, text: "Merge?", detail }, { id: "q3", at: 3, text: "Follow it?", adr: 8 }];
+  const root = installDom();
+  render(html`<${AttentionView} store=${still([[`questions:${DIR}/ship`, { version: 1, body: { run: "r", open, items: [], recent: [], open_total: 3, waiting_total: 3, truncated: false } }]])} teamId=${TEAM} />`, root);
+  await settle();
+  const [adr, other, bare] = find(root, "li.qa-card");
+  const read = find(adr, "details.qa-read");
+  assert.equal(read.length, 1);
+  assert.ok(read[0].open === true || read[0].getAttribute("open") !== null, "open");
+  assert.equal(text(find(read[0], "summary")[0]), "Read the decision");
+  const body = find(read[0], "div.qa-desc")[0];
+  assert.equal(text(body), detail, "line breaks kept, markup shown as text");
+  assert.equal(find(body, "b").length, 0);
+  assert.equal(find(adr, "p.mono").length, 0);
+  assert.doesNotMatch(body.getAttribute("class"), /\bfolded\b/);
+  assert.equal(find(other, "details.qa-read").length, 0);
+  assert.match(find(other, "div.qa-desc")[0].getAttribute("class"), /\bfolded\b/);
+  assert.equal(find(other, "p.mono").length, 1);
+  assert.equal(find(bare, "details.qa-read").length + find(bare, "div.qa-desc").length, 0);
+});
+
 const ROWS = [
   { id: "q9", dir: "to_you", at: 9, header: "alarms", text: "Should reports wake?", options: ["Wake", "Wait"], run: "run" },
   { id: "q8", dir: "to_you", at: 8, text: "Keep Plans?", options: ["Keep Plans"], answer: "Keep Plans", by: "surrogate", answered_at: 8, run: "run", class: "D4" },

@@ -274,6 +274,18 @@ public sealed class QuestionsLaneTests
         Assert.Null(beside.Member("detail"));
     }
 
+    /// <summary>adr-card-body: an approval card's open row carries its ADR number; a line from another source that names one does not.</summary>
+    [Fact]
+    public void AnApprovalCardsOpenRowCarriesItsAdrAndAnotherSourcesDoesNot()
+    {
+        JsonValue Open(string source) =>
+            QuestionsLane.Fold(JsonValue.Null, Dir, new([.. ParkedLane.Rows(Ah.Hierarchy.ParkedQuestions.Fold(
+                $$"""{"kind":"parked","id":"q1","at":"2026-06-01T10:00:00Z","team":"t1","source":"{{source}}","adr":7,"question":{"question":"Follow it?","header":"h","options":[]},"default":"none"}"""))], [])).Body["open"].AsArray()[0];
+
+        Assert.Equal(7, Open(Ah.Hierarchy.ParkedQuestions.AdrAskSource).Member("adr")!.Value.AsNumber());
+        Assert.Null(Open("ah:other").Member("adr"));
+    }
+
     [Fact]
     public async Task ADetailIsServedOnTheOpenRowWithinItsCutAndWholeInTheListAndAbsentWhenNone()
     {

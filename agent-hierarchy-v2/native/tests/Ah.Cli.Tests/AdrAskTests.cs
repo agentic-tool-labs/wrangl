@@ -119,7 +119,7 @@ public sealed class AdrAskTests : IDisposable
         Assert.Single(Parked());
     }
 
-    /// <summary>plain-questions: --question and --detail replace the built text; the ADR stamp, and so the settle, stays.</summary>
+    /// <summary>plain-questions: --question replaces the built one, and --detail is the whole detail of an ADR with no text; the ADR stamp, and so the settle, stays.</summary>
     [Fact]
     public void AskTakesItsOwnQuestionAndDetail()
     {
@@ -133,6 +133,77 @@ public sealed class AdrAskTests : IDisposable
         Assert.Equal("Today they are in three files.", q.Question.Member("detail")!.Value.AsString());
         Assert.Equal(0, UiAnswer("\"choice\":\"a\"").Exit);
         Assert.Equal("accepted", Shown(id).Member("status")!.Value.AsString());
+    }
+
+    private string? DetailOf(string id, params string[] more)
+    {
+        var asked = Adr(["ask", id, .. more]);
+        Assert.True(asked.Code == 0, asked.Err + asked.Out);
+        return Parked().Single(q => AdrVerb.Id(q.Adr!.Value) == id).Question.Member("detail")?.AsString();
+    }
+
+    /// <summary>adr-card-body: the card holds the record's text in order under plain labels, an empty part left out with its label, and --detail before it.</summary>
+    [Fact]
+    public void TheCardsDetailHoldsTheWholeRecord()
+    {
+        var all = Adr("add", "Full", "--context", "Three files\ndisagree.", "--decision", "One <b>table</b>.", "--consequences", "Old files go.").Out.Trim();
+        Assert.Equal(0, Adr("link", all, "--spec", "docs/one.md").Code);
+        Assert.Equal(0, Adr("link", all, "--relates", Proposed("Other")).Code);
+        var body = $"Why this came up\nThree files\ndisagree.\n\nWhat is decided\nOne <b>table</b>.\n\nWhat follows from it\nOld files go.\n\nFull write-up\ndocs/one.md\nCommands:\nRead the whole decision: ah adr show {all}";
+        Assert.Equal(body, DetailOf(all));
+
+        var some = Adr("add", "Some", "--context", "  ", "--decision", "One table.").Out.Trim();
+        Assert.Equal($"Read this first.\n\nWhat is decided\nOne table.\nCommands:\nRead the whole decision: ah adr show {some}", DetailOf(some, "--detail", "Read this first."));
+
+        // an outside document is listed beside the linked specs, and alone when the record has no other text
+        var both = Adr("add", "Both", "--external", "https://example.com/b").Out.Trim();
+        Assert.Equal(0, Adr("link", both, "--spec", "docs/one.md").Code);
+        Assert.Equal($"Full write-up\ndocs/one.md\nhttps://example.com/b\nCommands:\nRead the whole decision: ah adr show {both}", DetailOf(both));
+        var outside = Adr("add", "Outside", "--external", "https://example.com/a").Out.Trim();
+        Assert.Equal($"Full write-up\nhttps://example.com/a\nCommands:\nRead the whole decision: ah adr show {outside}", DetailOf(outside));
+
+        // negative: only a title, so no labels and no detail at all
+        Assert.Null(DetailOf(Proposed("Bare")));
+    }
+
+    /// <summary>adr-card-body: a detail at the Inbox's limit is whole; one byte more cuts the record at a line end and says so, never --detail.</summary>
+    [Fact]
+    public void ADetailOverTheLimitIsCutAtALineEndAndSaysSo()
+    {
+        const int Limit = Ah.Watch.WatchModule.QuestionDetailBytes;
+        static int Bytes(string text) => System.Text.Encoding.UTF8.GetByteCount(text);
+        string Record(string last) => Adr("add", "Long", "--context", "Why é.", "--decision", "First line.\n" + last, "--consequences", "Gone.").Out.Trim();
+        var frame = Bytes(DetailOf(Record("x"))!) - 1;
+
+        var fits = DetailOf(Record(new string('x', Limit - frame)))!;
+        Assert.Equal(Limit, Bytes(fits));
+        Assert.DoesNotContain("Cut here", fits, StringComparison.Ordinal);
+
+        var over = Record(new string('x', Limit - frame + 1));
+        var end = $"Cut here; the rest: ah adr show {over}\nCommands:\nRead the whole decision: ah adr show {over}";
+        Assert.Equal("Why this came up\nWhy é.\n\nWhat is decided\nFirst line.\n" + end, DetailOf(over));
+
+        // a part that is one long line is cut at a word end, or between characters when it has no space; as much as fits is kept
+        static string End(string id) => $"\nCut here; the rest: ah adr show {id}\nCommands:\nRead the whole decision: ah adr show {id}";
+        const string Start = "Why this came up\nWhy.\n\nWhat is decided\n";
+        var words = Adr("add", "Words", "--context", "Why.", "--decision", string.Join(' ', Enumerable.Repeat("word", Limit / 4))).Out.Trim();
+        var cut = DetailOf(words)!;
+        Assert.StartsWith(Start + "word word", cut, StringComparison.Ordinal);
+        Assert.EndsWith(" word" + End(words), cut, StringComparison.Ordinal);
+        Assert.InRange(Bytes(cut), Limit - 5, Limit);
+        var solid = Adr("add", "Solid", "--context", "Why.", "--decision", string.Concat(Enumerable.Repeat("😀", Limit / 4))).Out.Trim();
+        cut = DetailOf(solid)!;
+        Assert.Equal(Start + string.Concat(Enumerable.Repeat("😀", (Limit - Bytes(Start + End(solid))) / 4)) + End(solid), cut);
+
+        // negative: no room for any of a part's text, so its label is not left behind
+        var tight = Adr("add", "Tight", "--decision", new string('x', 100)).Out.Trim();
+        var before = new string('g', Limit - Bytes("\n\nWhat is decided" + End(tight)));
+        Assert.Equal(before + "\n" + End(tight), DetailOf(tight, "--detail", before));
+
+        // a --detail over the limit is kept whole
+        var given = new string('g', Limit);
+        var none = Record("y");
+        Assert.Equal($"{given}\n\nCut here; the rest: ah adr show {none}\nCommands:\nRead the whole decision: ah adr show {none}", DetailOf(none, "--detail", given));
     }
 
     /// <summary>adr-58: the deputy on duty asks as the chief does; off duty it is classified a member and refused (the nearest non-match).</summary>

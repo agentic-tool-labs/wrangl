@@ -16,6 +16,9 @@ public static partial class WatchModule
     /// <summary>The <c>view_schema</c> every document the view routes serve carries.</summary>
     public const int ViewSchema = ViewBuilder.ViewSchema;
 
+    /// <summary>How many UTF-8 bytes of a parked question's detail the Inbox is sent; a longer one is cut there.</summary>
+    public const int QuestionDetailBytes = Model.QuestionsLane.ReplyHeadBytes;
+
     /// <summary>The reason a view carries when herdr could not be read.</summary>
     public const string HerdrUnreachable = ViewBuilder.HerdrUnreachable;
 

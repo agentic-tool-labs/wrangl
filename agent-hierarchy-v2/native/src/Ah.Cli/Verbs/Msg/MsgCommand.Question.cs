@@ -107,9 +107,9 @@ internal sealed partial class MsgCommand
     /// <summary>
     /// <c>ah adr ask &lt;id&gt;</c> (b195): parks a q&lt;k&gt; asking the user to settle proposed ADR <paramref name="n"/>, options Accept and Reject, stamped
     /// <see cref="ParkedQuestions.AdrAskSource"/> with the ADR number. The caller rule is park's. Refused when an open question already asks it.
-    /// <paramref name="question"/> and <paramref name="detail"/> replace the text built here.
+    /// <paramref name="question"/> replaces the question built here; <paramref name="detail"/> is shown before <paramref name="record"/>, the ADR's own text by label.
     /// </summary>
-    internal static int AdrAsk(CliContext context, ServiceGraph graph, string cwd, long n, string title, string? decision, string? question, string? detail, TextWriter stdout, TextWriter stderr)
+    internal static int AdrAsk(CliContext context, ServiceGraph graph, string cwd, long n, string title, IReadOnlyList<(string Label, string? Text)> record, string? question, string? detail, TextWriter stdout, TextWriter stderr)
     {
         var command = new MsgCommand(context, graph, MsgOptions.Parse(["--cwd", cwd]), "adr-ask", new MsgOutput(stdout, stderr), stdout, stderr);
         try
@@ -122,8 +122,8 @@ internal sealed partial class MsgCommand
             }
 
             var id = AdrVerb.Id(n);
-            // needs-you-cards §3.6: a plain question; the ADR's decision text and the command go in the detail
-            var details = !string.IsNullOrWhiteSpace(detail) ? detail : decision is { Length: > 0 } d ? $"{(d.Length > 600 ? d[..600] : d)}\nCommands:\nRead the whole decision: ah adr show {id}" : null;
+            // needs-you-cards §3.6: a plain question; the ADR's own text and the command go in the detail
+            var details = AdrDetail(id, detail, record);
             var text = !string.IsNullOrWhiteSpace(question) ? question : $"The team wants to make this a standing decision for the project: {title}. Should the team follow it? (Reference: {id})";
             var parked = command.Park(
                 command.HierarchyDir, caller, DecisionProof.TeamOf(caller.Class.Detail) ?? string.Empty, $"Decision to approve ({id})", text, ["Accept", "Reject"],
@@ -140,6 +140,96 @@ internal sealed partial class MsgCommand
         {
             return exit.Code;
         }
+    }
+
+    /// <summary>
+    /// An approval card's detail (adr-card-body): <paramref name="given"/> first, then each part of the record that has text under its label, then the command
+    /// that shows the record. Past <see cref="Ah.Watch.WatchModule.QuestionDetailBytes"/> the record's text is cut at a line end (a part's first line at a word end), and says so; <paramref name="given"/>
+    /// never is. A record with no text adds nothing; null when there is nothing to show.
+    /// </summary>
+    private static string? AdrDetail(string id, string? given, IReadOnlyList<(string Label, string? Text)> record)
+    {
+        var lines = new List<(string Text, bool Label)>();
+        foreach (var (label, text) in record)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                continue;
+            }
+
+            if (lines.Count > 0)
+            {
+                lines.Add((string.Empty, true));
+            }
+
+            lines.Add((label, true));
+            lines.AddRange(text.Trim().Split('\n').Select(static l => (l, false)));
+        }
+
+        if (string.IsNullOrWhiteSpace(given))
+        {
+            given = null;
+        }
+
+        if (lines.Count == 0)
+        {
+            return given;
+        }
+
+        static int Bytes(string text) => System.Text.Encoding.UTF8.GetByteCount(text);
+        static string Joined(IEnumerable<(string Text, bool Label)> some) => string.Concat(some.Select(static l => l.Text + "\n"));
+        var head = given is null ? string.Empty : given + "\n\n";
+        var end = $"Commands:\nRead the whole decision: ah adr show {id}";
+        var whole = head + Joined(lines) + end;
+        if (Bytes(whole) <= Ah.Watch.WatchModule.QuestionDetailBytes)
+        {
+            return whole;
+        }
+
+        end = $"Cut here; the rest: ah adr show {id}\n{end}";
+        var room = Ah.Watch.WatchModule.QuestionDetailBytes - Bytes(head) - Bytes(end);
+        var kept = 0;
+        while (kept < lines.Count && Bytes(lines[kept].Text) + 1 <= room)
+        {
+            room -= Bytes(lines[kept].Text) + 1;
+            kept++;
+        }
+
+        // a part whose first line does not fit has no line end to cut at
+        if (kept > 0 && kept < lines.Count && lines[kept - 1].Label && !lines[kept].Label && Fit(lines[kept].Text, room - 1) is { Length: > 0 } some)
+        {
+            lines[kept++] = (some, false);
+        }
+
+        // a label whose text did not fit goes with it
+        while (kept > 0 && lines[kept - 1].Label)
+        {
+            kept--;
+        }
+
+        return head + Joined(lines.Take(kept)) + end;
+    }
+
+    /// <summary>The longest start of <paramref name="line"/> within <paramref name="bytes"/> UTF-8 bytes that ends at a word end, or at a whole character when no word does.</summary>
+    private static string Fit(string line, int bytes)
+    {
+        var end = 0;
+        foreach (var rune in line.EnumerateRunes())
+        {
+            if ((bytes -= rune.Utf8SequenceLength) < 0)
+            {
+                break;
+            }
+
+            end += rune.Utf16SequenceLength;
+        }
+
+        if (end < line.Length && !char.IsWhiteSpace(line[end]) && line[..end].LastIndexOfAny([' ', '\t']) is > 0 and var space)
+        {
+            end = space;
+        }
+
+        return line[..end].TrimEnd();
     }
 
     /// <summary>
