@@ -268,7 +268,7 @@ public sealed class ProgressDomainTests
     [Fact]
     public void TheReportThatCreatedAChecklistIsNudgedAboutOnAFileSystemWithRealModifiedTimes()
     {
-        var rig = Make(DateTimeOffset.UtcNow);
+        var rig = Make(DateTimeOffset.UtcNow.AddMinutes(-1));
 
         AppendFirstReport(rig);
 

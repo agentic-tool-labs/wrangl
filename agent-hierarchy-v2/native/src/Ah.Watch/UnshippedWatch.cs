@@ -357,7 +357,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             // A17.1: the key carries a digest of the sorted names, so a new name reopens the question as a tip move reopens a branch episode (Q4)
             var names = unverified.Concat(unclassified.Select(static u => "branch " + u.Branch)).Order(StringComparer.Ordinal).ToList();
             var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', names))))[..12];
-            Park(main, [], new UnshippedQuestion(
+            var question = new UnshippedQuestion(
                 $"unshipped:{repo}:unverified:{digest}",
                 "Some work could not be checked",
                 $"Wrangl, the plugin that runs your agent teams, checks whether finished work has been merged. For some work, git has failed to answer more than {UnverifiedPasses} times in a row. Until it answers, that work counts as not merged. Should the team find out why? (In {root}: {string.Join(", ", unverified.Concat(unclassified.Select(static u => $"branch {u.Branch} ({u.Failure})")))})",
@@ -366,7 +366,15 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
                 "soon")
             {
                 Notes = ["The team finds out why git cannot answer and tells you.", "Nothing changes. This work keeps counting as not merged until git can answer."],
-            });
+            };
+            if (_settings.Notify)
+            {
+                NoticeNewNames(main, repo, names, question);
+            }
+            else
+            {
+                ParkQuestion(main, [], question);
+            }
         }
 
         // needs-you-cards §3.3: after the pass's writes, every open card in the stores it read closes when its subject is settled
@@ -700,6 +708,37 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
 
         episodes.Put(sent, new JsonObject { ["at"] = Timestamps.ToIsoString(now()) });
         return true;
+    }
+
+    /// <summary>
+    /// wrangl #132 F2: the "could not be checked" notice is mailed only when its set holds a name not yet told. One episode per told name, refreshed
+    /// every pass it appears and dropped by the 7-day forget once it stops; never cleared when the set empties, or a flap would tell it again.
+    /// </summary>
+    private void NoticeNewNames(RepoDir at, string repo, IReadOnlyList<string> names, UnshippedQuestion question)
+    {
+        var keys = names.Select(n => NoticeEpisode($"unshipped:{repo}:told:{n}")).ToList();
+        var fresh = false;
+        foreach (var key in keys)
+        {
+            if (episodes.Entry(key) is { } told)
+            {
+                episodes.Put(key, told);
+            }
+            else
+            {
+                fresh = true;
+            }
+        }
+
+        if (!fresh || !Notice(at, [], question))
+        {
+            return;
+        }
+
+        foreach (var key in keys)
+        {
+            episodes.Put(key, new JsonObject { ["at"] = Timestamps.ToIsoString(now()) });
+        }
     }
 
     /// <summary>Parks one question and, when this park wrote it, mails the asker's Orchestrator <see cref="AlarmKind"/> (A11.6). False when the park failed.</summary>

@@ -253,6 +253,8 @@ internal sealed class ProgressRecords(IFileReader files, IClock clock, IHierarch
     /// <summary>
     /// A checklist counts as edited after a report only when its file was modified more than this long after the entry. The report
     /// that creates a checklist writes the file within the same operation, so its modified time lands just past the entry time.
+    /// The journal row's own write time also bounds it: the report writes the checklist row before the journal row in one
+    /// transaction, so a checklist row no newer than the journal row is never counted as edited after the report.
     /// </summary>
     private const double EditGraceSeconds = 2;
 
@@ -469,7 +471,7 @@ internal sealed class ProgressRecords(IFileReader files, IClock clock, IHierarch
                 continue;
             }
 
-            if (modified is { } m && m > newest.Key.AddSeconds(EditGraceSeconds))
+            if (modified is { } m && m > newest.Key.AddSeconds(EditGraceSeconds) && m.ToUnixTimeMilliseconds() > doc.UpdatedMs)
             {
                 continue;
             }

@@ -402,7 +402,8 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
                 }
 
                 var eventRank = RankOfEvent(name);
-                items.Add(new Item(Backstopped(eventRank, kept, now), "event", box.Dir, box.Address, kept, name, eventRank == DigestRank));
+                // wrangl #132: an unshipped-notice is information only (the close-time ask is its guaranteed surface), so it is never backstopped into a ring.
+                items.Add(new Item(name == UnshippedNotice ? eventRank : Backstopped(eventRank, kept, now), "event", box.Dir, box.Address, kept, name, eventRank == DigestRank));
             }
 
             foreach (var (box, entry) in byBox.Where(x => !(Text(x.Entry, "kind") == "event" && Text(x.Entry, "event").Length > 0)))
@@ -474,9 +475,11 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
         "user-ask" or "question-answered" => 1,
         "member-blocked" or "member-stuck" or "member-stuck-escalated" or "step-needs-user" or "classifier-denied" or "mail-unacked"
             or "delivery-failed" or "api-failed" or "member-down" or "resume" => 2,
-        "report-owed-advisory" or "duty-off" => DigestRank,
+        "report-owed-advisory" or "duty-off" or UnshippedNotice => DigestRank,
         _ => 4,
     };
+
+    private const string UnshippedNotice = "unshipped-notice";
 
     private int RankOf(JsonValue entry, string boxAddress)
     {

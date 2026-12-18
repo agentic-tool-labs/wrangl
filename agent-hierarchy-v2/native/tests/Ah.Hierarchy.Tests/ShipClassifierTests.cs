@@ -115,6 +115,62 @@ public sealed class ShipClassifierTests : IDisposable
 
     private static ShipTier TierOf(ShipBranch b, string sha) => b.Commits.Single(x => x.Sha == sha).Tier;
 
+    /// <summary>
+    /// wrangl #132 F3: feat (commit 2 rewrites commit 1's line) squash-merged under another subject, then main edits those lines again: every
+    /// commit clears; negative: one more commit on feat that is not on main is not covered.
+    /// </summary>
+    [Fact]
+    public void ASquashMergedBranchClearsAfterGoldenEditsItAndNegativeANewCommitDoesNot()
+    {
+        SquashFeat();
+
+        var b = HierarchyModule.ClassifyBranch(Runner, _repo, "main", "feat", TimeSpan.FromSeconds(30));
+        Assert.Null(b.Failure);
+        Assert.Equal(3, b.Commits.Count);
+        Assert.All(b.Commits, x => Assert.True(HierarchyModule.ShipClears(x.Tier), $"{x.Subject}: {x.Tier}"));
+
+        Git("checkout", "-q", "feat");
+        Edit("c.txt", 3, "c not on main");
+        var extra = Commit("feat four");
+        Git("checkout", "-q", "main");
+        Assert.False(HierarchyModule.ShipCovered(TierOf(HierarchyModule.ClassifyBranch(Runner, _repo, "main", "feat", TimeSpan.FromSeconds(30)), extra)));
+    }
+
+    /// <summary>wrangl #132 F3 (review round 1): a history-walk run that times out falls through to the per-commit tiers and never fails the branch.</summary>
+    [Fact]
+    public void AHistoryWalkTimeoutDoesNotFailTheBranch()
+    {
+        SquashFeat();
+
+        var b = HierarchyModule.ClassifyBranch(new MergeTreeTimesOut(), _repo, "main", "feat", TimeSpan.FromSeconds(30));
+
+        Assert.Null(b.Failure);
+        Assert.Equal(3, b.Commits.Count);
+    }
+
+    private sealed class MergeTreeTimesOut : IProcessRunner
+    {
+        public ProcessResult Run(ProcessRequest request) =>
+            request.Argv.Contains("merge-tree") ? new ProcessResult(null, null, true, false, default, default) : Runner.Run(request);
+    }
+
+    /// <summary>feat: commit 2 rewrites commit 1's line, commit 3 another file; squash-merged to main under a PR subject, then main edits that line again.</summary>
+    private void SquashFeat()
+    {
+        Git("checkout", "-q", "-b", "feat");
+        Edit("a.txt", 3, "a feat one");
+        Commit("feat one");
+        Edit("a.txt", 3, "a feat two");
+        Commit("feat two");
+        Edit("b.txt", 3, "b feat three");
+        Commit("feat three");
+        Git("checkout", "-q", "main");
+        Git("merge", "-q", "--squash", "feat");
+        Commit("Add the feature (#12)");
+        Edit("a.txt", 3, "a main later");
+        Commit("main later");
+    }
+
     [Fact]
     public void EachTierIsFoundAndTheNegativesStayUnshipped()
     {

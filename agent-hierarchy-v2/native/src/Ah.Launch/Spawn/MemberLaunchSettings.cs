@@ -15,10 +15,11 @@ public sealed record MemberLaunchSettingsRequest(JsonValue Member, JsonObject Se
 /// </summary>
 public sealed record MemberLaunchOutcome
 {
-    public MemberLaunchOutcome(string? path, string? cause = null)
+    public MemberLaunchOutcome(string? path, string? cause = null, string? rowRoot = null)
     {
         Path = path is { Length: > 0 } ? path : null;
         Cause = Path is not null ? null : cause ?? Unknown;
+        RowRoot = rowRoot;
     }
 
     /// <summary>The cause when the writer threw.</summary>
@@ -32,6 +33,9 @@ public sealed record MemberLaunchOutcome
 
     /// <summary>Why there is no file: a name from the remedy table. Null when there is a file.</summary>
     public string? Cause { get; }
+
+    /// <summary>The root the member's row records, set only for a <c>root-mismatch</c>.</summary>
+    public string? RowRoot { get; }
 
     public static implicit operator MemberLaunchOutcome(string? path) => new(path);
 }

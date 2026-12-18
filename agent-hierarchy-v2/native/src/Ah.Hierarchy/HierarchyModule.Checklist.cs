@@ -1127,10 +1127,12 @@ public static partial class HierarchyModule
     /// <paramref name="sha"/> when its reported sha (in review or approved) differs from its base and is an ancestor of <paramref name="sha"/>, or else when its
     /// branch <c>ah/&lt;slug&gt;</c> is an ancestor of <paramref name="sha"/> and not of its base: the release watch's test with no prior tip. Carried items
     /// are marked done, or with <paramref name="failed"/> get a <c>gate failed</c> note and keep their state. A carried item that is held (<see cref="AutoCloseHeld"/>)
-    /// keeps its state with a <c>not closed</c> note, and is listed in Skipped. Returns the items moved, the items skipped with their states, and the first refusal.
+    /// keeps its state with a <c>not closed</c> note, and is listed in Skipped. A carried item the store kept <c>unshipped</c> (adr-87: its work is not on the
+    /// integration branch, so the <c>done</c> was substituted) is listed in Unshipped, not in Items. Returns the items moved, the items skipped with their states,
+    /// the items still unshipped, and the first refusal.
     /// <paramref name="closeBacklog"/>(row, sha) closes a backlog row whose last open item this ship closed, as the release watch does.
     /// </summary>
-    public static (IReadOnlyList<string> Items, IReadOnlyList<string> Skipped, string? Refused) ChecklistOnShip(
+    public static (IReadOnlyList<string> Items, IReadOnlyList<string> Skipped, IReadOnlyList<string> Unshipped, string? Refused) ChecklistOnShip(
         IHierarchyProgress progress, string pool, string team, string sha, bool failed, DateTimeOffset at, string by, string? session,
         Func<string, string?> slugOfRequest, Func<string, string, bool> isAncestor, Action<string, string>? closeBacklog = null)
     {
@@ -1165,6 +1167,7 @@ public static partial class HierarchyModule
         var short7 = sha.Length > 7 ? sha[..7] : sha;
         var moved = new List<string>();
         var skipped = new List<string>();
+        var unshipped = new List<string>();
         string? first = null;
         foreach (var e in ChecklistEntries(progress, pool, team).Where(Carried).ToList())
         {
@@ -1178,7 +1181,9 @@ public static partial class HierarchyModule
             first ??= refused;
             if (refused is null)
             {
-                (held ? skipped : moved).Add(held ? $"{ChecklistKey(e)} ({e.Item.State})" : ChecklistKey(e));
+                // the stored state, read back, says whether the store kept the done or substituted it (not the warning's text)
+                var stillUnshipped = !held && !failed && progress.ReadPlan(pool, team, e.Stream)?.Items.FirstOrDefault(i => i.Item == e.Item.Item)?.State == PlanStates.Unshipped;
+                (held ? skipped : stillUnshipped ? unshipped : moved).Add(held ? $"{ChecklistKey(e)} ({e.Item.State})" : ChecklistKey(e));
             }
         }
 
@@ -1188,7 +1193,7 @@ public static partial class HierarchyModule
             CloseFinishedParents(progress, pool, team, [.. progress.DocTeams(pool).Append(team).Distinct(StringComparer.Ordinal)], open, sha, closeBacklog);
         }
 
-        return (moved, skipped, first);
+        return (moved, skipped, unshipped, first);
     }
 
     /// <summary>

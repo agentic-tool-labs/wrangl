@@ -150,6 +150,29 @@ public sealed partial class RosterTeamVerbTests
     }
 
     [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void AMemberLaunchedInASubdirectoryOfItsOwnTreeGetsItsRulesAndNoBareNotice()
+    {
+        var mail = new FullMail();
+        _eventMail = mail;
+        ConsentToMemberRules(Hierarchy);
+        MessagePoolResolutionTests.Git(Project, "init", "-q");
+        var sub = Directory.CreateDirectory(Path.Combine(Project, "agent-hierarchy-v2")).FullName;
+        OnTmux();
+        WriteTeam("proj", LiveTeamJson("tmux", string.Empty));
+        AgeSpawnedRows();
+
+        var (code, stdout, stderr) = Roster("spawn-ad-hoc", "implementor", "--model", "sonnet", "--team", "proj", "--orchestrator-pid", Self, "--allow-main", "--cwd", sub);
+
+        Assert.True(code == 0, stdout + stderr);
+        var permissions = JsonText.Parse(stdout).AsObject().Get("permissions")!.Value;
+        Assert.Equal("none", permissions.Member("cause")!.Value.AsString());
+        Assert.False(permissions.Member("file")!.Value.IsNull);
+        Assert.DoesNotContain("launched bare", stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain(mail.Sent, s => s.Event == "member-launched-bare");
+    }
+
+    [Fact]
     public void AResumedMemberIsRelaunchedWithItsLaunchFileWhenConsentIsEffective()
     {
         var treeHierarchy = Path.Combine(Project, ".claude", "ah2");

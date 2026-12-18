@@ -476,10 +476,25 @@ internal static class SpawnOne
             return;
         }
 
-        var remedy = ConfigModule.LaunchRemedy(cause);
-        spawnOut["permissions"] = new JsonObject { ["file"] = JsonValue.Null, ["cause"] = cause, ["remedy"] = remedy };
+        var rowRoot = cause == "root-mismatch" ? MemberPlanning.Text(permissions.AsObject(), "row_root") : null;
+        var launchCwd = rowRoot is not null ? MemberPlanning.Text(permissions.AsObject(), "launch_cwd") : null;
+        var remedy = rowRoot is not null
+            ? $"its roster row records {rowRoot} but it launched in {launchCwd}; relaunch the member from {rowRoot}, or move it with `<ah> roster move`"
+            : ConfigModule.LaunchRemedy(cause);
+        var reported = new JsonObject { ["file"] = JsonValue.Null, ["cause"] = cause, ["remedy"] = remedy };
+        var data = new JsonObject { ["member"] = memberName, ["team"] = c.ProgressTeam, ["cause"] = cause, ["remedy"] = remedy };
+        if (rowRoot is not null)
+        {
+            foreach (var shown in new[] { reported, data })
+            {
+                shown["row_root"] = rowRoot;
+                shown["launch_cwd"] = launchCwd is not null ? launchCwd : JsonValue.Null;
+            }
+        }
+
+        spawnOut["permissions"] = reported;
         var text = $"permissions: none ({cause}) — {remedy}";
-        c.Stderr.Write($"ah roster: warning — {memberName}: {text}\n");
+        c.Stderr.Write($"ah roster: warning — {memberName} launched bare: {text}\n");
         var lane = c.ParentOwnerLane;
         var recipient = (lane is not null, ConfigModule.LaunchCauseNeedsTopOrchestrator(cause)) switch
         {
@@ -495,7 +510,7 @@ internal static class SpawnOne
                 $"member-launched-bare:{c.ProgressTeam}:{memberName}:{cause}",
                 "member-launched-bare",
                 $"{memberName} launched bare — {text}",
-                new JsonObject { ["member"] = memberName, ["team"] = c.ProgressTeam, ["cause"] = cause, ["remedy"] = remedy },
+                data,
                 [recipient]);
         }
         catch (Exception e) when (e is not OutOfMemoryException)

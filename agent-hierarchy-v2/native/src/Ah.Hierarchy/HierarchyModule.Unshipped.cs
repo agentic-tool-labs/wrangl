@@ -189,8 +189,19 @@ public static partial class HierarchyModule
             }
 
             var unmatched = plus.Select(static p => p.Sha).ToHashSet(StringComparer.Ordinal);
+            var lines = listed.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            // wrangl #132 F3: the branch's whole content already on golden clears every commit cherry did not match, merges included
+            if ((unmatched.Count > 0 || lines.Any(static l => l.Split(' ').Length > 2)) && pass.Landed(tipSha))
+            {
+                var subjects = (pass.Subjects(tipSha) ?? string.Empty)
+                    .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(static s => s.Split('\0')).Where(static s => s.Length == 2)
+                    .ToDictionary(static s => s[0], static s => s[1], StringComparer.Ordinal);
+                return new ShipBranch(pass.GoldenSha, tipSha, [.. lines.Select(l => l.Split(' ')).Select(ids =>
+                    new ShipCommit(ids[0], subjects.GetValueOrDefault(ids[0], string.Empty), ids.Length > 2 || unmatched.Contains(ids[0]) ? ShipTier.Present : ShipTier.Cherry))], null);
+            }
+
             var commits = new List<ShipCommit>();
-            foreach (var line in listed.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            foreach (var line in lines)
             {
                 var ids = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 var sha = ids[0];
@@ -1126,16 +1137,86 @@ public static partial class HierarchyModule
             }
 
             // undecidable: clears only when the whole branch adds nothing to golden
-            if (!_addsNothing.TryGetValue(tip, out var addsNothing))
+            return new ShipCommit(merge, subject, AddsNothing(GoldenSha, tip) ? ShipTier.Present : ShipTier.Unknown);
+        }
+
+        /// <summary>
+        /// Merging <paramref name="tip"/> into commit <paramref name="at"/> is clean and changes nothing: its tree is <paramref name="at"/>'s. Cached per pair.
+        /// With <paramref name="until"/> (pass time), its runs are <see cref="Soft"/> runs cut there: a cut answers false, is not cached, and never fails the pass.
+        /// </summary>
+        private bool AddsNothing(string at, string tip, TimeSpan? until = null)
+        {
+            var key = at + " " + tip;
+            if (_addsNothing.TryGetValue(key, out var known))
             {
-                _addsNothing[tip] = addsNothing = Failed is null
-                    && Git(null, null, "rev-parse", GoldenSha + "^{tree}") is { Ok: true } goldenTree
-                    && Git(null, null, "merge-tree", "--write-tree", GoldenSha, tip) is { Ok: true } whole
-                    && whole.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is [var wholeTree, ..]
-                    && wholeTree == goldenTree.Stdout.Trim();
+                return known;
             }
 
-            return new ShipCommit(merge, subject, addsNothing ? ShipTier.Present : ShipTier.Unknown);
+            (bool Ok, string Stdout)? Run(params string[] argv) =>
+                until is { } end ? Soft(end - _clock.Elapsed, argv) : Git(null, null, argv) is { } r ? (r.Ok, r.Stdout) : null;
+
+            (bool Ok, string Stdout)? no = (false, string.Empty);
+            var atTree = Failed is null ? Run("rev-parse", at + "^{tree}") : no;
+            var whole = atTree is { Ok: true } ? Run("merge-tree", "--write-tree", at, tip) : no;
+            if (until is not null && (atTree is null || whole is null))
+            {
+                return false;
+            }
+
+            return _addsNothing[key] = whole is { Ok: true } w && atTree is { } t
+                && w.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is [var wholeTree, ..]
+                && wholeTree == t.Stdout.Trim();
+        }
+
+        /// <summary><c>sha NUL subject</c> lines of <c>golden..tip</c>, from one <see cref="Soft"/> run; null when it fails or is cut.</summary>
+        internal string? Subjects(string tip) => Soft(budget, "log", "--format=%H%x00%s", tip, "^" + GoldenSha) is { Ok: true } r ? r.Stdout : null;
+
+        /// <summary>A git run cut at <paramref name="limit"/> (or the budget left, if less) that never marks the pass failed; null when cut or out of time.</summary>
+        private (bool Ok, string Stdout)? Soft(TimeSpan limit, params string[] argv)
+        {
+            var left = budget - _clock.Elapsed;
+            limit = limit < left ? limit : left;
+            if (limit <= TimeSpan.Zero)
+            {
+                return null;
+            }
+
+            var r = RawGit(runner, Root, null, null, limit, argv);
+            return r.Exit is null || r.Cut ? null : (r.Ok, r.Stdout);
+        }
+
+        /// <summary>
+        /// wrangl #132 F3 (adr-126): some first-parent golden commit since <c>merge-base(golden, tip)</c> that touches a path the branch changed
+        /// already holds the tip's whole content (<see cref="AddsNothing"/>), so a squash merge reads shipped and stays so as golden moves on.
+        /// False on no hit, a git failure, or once half the budget is spent, so the per-commit tiers still have time to run.
+        /// </summary>
+        internal bool Landed(string tip)
+        {
+            // every run of the walk is a Soft run cut at half the budget: a run-out falls through to the per-commit tiers, never fails the branch
+            var end = budget / 2;
+            if (Soft(end - _clock.Elapsed, "merge-base", GoldenSha, tip) is not { Ok: true } mb
+                || Soft(end - _clock.Elapsed, "diff", "--name-only", "--no-renames", mb.Stdout.Trim(), tip) is not { Ok: true } changed
+                || Soft(end - _clock.Elapsed, "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--name-only", "--format=%x01%H", mb.Stdout.Trim() + ".." + GoldenSha) is not { Ok: true } log)
+            {
+                return false;
+            }
+
+            var paths = changed.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+            foreach (var entry in log.Stdout.Split('\x01', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (_clock.Elapsed >= end)
+                {
+                    return false;
+                }
+
+                var lines = entry.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                if (lines.Skip(1).Any(paths.Contains) && AddsNothing(lines[0].Trim(), tip, end))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

@@ -36,11 +36,11 @@ internal sealed class MemberLaunchSettingsComposition(
         var meta = NodePath.Join(launchDir, name + ".meta.json");
         try
         {
-            var (built, cause) = Settings(request, name);
+            var (built, cause, rowRoot) = Settings(request, name);
             if (built is null)
             {
                 Remove(file, meta);
-                return new MemberLaunchOutcome(null, cause);
+                return new MemberLaunchOutcome(null, cause, rowRoot);
             }
 
             writer.Mkdir(launchDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -64,8 +64,8 @@ internal sealed class MemberLaunchSettingsComposition(
 
     private sealed record Built(JsonObject Settings, double SurfaceVersion, LaneRuleGroups? Lane);
 
-    /// <summary>The settings of a consented member, or the cause it has none: no consent, no plugin root, a role that is not text, or a launch tree that is not the member's root.</summary>
-    private (Built? Built, string? Cause) Settings(MemberLaunchSettingsRequest request, string name)
+    /// <summary>The settings of a consented member, or the cause it has none: no consent, no plugin root, a role that is not text, or a launch tree outside the member's root.</summary>
+    private (Built? Built, string? Cause, string? RowRoot) Settings(MemberLaunchSettingsRequest request, string name)
     {
         var cwd = request.Context.Cwd;
         // Consent belongs to the project, so a member in a linked worktree reads the main checkout's log, or the team's home when --team pins one;
@@ -76,17 +76,17 @@ internal sealed class MemberLaunchSettingsComposition(
         var enabled = RosterModule.MemberAllowEnabled(files, configPaths);
         if (!ConfigModule.EvaluateMemberLaunchConsent(files, NodePath.Join(hierarchyDir, "asks.jsonl"), enabled, RosterModule.MemberAllowOnAt(files, config.UserConfigPath())).Effective)
         {
-            return (null, "no-consent");
+            return (null, "no-consent", null);
         }
 
         if (environment.Plugin?.Root is not { Length: > 0 } pluginRoot)
         {
-            return (null, "no-plugin-root");
+            return (null, "no-plugin-root", null);
         }
 
         if (request.Member.Member("role") is not { IsText: true } role)
         {
-            return (null, "role-not-text");
+            return (null, "role-not-text", null);
         }
 
         string? tmp = null;
@@ -97,9 +97,10 @@ internal sealed class MemberLaunchSettingsComposition(
         var rowRoot = request.Context.LaunchCwd is not null
             ? request.LaunchCwd
             : request.Member.Member("work_root") is { IsText: true } assigned && assigned.AsString().Length > 0 ? assigned.AsString() : ownTree;
-        if (rowRoot.TrimEnd('/') != request.LaunchCwd.TrimEnd('/'))
+        // a launch inside the row root is the member's own tree; its rules stay scoped to the launch cwd below, never widened
+        if (!CanonicalPath.IsUnder(request.LaunchCwd, rowRoot))
         {
-            return (null, "root-mismatch");
+            return (null, "root-mismatch", rowRoot);
         }
 
         // ah2-1177: a sub-orchestrator's team record and branch facts bind its lane git rules; other roles do no extra reads
@@ -148,7 +149,7 @@ internal sealed class MemberLaunchSettingsComposition(
             settings["autoMode"] = autoMode;
         }
 
-        return (new Built(settings, surface.Member("version") is { IsNumber: true } v ? v.AsNumber() : 0, generated.LaneRules), null);
+        return (new Built(settings, surface.Member("version") is { IsNumber: true } v ? v.AsNumber() : 0, generated.LaneRules), null, null);
     }
 
     private void Remove(string file, string meta)

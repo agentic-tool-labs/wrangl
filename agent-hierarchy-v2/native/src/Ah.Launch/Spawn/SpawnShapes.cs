@@ -203,6 +203,12 @@ public sealed record SpawnShapes(
             ["file"] = outcome.Path is { } file ? file : JsonValue.Null,
             ["cause"] = outcome.Cause ?? "none",
         };
+        if (outcome.RowRoot is { } rowRoot)
+        {
+            permissions["row_root"] = rowRoot;
+            permissions["launch_cwd"] = launchCwd;
+        }
+
         return (outcome.Path ?? JsonText.Stringify(settings, 0), permissions);
     }
 

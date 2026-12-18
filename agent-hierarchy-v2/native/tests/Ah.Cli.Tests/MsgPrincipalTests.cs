@@ -1558,7 +1558,7 @@ public sealed class MsgPrincipalTests : IDisposable
     {
         AsOrchestrator();
         _ = LinkItem("step", "20261113-100000-aaaa", "tm-implementor");
-        var (moved, _, refused) = HierarchyModule.ChecklistOnShip(_graph.Hierarchy.Progress, ChecklistPool, "tm", StepShip, false, DateTimeOffset.Parse("2026-11-13T10:30:00Z", CultureInfo.InvariantCulture), "orchestrator@tm", "o", static _ => "s", static (_, _) => true);
+        var (moved, _, _, refused) = HierarchyModule.ChecklistOnShip(_graph.Hierarchy.Progress, ChecklistPool, "tm", StepShip, false, DateTimeOffset.Parse("2026-11-13T10:30:00Z", CultureInfo.InvariantCulture), "orchestrator@tm", "o", static _ => "s", static (_, _) => true);
         Assert.Null(refused);
         Assert.Equal(["_run/step"], moved);
     }
@@ -1570,7 +1570,7 @@ public sealed class MsgPrincipalTests : IDisposable
         AsOrchestrator();
         var progress = _graph.Hierarchy.Progress;
         var closed = new List<string>();
-        (IReadOnlyList<string> Items, IReadOnlyList<string> Skipped, string? Refused) Ship() => HierarchyModule.ChecklistOnShip(
+        (IReadOnlyList<string> Items, IReadOnlyList<string> Skipped, IReadOnlyList<string> Unshipped, string? Refused) Ship() => HierarchyModule.ChecklistOnShip(
             progress, ChecklistPool, "tm", StepShip, false, DateTimeOffset.Parse("2026-11-13T10:30:00Z", CultureInfo.InvariantCulture), "orchestrator@tm", "o",
             static _ => "s", static (_, _) => true, (row, sha) => closed.Add(row + " " + sha));
 
