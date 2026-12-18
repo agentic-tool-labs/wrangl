@@ -98,7 +98,7 @@ public sealed class UnshippedClearTests : IDisposable
             Unshipped = new UnshipRecord(branch, held.Length > 0 ? Git("rev-parse", branch) : string.Empty, held, count, held.Length > 0 ? "awaiting-merge" : "unverified: budget", "the merge", "team", null, null),
         }]).Refused);
 
-    private (IReadOnlyList<string> Items, IReadOnlyList<string> Skipped, string? Refused) Ship(string sha) =>
+    private (IReadOnlyList<string> Items, IReadOnlyList<string> Skipped, IReadOnlyList<string> Unshipped, string? Refused) Ship(string sha) =>
         HierarchyModule.ChecklistOnShip(Progress, _dir, "tm", sha, false, At, "o@tm", null, static _ => null, IsAncestor);
 
     [Fact]
@@ -121,12 +121,33 @@ public sealed class UnshippedClearTests : IDisposable
         Assert.Empty(HierarchyModule.ChecklistOnShip(Progress, _dir, "tm", shipped, true, At, "o@tm", null, static _ => null, IsAncestor).Items);
         Assert.Equal(("unshipped", rows), (Item("x").State, Rows()));
 
-        var (items, _, refused) = Ship(shipped);
+        var (items, _, _, refused) = Ship(shipped);
         Assert.Null(refused);
         Assert.Equal(["_run/x"], items);
         var x = Item("x");
         Assert.Equal("done", x.State);
         Assert.Equal([feat], x.Commits);
+    }
+
+    // wrangl #133: a ship of a feature-branch sha carries the unshipped item, the store substitutes its done, ship says so and the audit agrees
+    [Fact]
+    public void AShipOfAFeatureShaListsTheItemAsStillUnshippedNotDoneAndTheAuditFindsNothing()
+    {
+        Repo();
+        var feat = Git("rev-parse", "feat");
+        Add("x");
+        Assert.Null(Progress.RecordChecklist(_dir, "tm", "_run", "o@tm", [new PlanInput("x", "done", Commits: [feat])]).Refused);
+        Assert.Equal("unshipped", Item("x").State);
+
+        // the ship after the rows the store stamped with the real clock, so the audit replays it after them
+        var ship = HierarchyModule.ChecklistOnShip(Progress, _dir, "tm", feat, false, DateTimeOffset.UtcNow.AddMinutes(1), "o@tm", null, static _ => null, IsAncestor);
+        Assert.Null(ship.Refused);
+        Assert.Empty(ship.Items);
+        Assert.Equal(["_run/x"], ship.Unshipped);
+        Assert.Equal("unshipped", Item("x").State);
+
+        var (_, disagree) = HierarchyModule.ChecklistAudit(Progress, _dir, "tm", ["_run"], stream => Progress.PlanLogText(_dir, "tm", stream), static _ => null);
+        Assert.DoesNotContain(disagree, static f => f.Id == "x");
     }
 
     [Fact]

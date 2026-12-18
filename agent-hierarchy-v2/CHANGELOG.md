@@ -6,6 +6,17 @@ detail lives in the README and in [docs/](./docs/).
 
 ## [Unreleased]
 
+## [2.0.124] - 2026-12-17
+
+### Fixed
+- `ah roster checklist ship <sha>` no longer says items are done when the store keeps them unshipped because their work is not on the integration branch yet: it lists them as still unshipped, and the board audit no longer flags them as "expected done" (wrangl #133).
+- `ah roster spawn-one` (and spawn-ad-hoc, resume) launched in a folder inside the member's own tree now gets the member's rules instead of launching bare; a real folder mismatch still launches bare but now names both folders and how to fix it (b600).
+- A pending nudge could be skipped when the checklist row and the report landed in the same moment (a busy database or slow relay); a checklist row no newer than the report is no longer read as edited afterwards (b601).
+
+- The unshipped check's notices (`unshipped.surface: notify`) no longer wake the Orchestrator: an `unshipped-notice` is read at its next prompt and is never rung, even when left unread for an hour, so it shows no mail toast. You are still asked about unshipped work when its team or lane closes (wrangl #132).
+- "Some work could not be checked" is no longer mailed again every few minutes: under `notify` it is mailed only when it names work it has not named before; a name it already named is named again only after it has been absent for 7 days (wrangl #132).
+- A squash-merged branch reads shipped: when some commit on the main branch since the branch started already holds the branch's whole content, every commit of the branch counts as merged, and it stays so as the main branch moves on (also for a stack of branches squash-merged in order). A branch merged with conflict resolution, or whose squash landed together with other edits to the same lines, still reads as before; the close-time ask still lists it (wrangl #132).
+
 ## [2.0.123] - 2026-12-17
 
 ### Fixed

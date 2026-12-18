@@ -743,6 +743,20 @@ public sealed class MailDoorbellTests
         Assert.Null(rig.Decide(T0 + IMailCore.NoteUnreadMs).Ring);
     }
 
+    /// <summary>wrangl #132 F1: an unshipped-notice is a digest never backstopped, so it does not ring an idle box even past the 1 h cap; negative: unshipped-branch still rings.</summary>
+    [Fact]
+    public void AnOldUnshippedNoticeDoesNotRingAndNegativeAnUnshippedBranchDoes()
+    {
+        var notice = new Rig();
+        notice.Add("u1", T0, kind: "event", text: "x", ev: "unshipped-notice");
+        var branch = new Rig();
+        branch.Add("u2", T0, kind: "event", text: "x", ev: "unshipped-branch");
+        var now = T0 + IMailCore.DoorbellRemindCapMs + 1000;
+
+        Assert.Null(notice.Decide(now).Ring);
+        Assert.NotNull(branch.Decide(now).Ring);
+    }
+
     /// <summary>ah2-1393 S3: duty-off is a digest and does not ring an idle box into a turn; duty-on (negative) still rings it.</summary>
     [Theory]
     [InlineData("duty-off", false)]

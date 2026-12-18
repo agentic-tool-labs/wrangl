@@ -95,6 +95,74 @@ public sealed class UnshippedNoticeTests : IDisposable
         Assert.Empty(host.Writes);
     }
 
+    /// <summary>
+    /// wrangl #132 F2: the "could not be checked" set flaps {a,b}, {a}, {a,b} and is mailed once; negative: a new name (c) is mailed again,
+    /// listing the whole set. Each branch is an ancestor of main, so it reads shipped (no branch notice) on a pass git does not fail it.
+    /// </summary>
+    [Fact]
+    public void AFlappingUnverifiedSetIsToldOnceAndNegativeANewNameIsToldAgain()
+    {
+        Git("init", "-q", "-b", "main");
+        File.WriteAllText(Path.Combine(_repo, ".gitignore"), ".claude/\n");
+        Git("add", ".gitignore");
+        Git("commit", "-q", "-m", "base");
+        var tips = new Dictionary<string, string>();
+        foreach (var b in new[] { "a", "b", "c" })
+        {
+            Commit(b + ".txt", "work " + b);
+            tips[b] = Git("rev-parse", "HEAD");
+            Git("branch", "ah/" + b);
+        }
+
+        Commit("d.txt", "main tip");
+        var dir = Path.Combine(_repo, ".claude", "ah2");
+        Directory.CreateDirectory(dir);
+        var failing = new HashSet<string>(StringComparer.Ordinal);
+        var host = new UnshippedFakeHost(new FailingTips(failing))
+        {
+            Settings = UnshippedSettings.Default,
+            Facts = new UnshippedFacts("w", [], new Dictionary<string, long>(), [], new HashSet<string>(), new HashSet<string>()),
+        };
+        string? text = null;
+        var at = DateTimeOffset.UtcNow;
+        var episodes = WatchModule.CreateAlarmEpisodes(() => text, t => text = t, () => at);
+        List<string> Told() => [.. host.Mails.Where(static m => m.Text.Contains("Some work could not be checked", StringComparison.Ordinal)).Select(static m => m.Text)];
+        void Passes(int n, params string[] fail)
+        {
+            failing.Clear();
+            failing.UnionWith(fail.Select(f => tips[f]));
+            for (var i = 0; i < n; i++)
+            {
+                WatchModule.CheckUnshipped(host, episodes, () => at, [new StallTeam("tm", dir, _repo, "orchestrator@tm", "sess")]);
+                at = at.AddMinutes(10);
+            }
+        }
+
+        Passes(3, "a", "b");
+        Assert.Single(Told());
+        Passes(1, "a");
+        Passes(3, "a", "b");
+        Assert.Single(Told());
+
+        Passes(3, "a", "b", "c");
+        var told = Told();
+        Assert.Equal(2, told.Count);
+        foreach (var name in tips.Keys)
+        {
+            Assert.Contains("branch ah/" + name, told[1], StringComparison.Ordinal);
+        }
+
+        Assert.Empty(host.Writes);
+    }
+
+    private sealed class FailingTips(HashSet<string> tips) : IProcessRunner
+    {
+        private readonly IProcessRunner _inner = PlatformModule.CreateProcessRunner();
+
+        public ProcessResult Run(ProcessRequest request) =>
+            request.Argv.Any(a => tips.Any(a.Contains)) ? new ProcessResult(128, null, false, false, default, System.Text.Encoding.UTF8.GetBytes("fatal: x")) : _inner.Run(request);
+    }
+
     /// <summary>ah2-1494: a golden of origin/main (remote-tracking only, no local main) resolves; the existing test above is the missing-golden negative.</summary>
     [Fact]
     public void ARemoteTrackingGoldenResolvesAndIsNotToldUnresolved()

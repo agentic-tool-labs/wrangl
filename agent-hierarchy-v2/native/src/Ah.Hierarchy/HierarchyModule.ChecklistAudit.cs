@@ -49,7 +49,8 @@ public static partial class HierarchyModule
                 checkedCount++;
                 var itemRows = rows.Where(r => ProgressFormat.PlanText(r.Row, "item") == item.Item).ToList();
                 (string Sha, string At)? missedShip = null;
-                if (isAncestor is not null && item.State is not (PlanStates.Done or PlanStates.Dropped) && item.Commits is [.., var reported]
+                // an unshipped item is settled by the periodic unshipped check (adr-87/88), never by a ship inferred from the ledger
+                if (isAncestor is not null && item.State is not (PlanStates.Done or PlanStates.Dropped or PlanStates.Unshipped) && item.Commits is [.., var reported]
                     && !itemRows.Any(r => r.Row.Member("cause") is { IsMap: true } cause && ProgressFormat.PlanText(cause, "event") == ChecklistEventShip)
                     && ledger.FirstOrDefault(r => LedgerText(r, "kind") == ChecklistEventShip && LedgerText(r, "sha") is { } sha && isAncestor(reported, sha)) is { } shipRow)
                 {
@@ -167,7 +168,8 @@ public static partial class HierarchyModule
 
         foreach (var (fact, index, factRows) in facts)
         {
-            var apply = Mover(fact.Event, fact.Ref, fact.At, factRows);
+            // adr-87: a done the store substituted to unship was decided against the integration branch at write time, which the dry run cannot see: it stands as recorded
+            var apply = factRows.Any(static r => ProgressFormat.PlanText(r, "event") == "unship") ? null : Mover(fact.Event, fact.Ref, fact.At, factRows);
 
             // a fact whose request, or whose response at or before it, is gone cannot be re-decided: its rows stand as recorded
             timeline.Add(apply is null

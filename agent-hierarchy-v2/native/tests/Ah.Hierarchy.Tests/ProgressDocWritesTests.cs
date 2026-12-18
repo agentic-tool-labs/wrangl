@@ -47,7 +47,7 @@ public sealed class ProgressDocWritesTests
     [Fact]
     public void APendingNudgeIsSkippedWhileTheDocumentsCannotBeReadAndComesBackAfter()
     {
-        var rig = ProgressDomainTests.Make(DateTimeOffset.UtcNow);
+        var rig = ProgressDomainTests.Make(DateTimeOffset.UtcNow.AddMinutes(-1));
         var response = Path.Combine(rig.Pool, "msgs", "20261016-120000-abcd--implementor--slice--response.md");
         Directory.CreateDirectory(Path.GetDirectoryName(response)!);
         Ah.TestKit.TestMsgStore.Plant(response, "---\nid: 20261016-120000-abcd\ntype: response\nfrom: implementor\n---\n\n## [0] tldr\n- [1] status: DONE\n");

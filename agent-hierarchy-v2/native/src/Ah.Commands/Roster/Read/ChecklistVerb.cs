@@ -885,7 +885,7 @@ internal static partial class ChecklistVerb
             c.Warn($"checklist ship: gate row not written ({error})");
         }
 
-        var (items, skipped, refused) = HierarchyModule.ChecklistOnShip(
+        var (items, skipped, unshipped, refused) = HierarchyModule.ChecklistOnShip(
             progress, c.ProgressPool, c.ProgressTeam, sha, failed, c.Services.Clock.UtcNow, HierarchyModule.OrchestratorAddress(c.ProgressTeam), c.Proved().SessionId,
             id => LedgerVerb.SlugOf(c, id),
             (rev, commit) => ReleaseGate.Git(c, c.Cwd, "merge-base", "--is-ancestor", rev, commit) is { Ok: true },
@@ -903,7 +903,7 @@ internal static partial class ChecklistVerb
 
         if (c.Opts.IsTrue("plain"))
         {
-            c.Stdout.Write($"checklist ship {sha[..8]}: {items.Count} item(s) {(failed ? "noted gate failed" : "done")}{(items.Count > 0 ? ": " + string.Join(", ", items) : string.Empty)}{(skipped.Count > 0 ? "; not closed: " + string.Join(", ", skipped) : string.Empty)}\n");
+            c.Stdout.Write($"checklist ship {sha[..8]}: {items.Count} item(s) {(failed ? "noted gate failed" : "done")}{(items.Count > 0 ? ": " + string.Join(", ", items) : string.Empty)}{(skipped.Count > 0 ? "; not closed: " + string.Join(", ", skipped) : string.Empty)}{(unshipped.Count > 0 ? "; still unshipped (done when the work reaches the integration branch): " + string.Join(", ", unshipped) : string.Empty)}\n");
             return 0;
         }
 
@@ -919,7 +919,13 @@ internal static partial class ChecklistVerb
             skips.Add(skip);
         }
 
-        c.Out(new JsonObject { ["sha"] = sha, ["failed"] = failed, ["items"] = list, ["skipped"] = skips, ["team"] = c.ProgressTeam });
+        var still = new JsonArray();
+        foreach (var key in unshipped)
+        {
+            still.Add(key);
+        }
+
+        c.Out(new JsonObject { ["sha"] = sha, ["failed"] = failed, ["items"] = list, ["skipped"] = skips, ["unshipped"] = still, ["team"] = c.ProgressTeam });
         return 0;
     }
 
