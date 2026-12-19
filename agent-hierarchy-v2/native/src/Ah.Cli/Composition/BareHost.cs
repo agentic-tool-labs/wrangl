@@ -611,16 +611,12 @@ internal sealed class BareHost(ServiceGraph g, StallHost stall, Func<IReadOnlyLi
         {
             args["dir"] = w.Dir;
             args["by"] = By;
-            var result = Verbs.BacklogWrite.Invoke(g.Writer, g.Hierarchy.Messages.PoolContext(w.Dir), args, g.Runner, g.Environment.AhHome);
+            // A6.3: a daemon path has no stderr; the write's note and warning lines go to the log
+            var result = Verbs.BacklogWrite.Invoke(g.Writer, g.Hierarchy.Messages.PoolContext(w.Dir), args, g.Runner, g.Environment.AhHome,
+                line => stall.Log($"unshipped {w.Kind} in {w.Dir}: {line}"), Verbs.BacklogWrite.RequestSlug(g.Hierarchy, w.Dir));
             if (!result.Ok)
             {
                 throw new InvalidOperationException(result.Error ?? result.ErrorCode ?? "the backlog write failed");
-            }
-
-            // A6.3: a daemon path has no stderr; the substitution's warning goes to the log
-            if (Verbs.BacklogWrite.Warning(result) is { } warning)
-            {
-                stall.Log($"unshipped {w.Kind} in {w.Dir}: {warning}");
             }
 
             return JsonText.Parse(result.ResultJson.Span).Member("item") is { IsText: true } item ? item.AsString() : w.Item ?? string.Empty;

@@ -494,7 +494,7 @@ internal sealed partial class MsgCommand
         var type = _opts.Text("type") ?? "request";
         if (type == "request" && !_opts.Has("body-file") && _env.GetVariable(Ah.Mesh.MeshModule.MemberMarkerEnv) is { Length: > 0 } && !DeputyOnDuty())
         {
-            throw _out.Fail("members cannot edit msgs files; write the body to a file and pass --body-file <path>");
+            throw _out.Fail("members cannot edit msgs files; pass --body-file - with the body on standard input, or --body-file <path>");
         }
 
         // Checked before the body is read, and again where the request is stored, so a bad title is refused before a piped body is consumed.

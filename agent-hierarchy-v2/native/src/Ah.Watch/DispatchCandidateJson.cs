@@ -47,6 +47,9 @@ internal static class DispatchCandidateJson
             ["plain_send"] = JsonValue.FromBool(candidate.PlainSend),
             ["part_ms"] = candidate.PartMs is { } part ? JsonValue.FromNumber(part) : JsonValue.Null,
             ["review_open"] = JsonValue.FromBool(candidate.ReviewOpen),
+            ["review_to_name"] = Opt(candidate.ReviewToName),
+            ["review_created_ms"] = candidate.ReviewCreatedMs is { } reviewCreated ? JsonValue.FromNumber(reviewCreated) : JsonValue.Null,
+            ["review_ended_ms"] = candidate.ReviewEndedMs is { } reviewEnded ? JsonValue.FromNumber(reviewEnded) : JsonValue.Null,
         };
     }
 
@@ -92,5 +95,8 @@ internal static class DispatchCandidateJson
             PlainSend = json.Member("plain_send") is { IsBool: true } plain && plain.AsBool(),
             PartMs = json.Member("part_ms") is { IsNumber: true } part ? part.AsNumber() : null,
             ReviewOpen = json.Member("review_open") is { IsBool: true } review && review.AsBool(),
+            ReviewToName = Text(json, "review_to_name"),
+            ReviewCreatedMs = json.Member("review_created_ms") is { IsNumber: true } reviewCreated ? reviewCreated.AsNumber() : null,
+            ReviewEndedMs = json.Member("review_ended_ms") is { IsNumber: true } reviewEnded ? reviewEnded.AsNumber() : null,
         };
 }

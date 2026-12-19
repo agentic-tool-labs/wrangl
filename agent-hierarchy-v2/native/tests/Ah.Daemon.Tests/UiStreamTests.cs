@@ -71,7 +71,7 @@ public sealed class UiStreamTests
         ws.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, CancellationToken.None);
 
     /// <summary>The slice ids of the next frame; null when the server closed instead.</summary>
-    private static async Task<string?> FrameAsync(ClientWebSocket ws, TimeSpan within)
+    private static async Task<string?> FrameAsync(ClientWebSocket ws, TimeSpan within, int? applied = null)
     {
         using var deadline = new CancellationTokenSource(within);
         var buffer = new byte[64 * 1024];
@@ -82,7 +82,13 @@ public sealed class UiStreamTests
         }
 
         Assert.True(got.EndOfMessage);
-        return string.Join(',', JsonText.Parse(buffer.AsSpan(0, got.Count)).Member("slices")!.Value.AsArray().Select(static s => s.Member("id")!.Value.AsString()));
+        var doc = JsonText.Parse(buffer.AsSpan(0, got.Count));
+        if (applied is { } count)
+        {
+            Assert.Equal(count, (int)doc.Member("applied")!.Value.AsNumber());
+        }
+
+        return string.Join(',', doc.Member("slices")!.Value.AsArray().Select(static s => s.Member("id")!.Value.AsString()));
     }
 
     [Fact]
@@ -96,13 +102,13 @@ public sealed class UiStreamTests
         using var ws = await ConnectAsync(grant.Port);
 
         await SendAsync(ws, "{\"op\":\"sub\",\"since\":0,\"epoch\":null,\"add\":[\"view:summary\"]}");
-        Assert.Equal("a", await FrameAsync(ws, Until.Deadline));
+        Assert.Equal("a", await FrameAsync(ws, Until.Deadline, applied: 1));
 
         events.Publish();
         Assert.Equal("b", await FrameAsync(ws, Until.Deadline));
 
         await SendAsync(ws, "{\"op\":\"sub\",\"add\":[\"team:d/t\"],\"remove\":[\"view:summary\"]}");
-        Assert.Equal("team:d/t", await FrameAsync(ws, Until.Deadline));
+        Assert.Equal("team:d/t", await FrameAsync(ws, Until.Deadline, applied: 2));
         lock (events.Asked)
         {
             Assert.Equal("team:d/t", events.Asked[^1]["sub"]);
@@ -115,7 +121,7 @@ public sealed class UiStreamTests
     }
 
     [Fact]
-    public async Task ASeventeenthStreamClosesTheOldest1013AndABadFirstMessageIs1008()
+    public async Task AStreamPastTheCapClosesTheOldest1013AndABadFirstMessageIs1008()
     {
         var rig = UiRig.Create();
         await using var owner = rig;

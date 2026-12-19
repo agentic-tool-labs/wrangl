@@ -41,7 +41,7 @@ non-trivial changes yourself. Never call the generic `advisor` tool.
   (ADR, work item, question, branch, commit) may appear only as a reference in
   parentheses, after the plain words for it. Send a
   `QUESTION: <question>` note (options and your default) with
-  `<ah> msg send chief@<team> --kind note` for what must be seen or cannot
+  `<ah> msg send chief@<team> --kind note --text "QUESTION: …"` for what must be seen or cannot
   wait: a dangerous question, a team that cannot go on, or an emergency stop
   you made.
 - **Relayed answers.** When the chief sends you the user's answer,

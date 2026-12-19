@@ -66,7 +66,7 @@ const SUB_BUDGET = 2 * 1024 * 1024;
 const IDLE = Symbol("idle");
 const RESUB_MS = 100; // the redraw check's spacing: animations redraw at frame rate
 
-// The sub messages (JSON text) for adds and removes, split so none passes SUB_BUDGET; the first carries `first` ({since, epoch}).
+// The sub messages for adds and removes, split so none passes SUB_BUDGET; the first carries `first` ({since, epoch}).
 export const subMessages = (add, remove = [], first = null) => {
   const out = [];
   let m = { op: "sub", ...first, add: [], remove: [] };
@@ -83,7 +83,7 @@ export const subMessages = (add, remove = [], first = null) => {
   for (const t of add) put("add", t);
   for (const t of remove) put("remove", t);
   out.push(m);
-  return out.map((x) => JSON.stringify(x));
+  return out;
 };
 
 export class Link {
@@ -127,7 +127,7 @@ export class Link {
   }
 
   // One stream over the bridge, run until it closes. `view`: subs() the set, st the held cursor. `frame(doc, key)` applies one frame
-  // synchronously (key: the confirmed part of the set); false from it closes the stream. Resolves to the frames it delivered: 0 when
+  // synchronously (key: the acknowledged part of the set); false from it closes the stream. Resolves to the frames it delivered: 0 when
   // none opened or it closed before its first frame (the caller polls this turn).
   async stream(view, frame, sleep = this.sleep) {
     const WS = this.ws();
@@ -149,7 +149,10 @@ export class Link {
     let frames = 0;
     let writing = Promise.resolve();
     let reading = null;
-    const written = new Set(); // adds whose sub message went out: the next frame confirms them
+    const acked = new Set(); // ahd's set on this connection, as of the last frame received
+    const queued = []; // the sub messages, in send order, that no frame has acknowledged yet
+    let taken = 0; // messages acknowledged
+    let written = 0; // messages whose write has resolved
     const close = () => {
       if (!open) return;
       open = false;
@@ -158,13 +161,20 @@ export class Link {
       writing.catch(() => {}).then(() => sock.close()).catch(() => {});
     };
     // writes are serialised, so Herdr's command queue holds at most a write and a close
-    const write = (text, add) => {
-      writing = writing.then(() => sock.write(text)).then(() => { for (const t of add) written.add(t); });
+    const write = (m) => {
+      queued.push(m);
+      writing = writing.then(() => sock.write(JSON.stringify(m))).then(() => { written++; });
       writing.catch(close);
     };
-    const send = (add, remove, first) => {
-      for (const t of remove) this.confirmed.delete(t);
-      for (const m of subMessages(add, remove, first)) write(m, add);
+    const send = (add, remove, first) => subMessages(add, remove, first).forEach(write);
+    // takes the messages the frame's `applied` covers; an older ahd sends none: every message written by now
+    const acknowledge = (doc) => {
+      const applied = Number.isInteger(doc.applied) ? doc.applied : written;
+      for (; taken < applied && queued.length; taken++) {
+        const m = queued.shift();
+        for (const t of m.remove) acked.delete(t);
+        for (const t of m.add) acked.add(t);
+      }
     };
     // desk-stream Amendment 4: the held cursor only when a frame has confirmed every token of the set; any other token (written
     // just before a drop, or added while disconnected) would miss its slices older than the cursor, so the set goes from 0
@@ -191,10 +201,10 @@ export class Link {
         if (!ahdShaped(doc)) break;
         reading = sock.read(); // the next read is outstanding before anything else runs
         frames++;
-        for (const t of written) this.confirmed.add(t);
-        written.clear();
-        // the frame answers the confirmed part of the set
-        if (frame(doc, sent.filter((t) => this.confirmed.has(t)).join(",")) === false) break;
+        acknowledge(doc);
+        // the frame answers the acknowledged part of the set; one not applied leaves the cursor, so it confirms nothing
+        if (frame(doc, sent.filter((t) => acked.has(t)).join(",")) === false) break;
+        this.confirmed = new Set(acked);
         this.resub();
       }
     } catch {

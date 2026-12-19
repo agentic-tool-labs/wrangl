@@ -262,7 +262,7 @@ function stubSocket({ refuse } = {}) {
       if (s.pending) s.doubleRead = true;
       return new Promise((resolve, reject) => { s.pending = { resolve, reject }; });
     },
-    write: async (text) => { s.writes.push({ msg: JSON.parse(text), readPending: !!s.pending }); },
+    write: async (text) => { s.writes.push({ msg: JSON.parse(text), readPending: !!s.pending }); await s.held; }, // held: a write not yet resolved
     close: async () => { s.closed = true; s.pending?.reject(new Error("WebSocket closed by this endpoint")); s.pending = null; },
   };
   s.push = (doc) => { const p = s.pending; s.pending = null; p.resolve(JSON.stringify(doc)); };
@@ -328,6 +328,61 @@ test("a stream resumes at the cursor only over confirmed tokens, sends each chan
   await r.ran;
   assert.equal(s.doubleRead, false, "never a second read while one is pending");
   assert.equal(link.resub, null);
+});
+
+test("a token is confirmed by the frame whose `applied` covers its message, not by the first frame after its write", async () => {
+  // one copy whose set grows by `added` after its first frame: what a drop after `then`'s frames leaves
+  const run = async (added, then, reply = () => {}) => {
+    const s = stubSocket();
+    const link = new Link({ fetch: async () => {}, runner: () => ({ target: { kind: "local" }, exec: async () => ({ code: 0, stdout: "{}" }) }), sleep: () => new Promise(() => {}), backoff: [2000], ws: () => s.WS });
+    link.runnerNow();
+    link.port = 4100;
+    let list = ["a"];
+    const keys = [];
+    const view = { st: { seq: 5, epoch: "e1" }, subs: () => list };
+    const start = () => {
+      let idle;
+      const idleP = new Promise((r) => { idle = r; });
+      const ran = link.stream(view, (doc, key) => { keys.push(key); return reply(doc); }, () => idleP);
+      return async () => { idle(); await ran; await tick(); };
+    };
+    let written;
+    s.held = new Promise((r) => { written = r; });
+    let drop = start();
+    await tick();
+    s.push({ epoch: "e1", seq: 6, slices: [], applied: 1 }); // before the write's continuation has run
+    await tick();
+    written();
+    assert.deepEqual(keys, ["a"], "applied 1: the full key on the first frame");
+    list = ["a", ...added];
+    link.resub();
+    await tick(); // written
+    for (const applied of then) {
+      s.push({ epoch: "e1", seq: 7, slices: [], applied });
+      await tick();
+    }
+    await drop();
+    const n = s.writes.length;
+    drop = start();
+    await tick();
+    const since = s.writes[n].msg.since;
+    await drop();
+    return { keys, since, sent: n };
+  };
+
+  const early = await run(["d"], [1]);
+  assert.deepEqual([early.keys.at(-1), early.since], ["a", 0], "built before d was read: d is not confirmed, the set goes from 0");
+  const covered = await run(["d"], [1, 2]);
+  assert.deepEqual([covered.keys.at(-1), covered.since], ["a,d", 5], "built after: the held cursor");
+
+  const hidden = await run(["d"], [2], (doc) => doc.applied < 2);
+  assert.equal(hidden.since, 0, "a frame the copy did not apply (false) confirms nothing");
+
+  const [x, y] = ["x".repeat(1.5 * 1024 * 1024), "y".repeat(1.5 * 1024 * 1024)]; // two messages
+  const part = await run([x, y], [2]);
+  assert.equal(part.sent, 3);
+  assert.ok(part.keys.at(-1) === `a,${x}`, "part 1 of a split set confirms its own tokens only");
+  assert.equal(part.since, 0);
 });
 
 test("a sub change inside the 100 ms redraw window is sent by one trailing check", () => {

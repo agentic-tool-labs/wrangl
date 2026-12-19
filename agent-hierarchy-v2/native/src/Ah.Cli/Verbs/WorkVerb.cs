@@ -811,7 +811,7 @@ internal static partial class WorkVerb
         {
             args["dir"] = dir;
             args["by"] = caller.By;
-            var result = BacklogWrite.Invoke(g.Writer, g.Hierarchy.Messages.PoolContext(dir), args, g.Runner, ahHome, stderr, BacklogWrite.RequestSlug(g.Hierarchy, dir));
+            var result = BacklogWrite.Invoke(g.Writer, g.Hierarchy.Messages.PoolContext(dir), args, g.Runner, ahHome, stderr.WriteLine, BacklogWrite.RequestSlug(g.Hierarchy, dir));
             return result.Ok
                 ? JsonText.Parse(result.ResultJson.Span)
                 : throw new WorkFailure(result.Error ?? result.ErrorCode ?? "the write failed", result.ErrorCode == HierarchyModule.BacklogConflictCode ? 3 : 2);

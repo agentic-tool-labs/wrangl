@@ -211,6 +211,12 @@ public interface IHierarchyCore
     /// </summary>
     bool RequestReplaced(string dir, string id) => false;
 
+    /// <summary>
+    /// b784: when the latest review of request <paramref name="id"/> of pool <paramref name="dir"/> ended, in Unix milliseconds: the latest time a
+    /// request to a reviewer that names it as <c>parent</c> was answered or closed. Null when none was; a response that holds only parts ends nothing.
+    /// </summary>
+    double? ReviewEndedMs(string dir, string id) => null;
+
     /// <summary>The front matter fields of the message at <paramref name="path"/> as the charter rule reads them, or null.</summary>
     JsonValue? MessageFields(string path) => null;
 

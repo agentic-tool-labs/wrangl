@@ -394,10 +394,10 @@ internal class WatchHostAdapter(
             return latest;
         }
 
-        // ah2-296 L3: whether an open request to a reviewer is a review of this request
+        // ah2-296 L3: the newest open request to a reviewer that is a review of this request, or null (b784: its addressee and when it was created)
         var partOf = new List<(int Index, string Path)>();
         var reviewsOf = new Dictionary<(string, string?), List<(string Id, JsonObject Fm)>>();
-        bool ReviewOpen(string hdir, string? team, string requestId, string? requestTo, string? item)
+        (string? ToName, double? CreatedMs)? OpenReview(string hdir, string? team, string requestId, string? requestTo, string? item)
         {
             if (!reviewsOf.TryGetValue((hdir, team), out var reviews))
             {
@@ -406,7 +406,9 @@ internal class WatchHostAdapter(
                 reviewsOf[(hdir, team)] = reviews;
             }
 
-            return reviews.Any(r => IsReviewOf(requestId, requestTo, item, r.Id, Str(r.Fm, "to"), Str(r.Fm, "parent"), Str(r.Fm, "item")));
+            return reviews.Where(r => IsReviewOf(requestId, requestTo, item, r.Id, Str(r.Fm, "to"), Str(r.Fm, "parent"), Str(r.Fm, "item")))
+                .Select(static r => ((string?, double?)?)(Str(r.Fm, "to_name"), Str(r.Fm, "created") is { } at && Timestamps.TryParseMs(at, out var ms) ? ms : null))
+                .MaxBy(static r => r!.Value.Item2 ?? 0);
         }
 
         // read once, before the rows: a response written during the loop moves it, so the next tick derives again
@@ -526,6 +528,7 @@ internal class WatchHostAdapter(
                 }
             }
 
+            var openReview = open ? OpenReview(hdir, Str(fm, "team"), requestId, Str(exchange, "to") ?? Str(fm, "to"), Str(fm, "item")) : null;
             var laneDelegating = open && LaneDelegating(hdir, Str(fm, "team"), Str(fm, "to_name"));
             candidates.Add(new DispatchCandidate(
                 requestId,
@@ -560,7 +563,10 @@ internal class WatchHostAdapter(
                 AfterEta = afterEta,
                 AfterClosedMs = afterClosed,
                 SentMs = sentAt.TryGetValue(requestId, out var sentFirst) ? sentFirst : derived.EntrySentMs.TryGetValue(requestId, out var entrySent) ? entrySent : null,
-                ReviewOpen = open && ReviewOpen(hdir, Str(fm, "team"), requestId, Str(exchange, "to") ?? Str(fm, "to"), Str(fm, "item")),
+                ReviewOpen = openReview is not null,
+                ReviewToName = openReview?.ToName,
+                ReviewCreatedMs = openReview?.CreatedMs,
+                ReviewEndedMs = open ? Hs.Core.ReviewEndedMs(hdir, requestId) : null,
                 Undelivered = isDerived && !viaEntry,
                 BriefUnread = derived.UnreadBriefs.Contains(requestId),
                 RequestPath = path,

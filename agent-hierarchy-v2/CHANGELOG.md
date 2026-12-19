@@ -6,6 +6,17 @@ detail lives in the README and in [docs/](./docs/).
 
 ## [Unreleased]
 
+## [2.0.125] - 2026-12-19
+
+### Fixed
+
+- Herdr desktop: after a dropped connection the Desk no longer shows late or missing data for something just opened, and a view no longer stays on "loading" for up to 10 seconds: ahd now tells the Desk which subscriptions each update covers. Up to 64 Desk copies (was 16) keep their live connection before the oldest is closed. With an older ahd the Desk works as before (b570).
+- `ah msg send orchestrator@<team>` no longer prints `delivery: plugin prompt` when no live session holds that box: it says the mail is queued until one registers, and names the `ah msg status` command that checks it (b587).
+- The unshipped check is off for a deleted repository even when a folder above it is inside another git repository; such items no longer read as unverified or as belonging to the wrong repository. A removed worktree of a repository that still exists is checked as before (b607).
+- Closing a backlog item through a ship, or from ahd, now reports a failed branch lookup instead of skipping that branch silently, and ahd's own close also looks for the branch named after the item's request (b607).
+- More of the commands ah tells an agent to run carry the flags they require: `--summary` on every `stream-report`, and in the role guides `--text` on a note and `--item` and `--body-file -` on `msg new`; a member refused for a missing `--body-file` is shown the standard-input form first (b615).
+- `check-in-due`, `peer-silent` and `idle-without-report` wait while a member's brief is in review, and the member is not resumed by mail meanwhile; their clocks restart at the verdict. The check-in still fires when the reviewer sits idle on the review, or after 120 minutes (b784).
+
 ## [2.0.124] - 2026-12-17
 
 ### Fixed

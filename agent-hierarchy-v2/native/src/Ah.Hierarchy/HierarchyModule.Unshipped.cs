@@ -338,7 +338,7 @@ public static partial class HierarchyModule
 
     /// <summary>
     /// The pre-op classification of a write (Amendment 2 G4 step 2): the <c>ship_check</c> arg the in-transaction step reads. Every git
-    /// call shares <paramref name="budget"/> (Amendment 4). Shapes: <c>{off:true}</c> when <paramref name="dir"/> is in no git checkout;
+    /// call shares <paramref name="budget"/> (Amendment 4). Shapes: <c>{off:true}</c> when <paramref name="dir"/> is in no git checkout or its repository is gone;
     /// else <c>{golden, golden_ref, branch_input, branch, tip, branch_commits, recorded, mismatches, unverified?}</c>, each commit
     /// <c>{sha, tier, twin?}</c>, <c>recorded</c> holding <paramref name="current"/>'s commits and <paramref name="rowCommits"/>.
     /// </summary>
@@ -355,8 +355,8 @@ public static partial class HierarchyModule
         // every id the write names is listed, a team record's too, so the write path sees the item checked as a whole (ShipSubstitution.Covers)
         var check = new Ah.Core.Json.JsonObject { ["branch_input"] = current?.Branch is { } bi ? bi : Ah.Core.Json.JsonValue.Null, ["recorded"] = Shas((current?.Commits ?? []).Concat(record).Concat(rowCommits).Concat(logged).Distinct(StringComparer.Ordinal)) };
 
-        // Amendment 8: off only when the composition declares no git or the directory is in no repository; a missing runner is otherwise loud
-        if (noGit || (runner is null && !GitAbove(dir)))
+        // Amendment 8: off only when the composition declares no git, the directory's repository is gone (b607) or it is in no repository; a missing runner is otherwise loud
+        if (noGit || RootGone(dir) || (runner is null && !GitAbove(dir)))
         {
             return new Ah.Core.Json.JsonObject { ["off"] = true };
         }
@@ -838,6 +838,21 @@ public static partial class HierarchyModule
         }
 
         return d.FullName;
+    }
+
+    /// <summary>
+    /// Whether the repository of hierarchy directory <paramref name="dir"/> no longer exists (b607): its root is the parent of the outermost <c>.claude</c>
+    /// component, so a removed linked tree under a living repository is not gone. A path with no such component has no known root: false.
+    /// </summary>
+    private static bool RootGone(string dir)
+    {
+        DirectoryInfo? root = null;
+        for (var d = new DirectoryInfo(Path.GetFullPath(dir)); d is not null; d = d.Parent)
+        {
+            root = d.Name == ".claude" ? d.Parent : root;
+        }
+
+        return root is { Exists: false };
     }
 
     /// <summary>Whether a <c>.git</c> (directory or file) exists in <paramref name="dir"/> or above it.</summary>

@@ -14,10 +14,10 @@ internal static class BacklogWrite
     /// <summary>
     /// Issues one backlog write with <paramref name="args"/> (which carry <c>dir</c> and <c>by</c>) under a fresh operation id. A <c>done</c>,
     /// or a <c>drop</c> without <c>abandon</c>, is classified first with <paramref name="runner"/> (Amendment 2 G4 step 2) and carries
-    /// <c>ship_check</c>; without a runner that check is <c>off</c> outside a repository and <c>unverified: no-runner</c> inside one (Amendment 8). A substitution's warning goes
-    /// to <paramref name="stderr"/>.
+    /// <c>ship_check</c>; without a runner that check is <c>off</c> outside a repository and <c>unverified: no-runner</c> inside one (Amendment 8). A failed branch-hint lookup's note and a
+    /// substitution's warning go to <paramref name="warn"/>, one line each; the caller does not print them again.
     /// </summary>
-    internal static StateResult Invoke(IStateWriter writer, RequestContext context, JsonObject args, IProcessRunner? runner = null, string? ahHome = null, TextWriter? stderr = null, Func<string, string?>? requestSlug = null)
+    internal static StateResult Invoke(IStateWriter writer, RequestContext context, JsonObject args, IProcessRunner? runner = null, string? ahHome = null, Action<string>? warn = null, Func<string, string?>? requestSlug = null)
     {
         if (Closes(args) && OpArgs(args, "dir") is { } dir && OpArgs(args, "item") is { } item)
         {
@@ -26,21 +26,21 @@ internal static class BacklogWrite
 
             // A12.2: candidate 3 from the first ref with a request slug, candidate 4 from work_log (the one builder, A20.3); a backlog item has no stream
             var hints = HierarchyModule.ShipHintsOf(static () => null, current?.Refs, requestSlug ?? (static _ => null), () => logged,
-                (candidate, message) => stderr?.WriteLine($"ah: note — {item}: the {candidate} lookup failed ({message}); that branch candidate was skipped"));
+                (candidate, message) => warn?.Invoke($"ah: note — {item}: the {candidate} lookup failed ({message}); that branch candidate was skipped"));
             args["ship_check"] = HierarchyModule.ShipCheck(runner, dir, current, commits, hints, HierarchyModule.ShipBudget);
         }
 
         var result = writer.Invoke("progress", HierarchyModule.BacklogWriteOp, JsonText.ToUtf8(args, 0), context, new StateCallOptions(OperationId: Guid.NewGuid().ToString("N")));
-        if (stderr is not null && Warning(result) is { } warning)
+        if (warn is not null && Warning(result) is { } warning)
         {
-            stderr.WriteLine("ah: warning — " + warning);
+            warn("ah: warning — " + warning);
         }
 
         return result;
     }
 
     /// <summary>The substitution warning a write returned, or null.</summary>
-    internal static string? Warning(StateResult result) =>
+    private static string? Warning(StateResult result) =>
         result.Ok && result.ResultJson.Length > 0 && JsonText.Parse(result.ResultJson.Span).Member("warning") is { IsText: true } warning ? warning.AsString() : null;
 
     private static bool Closes(JsonObject args) =>

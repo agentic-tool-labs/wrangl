@@ -232,6 +232,55 @@ public sealed class OverdueBriefDispatchTests : IDisposable
     }
 
     /// <summary>
+    /// b784: a review with the brief as its parent gives no end time while it is open or answered only in parts, and one once its response is
+    /// stored or it is closed; the watch and the failsafe read the same one. Negatives: a child to another role, a review of another request.
+    /// </summary>
+    [Theory]
+    [InlineData("reviewer", true, "", true)]
+    [InlineData("reviewer", true, "closed: true\n", true)]
+    [InlineData("reviewer", true, "partial: true\n", false)]
+    [InlineData("qa", true, "", false)]
+    [InlineData("reviewer", false, "", false)]
+    public void AnAnsweredReviewOfTheBriefGivesItsEndTimeToTheWatchAndTheFailsafe(string to, bool ofThisBrief, string responseMark, bool ends)
+    {
+        var fresh = Fresh("abcd");
+        var reviewId = Fresh("abce");
+        var request = NewRequest("orchestrator", fresh);
+        NameAddressee(request, "impl-1");
+        AsAdmin();
+        _ = Run("send", "impl-1@" + Team, "--ref", request, "--kind", "brief");
+        var host = new WatchHostAdapter(_graph, Ah.Roster.RosterModule.CreateScreenRules(), _graph.Io.Clock, WatchHostSeams.Unavailable);
+        Ah.Watch.DispatchCandidate Candidate() =>
+            Assert.Single(_sandbox.Mirrored(() => host.Dispatches("o", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))!, c => c.RequestId == fresh);
+        Ah.Watch.OverdueDispatch Failsafe() => Assert.Single(Open(), d => d.RequestId == fresh);
+        var floorBefore = Failsafe().FloorMs;
+
+        var reviewCreated = DateTimeOffset.UtcNow.AddSeconds(-1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        var review = Ah.TestKit.TestMsgStore.Plant(
+            _sandbox.AhHome,
+            Path.Combine(Path.GetDirectoryName(request)!, $"{reviewId}--{to}--t1--request.md"),
+            $"---\nid: {reviewId}\ntype: request\nto: {to}\nfrom: implementor\nslug: t1\nparent: {(ofThisBrief ? fresh : "20260301-100000-aaaa")}\nto_name: rev-1\nteam: {Team}\ncreated: {reviewCreated}\n---\n\n- body\n");
+        var quiets = to == "reviewer" && ofThisBrief;
+
+        var open = Candidate();
+        Assert.Equal((quiets, quiets ? "rev-1" : null), (open.ReviewOpen, open.ReviewToName));
+        Assert.Equal(quiets ? DateTimeOffset.Parse(reviewCreated, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds() : null, open.ReviewCreatedMs);
+        Assert.Null(open.ReviewEndedMs);
+        Assert.Equal((floorBefore, quiets ? floorBefore + 7_200_000 : null), (Failsafe().FloorMs, Failsafe().HeldUntilMs));
+
+        var response = Ah.TestKit.TestMsgStore.Plant(
+            _sandbox.AhHome, review.Replace("--request.md", "--response.md", StringComparison.Ordinal), $"---\nid: {reviewId}\ntype: response\n{responseMark}---\n\n- VERDICT PASS\n");
+
+        var after = Candidate();
+        var endedMs = ends ? _graph.Hierarchy.Core.MsgTimeMs(response) : null;
+        Assert.Equal(ends, endedMs is not null);
+        Assert.Equal(endedMs, after.ReviewEndedMs);
+        Assert.Equal(quiets && !ends, after.ReviewOpen);
+        Assert.Equal(endedMs ?? floorBefore, Failsafe().FloorMs);
+        Assert.Equal(quiets && !ends, Failsafe().HeldUntilMs is not null);
+    }
+
+    /// <summary>
     /// ah2-998: a follow-up from the same sender to the same member replaces its parent; negatives: no child, the member's own request to a
     /// reviewer (the review handoff), and a follow-up to another member.
     /// </summary>
