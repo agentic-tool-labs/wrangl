@@ -262,6 +262,124 @@ public sealed class OverdueResumeTests
         Assert.Equal(told, rig.Host.Mails.Any(static m => m.Event == "idle-without-report"));
     }
 
+    /// <summary>The idle implementor's brief is 20 minutes old (check-in at 10) and its review is open with <c>rev</c>, whose record is <paramref name="reviewer"/>.</summary>
+    private static Rig InReview(JsonObject? reviewer, double reviewCreatedMinutesAgo, string implementor = "idle")
+    {
+        var rig = WithBrief(implementor);
+        MemberView[] members =
+        [
+            new("impl", new JsonObject { ["role"] = "implementor" }, true, implementor, null, null, "m1"),
+            new("rev", new JsonObject { ["role"] = "reviewer" }, true, "idle", null, null, "m2"),
+        ];
+        rig.Host.Owned["s1"] = [new OwnedTeam("beta", new JsonObject(), reviewer is null ? members[..1] : members)];
+        if (reviewer is not null)
+        {
+            rig.Host.Activity["m2"] = reviewer;
+        }
+
+        rig.Host.Candidates["s1"] = [Brief() with { ReviewOpen = true, ReviewToName = "rev", ReviewCreatedMs = Start.AddMinutes(-reviewCreatedMinutesAgo).ToUnixTimeMilliseconds() }];
+        return rig;
+    }
+
+    private static JsonObject Since(string activity, double minutesAgo) =>
+        new() { ["activity"] = activity, ["at"] = Iso(Start.AddMinutes(-minutesAgo)), ["state_since"] = Iso(Start.AddMinutes(-minutesAgo)) };
+
+    private static readonly string[] BriefAlarms = ["check-in-due", "peer-silent", "idle-without-report"];
+
+    /// <summary>b784: an open review holds all three alarms and the resume while its reviewer works, has just got it, is blocked, or cannot be found.</summary>
+    [Theory]
+    [InlineData("working", 15, 15)]
+    [InlineData("idle", 60, 0)] // long idle, but the review has only just reached it
+    [InlineData("idle", 0, 15)] // an older review it worked on until now
+    [InlineData("blocked", 15, 15)]
+    [InlineData(null, 15, 15)] // not in the team
+    public async Task AnOpenReviewHoldsEveryAlarmOfItsBrief(string? reviewer, double reviewerSinceMinutesAgo, double reviewCreatedMinutesAgo)
+    {
+        var rig = InReview(reviewer is null ? null : Since(reviewer, reviewerSinceMinutesAgo), reviewCreatedMinutesAgo);
+
+        await rig.PassAsync(rig.Tick(), polls: 9, stepMs: 60_000);
+
+        Assert.DoesNotContain(rig.Host.Mails, static m => BriefAlarms.Contains(m.Event) && m.Text.Contains(RequestId, StringComparison.Ordinal));
+        Assert.Empty(Entries(rig));
+    }
+
+    /// <summary>b784 negatives: a reviewer idle on the review for the threshold, or a blocked implementor, does not hold the check-in; idle-without-report stays quiet.</summary>
+    [Theory]
+    [InlineData("idle", 15)]
+    [InlineData("blocked", 0)]
+    public async Task NegativeAReviewNobodyWorksOnOrABlockedImplementorIsCheckedInOn(string implementor, double reviewerIdleMinutes)
+    {
+        var rig = InReview(Since("idle", reviewerIdleMinutes), 15, implementor);
+
+        await rig.PassAsync(rig.Tick());
+
+        Assert.True(Told(rig, "check-in-due"));
+        Assert.False(Told(rig, "idle-without-report"));
+    }
+
+    /// <summary>b784: an idle record does not end the hold while the reviewer is busy in the roster, holds a slot or has a live job; negative: with none of them it does.</summary>
+    [Theory]
+    [InlineData("busy", false)]
+    [InlineData("slot", false)]
+    [InlineData("job", false)]
+    [InlineData("none", true)]
+    public void AReviewerWithWorkRunningIsNotIdleOnItsReview(string work, bool told)
+    {
+        var sinceMs = (double)Start.AddMinutes(-15).ToUnixTimeMilliseconds();
+        var reviewer = new OverdueTarget("rev@beta", "m2", true, StateSinceMs: sinceMs, Busy: work == "busy", Slot: work == "slot" ? new SlotState("test", false, sinceMs, 0) : null, LiveJob: work == "job");
+        var implementor = new OverdueTarget("impl@beta", "m1", true, StateSinceMs: sinceMs);
+
+        var outcome = DispatchClock.Evaluate(
+            "s1", Start.ToUnixTimeMilliseconds(), 15_000, [Brief() with { ReviewOpen = true, ReviewToName = "rev", ReviewCreatedMs = sinceMs }], [], static _ => [], static _ => 600,
+            c => (c.ToName, c.ToAddr, c.Team) == ("rev", null, "beta") ? reviewer : implementor);
+
+        Assert.Equal(told, outcome.Events.Any(static e => e.Kind == "CHECK-IN"));
+    }
+
+    /// <summary>b784: a held check-in is not due before the ceiling, 120 minutes from the clock base (Start + 100), then check-in and silence follow.</summary>
+    [Fact]
+    public async Task AnOpenReviewHoldsOnlyUpToTheCeiling()
+    {
+        var rig = InReview(null, 15);
+        var tick = rig.Tick();
+
+        await rig.PassAsync(tick, polls: 50, stepMs: 120_000);
+        Assert.False(Told(rig, "check-in-due"));
+
+        await rig.PassAsync(tick, polls: 8, stepMs: 120_000);
+        Assert.True(Told(rig, "check-in-due"));
+        Assert.True(Told(rig, "peer-silent"));
+    }
+
+    /// <summary>b784: the end of a review restarts the check-in and idle clocks, and nudges from before it no longer count.</summary>
+    [Theory]
+    [InlineData(0.1, false, false)]
+    [InlineData(2.0, true, false)]
+    [InlineData(11.0, false, true)] // past the threshold too: the check-in carries the news
+    public async Task TheEndOfAReviewRestartsTheBriefsClocks(double endedMinutesAgo, bool idleTold, bool checkInTold)
+    {
+        var rig = WithBrief();
+        rig.Host.Activity["m1"] = Since("idle", 15);
+        rig.Host.SeededGates.Add(new JsonObject { ["type"] = "liveness-nudge", ["session_id"] = "s1", ["request_id"] = RequestId, ["ts"] = Iso(Start.AddMinutes(-12)) });
+        rig.Host.Candidates["s1"] = [Brief() with { ReviewEndedMs = Start.AddMinutes(-endedMinutesAgo).ToUnixTimeMilliseconds() }];
+
+        await rig.PassAsync(rig.Tick());
+
+        Assert.Equal(idleTold, Told(rig, "idle-without-report"));
+        Assert.Equal(checkInTold, Told(rig, "check-in-due"));
+        Assert.False(Told(rig, "peer-silent"));
+    }
+
+    [Fact]
+    public void TheReviewFactsSurviveTheCandidatesJsonAndNegativeMissingOnesReadAsNull()
+    {
+        var read = DispatchCandidateJson.Read(DispatchCandidateJson.ToJson(Brief() with { ReviewToName = "rev", ReviewCreatedMs = 12, ReviewEndedMs = 34 }));
+        Assert.Equal(("rev", 12.0, 34.0), (read.ReviewToName, read.ReviewCreatedMs, read.ReviewEndedMs));
+
+        var none = DispatchCandidateJson.Read(DispatchCandidateJson.ToJson(Brief()));
+        Assert.Equal((null, null, null), (none.ReviewToName, none.ReviewCreatedMs, none.ReviewEndedMs));
+    }
+
     [Fact]
     public async Task APartQuietsTheCheckInOfItsOwnRequestAndNegativeNotAnother()
     {

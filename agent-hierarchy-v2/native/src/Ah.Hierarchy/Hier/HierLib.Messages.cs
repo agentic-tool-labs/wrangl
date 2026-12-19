@@ -1441,7 +1441,7 @@ internal sealed partial class HierLib : IHierarchyMessages
     {
         var ah = _config.AhCommandPath();
         var refusal = new InvalidOperationException(
-            $"charter-open: request {charterId} is this lane's charter and stays open until the lane is done. Send interim status with `{ah} msg send --kind note` or `--kind report`, and finish the lane with `{ah} roster stream-report --state done`; write the charter response only then. "
+            $"charter-open: request {charterId} is this lane's charter and stays open until the lane is done. Send interim status with `{ah} msg send --kind note` or `--kind report`, and finish the lane with `{ah} roster stream-report --state done --summary \"<one line>\"`; write the charter response only then. "
             + $"To record a block now: `{ah} msg fill --id {charterId} --from <your role> --part --body-file - --cwd <absolute work tree>`, and `{ah} roster stream-report --state blocked --summary \"<one line>\" --cwd <absolute work tree>`");
         refusal.Data[ErrorCodeKey] = "charter-open";
         return refusal;

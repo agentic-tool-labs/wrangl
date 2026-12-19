@@ -10,12 +10,14 @@ namespace Ah.Daemon;
 /// <summary>
 /// One <c>GET /ui/v1/stream</c> connection (desk-stream P2, adr-79): the client subscribes with <c>sub</c> messages
 /// (<c>{"op":"sub","since","epoch","add","remove"}</c>) and the loop sends the events long-poll's reply, one document per frame, from
-/// the same view handler <c>/ui/v1/view</c> reaches. The subscription is owned by the loop; the inbound reader only queues and signals.
+/// the same view handler <c>/ui/v1/view</c> reaches, plus <c>applied</c>: the sub messages applied when that
+/// reply was asked for. The subscription is owned by the loop; the inbound reader only queues and signals.
 /// </summary>
 internal sealed class UiStream : IDisposable
 {
-    /// <summary>Streams one listener holds at once (the long-poll waiter figure); past it the oldest is closed 1013.</summary>
-    internal const int Cap = LongPoll.MaxViewWaiters;
+    /// <summary>Streams one listener holds at once; past it the oldest is closed 1013.</summary>
+    // ponytail: past 64 copies they evict each other in turn again; the upgrade is refusing the newcomer
+    internal const int Cap = 64;
 
     /// <summary>The largest client message taken (Herdr's message limit).</summary>
     internal const int MaxMessageBytes = 8 * 1024 * 1024;
@@ -153,6 +155,8 @@ internal sealed class UiStream : IDisposable
         var set = new List<string>();
         var fresh = new List<string>();
         Apply(set, null, first);
+        var applied = 1; // sub messages applied
+        var acknowledged = 0; // the count the last frame carried
         var lastFrame = Environment.TickCount64;
         while (!conn.IsCancellationRequested)
         {
@@ -166,12 +170,15 @@ internal sealed class UiStream : IDisposable
             while (_inbox.Reader.TryRead(out var sub))
             {
                 Apply(set, fresh, sub);
+                applied++;
             }
 
+            // a message no frame has acknowledged: this turn answers at once and its reply is sent, news or not
+            var owed = applied > acknowledged;
             RouteResponse reply;
             try
             {
-                reply = await _view(Request(since, epoch, set, fresh), turn.Token).ConfigureAwait(false);
+                reply = await _view(Request(since, epoch, set, fresh, owed ? TimeSpan.Zero : Heartbeat), turn.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!conn.IsCancellationRequested)
             {
@@ -201,14 +208,15 @@ internal sealed class UiStream : IDisposable
             var doc = parsed.AsObject();
             var resync = doc.Get("resync") is { IsBool: true } r && r.AsBool();
             var news = resync || Count(doc, "slices") > 0 || Count(doc, "removed") > 0;
-            if (news || Environment.TickCount64 - lastFrame >= Heartbeat.TotalMilliseconds)
+            if (news || owed || Environment.TickCount64 - lastFrame >= Heartbeat.TotalMilliseconds)
             {
-                await SendAsync(reply.Body, conn).ConfigureAwait(false);
+                await SendAsync(WithApplied(reply.Body.Span, applied), conn).ConfigureAwait(false);
                 if (conn.IsCancellationRequested)
                 {
                     return;
                 }
 
+                acknowledged = applied;
                 lastFrame = Environment.TickCount64;
                 _touch();
                 await Task.Delay(Pace, conn.Token).ConfigureAwait(false);
@@ -218,6 +226,10 @@ internal sealed class UiStream : IDisposable
             epoch = doc.Get("epoch") is { IsText: true } e ? e.AsString() : epoch;
         }
     }
+
+    // the reply's own bytes with `applied` as the first member: the body is a JSON object that has members (`seq` was read from it)
+    private static byte[] WithApplied(ReadOnlySpan<byte> body, int applied) =>
+        [.. Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{{\"applied\":{applied},")), .. body[(body.IndexOf((byte)'{') + 1)..]];
 
     private static int Count(JsonObject doc, string key) => doc.Get(key) is { IsArray: true } a ? a.AsArray().Count : 0;
 
@@ -244,11 +256,11 @@ internal sealed class UiStream : IDisposable
         }
     }
 
-    private static RouteRequest Request(long since, string? epoch, List<string> set, List<string> fresh)
+    private static RouteRequest Request(long since, string? epoch, List<string> set, List<string> fresh, TimeSpan wait)
     {
         static string Encode(IEnumerable<string> tokens) => Uri.EscapeDataString(string.Join(',', tokens));
         var query = new StringBuilder("path=%2Fevents&since=").Append(since.ToString(CultureInfo.InvariantCulture))
-            .Append("&wait=").Append(((int)Heartbeat.TotalSeconds).ToString(CultureInfo.InvariantCulture))
+            .Append("&wait=").Append(((int)wait.TotalSeconds).ToString(CultureInfo.InvariantCulture))
             .Append("&sub=").Append(Encode(set));
         if (epoch is not null)
         {

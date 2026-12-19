@@ -74,6 +74,14 @@ public static partial class WatchModule
         return (baseMs, nudges);
     }
 
+    /// <summary>The dispatch clock's base for <paramref name="dispatch"/> (ms): the latest of its floor, the arming of a plain send and the last word heard from its member.</summary>
+    public static double ClockBaseMs(OverdueDispatch dispatch)
+    {
+        ArgumentNullException.ThrowIfNull(dispatch);
+        var armedMs = dispatch.PlainSend ? Liveness.PlainSendArmedAt(dispatch.PeerRecords, dispatch.Session, dispatch.RequestId) ?? 0 : 0;
+        return Math.Max(Math.Max(dispatch.FloorMs, armedMs), Liveness.Heard(dispatch.PeerRecords, dispatch.Session, dispatch.ToAddr));
+    }
+
     /// <summary>
     /// Whether a dispatch is due for a check-in: it has never been nudged, or the gap <paramref name="cadence"/> gives for its next
     /// check-in has passed since its last nudge after <paramref name="since"/>.

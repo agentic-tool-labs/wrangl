@@ -673,6 +673,19 @@ public sealed class UnshippedWriteTests : IDisposable
         Assert.Equal("main", check.Get("golden_ref")!.Value.AsString());
     }
 
+    // b607: a deleted repository turns the check off even inside another one; a removed linked tree of a living repository never does
+    [Fact]
+    public void B607ADeletedRepositoryInsideAnotherIsOffAndARemovedLinkedTreeIsNot()
+    {
+        Repo();
+        var gone = HierarchyModule.ShipCheck(_graph.Runner, Path.Combine(_cwd, "gone", ".claude", "ah2"), null, [], null, HierarchyModule.ShipBudget);
+        Assert.True(gone.Get("off") is { IsTruthy: true });
+
+        var tree = HierarchyModule.ShipCheck(_graph.Runner, Path.Combine(_cwd, ".claude", "worktrees", "x", ".claude", "ah2"), null, [], null, HierarchyModule.ShipBudget);
+        Assert.Null(tree.Get("off"));
+        Assert.Equal("main", tree.Get("golden_ref")!.Value.AsString());
+    }
+
     [Fact]
     public void A62OnlyNotAGitRepositoryTurnsTheCheckOff()
     {

@@ -208,7 +208,7 @@ internal sealed class MailDoorbell(Mailbox mailbox, IMailCore core, IFileReader 
 
     private List<BoxRef> OrchestratorBoxes(string session) => OrchestratorBoxesOf(mailbox, session);
 
-    private static List<BoxRef> OrchestratorBoxesOf(Mailbox mailbox, string session)
+    internal static List<BoxRef> OrchestratorBoxesOf(Mailbox mailbox, string session)
     {
         if (mailbox.ReadRegistration(session) is not { } registration)
         {

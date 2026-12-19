@@ -98,6 +98,15 @@ public sealed record DispatchCandidate(
     /// <summary>Whether an open request to a reviewer names this request's checklist item or has this request as its parent: an idle member waiting on its review is not idle without a report (ah2-296 L3).</summary>
     public bool ReviewOpen { get; init; }
 
+    /// <summary>The <c>to_name</c> of the newest open review of this request; null when there is none or it names nobody (b784).</summary>
+    public string? ReviewToName { get; init; }
+
+    /// <summary>When the newest open review of this request was created, in epoch milliseconds; null when there is none (b784).</summary>
+    public double? ReviewCreatedMs { get; init; }
+
+    /// <summary>When the latest review with this request as its parent was answered or closed, in epoch milliseconds: the clocks restart there (b784). Null when none has ended.</summary>
+    public double? ReviewEndedMs { get; init; }
+
     /// <summary>The predecessor's eta, which bounds how long its silence can hold this request's clock.</summary>
     public string? AfterEta { get; init; }
 
@@ -425,6 +434,12 @@ internal static class DispatchClock
                 return true;
             }
 
+            // b784: the member waits on its review, up to the same ceiling; a reviewer sitting idle on the review ends the hold
+            if (c.ReviewOpen && targetOf?.Invoke(c) is not { Blocked: true } && AwakeSince(baseMs) <= HierarchyModule.BusyCeilingSeconds * 1000 && !ReviewerIdleOnIt(c, thresholdMs))
+            {
+                return true;
+            }
+
             if (checkIn && slot is null && targetOf?.Invoke(c) is { Known: true, Working: true, Blocked: false, Busy: false, WorkingAtMs: { } workedAt } fresh)
             {
                 // The base of the clock is the dispatch or the latest word or check-in: the due instant less one threshold.
@@ -475,6 +490,19 @@ internal static class DispatchClock
             }
 
             return false;
+        }
+
+        // b784: whether the reviewer of c's open review has been idle on it for a threshold. One that cannot be found is not known to be idle.
+        bool ReviewerIdleOnIt(DispatchCandidate c, double thresholdMs)
+        {
+            if (c.ReviewToName is not { Length: > 0 } reviewer
+                || targetOf?.Invoke(c with { ToName = reviewer, ToAddr = null }) is not { Known: true, Idle: true, Busy: false, Slot: null, LiveJob: false } target)
+            {
+                return false;
+            }
+
+            double?[] idleOnItFrom = [target.StateSinceMs, c.ReviewCreatedMs];
+            return idleOnItFrom.Max() is { } from && AwakeSince(from) >= thresholdMs;
         }
 
         // One stall event per (Orchestrator session, member session, compaction): the episode key.
@@ -607,6 +635,8 @@ internal static class DispatchClock
                 // A follow-up restarts the count, so a member that finishes it and goes idle is caught again, and never behind an old idle.
                 var followupAt = Liveness.LatestFollowup(mine, sessionId, c.RequestId);
                 var idleSince = Math.Max(Math.Max(idleStart, c.Created is not null && Timestamps.TryParseMs(c.Created, out var briefedAt) ? briefedAt : 0), Math.Max(Math.Max(followupAt ?? 0, armedAt ?? 0), c.MemberResumedMs ?? 0));
+                // b784: the member has had its verdict only since the review ended
+                idleSince = Math.Max(idleSince, c.ReviewEndedMs ?? 0);
                 // ah2-886: a lane lead is idle only from the moment its delegation ended, and its member's report needs time to reach it
                 if (c.LaneCharter)
                 {
@@ -645,6 +675,8 @@ internal static class DispatchClock
             // b475: a request made early and sent later is waited on from the send, as the Stop hook's clock does
             // ah2-296 L1: a part filed on this request restarts its clock, as a word from the peer does
             var floorMs = Math.Max(Math.Max(Math.Max(Math.Max(Math.Max(Math.Max(double.IsNaN(created) ? 0 : created, c.SentMs ?? 0), c.StreamActiveMs ?? 0), startMs), armedAt ?? 0), c.MemberResumedMs ?? 0), c.PartMs ?? 0);
+            // b784: so does the end of its review
+            floorMs = Math.Max(floorMs, c.ReviewEndedMs ?? 0);
             var eta = EtaState.Compute(
                 c.RequestId, c.Eta, thresholdSeconds(c.Eta), c.Created, c.ToAddr,
                 floorMs,

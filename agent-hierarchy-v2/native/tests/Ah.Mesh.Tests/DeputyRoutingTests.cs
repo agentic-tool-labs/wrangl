@@ -14,8 +14,10 @@ public sealed class DeputyRoutingTests
     {
         public MemberRegistrationLiveness? ForMember(string memberName, string team) => memberName == "tm-dep" ? new("dep-s", live, "test") : null;
 
-        public bool PidIdentityLive(int pid, string? recordedStart) => true;
+        public bool PidIdentityLive(int pid, string? recordedStart) => pid != GonePid;
     }
+
+    private const int GonePid = 2147483000;
 
     private const string OnDuty = "{\"members\":[{\"name\":\"tm-dep\",\"role\":\"deputy-chief\"}],\"orchestrator\":{\"pid\":1,\"session_id\":\"chief-s\"},\"duty\":{\"deputy\":\"tm-dep\",\"since\":\"2020-01-01T00:00:00.000Z\"}}\n";
 
@@ -144,5 +146,76 @@ public sealed class DeputyRoutingTests
         }, 0) + "\n");
 
         Assert.Equal(copy, rig.Decide(T0, hier: hier).Ring is not null);
+    }
+
+    private static void Register(MailDoorbellTests.Rig rig, string teamFile, string session, string address, int? pid = null, string? dir = null) =>
+        Assert.True(rig.Fx.Mailbox.WriteRegistration(new RegistrationWrite(
+            session, [new BoxRef(address, dir ?? rig.Fx.Mailbox.BoxDirFor(teamFile, address.Split('@')[0]))], teamFile, "claude", pid ?? Environment.ProcessId, PidStart: pid is null ? rig.Fx.OwnStart : null, Bound: true)));
+
+    /// <summary>b587: the chief's plain note to <c>orchestrator@tm</c> lands in the box the deputy got with duty and rings the idle deputy in the quiet window, never the chief.</summary>
+    [Fact]
+    public void TheChiefsPlainNoteReachesAndRingsTheIdleDeputyOnDutyAndNotTheChief()
+    {
+        var (rig, hier) = Make(live: true);
+        var teamFile = hier + "/teams/tm.json";
+        Register(rig, teamFile, MailDoorbellTests.Session, "chief@tm");
+        Register(rig, teamFile, "dep-s", "tm-dep@tm");
+        Assert.Equal(1, rig.Fx.Mailbox.SetDutyBox("tm-dep@tm", teamFile, "tm", add: true));
+        rig.Fx.Mailbox.WriteHeartbeat(rig.Fx.Mailbox.BoxDirFor(teamFile, "orchestrator"), MailDue.Adapter, "dep-s", 5000);
+
+        Assert.True(rig.Fx.Mailbox.Send(new JsonObject { ["to"] = "orchestrator@tm", ["from"] = "chief@tm", ["session_id"] = MailDoorbellTests.Session, ["kind"] = "note", ["text"] = "take the next item", ["cwd"] = hier, ["hierarchy_dir"] = hier }).Ok);
+
+        Assert.Single(Box(rig, hier, "orchestrator"));
+        var rungAt = T0 + IMailCore.DoorbellQuietMs;
+        Assert.NotNull(rig.Bell.Decide(new DoorbellRequest("dep-s", rungAt, null, new Dictionary<string, HandedState>(), DoorbellCarrier.Prompt) { HierarchyDir = hier }).Ring);
+        Assert.Null(rig.Decide(rungAt, hier: hier).Ring);
+    }
+
+    /// <summary>
+    /// b587: a send to <c>orchestrator@tm</c> that no live session can take says so. Negatives: a live holder, a chief that takes the box
+    /// back from its dead deputy, a fresh poll on the box, and <c>chief@tm</c> keep the plugin-prompt line.
+    /// </summary>
+    [Theory]
+    [InlineData("none", true)]
+    [InlineData("gone", true)]
+    [InlineData("other-team-file", true)]
+    [InlineData("live", false)]
+    [InlineData("chief-takes-back", false)]
+    [InlineData("fresh-poll", false)]
+    [InlineData("chief-address", false)]
+    public void ASendToTheOrchestratorSaysWhenNoLiveSessionHoldsTheBox(string state, bool queued)
+    {
+        var (rig, hier) = Make(live: false);
+        File.WriteAllText(rig.Home + "/agent-hierarchy.json", "{\"single_carrier\":true}\n");
+        var teamFile = hier + "/teams/tm.json";
+        _ = rig.Fx.Mailbox.RemoveRegistration(MailDoorbellTests.Session);
+        switch (state)
+        {
+            case "gone":
+                Register(rig, teamFile, "s2", "orchestrator@tm", pid: GonePid);
+                break;
+            case "other-team-file":
+                Register(rig, teamFile, "s2", "orchestrator@tm", dir: rig.Dir("orchestrator"));
+                break;
+            case "live":
+                Register(rig, teamFile, "s2", "orchestrator@tm");
+                break;
+            case "chief-takes-back":
+                Register(rig, teamFile, "s2", "chief@tm");
+                break;
+            case "fresh-poll":
+                rig.Fx.Mailbox.WriteHeartbeat(rig.Fx.Mailbox.BoxDirFor(teamFile, "orchestrator"), MailDue.Adapter, "s2", 5000);
+                break;
+        }
+
+        var to = state == "chief-address" ? "chief@tm" : "orchestrator@tm";
+        var sent = rig.Fx.Mailbox.Send(new JsonObject { ["id"] = "e1", ["to"] = to, ["from"] = "user", ["kind"] = "note", ["text"] = "hello", ["cwd"] = hier, ["hierarchy_dir"] = hier });
+
+        Assert.True(sent.Ok);
+        Assert.Equal(
+            queued
+                ? "delivery: queued — no live session holds orchestrator@tm now; ah delivers it when one registers; check with ah msg status e1; nothing to send now"
+                : "delivery: plugin prompt — nothing more to do",
+            rig.Fx.Mailbox.RenderSend(sent.Value!).Split('\n')[1]);
     }
 }

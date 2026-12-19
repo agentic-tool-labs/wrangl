@@ -247,7 +247,21 @@ internal sealed class WakeComposition(ServiceGraph g, IAhEnvironment environment
         var peers = scan.Peers;
         var record = scan.TeamRecord(team);
         var described = record.IsMap ? ObjectsOf(g.Hierarchy.Status.DescribeMembers(hierarchyDir, record, scan.Roster, team)) : [];
-        foreach (var exchange in scan.OpenOf(team))
+        var open = scan.OpenOf(team).ToList();
+
+        // b784: the team's open requests to a reviewer, and the dispatches one of them reviews
+        var reviews = new List<(string Id, string? Parent, string? Item)>();
+        foreach (var exchange in open)
+        {
+            if (exchange.Member("request")?.Member("path") is { IsText: true } reviewPath && scan.Message(reviewPath.AsString()).Member("fm") is { IsMap: true } reviewFm
+                && Text(reviewFm.AsObject(), "to") == "reviewer" && g.Hierarchy.Core.ParseMsgFilename(reviewPath.AsString())?.Id is { } reviewId)
+            {
+                reviews.Add((reviewId, Text(reviewFm.AsObject(), "parent"), Text(reviewFm.AsObject(), "item")));
+            }
+        }
+
+        var inReview = new List<int>();
+        foreach (var exchange in open)
         {
             if (exchange.Member("request")?.Member("path") is not { IsText: true } path
                 || scan.Message(path.AsString()).Member("fm") is not { IsMap: true } frontMatter)
@@ -321,6 +335,13 @@ internal sealed class WakeComposition(ServiceGraph g, IAhEnvironment environment
                 floorMs = Math.Max(floorMs, pause.AtMs);
             }
 
+            // b784: the end of its review restarts the clock, and an open one holds it (after the loop, once the floor is final)
+            floorMs = Math.Max(floorMs, g.Hierarchy.Core.ReviewEndedMs(hierarchyDir, id) ?? 0);
+            if (reviews.Any(r => WatchHostAdapter.IsReviewOf(id, Text(fm, "to"), Text(fm, "item"), r.Id, "reviewer", r.Parent, r.Item)))
+            {
+                inReview.Add(found.Count);
+            }
+
             found.Add(new OverdueDispatch(id, Text(fm, "slug") ?? string.Empty, toName, eta, threshold, created, $"{toName}@{team}", floorMs, sessionId, peers, gates, held)
             {
                 PlainSend = Text(fm, "reason") == Ah.Hierarchy.HierarchyModule.PlainSendReason,
@@ -339,6 +360,12 @@ internal sealed class WakeComposition(ServiceGraph g, IAhEnvironment environment
             {
                 found[partOf[i].Index] = found[partOf[i].Index] with { FloorMs = partMs };
             }
+        }
+
+        // b784: ahd holds the steps of a brief in review up to the busy ceiling from the clock base (DispatchClock.HeldBack)
+        foreach (var i in inReview)
+        {
+            found[i] = found[i] with { HeldUntilMs = Math.Max(found[i].HeldUntilMs ?? 0, WatchModule.ClockBaseMs(found[i]) + (Ah.Hierarchy.HierarchyModule.BusyCeilingSeconds * 1000)) };
         }
 
         return found;

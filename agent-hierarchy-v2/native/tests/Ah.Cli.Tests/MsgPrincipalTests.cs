@@ -785,6 +785,7 @@ public sealed class MsgPrincipalTests : IDisposable
         Assert.Contains("members cannot edit msgs files", offErr, StringComparison.Ordinal);
         Assert.NotEqual(0, member);
         Assert.Contains("members cannot edit msgs files", memberErr, StringComparison.Ordinal);
+        Assert.Contains("--body-file -", memberErr, StringComparison.Ordinal);
     }
 
     /// <summary>A request file in the pool, tagged <paramref name="team"/>, for <paramref name="toName"/>.</summary>

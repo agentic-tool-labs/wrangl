@@ -101,16 +101,11 @@ internal static class BacklogVerb
             args["commits"] = list;
         }
 
-        var result = BacklogWrite.Invoke(g.Writer, g.Hierarchy.Messages.PoolContext(dir), args, g.Runner, ahHome, requestSlug: BacklogWrite.RequestSlug(g.Hierarchy, dir));
+        // A6.3: a substitution always leaves a warning somewhere; with no sink given, the process's stderr
+        var result = BacklogWrite.Invoke(g.Writer, g.Hierarchy.Messages.PoolContext(dir), args, g.Runner, ahHome, warn ?? Console.Error.WriteLine, BacklogWrite.RequestSlug(g.Hierarchy, dir));
         if (!result.Ok)
         {
             return result.Error ?? result.ErrorCode ?? "the write failed";
-        }
-
-        // A6.3: a substitution always leaves a warning somewhere; with no sink given, the process's stderr
-        if (BacklogWrite.Warning(result) is { } warning)
-        {
-            (warn ?? Console.Error.WriteLine)("ah: warning — " + warning);
         }
 
         if (closeParent)
@@ -805,7 +800,7 @@ internal static class BacklogVerb
         {
             args["dir"] = d.Dir;
             args["by"] = d.By;
-            var result = BacklogWrite.Invoke(d.Writer, d.Context, args, d.Runner, d.AhHome, stderr, d.RequestSlug);
+            var result = BacklogWrite.Invoke(d.Writer, d.Context, args, d.Runner, d.AhHome, stderr.WriteLine, d.RequestSlug);
             if (!result.Ok)
             {
                 throw new BacklogFailure(result.Error ?? result.ErrorCode ?? "the write failed", result.ErrorCode == HierarchyModule.BacklogConflictCode ? 3 : 2);

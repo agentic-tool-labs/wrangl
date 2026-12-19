@@ -587,6 +587,12 @@ internal sealed partial class Mailbox
             described["receiver_unregistered"] = true;
         }
 
+        // b587: the Orchestrator's box has no member row; with no fresh poll and no live session the doorbell would ring for it, nothing is there to prompt.
+        if (carrier.AsString() == "prompt" && to.Address.StartsWith("orchestrator@", StringComparison.Ordinal) && Js(stored.Get("route")) != "pull" && !LeadBoxServed(to.Dir))
+        {
+            described["receiver_unregistered"] = true;
+        }
+
         // ah2-483 R4: an entry ah delivers itself by the time the line prints (no relay owed, or the relay lease is over) asks for no SendMessage.
         if (carrier.AsString() == "relay" && RelayVoid.Check(this, to.Dir, id.AsString()) is not null)
         {
@@ -608,6 +614,10 @@ internal sealed partial class Mailbox
 
         return described;
     }
+
+    /// <summary>Whether a live session of any harness holds the lead box at <paramref name="dir"/>, by the list the doorbell rings from.</summary>
+    private bool LeadBoxServed(string dir) =>
+        LiveRegistrations().Any(r => r.Get("session_id") is { IsText: true } session && MailDoorbell.OrchestratorBoxesOf(this, session.AsString()).Any(b => b.Dir == dir));
 
     /// <summary>How long a note or event stays a repeat of an identical later send.</summary>
     internal static readonly TimeSpan RepeatWindow = TimeSpan.FromMinutes(10);
@@ -1140,6 +1150,10 @@ internal sealed partial class Mailbox
         else if (Js(result.Get("carrier")) == "relay" && result.Get("sendmessage") is { IsTruthy: true } relay)
         {
             lines.Add($"delivery: relay — ah delivers it another way if you do not; make this one SendMessage now: SendMessage \"{Js(relay.Member("text"))}\" to {Js(relay.Member("to"))}");
+        }
+        else if (Js(result.Get("carrier")) == "prompt" && result.Get("receiver_unregistered") is { IsTruthy: true } && Js(result.Get("address")).StartsWith("orchestrator@", StringComparison.Ordinal))
+        {
+            lines.Add($"delivery: queued — no live session holds {Js(result.Get("address"))} now; ah delivers it when one registers; check with ah msg status {Js(result.Get("entry")!.Value.AsObject().Get("id"))}; nothing to send now");
         }
         else if (Js(result.Get("carrier")) == "prompt" && result.Get("receiver_unregistered") is { IsTruthy: true })
         {

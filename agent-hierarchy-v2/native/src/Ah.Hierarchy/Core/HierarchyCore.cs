@@ -1006,6 +1006,14 @@ internal sealed class HierarchyCore(IFileReader files, IAhEnvironment environmen
             && !OpenCharterIdsOf([dir], db).Contains(id);
     }
 
+    public double? ReviewEndedMs(string dir, string id)
+    {
+        using var db = DbMsgs();
+        var rows = db.MessagesWithIds(dir, db.RequestDescendants(dir, [id]));
+        var reviews = rows.Where(m => m.Type == "request" && m.Parent == id && m.To == "reviewer").Select(static m => m.Id).ToHashSet(StringComparer.Ordinal);
+        return rows.Where(m => m.Type == "response" && reviews.Contains(m.Id) && !NoReportYet(m.Path, m.Id, db)).Max(m => (double?)db.ByPath(m.Path)?.SealedAtMs);
+    }
+
     /// <summary>The front matter fields of the message at <paramref name="path"/> as the charter rule reads them, or null when it does not parse.</summary>
     public JsonValue? MessageFields(string path)
     {

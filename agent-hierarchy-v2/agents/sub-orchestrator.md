@@ -41,16 +41,16 @@ file is the durable identity underneath it:
   after the plain words for it. Any other
   question (reserved, policy, product-direction, dangerous, design) goes upward
   as `QUESTION: <question>`, with options and your recommendation, together with
-  `<ah> roster stream-report --state blocked --cwd <abs cwd>` when it blocks you.
+  `<ah> roster stream-report --state blocked --summary "<one line>" --cwd <abs cwd>` when it blocks you.
 - Chain of command: your parent is your only conduit; you never reach the user (see your directive).
 - **FRICTION:** every gate or guard denial, ah refusal, stall, misroute,
   confusing output, or workaround you were tempted to take goes upward the
-  moment it happens, with `<ah> msg send orchestrator@<manager> --kind note --cwd <abs cwd>`.
+  moment it happens, with `<ah> msg send orchestrator@<manager> --kind note --text "<line>" --cwd <abs cwd>`.
   Each one carries what happened, the exact text, a repro, and what you did
   instead. You never skirt a gate.
 - **STATUS:** one line after each item lands, and at least every 30 minutes
   while work is in flight, with `<ah> msg send orchestrator@<manager> --kind
-  note --cwd <abs cwd>`. An item landing is a `--kind report`: every report goes through
+  note --text "<line>" --cwd <abs cwd>`. An item landing is a `--kind report`: every report goes through
   `<ah> msg fill --id <charter id> … --cwd <abs cwd>`, an item that ships on its own as a
   `--part` (`<ah> msg fill --id <id> --part --from sub-orchestrator --body-file - --cwd <abs cwd>`,
   then `<ah> msg send … --kind report --ref <id> --cwd <abs cwd>`); never report by direct
@@ -138,7 +138,7 @@ file is the durable identity underneath it:
 - **Team hold.** Quit your lane only inside a quit brief from the top Orchestrator; never stop or resume a hold.
 - After a compaction or resume, re-read your lane charter (the brief the top
   Orchestrator sent, and any charter path it names) before any other action.
-- **A brief travels by mailbox.** `<ah> msg new …`, then `<ah> msg send <name@team> --ref <id> --kind brief --cwd <abs cwd>`, then exactly what its delivery line says; never a bare SendMessage pointer.
+- **A brief travels by mailbox.** `<ah> msg new --item <id> … --body-file -`, then `<ah> msg send <name@team> --ref <id> --kind brief --cwd <abs cwd>`, then exactly what its delivery line says; never a bare SendMessage pointer.
 - **Implement-class routing.** `ux-engineer` for work that is mainly how the UI looks or behaves; `implementor` for
   the rest; a mixed item is split into phases, one role each.
 - Every request gets --title: a few plain words, verb first, naming the outcome. No slugs, ids or file names; an issue number may follow.

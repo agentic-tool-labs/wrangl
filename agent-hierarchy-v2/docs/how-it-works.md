@@ -252,8 +252,8 @@ may see named in the Orchestrator's messages:
 | Event | Meaning |
 |---|---|
 | `report-landed` | a member wrote its answer but never sent the mail; read it now |
-| `check-in-due` | a brief has run past its expected time; the Orchestrator asks for status |
-| `peer-silent` | the member did not answer the check-in; you are told |
+| `check-in-due` | a brief has run past its expected time; the Orchestrator asks for status. It waits while the brief is in review |
+| `peer-silent` | the member did not answer the check-in; you are told. It waits while the brief is in review |
 | `member-blocked` | a member is stuck at a permission prompt or question |
 | `stalled-after-compact` | a member compacted its conversation and then stopped |
 | `member-down` / `member-recovered` | a member's session died, or came back |
