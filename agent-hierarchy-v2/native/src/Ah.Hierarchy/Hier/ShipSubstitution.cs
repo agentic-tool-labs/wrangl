@@ -103,7 +103,7 @@ internal static class ShipSubstitution
     private static bool Covers(JsonValue check, PlanItem? current, IReadOnlyList<string> rowCommits)
     {
         var input = check.Member("branch_input") is { IsText: true } b ? b.AsString() : null;
-        if (input != current?.Branch)
+        if (input != current?.JudgedBranch)
         {
             return false;
         }

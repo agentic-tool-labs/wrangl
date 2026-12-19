@@ -123,7 +123,8 @@ browser, or a different `ahd ui` port, starts fresh. Export a look to keep it.
 
 ## Large teams
 
-The page loads only what is on screen. A very large team shows "Large team: some live details refresh on open." If
-that is not enough you see "subscription too large (N ids)". See [Troubleshooting](troubleshooting.md).
+The page loads only what is on screen. A very large team shows "Live updates of work trees and message
+threads are paused: this team follows too many to fit. They refresh when you change view." If that is not enough you
+see "subscription too large (N ids)".
 
 See also: [terminal view](tui.md), [what is coming](coming-soon.md).

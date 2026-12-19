@@ -29,6 +29,68 @@ public sealed partial class HooksHostTests
     private static IReadOnlyList<Ah.Hierarchy.ParkedQuestion> Folded(Rig rig) =>
         Ah.Hierarchy.ParkedQuestions.Fold(File.ReadAllText(Ah.Hierarchy.ParkedQuestions.PathIn(StoreDir(rig))));
 
+    private static JsonObject Classed(string id, string session, string cls)
+    {
+        var line = ParkedAs(id, session);
+        line["class"] = cls;
+        return line;
+    }
+
+    private static int NudgeRows(Rig rig) => rig.Writer.Arguments.Count(static a => a.Contains("parked-push-nudge", StringComparison.Ordinal));
+
+    /// <summary>fewer-questions §3: the pending questions share one reminder, and each gets its own gate row. The rig's clock is at 12:00.</summary>
+    [Fact]
+    public void TwoPendingQuestionsShareOneReminderNamingBoth()
+    {
+        var rig = new Rig();
+        Seed(rig, ParkedAs("q1", "sess-1"), ParkedWith("q2", "Deploy", "a", "b"));
+
+        Assert.Equal(
+            "q1, q2 are parked but not pushed. Send: PushNotification \"2 questions wait for you: Alarm, Deploy. Answer them on Needs-you, or list them in a terminal: ah msg decision list --waiting\"",
+            Nudge(rig));
+        Assert.Equal(2, NudgeRows(rig));
+    }
+
+    /// <summary>The last push of the session's questions, answered ones included, holds a `soon` question back for an hour; a blocker and a later Stop are not held.</summary>
+    [Theory]
+    [InlineData("soon", "sess-1", "2026-10-11T11:50:00.000Z", false)]
+    [InlineData("soon", "sess-1", "2026-10-11T11:00:01.000Z", false)]
+    [InlineData("soon", "sess-1", "2026-10-11T11:00:00.000Z", true)]
+    [InlineData("soon", "sess-1", "2026-10-11T10:59:00.000Z", true)]
+    [InlineData("blocker", "sess-1", "2026-10-11T11:50:00.000Z", true)]
+    [InlineData("soon", "sess-other", "2026-10-11T11:50:00.000Z", true)]
+    [InlineData("soon", "sess-1", "2026-10-11T12:10:00.000Z", true)]
+    [InlineData("soon", "sess-1", "not a time", true)]
+    public void APushInTheLastHourHoldsBackAllButABlocker(string cls, string pushedSession, string pushedAt, bool reminded)
+    {
+        var rig = new Rig();
+        Seed(
+            rig,
+            ParkedAs("q1", pushedSession),
+            Ah.Hierarchy.ParkedQuestions.PushedLine("q1", pushedAt),
+            Ah.Hierarchy.ParkedQuestions.AnsweredLine("q1", "2026-10-11T11:55:00.000Z", ["yes"], "decision-answer", "ans:q1"),
+            Classed("q2", "sess-1", cls));
+
+        var nudge = Nudge(rig);
+
+        Assert.Equal(reminded, nudge is not null);
+        Assert.Equal(reminded ? 1 : 0, NudgeRows(rig));
+        if (reminded)
+        {
+            Assert.StartsWith("q2 is parked but not pushed. Send: PushNotification \"Alarm: Alarm? Options: yes | no.", nudge, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>A blocker inside the hour brings the waiting questions with it.</summary>
+    [Fact]
+    public void ABlockerInsideTheHourRemindsOfEveryPendingQuestion()
+    {
+        var rig = new Rig();
+        Seed(rig, ParkedAs("q1", "sess-1"), Ah.Hierarchy.ParkedQuestions.PushedLine("q1", "2026-10-11T11:50:00.000Z"), Classed("q2", "sess-1", "soon"), Classed("q3", "sess-1", "blocker"));
+
+        Assert.StartsWith("q2, q3 are parked but not pushed.", Nudge(rig), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void B14bALaterDialogCarryingTheParkedQuestionsHeaderAndLabelsSilencesTheNudgeAndLeavesTheQuestionOpen()
     {

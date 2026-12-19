@@ -102,9 +102,11 @@ internal static class CardSettle
             return null;
         }
 
-        if (q.Source == ParkedQuestions.AdrAskSource && q.Adr is { } n)
+        if (q.Source == ParkedQuestions.AdrAskSource && q.Adrs.Count > 0)
         {
-            return AdrCard(n, f);
+            // b646: settled only when every listed ADR is; one still proposed keeps the card open, else one that cannot be read cannot be told
+            var each = q.Adrs.Select(n => AdrCard(n, f)).ToList();
+            return each.Find(static a => !a.Settled && !a.Unknown) ?? each.Find(static a => a.Unknown) ?? Done(string.Join("; ", each.Select(static a => a.Reason)));
         }
 
         if (q.Source == UnshippedSource && q.UnshippedKey is { } key)

@@ -86,7 +86,7 @@ internal sealed partial class MsgCommand
         }
 
         var detail = _opts.Text("detail") is { } d && !string.IsNullOrWhiteSpace(d) ? d : null;
-        var parked = Park(dir, caller, team, header, text, labels, assumed, askedFor, cls, null, detail);
+        var parked = Park(dir, caller, team, header, text, labels, assumed, askedFor, cls, [], detail);
         if (parked == 0)
         {
             HintPlain(text);
@@ -105,11 +105,12 @@ internal sealed partial class MsgCommand
     }
 
     /// <summary>
-    /// <c>ah adr ask &lt;id&gt;</c> (b195): parks a q&lt;k&gt; asking the user to settle proposed ADR <paramref name="n"/>, options Accept and Reject, stamped
-    /// <see cref="ParkedQuestions.AdrAskSource"/> with the ADR number. The caller rule is park's. Refused when an open question already asks it.
-    /// <paramref name="question"/> replaces the question built here; <paramref name="detail"/> is shown before <paramref name="record"/>, the ADR's own text by label.
+    /// <c>ah adr ask &lt;id&gt;...</c> (b195, b646): parks a q&lt;k&gt; asking the user to settle the proposed ADRs <paramref name="asks"/>, stamped
+    /// <see cref="ParkedQuestions.AdrAskSource"/> with their numbers. One: options Accept and Reject, refused when an open question already asks it.
+    /// Several: Accept all, Reject all and Ask me one at a time; one an open question already asks is left out with a line on stderr. The caller rule is park's.
+    /// <paramref name="question"/> replaces the question built here; <paramref name="detail"/> is shown first in the question's detail.
     /// </summary>
-    internal static int AdrAsk(CliContext context, ServiceGraph graph, string cwd, long n, string title, IReadOnlyList<(string Label, string? Text)> record, string? question, string? detail, TextWriter stdout, TextWriter stderr)
+    internal static int AdrAsk(CliContext context, ServiceGraph graph, string cwd, IReadOnlyList<AdrVerb.AdrToAsk> asks, string? question, string? detail, TextWriter stdout, TextWriter stderr)
     {
         var command = new MsgCommand(context, graph, MsgOptions.Parse(["--cwd", cwd]), "adr-ask", new MsgOutput(stdout, stderr), stdout, stderr);
         try
@@ -121,17 +122,46 @@ internal sealed partial class MsgCommand
                 return command.Refuse("park_not_orchestrator", "Only a team's Orchestrator parks a question. A member sends its question to its parent.", "park");
             }
 
-            var id = AdrVerb.Id(n);
-            // needs-you-cards §3.6: a plain question; the ADR's own text and the command go in the detail
-            var details = AdrDetail(id, detail, record);
-            var text = !string.IsNullOrWhiteSpace(question) ? question : $"The team wants to make this a standing decision for the project: {title}. Should the team follow it? (Reference: {id})";
+            var team = DecisionProof.TeamOf(caller.Class.Detail) ?? string.Empty;
+            if (asks.Count > 1)
+            {
+                asks = command.NotYetAsked(team, asks);
+            }
+
+            List<string> ids = [.. asks.Select(static a => AdrVerb.Id(a.N))];
+            var references = string.Join(", ", ids);
+            var titles = string.Join("; ", asks.Select(static a => a.Title));
+            var given = string.IsNullOrWhiteSpace(question) ? null : question;
+            string header, text;
+            string? details;
+            IReadOnlyList<string> labels, notes;
+            if (asks is [var one])
+            {
+                // needs-you-cards §3.6: a plain question; the ADR's own text and the command go in the detail
+                header = $"Decision to approve ({references})";
+                text = given ?? $"The team wants to make this a standing decision for the project: {titles}. Should the team follow it? (Reference: {references})";
+                details = AdrDetail(ids, detail, one.Record);
+                labels = ["Accept", "Reject"];
+                notes = ["The team follows this from now on.", "The team does not follow this."];
+            }
+            else
+            {
+                header = $"Decisions to approve ({asks.Count})";
+                text = given ?? $"The team made {asks.Count} decisions it wants the project to keep to. They are listed below. Should the team follow them? (References: {references})";
+                // the user consents to each, so the titles go in the part that is never cut
+                var listed = string.Join('\n', asks.Select(static a => $"- {a.Title} ({AdrVerb.Id(a.N)})"));
+                details = AdrDetail(ids, string.IsNullOrWhiteSpace(detail) ? listed : detail + "\n\n" + listed, [.. asks.Select(static a => ($"{a.Title} ({AdrVerb.Id(a.N)})", a.Decision))]);
+                labels = ["Accept all", "Reject all", "Ask me one at a time"];
+                notes = ["The team follows every one of these from now on.", "The team follows none of these.", "Nothing is settled now. The team asks you about each one on its own."];
+            }
+
             var parked = command.Park(
-                command.HierarchyDir, caller, DecisionProof.TeamOf(caller.Class.Detail) ?? string.Empty, $"Decision to approve ({id})", text, ["Accept", "Reject"],
-                "Nothing is settled until you answer.", null, HierarchyModule.ChecklistClassOf((string?)null), n, details, ["The team follows this from now on.", "The team does not follow this."]);
+                command.HierarchyDir, caller, team, header, text, labels,
+                "Nothing is settled until you answer.", null, HierarchyModule.ChecklistClassOf((string?)null), [.. asks.Select(static a => a.N)], details, notes);
             if (parked == 0)
             {
                 command.HintPlain(text);
-                command.TellChief(caller, "adr ask", id, title);
+                command.TellChief(caller, "adr ask", references, titles);
             }
 
             return parked;
@@ -143,11 +173,40 @@ internal sealed partial class MsgCommand
     }
 
     /// <summary>
-    /// An approval card's detail (adr-card-body): <paramref name="given"/> first, then each part of the record that has text under its label, then the command
-    /// that shows the record. Past <see cref="Ah.Watch.WatchModule.QuestionDetailBytes"/> the record's text is cut at a line end (a part's first line at a word end), and says so; <paramref name="given"/>
-    /// never is. A record with no text adds nothing; null when there is nothing to show.
+    /// The ADRs of <paramref name="asks"/> no open question asks yet, each other one named on stderr. When every one is asked, the first is
+    /// kept, for <see cref="Park"/> to refuse as it refuses a single one.
     /// </summary>
-    private static string? AdrDetail(string id, string? given, IReadOnlyList<(string Label, string? Text)> record)
+    private List<AdrVerb.AdrToAsk> NotYetAsked(string team, IReadOnlyList<AdrVerb.AdrToAsk> asks)
+    {
+        var home = ParkHome(HierarchyDir, team);
+        _ = ParkedQuestions.MatchRecorded(_graph.Io.Files, Hier.StateCalls, home);
+        // a store that cannot be read is Park's to refuse
+        var open = _graph.Io.Files.ReadAskLog(ParkedQuestions.PathIn(home)).TryLines(out var stored) ? ParkedQuestions.Fold(string.Join('\n', stored)).Where(static q => q.Open).ToList() : [];
+        var left = new List<AdrVerb.AdrToAsk>();
+        foreach (var ask in asks)
+        {
+            if (open.Find(q => q.Adrs.Contains(ask.N)) is { } asking)
+            {
+                _stderr.WriteLine($"ah adr: {AdrVerb.Id(ask.N)} is left out: {asking.Id} already asks the user to settle it");
+            }
+            else
+            {
+                left.Add(ask);
+            }
+        }
+
+        return left.Count == 0 ? [asks[0]] : left;
+    }
+
+    /// <summary>The directory whose store holds <paramref name="team"/>'s parked questions.</summary>
+    private string ParkHome(string dir, string team) => Hier.Messages.TeamHome(dir, null, team) is { Length: > 0 } teamHome ? teamHome : dir;
+
+    /// <summary>
+    /// An approval card's detail (adr-card-body): <paramref name="given"/> first, then each part of the record that has text under its label, then the command
+    /// that shows each ADR of <paramref name="ids"/>. Past <see cref="Ah.Watch.WatchModule.QuestionDetailBytes"/> the record's text is cut at a line end (a part's first line at a word end), and says so; <paramref name="given"/>
+    /// never is. One ADR whose record has no text adds nothing; null when there is nothing to show.
+    /// </summary>
+    private static string? AdrDetail(List<string> ids, string? given, IReadOnlyList<(string Label, string? Text)> record)
     {
         var lines = new List<(string Text, bool Label)>();
         foreach (var (label, text) in record)
@@ -171,7 +230,7 @@ internal sealed partial class MsgCommand
             given = null;
         }
 
-        if (lines.Count == 0)
+        if (lines.Count == 0 && ids.Count == 1)
         {
             return given;
         }
@@ -179,14 +238,14 @@ internal sealed partial class MsgCommand
         static int Bytes(string text) => System.Text.Encoding.UTF8.GetByteCount(text);
         static string Joined(IEnumerable<(string Text, bool Label)> some) => string.Concat(some.Select(static l => l.Text + "\n"));
         var head = given is null ? string.Empty : given + "\n\n";
-        var end = $"Commands:\nRead the whole decision: ah adr show {id}";
+        var end = "Commands:\n" + string.Join('\n', ids.Select(static id => $"Read the whole decision: ah adr show {id}"));
         var whole = head + Joined(lines) + end;
         if (Bytes(whole) <= Ah.Watch.WatchModule.QuestionDetailBytes)
         {
             return whole;
         }
 
-        end = $"Cut here; the rest: ah adr show {id}\n{end}";
+        end = $"Cut here; the rest: {(ids is [var only] ? $"ah adr show {only}" : "the commands below")}\n{end}";
         var room = Ah.Watch.WatchModule.QuestionDetailBytes - Bytes(head) - Bytes(end);
         var kept = 0;
         while (kept < lines.Count && Bytes(lines[kept].Text) + 1 <= room)
@@ -287,7 +346,7 @@ internal sealed partial class MsgCommand
             var caller = command.ResolveDecisionCaller();
             var team = DecisionProof.TeamOf(caller.Class.Detail) ?? string.Empty;
             var code = caller.Class.Kind is CutoverCallerKind.TopOrchestrator or CutoverCallerKind.User or CutoverCallerKind.DeputyChief
-                ? command.Park(command.HierarchyDir, caller, team, header, text, ["Pass", "Not yet"], assumed, null, "soon", null,
+                ? command.Park(command.HierarchyDir, caller, team, header, text, ["Pass", "Not yet"], assumed, null, "soon", [],
                     notes: ["The team carries on past this checkpoint.", "The checkpoint is not passed. The team keeps working on what comes before it."])
                 : command.Refuse("park_not_orchestrator", "Only a team's Orchestrator parks a question. A member sends its question to its parent.", "park");
             if (code == 0)
@@ -311,9 +370,9 @@ internal sealed partial class MsgCommand
         return result;
     }
 
-    private int Park(string dir, DecisionCaller caller, string team, string header, string text, IReadOnlyList<string> labels, string assumed, string? askedFor, string cls, long? adr, string? detail = null, IReadOnlyList<string>? notes = null)
+    private int Park(string dir, DecisionCaller caller, string team, string header, string text, IReadOnlyList<string> labels, string assumed, string? askedFor, string cls, IReadOnlyList<long> adrs, string? detail = null, IReadOnlyList<string>? notes = null)
     {
-        var home = Hier.Messages.TeamHome(dir, null, team) is { Length: > 0 } teamHome ? teamHome : dir;
+        var home = ParkHome(dir, team);
         var path = ParkedQuestions.PathIn(home);
         var files = _graph.Io.Files;
         _ = ParkedQuestions.MatchRecorded(files, Hier.StateCalls, home, mayMark: true);
@@ -325,9 +384,12 @@ internal sealed partial class MsgCommand
         }
 
         var folded = ParkedQuestions.Fold(string.Join('\n', stored));
-        if (adr is not null && folded.FirstOrDefault(q => q.Open && q.Adr == adr) is { } open)
+        foreach (var adr in adrs)
         {
-            return Refuse("adr_already_asked", $"{open.Id} already asks the user to settle {AdrVerb.Id(adr.Value)}", "park");
+            if (folded.FirstOrDefault(q => q.Open && q.Adrs.Contains(adr)) is { } open)
+            {
+                return Refuse("adr_already_asked", $"{open.Id} already asks the user to settle {AdrVerb.Id(adr)}", "park");
+            }
         }
 
         var id = ParkedQuestions.NextId(folded);
@@ -350,7 +412,7 @@ internal sealed partial class MsgCommand
         }
 
         var at = Timestamps.ToIsoString(_graph.Io.Clock.UtcNow);
-        var source = adr is null ? null : ParkedQuestions.AdrAskSource;
+        var source = adrs.Count == 0 ? null : ParkedQuestions.AdrAskSource;
         var line = ParkedQuestions.ParkedLine(id, at, team, caller.SessionId, null, 0, question, source, assumed);
         if (askedFor is not null)
         {
@@ -358,16 +420,24 @@ internal sealed partial class MsgCommand
         }
 
         line["class"] = cls;
-        if (adr is not null)
+        if (adrs is [var single])
         {
-            line["adr"] = (double)adr.Value;
+            line["adr"] = (double)single;
+        }
+        else if (adrs.Count > 1)
+        {
+            // a field of its own: every reader of adr takes a number
+            var list = new JsonArray();
+            list.AddRange(adrs.Select(static n => (JsonValue)(double)n));
+            line["adrs"] = list;
         }
 
         Hier.StateCalls.AppendParkedQuestion(home, line, new StateCallOptions(OperationId: $"park:{id}"));
         // b517: the append is not a write the daemon serves; the refresh is, and the watch model re-reads the home's parked questions on it
         Hier.Status.RefreshStatus(home);
-        var parked = new ParkedQuestion(id, at, team, caller.SessionId, null, 0, question, source, assumed);
-        _out.Json(new JsonObject { ["id"] = id, ["parked"] = true, ["next"] = ParkedQuestions.ParkedReason([parked]) });
+        var parked = new ParkedQuestion(id, at, team, caller.SessionId, null, 0, question, source, assumed) { Class = cls };
+        var push = ParkedQuestions.PushDue([.. folded, parked], caller.SessionId, _graph.Io.Clock.UtcNow);
+        _out.Json(new JsonObject { ["id"] = id, ["parked"] = true, ["next"] = ParkedQuestions.ParkedReason([parked], push: push) });
         return 0;
     }
 

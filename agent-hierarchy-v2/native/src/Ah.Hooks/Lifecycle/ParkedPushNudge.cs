@@ -8,8 +8,9 @@ using Ah.Hooks.Plumbing;
 namespace Ah.Hooks.Lifecycle;
 
 /// <summary>
-/// What an Orchestrator's Stop owes for the questions it parked: each open, unpushed question of the session blocks one Stop with the push
-/// to send, then never again (a <c>parked-push-nudge</c> gate row keyed on the question's id records that it was said).
+/// What an Orchestrator's Stop owes for the questions it parked: once a push is due (<see cref="ParkedQuestions.PushDue"/>), the session's open,
+/// unpushed questions block one Stop together with the one push to send, then never again (a <c>parked-push-nudge</c> gate row keyed on
+/// each question's id records that it was said).
 /// </summary>
 internal static class ParkedPushNudge
 {
@@ -32,11 +33,18 @@ internal static class ParkedPushNudge
 
                 return false;
             });
-            var lines = new List<string>();
+            var owed = new List<ParkedQuestion>();
             foreach (var boxDir in advisory.Callers.SessionDeciderBoxes(c.Cwd(), sessionId).Select(b => b.Dir).OfType<string>().Distinct(StringComparer.Ordinal))
             {
+                // not due: nothing is said and no gate row is written, so the first Stop after the hour still reminds
+                var (pending, due) = ParkedQuestions.PushDue(ParkedQuestions.Fold(AskStore.ReadStore(s, boxDir)), sessionId, s.Clock.UtcNow);
+                if (!due)
+                {
+                    continue;
+                }
+
                 var dialogs = AnsweredDialogs(s, boxDir, sessionId);
-                foreach (var q in ParkedQuestions.Fold(AskStore.ReadStore(s, boxDir)).Where(q => q.Open && !q.Pushed && q.SessionId == sessionId))
+                foreach (var q in pending)
                 {
                     // Presence rule (ruling S7-R2): the user answered a dialog in this session, after the question was parked, that carried
                     // it, so a push is moot. The question stays open; only the nudge is silenced.
@@ -48,12 +56,12 @@ internal static class ParkedPushNudge
                     if (asked.Add(q.Id))
                     {
                         s.Hierarchy.StateCalls.AppendGate(dir, new JsonObject { ["type"] = GateType, ["session_id"] = sessionId, ["key"] = q.Id });
-                        lines.Add(ParkedQuestions.PushNudgeReason(q));
+                        owed.Add(q);
                     }
                 }
             }
 
-            return lines.Count == 0 ? null : string.Join("\n", lines);
+            return owed.Count == 0 ? null : ParkedQuestions.PushNudgeReason(owed);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

@@ -50,7 +50,8 @@ public sealed class PlanUnshipTests
     {
         var item = Fold(Row("start"), Row("unship", Rec(more: ",\"held_by\":\"ah2-824\",\"mismatches\":[\"predates-item:e8abac5\",\"none-recorded\"]") + ",\"commits\":[\"abcdef1\"]"));
         Assert.Equal(PlanStates.Unshipped, item.State);
-        Assert.Equal("ah/x", item.Branch);
+        Assert.Null(item.Branch); // b644: the record's branch is not the item's own
+        Assert.Equal("ah/x", item.JudgedBranch);
         Assert.Equal(["abcdef1"], item.Commits);
         var r = item.Unshipped!;
         Assert.Equal(("ah/x", Sha, "awaiting-merge", "only the merge", "team", "ah2-824"), (r.Branch, r.Tip, r.Why, r.Left, r.Decider, r.HeldBy));
@@ -83,6 +84,40 @@ public sealed class PlanUnshipTests
         Assert.NotNull(started.Unshipped);
         Assert.Equal(PlanStates.Done, Fold(Row("unship", Rec()), Row("done", ",\"commits\":[\"abcdef1\"]")).State);
     }
+
+    // b644: the record's branch judges the item only while it is unshipped and only when it names one
+    [Fact]
+    public void AnUnshipKeepsTheItemsOwnBranch()
+    {
+        var report = Row("report", ",\"branch\":\"ah/own\"");
+        var item = Fold(report, Row("unship", Rec()));
+        Assert.Equal(("ah/own", "ah/x", "ah/x"), (item.Branch, item.Unshipped!.Branch, item.JudgedBranch));
+        Assert.Equal("ah/own", Fold(report, Row("unship", Rec()), Row("start")).JudgedBranch);
+        Assert.Equal("ah/own", Fold(report, Row("unship", Rec(branch: "\"\""))).JudgedBranch);
+    }
+
+    // b644: opening a done item again retires the record's branch, or the item would hold that branch for good
+    [Theory]
+    [InlineData("reopen")]
+    [InlineData("start")]
+    public void OpeningADoneItemAgainRetiresTheRecordsBranch(string open)
+    {
+        var user = Rec(decider: "\"user\"", more: ",\"held_tip\":\"" + Sha + "\"");
+        var before = Fold(Row("unship", user)).Unshipped!;
+        var after = Fold(Row("unship", user), Row("done"), Row(open)).Unshipped!;
+        Assert.Equal(string.Empty, after.Branch);
+        Assert.Equal(("user", Sha, Sha), (after.Decider, after.HeldTip, after.Tip));
+        Assert.Equal(before.Unshipped, after.Unshipped);
+    }
+
+    [Theory]
+    [InlineData("ah/x", "start")] // never cleared
+    [InlineData("ah/x", "done")]
+    [InlineData("ah/x", "done", "drop")]
+    [InlineData("ah/x", "done", "note")]
+    [InlineData("ah/y", "done", "unship")] // the new record stands whole
+    public void OtherwiseTheRecordKeepsItsBranch(string branch, params string[] events) =>
+        Assert.Equal(branch, Fold([Row("unship", Rec()), .. events.Select(static e => Row(e, e == "unship" ? Rec(branch: "\"ah/y\"") : null))]).Unshipped!.Branch);
 
     [Fact]
     public void UnshipIsAStateChange()

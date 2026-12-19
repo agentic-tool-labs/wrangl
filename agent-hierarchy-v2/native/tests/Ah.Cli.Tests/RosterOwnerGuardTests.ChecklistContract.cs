@@ -179,21 +179,21 @@ public sealed partial class RosterOwnerGuardTests
     }
 
     [Fact]
-    public void SettingTheStateDoneIsRefusedWithAPointerToTheDoneVerbAndWritesNothingWhileDoneWorks()
+    public void SettingTheStateDoneClosesTheItemAndNegativeWithAnOwnerItIsRefusedAndWritesNothing()
     {
         TeamOwnedBy(Self);
         _ = Run("checklist", "add", "Fix X", "--team", "tm");
+        _ = Run("checklist", "add", "Fix Y", "--team", "tm");
+
+        var done = Run("checklist", "set", "fix-x", "--state", "done", "--team", "tm");
         var before = ReadLog(LogOf("_run"));
+        var combined = Run("checklist", "set", "fix-y", "--state", "done", "--owner", "M", "--team", "tm");
 
-        var state = Run("checklist", "set", "fix-x", "--state", "done", "--team", "tm");
-        var unchanged = ReadLog(LogOf("_run"));
-        var done = Run("checklist", "done", "fix-x", "--team", "tm");
-
-        Assert.NotEqual(0, state.Code);
-        Assert.Contains("done is not a state; run ah roster checklist done fix-x; nothing written", state.Stderr, StringComparison.Ordinal);
-        Assert.Equal(before, unchanged);
-        Assert.Equal(0, done.Code);
+        Assert.True(done.Code == 0, done.Stderr);
         Assert.Contains("\"state\": \"done\"", done.Stdout, StringComparison.Ordinal);
+        Assert.NotEqual(0, combined.Code);
+        Assert.Contains("done is not a state; run ah roster checklist done fix-y; nothing written", combined.Stderr, StringComparison.Ordinal);
+        Assert.Equal(before, ReadLog(LogOf("_run")));
     }
 
     [Fact]

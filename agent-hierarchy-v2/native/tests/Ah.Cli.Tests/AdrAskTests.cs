@@ -105,7 +105,7 @@ public sealed class AdrAskTests : IDisposable
 
         Assert.True(asked.Code == 0, asked.Err + asked.Out);
         var q = Assert.Single(Parked());
-        Assert.Equal(1, q.Adr);
+        Assert.Equal([1], q.Adrs);
         Assert.Equal(ParkedQuestions.AdrAskSource, q.Source);
         Assert.Equal(["Accept", "Reject"], q.Labels);
         Assert.Equal($"Decision to approve ({id})", q.Header);
@@ -139,7 +139,7 @@ public sealed class AdrAskTests : IDisposable
     {
         var asked = Adr(["ask", id, .. more]);
         Assert.True(asked.Code == 0, asked.Err + asked.Out);
-        return Parked().Single(q => AdrVerb.Id(q.Adr!.Value) == id).Question.Member("detail")?.AsString();
+        return Parked().Single(q => AdrVerb.Id(q.Adrs[0]) == id).Question.Member("detail")?.AsString();
     }
 
     /// <summary>adr-card-body: the card holds the record's text in order under plain labels, an empty part left out with its label, and --detail before it.</summary>
@@ -219,7 +219,7 @@ public sealed class AdrAskTests : IDisposable
         _caller = CutoverCallerKind.DeputyChief;
         var asked = Adr("ask", id);
         Assert.True(asked.Code == 0, asked.Err + asked.Out);
-        Assert.Equal(1, Assert.Single(Parked()).Adr);
+        Assert.Equal([1], Assert.Single(Parked()).Adrs);
     }
 
     [Fact]
@@ -291,7 +291,7 @@ public sealed class AdrAskTests : IDisposable
     {
         var id = Proposed();
         Assert.Equal(0, Msg("decision", "park", "--header", id, "--question", $"Settle {id}?", "--option", "Accept", "--option", "Reject", "--default", "d").Exit);
-        Assert.Null(Assert.Single(Parked()).Adr);
+        Assert.Empty(Assert.Single(Parked()).Adrs);
 
         Assert.Equal(0, UiAnswer("\"choice\":\"a\"").Exit);
 
@@ -336,11 +336,147 @@ public sealed class AdrAskTests : IDisposable
         var question = new JsonObject { ["question"] = $"Settle {id}?", ["header"] = id, ["multiSelect"] = false, ["options"] = options };
         var line = ParkedQuestions.ParkedLine("q1", "2026-11-22T00:00:00.000Z", "tm", "o", null, 0, question, "ah:other", "d");
         line["adr"] = 1.0;
+        line["adrs"] = new JsonArray { 1.0, 2.0 };
         _graph.Hierarchy.StateCalls.AppendParkedQuestion(_hierarchy, line);
-        Assert.Null(Assert.Single(Parked()).Adr);
+        Assert.Empty(Assert.Single(Parked()).Adrs);
 
         Assert.Equal(0, UiAnswer("\"choice\":\"a\"").Exit);
 
         Assert.Equal("proposed", Shown(id).Member("status")!.Value.AsString());
+    }
+
+    private string StatusOf(string id) => Shown(id).Member("status")!.Value.AsString();
+
+    /// <summary>fewer-questions §4: one question for several ADRs, whose first option accepts each as the user's.</summary>
+    [Fact]
+    public void AskingTwoAdrsParksOneQuestionAndAcceptAllSettlesBoth()
+    {
+        var one = Proposed("Use one table");
+        var two = Adr("add", "Keep the old files", "--context", "Why.", "--decision", "They stay a year.").Out.Trim();
+
+        var asked = Adr("ask", one, two, one, "--detail", "Read this first.");
+
+        Assert.True(asked.Code == 0, asked.Err + asked.Out);
+        Assert.DoesNotContain("hint", asked.Err, StringComparison.Ordinal);
+        var q = Assert.Single(Parked());
+        Assert.Equal([1, 2], q.Adrs);
+        Assert.Equal(["Accept all", "Reject all", "Ask me one at a time"], q.Labels);
+        Assert.Equal("Decisions to approve (2)", q.Header);
+        Assert.Equal($"The team made 2 decisions it wants the project to keep to. They are listed below. Should the team follow them? (References: {one}, {two})", q.Text);
+        Assert.Equal(
+            $"Read this first.\n\n- Use one table ({one})\n- Keep the old files ({two})\n\nKeep the old files ({two})\nThey stay a year.\n"
+            + $"Commands:\nRead the whole decision: ah adr show {one}\nRead the whole decision: ah adr show {two}",
+            q.Question.Member("detail")!.Value.AsString());
+        Assert.True(_graph.Io.Files.ReadAskLog(ParkedQuestions.PathIn(_hierarchy)).TryLines(out var lines));
+        Assert.DoesNotContain("\"adr\":", Assert.Single(lines, static l => l.Contains("\"parked\"", StringComparison.Ordinal)), StringComparison.Ordinal);
+
+        Assert.Equal(0, UiAnswer("\"choice\":\"a\"").Exit);
+
+        Assert.Equal(("accepted", "accepted"), (StatusOf(one), StatusOf(two)));
+        Assert.Equal("user", Shown(two).Member("decided_by")!.Value.AsString());
+        Assert.EndsWith($"; {one} settled accepted; {two} settled accepted", AnsweredText(), StringComparison.Ordinal);
+    }
+
+    /// <summary>One settled before the answer stays as it is and does not stop the other; until both are, the question stays open.</summary>
+    [Fact]
+    public void AnAdrSettledBeforeTheAnswerStaysAndTheOtherStillSettles()
+    {
+        var one = Proposed("One");
+        var two = Proposed("Two");
+        Assert.Equal(0, Adr("ask", one, two).Code);
+        Assert.Equal(0, Adr("settle", one, "rejected").Code);
+        Assert.True(Assert.Single(Parked()).Open);
+
+        Assert.Equal(0, UiAnswer("\"choice\":\"a\"").Exit);
+
+        Assert.Equal(("rejected", "accepted"), (StatusOf(one), StatusOf(two)));
+        Assert.Contains($"; {one} not settled: ", AnsweredText(), StringComparison.Ordinal);
+        Assert.EndsWith($"; {two} settled accepted", AnsweredText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheQuestionClosesByItselfOnceEveryListedAdrIsSettled()
+    {
+        var one = Proposed("One");
+        var two = Proposed("Two");
+        Assert.Equal(0, Adr("ask", one, two).Code);
+
+        Assert.Equal(0, Adr("settle", one, "accepted").Code);
+        Assert.True(Assert.Single(Parked()).Open);
+        Assert.Equal(0, Adr("settle", two, "rejected").Code);
+
+        var closed = Assert.Single(Parked());
+        Assert.True(closed.IsClosed);
+        Assert.Contains($"{one} was accepted", closed.ClosedReason, StringComparison.Ordinal);
+        Assert.Contains($"{two} was rejected", closed.ClosedReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RejectAllRejectsEachListedAdr()
+    {
+        var one = Proposed("One");
+        var two = Proposed("Two");
+        Assert.Equal(0, Adr("ask", one, two).Code);
+
+        Assert.Equal(0, UiAnswer("\"choice\":\"b\"").Exit);
+
+        Assert.Equal(("rejected", "rejected"), (StatusOf(one), StatusOf(two)));
+    }
+
+    /// <summary>Negative: any other answer settles none, and each ADR can be asked again.</summary>
+    [Theory]
+    [InlineData("\"choice\":\"c\"", "on its own: ah adr ask adr-1, ah adr ask adr-2")]
+    [InlineData("\"choices\":[\"other: yes to the first\"]", "not the Accept all or Reject all option")]
+    [InlineData("\"choices\":[\"a\",\"b\"]", "not the Accept all or Reject all option")]
+    public void NegativeAnyOtherAnswerToSeveralAdrsSettlesNone(string answer, string told)
+    {
+        var one = Proposed("One");
+        var two = Proposed("Two");
+        Assert.Equal(0, Adr("ask", one, two).Code);
+
+        Assert.Equal(0, UiAnswer(answer).Exit);
+
+        Assert.Equal(("proposed", "proposed"), (StatusOf(one), StatusOf(two)));
+        Assert.Contains($"; {one}, {two} not settled: ", AnsweredText(), StringComparison.Ordinal);
+        Assert.Contains(told, AnsweredText(), StringComparison.Ordinal);
+        Assert.Equal(0, Adr("ask", one).Code);
+    }
+
+    /// <summary>Negatives of what a question for several takes: settled or already asked ones are left out, a lone rest is a single, none or too many is refused.</summary>
+    [Fact]
+    public void NegativeSettledAndAskedAdrsAreLeftOutAndALoneRestIsASingle()
+    {
+        var settled = Adr("add", "Decided", "--status", "accepted").Out.Trim();
+        var one = Proposed("One");
+        var two = Proposed("Two");
+
+        var first = Adr("ask", one, settled);
+        Assert.True(first.Code == 0, first.Err);
+        Assert.Contains($"{settled} is left out: it is accepted", first.Err, StringComparison.Ordinal);
+        Assert.Equal(["Accept", "Reject"], Assert.Single(Parked()).Labels);
+
+        var second = Adr("ask", one, two);
+        Assert.True(second.Code == 0, second.Err);
+        Assert.Contains($"{one} is left out: q1 already asks", second.Err, StringComparison.Ordinal);
+        Assert.Equal($"Decision to approve ({two})", Parked()[1].Header);
+
+        Assert.Contains("adr_already_asked", Adr("ask", one, two).Err, StringComparison.Ordinal);
+        Assert.Contains("only a proposed ADR is asked", Adr("ask", settled, settled).Err, StringComparison.Ordinal);
+        Assert.Contains("no such ADR adr-99", Adr("ask", Proposed("Three"), "adr-99").Err, StringComparison.Ordinal);
+        Assert.Equal(2, Adr(["ask", .. Enumerable.Range(1, 9).Select(static n => $"adr-{n}")]).Code);
+        Assert.Equal(2, Parked().Count);
+    }
+
+    /// <summary>Titles are never cut: over the limit only the decisions' own text goes.</summary>
+    [Fact]
+    public void ALongDetailOfSeveralAdrsKeepsEveryTitleAndCommand()
+    {
+        var ids = Enumerable.Range(1, 3).Select(n => Adr("add", $"Title {n}", "--decision", new string('x', 1500)).Out.Trim()).ToList();
+
+        var detail = DetailOf(ids[0], ids[1], ids[2])!;
+
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(detail), 1, Ah.Watch.WatchModule.QuestionDetailBytes);
+        Assert.StartsWith(string.Join('\n', ids.Select(static (id, i) => $"- Title {i + 1} ({id})")) + "\n\n", detail, StringComparison.Ordinal);
+        Assert.EndsWith("\nCut here; the rest: the commands below\nCommands:\n" + string.Join('\n', ids.Select(static id => $"Read the whole decision: ah adr show {id}")), detail, StringComparison.Ordinal);
     }
 }

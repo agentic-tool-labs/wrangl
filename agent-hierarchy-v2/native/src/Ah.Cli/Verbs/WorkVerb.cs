@@ -28,7 +28,7 @@ internal static partial class WorkVerb
         + " | log <id> [--tail 20] [--since ms] [--body] [--all] [--json] | record [<id>] --type t --title s [--body-file -|--body s] | mine [--json]"
         + " | add <title> [--kind k] [--parent id] [--wave w] [--theme t] [--size s] [--body-file -|--body s] | set <id> [--title s] [--parent id|none] [--ext ref] [--url u] | link <a> (--blocked-by <b> | --blocks <b>) [--remove] | next [--under id] [--json]"
         + " | attach <id> <path|url|msg:<id>> [--as need] [--title s] [--remove] | gate <id> [--need name [--review] [--title s] [--remove]]... [--decider user|team] [--ask] [--json] | export [--since ms] [--json] | done <id> [--commit sha]... [--note text] [--json]"
-        + " | unshipped [--branch B] [--item id] [--recheck] [--json] | hold <id> --branch B --why code[: text] --left text [--decider user|team] | drop <id> --note text [--abandon why --decided-by user|team [--answer q<k>]]   (all take [--cwd dir] [--by name])";
+        + " | unshipped [--branch B] [--item id] [--recheck] [--json] | hold <id> --branch B --why reason|code[: text] --left text [--decider user|team] | drop <id> --note text [--abandon why --decided-by user|team [--answer q<k>]]   (all take [--cwd dir] [--by name])";
 
     /// <summary><see cref="Usage"/> one verb form per line, with the trailing note on its own line.</summary>
     private static string Help()
@@ -908,7 +908,7 @@ internal static partial class WorkVerb
         /// <summary>The item's branch, from the one candidate list (A12.2): its record, its stream's branch, <c>ah/&lt;ref slug&gt;</c>, its logged commits, its newest commit.</summary>
         private string? BranchOf(string root, WorkRow row, PlanItem plan, string? goldenLocal)
         {
-            return HierarchyModule.ShipItemBranch(g.Runner, root, plan.Branch, ShipHints.Of(g, ahHome, dir, row, plan, (candidate, message) => stderr.WriteLine($"ah: note — {row.Item}: the {candidate} lookup failed ({message}); that branch candidate was skipped")), plan.Commits.Count > 0 ? plan.Commits[^1] : null, goldenLocal);
+            return HierarchyModule.ShipItemBranch(g.Runner, root, plan.JudgedBranch, ShipHints.Of(g, ahHome, dir, row, plan, (candidate, message) => stderr.WriteLine($"ah: note — {row.Item}: the {candidate} lookup failed ({message}); that branch candidate was skipped")), plan.Commits.Count > 0 ? plan.Commits[^1] : null, goldenLocal);
         }
 
         /// <summary>
@@ -1173,6 +1173,7 @@ internal static partial class WorkVerb
             var id = IdOf(row.N);
             var plan = ViewOf(row).Plan ?? throw new WorkFailure($"{id} is gone; nothing changed", 1);
             var decider = F("decider") ?? plan.Unshipped?.Decider ?? "team";
+            why = HierarchyModule.UnshipCodedWhy(why, decider);
 
             // input errors, not "git unreadable": nothing is written (review iehx F1, F2)
             var root = GitTop() ?? throw new WorkFailure("hold: not a git checkout; item unchanged", 1);
@@ -2037,7 +2038,7 @@ internal static partial class WorkVerb
                         ["stream"] = row.Stream,
                         ["kind"] = plan?.Kind is { } k ? k : JsonValue.Null,
                         ["parent"] = plan?.Parent is { } p ? p : JsonValue.Null,
-                        ["branch"] = plan?.Branch is { } b ? Clip(b, FieldMax) : JsonValue.Null,
+                        ["branch"] = plan?.JudgedBranch is { } b ? Clip(b, FieldMax) : JsonValue.Null,
                         ["commits"] = Strs((plan?.Commits ?? []).TakeLast(10)),
                         ["todo"] = plan?.Todo is { } todo ? Clip(todo, FieldMax) : JsonValue.Null,
                         ["note"] = plan?.Note is { } note ? Clip(note, FieldMax) : JsonValue.Null,
@@ -2121,7 +2122,7 @@ internal static partial class WorkVerb
                 more.Add("parent: " + (board.BacklogRow(parent) is { } above ? idOf(above.Row.N) + " " + Clip(above.Plan?.Title ?? parent, 60) : parent));
             }
 
-            if (plan?.Branch is { } branch)
+            if (plan?.JudgedBranch is { } branch)
             {
                 more.Add("branch: " + Clip(branch, FieldMax));
             }

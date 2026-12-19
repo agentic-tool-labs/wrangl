@@ -17,7 +17,7 @@ internal static class AdrVerb
 {
     private const string Usage =
         "usage: ah adr add <title> [--status proposed|accepted] [--context s] [--decision s] [--consequences s] [--body-file -] [--governs atp-N]... [--source s] [--decided-by s] [--external path|url]"
-        + " | show <id> [--json] | list [--status s] [--governs atp-N] [--waiting] [--json] | settle <id> accepted|rejected [--note s] [--decided-by s] | ask <id> [--question s] [--detail s] | supersede <old> --by <new>"
+        + " | show <id> [--json] | list [--status s] [--governs atp-N] [--waiting] [--json] | settle <id> accepted|rejected [--note s] [--decided-by s] | ask <id> [<id>]... [--question s] [--detail s] | supersede <old> --by <new>"
         + " | deprecate <id> [--note s] | link <id> (--governs atp-N | --relates adr-N | --spec path | --external path|url) [--remove] | sync <id> [--context s] [--decision s] [--consequences s]"
         + "   (all take [--cwd dir]; every verb but supersede takes [--by name]; ask --question replaces the question ah builds, --detail is shown before the ADR's text. " + Ah.Config.IDirectiveText.PlainQuestionRule + ")";
 
@@ -188,11 +188,43 @@ internal static class AdrVerb
         return code;
     }
 
-    /// <summary><c>ask &lt;id&gt;</c> (b195): parks a question for the user to settle a proposed ADR; their option answer on Needs-you settles it.</summary>
+    /// <summary>The most ADRs one question asks about.</summary>
+    private const int AskMax = 8;
+
+    /// <summary>
+    /// <c>ask &lt;id&gt;...</c> (b195, b646): parks one question for the user to settle the proposed ADRs; their option answer on Needs-you settles them. Of
+    /// several, one that is not proposed is left out with a line on stderr.
+    /// </summary>
     private static int Ask(Call c)
     {
-        var n = ParseId(c.Word(1, "an id"));
-        var (title, status, record) = Read(c, r =>
+        _ = c.Word(1, "an id");
+        var ids = c.Words.Skip(1).Select(ParseId).Distinct().ToList();
+        if (ids.Count > AskMax)
+        {
+            throw new AdrFailure($"ask takes at most {AskMax} ADRs, not {ids.Count}; ask about them in two questions");
+        }
+
+        var read = ids.Select(n => AskedAdr(c, n)).ToList();
+        var asks = read.Where(static a => a.Status == "proposed").Select(static a => a.Ask).ToList();
+        var settled = read.Where(static a => a.Status != "proposed").ToList();
+        if (asks.Count == 0)
+        {
+            throw new AdrFailure(string.Join("; ", settled.Select(static a => $"ask {Id(a.Ask.N)}: it is {a.Status}")) + "; only a proposed ADR is asked");
+        }
+
+        foreach (var (ask, status) in settled)
+        {
+            c.Stderr.WriteLine($"ah adr: {Id(ask.N)} is left out: it is {status}; only a proposed ADR is asked");
+        }
+
+        return Msg.MsgCommand.AdrAsk(c.Context, c.G, c.Cwd, asks, c.F("question"), c.F("detail"), c.Stdout, c.Stderr);
+    }
+
+    /// <summary>One ADR to ask the user about: its title, what it decides, and its whole text by label.</summary>
+    internal sealed record AdrToAsk(long N, string Title, string? Decision, IReadOnlyList<(string Label, string? Text)> Record);
+
+    private static (AdrToAsk Ask, string Status) AskedAdr(Call c, long n) =>
+        Read(c, r =>
         {
             if (r.Query("SELECT title, status, context, decision, consequences, external FROM adrs WHERE hier_dir = ?1 AND n = ?2", c.Key, n) is not [var row])
             {
@@ -201,18 +233,11 @@ internal static class AdrVerb
 
             var documents = r.Query("SELECT target FROM adr_links WHERE hier_dir = ?1 AND adr_n = ?2 AND kind = 'spec' ORDER BY target", c.Key, n).Select(static l => (string)l[0]!)
                 .Append(row[5] as string).Where(static d => !string.IsNullOrWhiteSpace(d));
-            return ((string)row[0]!, (string)row[1]!, new (string Label, string? Text)[]
-            {
+            return (new AdrToAsk(n, (string)row[0]!, row[3] as string,
+            [
                 ("Why this came up", row[2] as string), ("What is decided", row[3] as string), ("What follows from it", row[4] as string), ("Full write-up", string.Join('\n', documents)),
-            });
+            ]), (string)row[1]!);
         });
-        if (status != "proposed")
-        {
-            throw new AdrFailure($"ask {Id(n)}: it is {status}; only a proposed ADR is asked");
-        }
-
-        return Msg.MsgCommand.AdrAsk(c.Context, c.G, c.Cwd, n, title, record, c.F("question"), c.F("detail"), c.Stdout, c.Stderr);
-    }
 
     /// <summary>
     /// b195: settles ADR <paramref name="n"/> to <paramref name="to"/> from the user's answer to question <paramref name="id"/> on Needs-you, recorded
@@ -226,21 +251,28 @@ internal static class AdrVerb
     }
 
     /// <summary>
-    /// deputy-parity §4.4: the CLI answer path's settle. An Accept or Reject option answer to a question <c>ah adr ask</c> parked settles its ADR
-    /// as <see cref="SettleFromAnswer"/> does, recorded by <paramref name="by"/> with <paramref name="proof"/> (how a relayed answer was proved)
-    /// in the history note; any other answer settles nothing. Null when the question asks no ADR.
+    /// The settle both answer paths make, the terminal's (deputy-parity §4.4) and Needs-you's (b195). The first or second option of a question
+    /// <c>ah adr ask</c> parked accepts or rejects each ADR it lists, in turn, as <see cref="SettleFromAnswer"/> does, recorded by <paramref name="by"/> with
+    /// <paramref name="proof"/> (how a relayed answer was proved) in the history note; one that cannot be settled does not stop the rest. Any
+    /// other answer settles nothing. The text names each outcome; null when the question asks no ADR.
     /// </summary>
     internal static string? SettleFromOption(ServiceGraph g, string dir, ParkedQuestion question, IReadOnlyList<string> chosen, bool freeText, string id, string by, string? proof)
     {
-        if (question.Adr is not { } n)
+        if (question.Adrs.Count == 0)
         {
             return null;
         }
 
         var index = !freeText && chosen.Count == 1 ? question.Labels.ToList().IndexOf(chosen[0]) : -1;
-        return index is 0 or 1
-            ? SettleFromAnswer(g, dir, n, index == 0 ? "accepted" : "rejected", id, by, proof)
-            : $"; {Id(n)} not settled: the answer is not the Accept or Reject option";
+        if (index is 0 or 1)
+        {
+            return string.Concat(question.Adrs.Select(n => SettleFromAnswer(g, dir, n, index == 0 ? "accepted" : "rejected", id, by, proof)));
+        }
+
+        var why = question.Adrs.Count == 1 ? "the answer is not the Accept or Reject option"
+            : index == 2 ? "the user wants to be asked about each on its own: " + string.Join(", ", question.Adrs.Select(static n => $"ah adr ask {Id(n)}"))
+            : "the answer is not the Accept all or Reject all option";
+        return $"; {string.Join(", ", question.Adrs.Select(Id))} not settled: {why}";
     }
 
     private static int Supersede(Call c)
@@ -266,7 +298,7 @@ internal static class AdrVerb
         c.Stdout.Write($"{Id(n)} {row[0]}\n");
 
         // needs-you-cards §3.3: the card asking the user to settle this ADR is settled now (for supersede, the old ADR's only)
-        foreach (var closed in NeedsYouCards.Close(c.G, c.Dir, c.Cwd, "ah:adr", q => q.Adr == n, git: false))
+        foreach (var closed in NeedsYouCards.Close(c.G, c.Dir, c.Cwd, "ah:adr", q => q.Adrs.Contains(n), git: false))
         {
             c.Stderr.WriteLine($"ah adr: closed {closed}");
         }
@@ -365,7 +397,7 @@ internal static class AdrVerb
             return null;
         }
 
-        var text = new StringBuilder($"ADRs waiting on you ({rows.Count}), until settled: park the question with ah adr ask <id> (the user's answer on Needs-you settles it; pass --question when the title would not make sense to someone who has not followed the work), or the user runs in their own terminal: ah adr settle <id> accepted|rejected; ah adr list --waiting shows them.");
+        var text = new StringBuilder($"ADRs waiting on you ({rows.Count}), until settled: ask about them in one question, ah adr ask <id> <id>… (at most 8; the user's answer on Needs-you settles them; pass --question when the titles would not make sense to someone new to the work), or the user runs in their own terminal: ah adr settle <id> accepted|rejected; ah adr list --waiting shows them.");
         foreach (var row in rows.Take(WaitingMax))
         {
             _ = text.Append(CultureInfo.InvariantCulture, $"\n- {Id(row.N)} {row.Title}");

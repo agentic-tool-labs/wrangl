@@ -87,8 +87,11 @@ public sealed record PlanItem(
     /// <summary>Who wrote the item's <c>add</c> row (its <c>by</c>); null when the row named none.</summary>
     public string? AddedBy { get; init; }
 
-    /// <summary>The record of the item's latest <c>unship</c> row (doc and row key <c>unshipped</c>); it stays after the item leaves <c>unshipped</c>. Null before any.</summary>
+    /// <summary>The record of the item's latest <c>unship</c> row (doc and row key <c>unshipped</c>); it stays after the item leaves <c>unshipped</c>, but its branch becomes empty when the item leaves <c>done</c> for an open state other than by a new <c>unship</c>. Null before any.</summary>
     public UnshipRecord? Unshipped { get; init; }
+
+    /// <summary>The branch the item is judged by and shown with: while it is <c>unshipped</c>, its record's branch when that is not empty; otherwise <see cref="Branch"/>. Computed, never stored.</summary>
+    public string? JudgedBranch => State == PlanStates.Unshipped && Unshipped is { Branch: { Length: > 0 } held } ? held : Branch;
 
     /// <summary>Whether the rendered checklist lists the item under <c>### In progress</c> (the items a stream checklist's In-progress count counts).</summary>
     public bool ListedInProgress => ProgressFormat.InProgressStates.Contains(State, StringComparer.Ordinal);
@@ -729,6 +732,13 @@ internal static partial class ProgressFormat
         var text = colon < 0 ? null : why[(colon + 1)..].Trim();
         return UnshipWhys.Contains(code, StringComparer.Ordinal) && (text is null ? code != UnshipUnverified : text.Length is > 0 and <= MaxWhyText) ? code : null;
     }
+
+    /// <summary>
+    /// The <c>why</c> a hold stores for what its caller typed: unchanged when the text before the first colon (or all of it) is a code, whole or not;
+    /// any other text is a reason, coded <c>awaiting-user</c> for decider <c>user</c>, else <c>paused</c>. <see cref="RefuseUnship"/> still judges the result.
+    /// </summary>
+    internal static string CodedWhy(string why, string decider) =>
+        UnshipWhys.Contains(why.Split(':', 2)[0], StringComparer.Ordinal) ? why : $"{(decider == "user" ? "awaiting-user" : "paused")}: {why.Trim()}";
 
     /// <summary>The record an <c>unshipped</c> object holds (a plan row's or a backlog doc's); keys it does not know are dropped. Null when it is not an object.</summary>
     internal static UnshipRecord? UnshipOf(JsonValue? value)

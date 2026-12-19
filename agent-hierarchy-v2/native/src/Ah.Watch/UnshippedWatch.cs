@@ -890,7 +890,7 @@ public sealed record UnshippedQuestion(string Key, string Header, string Text, I
         ["Keep abandoned", "Restore"],
         "Keep abandoned",
         "soon",
-        $"Why the team gave it up: {why}\nWhere the work is: on its own branch ({branch}, last commit {Tip7(tip)})\nCommands:\nRestore: ah work hold {item} --branch {branch}")
+        $"Why the team gave it up: {why}\nWhere the work is: on its own branch ({branch}, last commit {Tip7(tip)})\nCommands:\nRestore: ah work hold {item} --branch {branch} --why \"awaiting-merge: restored by the user\" --left \"<text>\" --decider user")
     {
         Notes = ["The work stays given up. Its branch stays saved in the archive.", $"The work is open again and waits on its branch ({branch}) to be merged."],
     };

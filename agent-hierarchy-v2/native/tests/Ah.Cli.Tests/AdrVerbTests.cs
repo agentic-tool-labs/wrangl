@@ -170,7 +170,7 @@ public sealed class AdrVerbTests : IDisposable
 
         Assert.StartsWith("ADRs waiting on you (3), ", waiting, StringComparison.Ordinal);
         // ah2-885 S3: the line offers ah adr ask first and never tells the agent to sign --decided-by user
-        Assert.Contains("until settled: park the question with ah adr ask <id>", waiting, StringComparison.Ordinal);
+        Assert.Contains("until settled: ask about them in one question, ah adr ask <id> <id>…", waiting, StringComparison.Ordinal);
         Assert.Contains("the user runs in their own terminal: ah adr settle <id> accepted|rejected;", waiting, StringComparison.Ordinal);
         Assert.DoesNotContain("--decided-by", waiting, StringComparison.Ordinal);
         Assert.EndsWith("\n- adr-5 An older record\n- adr-2 Nobody named\n- adr-1 Asked by the user", waiting, StringComparison.Ordinal);

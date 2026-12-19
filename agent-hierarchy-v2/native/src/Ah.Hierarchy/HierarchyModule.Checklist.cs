@@ -1211,7 +1211,7 @@ public static partial class HierarchyModule
     private static bool UnshippedCarried(PlanItem item, Func<string, string, bool> isAncestor, string sha, string? priorTip) =>
         item.Unshipped is { Unshipped: [_, ..] held, Tip.Length: > 0 } record
         && record.Count == held.Count
-        && item.Branch is { Length: > 0 } branch && !branch.StartsWith("detached:", StringComparison.Ordinal)
+        && item.JudgedBranch is { Length: > 0 } branch && !branch.StartsWith("detached:", StringComparison.Ordinal)
         && isAncestor("refs/heads/" + branch, record.Tip) && isAncestor(record.Tip, "refs/heads/" + branch)
         && held.All(c => isAncestor(c, sha))
         && !(priorTip is not null && held.All(c => isAncestor(c, priorTip)));

@@ -147,12 +147,11 @@ internal sealed class PlanFold : IPlanFold
                     ? new PlanCause(doneEvent, ProgressFormat.PlanText(doneCause, "ref") ?? string.Empty, ProgressFormat.PlanText(doneCause, "at") ?? string.Empty)
                     : null,
             },
-            // the record replaces the last one; commits and note carry over when the row names none, as a done's do
+            // the record replaces the last one; commits and note carry over when the row names none, as a done's do; the item's own branch stays (b644)
             "unship" => Move(current, PlanStates.Unshipped) with
             {
                 DoneAt = null,
                 Commits = row.Member("commits") is { IsArray: true } held ? [.. held.AsArray().Where(static c => c.IsText).Select(static c => c.AsString())] : current.Commits,
-                Branch = ProgressFormat.UnshipOf(row.Member("unshipped")) is { Branch.Length: > 0 } onBranch ? onBranch.Branch : current.Branch,
                 Note = ProgressFormat.PlanText(row, "note") ?? current.Note,
                 Unshipped = ProgressFormat.UnshipOf(row.Member("unshipped")),
             },
@@ -236,6 +235,13 @@ internal sealed class PlanFold : IPlanFold
             "after" => current with { After = ProgressFormat.PlanText(row, "after") is { Length: > 0 } after ? after : null },
             _ => current,
         };
+
+        // b644: a done after an unship settled the record, so an item opened again no longer holds the record's branch; the rest of the record stays
+        if (current.State == PlanStates.Done && next.State is not (PlanStates.Done or PlanStates.Dropped) && eventName != "unship" && next.Unshipped is { } settled)
+        {
+            next = next with { Unshipped = settled with { Branch = string.Empty } };
+        }
+
         var manual = row.Member("cause") is { IsMap: true } cause && ProgressFormat.PlanText(cause, "event") == ManualCause;
         var overrideAt = StateEvents.Contains(eventName) && manual && by.StartsWith(OrchestratorPrefix, StringComparison.Ordinal) ? ts : current.OverrideAt;
         _items[item] = next with

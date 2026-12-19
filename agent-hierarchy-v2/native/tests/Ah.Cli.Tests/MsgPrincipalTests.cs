@@ -978,6 +978,18 @@ public sealed class MsgPrincipalTests : IDisposable
     }
 
     [Fact]
+    public void ARequestToAReviewerWithALabelledGoalAndAcceptanceDoesNotWarn()
+    {
+        AsOrchestrator();
+        var labelled = BodyFile("Goal: ship X, per the spec.\n\nAcceptance: the tests pass.\n");
+
+        var (code, err) = Run("new", "--type", "request", "--to", "reviewer", "--from", "orchestrator", "--team", "tm", "--slug", "r", "--title", "Review it", "--id", "20261022-120001-bbbb", "--session", "o", "--body-file", labelled);
+
+        Assert.True(code == 0, err);
+        Assert.DoesNotContain("Missing:", err, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AckOfAnExchangeIdFromTheDispatcherWithAFiledResponseRecordsTheAckForTheTeamsOrchestrator()
     {
         OpenExchange();

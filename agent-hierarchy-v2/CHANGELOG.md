@@ -6,6 +6,25 @@ detail lives in the README and in [docs/](./docs/).
 
 ## [Unreleased]
 
+## [2.0.126] - 2026-12-19
+
+### Changed
+
+- Fewer questions reach you: outside a pipeline run, the Orchestrator decides a question itself when the team is already building on its recommended default and a later commit can undo it. It records the decision on the work item and names it in its next report, instead of parking a question (b646).
+- Questions parked for you are announced together: one push covers every question waiting in that session, at most once an hour. A question that blocks a member is still pushed at once, and every question is on Needs-you as soon as it is parked (b646).
+- `ah adr ask <id> <id>...` asks you about up to eight proposed decisions in one question: accept all, reject all, or be asked one at a time (b646).
+
+### Fixed
+
+- A reviewer brief that states its intent as a `Goal:` / `Acceptance:` label, or under a `## Goal` / `## Acceptance criteria` heading, no longer draws the "needs its intent" warning from `ah msg new`, and `deliver` no longer refuses it (b630, ah2-1637).
+- `ah roster checklist set <id> --state done` closes the item, the same as `checklist done <id>`; it was refused. Combined with `--owner`, `--todo`, `--parent`, `--after` or `--ref` it is still refused (b630, ah2-1637).
+- Herdr desktop: the More and Less button on a Needs-you card is announced as "More: show the full text" and "Less: fold the text", which is true for a question's detail as well as an item's description (b633).
+- The web UI guide quotes the notice a very large team shows as it reads today (b633).
+- `ah work hold --why` takes a plain reason: text that names no known code is stored as `awaiting-user: <text>` when the user decided, else as `paused: <text>`; it was refused (b643).
+- When you answer a question about unmerged work, the message to the Orchestrator carries the `ah work` command that applies your answer (b643).
+- The "Restore" command in the question about work dropped without asking you is complete; it lacked the required `--why` and `--left` (b643).
+- An item the unshipped check marked on a branch, then cleared, no longer holds that branch when it is reopened, and the check no longer replaces the item's own branch with it (b644).
+
 ## [2.0.125] - 2026-12-19
 
 ### Fixed

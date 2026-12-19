@@ -39,6 +39,9 @@ public sealed class ParkedQuestion(
 
     public bool Pushed { get; } = pushed;
 
+    /// <summary>When the push that told the user of it was recorded; null when it was not pushed or its line carries no time.</summary>
+    public string? PushedAt { get; init; }
+
     public string? AnsweredAt { get; } = answeredAt;
 
     public IReadOnlyList<string> AnsweredLabels { get; } = answeredLabels ?? [];
@@ -49,8 +52,8 @@ public sealed class ParkedQuestion(
     /// <summary>How urgent the question is: <c>blocker</c>, <c>soon</c> or <c>eventually</c>; null (read as <c>soon</c>) when it was parked with none.</summary>
     public string? Class { get; init; }
 
-    /// <summary>The ADR number the question asks the user to settle (b195); set only on a line <c>ah adr ask</c> wrote (<see cref="ParkedQuestions.AdrAskSource"/>), else null.</summary>
-    public long? Adr { get; init; }
+    /// <summary>The ADR numbers the question asks the user to settle (b195, b646), in the order asked; set only on a line <c>ah adr ask</c> wrote (<see cref="ParkedQuestions.AdrAskSource"/>), else empty.</summary>
+    public IReadOnlyList<long> Adrs { get; init; } = [];
 
     /// <summary>The unshipped check's dedupe key (<c>unshipped_key</c>) of a line it, a close or an abandon parked; null on any other line.</summary>
     public string? UnshippedKey { get; init; }
@@ -73,11 +76,11 @@ public sealed class ParkedQuestion(
     /// <summary>Why it was closed; null when it is not closed.</summary>
     public string? ClosedReason { get; init; }
 
-    internal ParkedQuestion With(bool? pushed = null, string? answeredAt = null, IReadOnlyList<string>? answeredLabels = null)
+    internal ParkedQuestion With(bool? pushed = null, string? answeredAt = null, IReadOnlyList<string>? answeredLabels = null, string? pushedAt = null)
     {
         var next = new ParkedQuestion(Id, At, Team, SessionId, ToolUseId, Index, Question, Source, Default, pushed ?? Pushed, answeredAt ?? AnsweredAt, answeredLabels ?? AnsweredLabels)
         {
-            AskedFor = AskedFor, Class = Class, Adr = Adr, UnshippedKey = UnshippedKey, UnshippedItems = UnshippedItems, UnshippedBranches = UnshippedBranches, UnshippedTarget = UnshippedTarget,
+            PushedAt = pushedAt ?? PushedAt, AskedFor = AskedFor, Class = Class, Adrs = Adrs, UnshippedKey = UnshippedKey, UnshippedItems = UnshippedItems, UnshippedBranches = UnshippedBranches, UnshippedTarget = UnshippedTarget,
         };
 
         // needs-you-cards §3.1: an answer always wins over a close, so an answered question carries no closed state
@@ -87,7 +90,7 @@ public sealed class ParkedQuestion(
     internal ParkedQuestion Closed(string? at, string? by, string? reason) =>
         new(Id, At, Team, SessionId, ToolUseId, Index, Question, Source, Default, Pushed, AnsweredAt, AnsweredLabels)
         {
-            AskedFor = AskedFor, Class = Class, Adr = Adr, UnshippedKey = UnshippedKey, UnshippedItems = UnshippedItems, UnshippedBranches = UnshippedBranches, UnshippedTarget = UnshippedTarget,
+            PushedAt = PushedAt, AskedFor = AskedFor, Class = Class, Adrs = Adrs, UnshippedKey = UnshippedKey, UnshippedItems = UnshippedItems, UnshippedBranches = UnshippedBranches, UnshippedTarget = UnshippedTarget,
             ClosedAt = at, ClosedBy = by, ClosedReason = reason,
         };
 
@@ -124,7 +127,7 @@ public static class ParkedQuestions
 {
     public const string FileName = "parked-questions.jsonl";
 
-    /// <summary>The source stamp of a question <c>ah adr ask</c> parked: the one source whose <c>adr</c> field is read (b195).</summary>
+    /// <summary>The source stamp of a question <c>ah adr ask</c> parked: the one source whose <c>adr</c> (one ADR) or <c>adrs</c> (several) field is read (b195, b646).</summary>
     public const string AdrAskSource = "ah:adr-ask";
 
     public static string PathIn(string dir) => dir.TrimEnd('/') + "/" + FileName;
@@ -165,8 +168,10 @@ public static class ParkedQuestions
                     {
                         AskedFor = Text(row, "asked_for"),
                         Class = Text(row, "class"),
-                        // b195 rule 2: an adr field on a line any other writer made is read as none
-                        Adr = Text(row, "source") == AdrAskSource && row.Member("adr") is { IsNumber: true } adr ? (long)adr.AsNumber() : null,
+                        // b195 rule 2: an adr or adrs field on a line any other writer made is read as none
+                        Adrs = Text(row, "source") != AdrAskSource ? []
+                            : row.Member("adrs") is { IsArray: true } adrs ? [.. adrs.AsArray().Where(static n => n.IsNumber).Select(static n => (long)n.AsNumber())]
+                            : row.Member("adr") is { IsNumber: true } adr ? [(long)adr.AsNumber()] : [],
                         UnshippedKey = Text(row, "unshipped_key"),
                         UnshippedItems = Texts(row, "unshipped_items"),
                         UnshippedBranches = Texts(row, "unshipped_branches"),
@@ -174,7 +179,7 @@ public static class ParkedQuestions
                     };
                     break;
                 case "pushed" when parked.TryGetValue(id, out var open):
-                    parked[id] = open.With(pushed: true);
+                    parked[id] = open.With(pushed: true, pushedAt: Text(row, "at"));
                     break;
                 case "answered" when parked.TryGetValue(id, out var asked) && asked.AnsweredAt is null:
                     parked[id] = asked.With(
@@ -506,15 +511,56 @@ public static class ParkedQuestions
         return $"{PushToolName}\"{q.Header}: {text} Options: {string.Join(" | ", labels)}. Answer in a terminal: ah msg decision answer {q.Id} \\\"{AnswerLabel(q)}\\\"\"";
     }
 
-    /// <summary>What a Stop says about a parked question that was never pushed.</summary>
-    public static string PushNudgeReason(ParkedQuestion q) => $"{q.Id} is parked but not pushed. Send: {PushLine(q)}";
+    private const int PushHeaders = 4;
+
+    /// <summary>The one push that covers <paramref name="pending"/>: a single question's own <see cref="PushLine(ParkedQuestion)"/>, else the count and the headers.</summary>
+    public static string PushLine(IReadOnlyList<ParkedQuestion> pending)
+    {
+        ArgumentNullException.ThrowIfNull(pending);
+        if (pending is [var only])
+        {
+            return PushLine(only);
+        }
+
+        var headers = string.Join(", ", pending.Take(PushHeaders).Select(static q => q.Header));
+        var more = pending.Count > PushHeaders ? $", +{pending.Count - PushHeaders} more" : string.Empty;
+        return $"{PushToolName}\"{pending.Count} questions wait for you: {headers}{more}. Answer them on Needs-you, or list them in a terminal: ah msg decision list --waiting\"";
+    }
+
+    /// <summary>What a Stop says about the parked questions that were never pushed.</summary>
+    public static string PushNudgeReason(IReadOnlyList<ParkedQuestion> pending) =>
+        $"{string.Join(", ", pending.Select(static q => q.Id))} {(pending.Count == 1 ? "is" : "are")} parked but not pushed. Send: {PushLine(pending)}";
+
+    /// <summary>How long after one push a question that blocks nobody waits for the next.</summary>
+    private static readonly TimeSpan PushWindow = TimeSpan.FromMinutes(60);
+
+    /// <summary>
+    /// The one push rule (fewer-questions §3): <paramref name="sessionId"/>'s open, unpushed questions, and whether one push covering them all is due
+    /// now: when one is a <c>blocker</c>, or the session's newest push, over every question of it in the store, is not within
+    /// <see cref="PushWindow"/>. A push time that is missing, unreadable or in the future is no recent push. With no session id nothing is
+    /// pending and a push is due: the caller's own question, alone.
+    /// </summary>
+    public static (IReadOnlyList<ParkedQuestion> Pending, bool Due) PushDue(IReadOnlyList<ParkedQuestion> folded, string? sessionId, DateTimeOffset now)
+    {
+        if (string.IsNullOrEmpty(sessionId))
+        {
+            return ([], true);
+        }
+
+        var own = folded.Where(q => q.SessionId == sessionId).ToList();
+        var pending = own.Where(static q => q.Open && !q.Pushed).ToList();
+        var last = own.Select(static q => Ah.Core.Time.Timestamps.TryParseMs(q.PushedAt, out var ms) ? ms : (double?)null).Max();
+        var recent = last is { } at && now.ToUnixTimeMilliseconds() - at is >= 0 and var since && since < PushWindow.TotalMilliseconds;
+        return (pending, pending.Any(static q => q.Class == "blocker") || (pending.Count > 0 && !recent));
+    }
 
     /// <summary>
     /// The deny reason for a call whose questions were parked: one block per question, then the closing line. With
     /// <paramref name="awayMinutes"/> the cause is the user's absence (they have not typed for that long); without it, work in flight. A
-    /// question that was already parked and pushed is named, not pushed again.
+    /// question that was already parked and pushed is named, not pushed again. <paramref name="push"/> is <see cref="PushDue"/>'s answer, whose
+    /// pending questions the one push covers; without it, or with none pending, each question is pushed alone.
     /// </summary>
-    public static string ParkedReason(IReadOnlyList<ParkedQuestion> parked, int? awayMinutes = null) =>
+    public static string ParkedReason(IReadOnlyList<ParkedQuestion> parked, int? awayMinutes = null, (IReadOnlyList<ParkedQuestion> Pending, bool Due)? push = null) =>
         string.Join(
             "\n",
             parked.SelectMany(q => new[]
@@ -522,7 +568,10 @@ public static class ParkedQuestions
                 awayMinutes is { } n
                     ? $"Parked as {q.Id} for the user: they have not typed in this session for over {n} minutes, so a dialog here would wait with nobody there."
                     : $"Parked as {q.Id} for the user: work is in flight, and a question here would hold the whole team.",
-                q.Pushed ? $"{q.Id} is already parked and pushed; do not push it again." : "Send ONE PushNotification now: " + PushLine(q)[PushToolName.Length..],
+                q.Pushed ? $"{q.Id} is already parked and pushed; do not push it again."
+                    : push is { Due: false } ? "No push is needed now: the user was told of waiting questions less than an hour ago, and ah will ask for one push later."
+                    : "Once you have parked everything you have to park this turn, send ONE PushNotification, with the text the last park gave: "
+                        + PushLine(push is { Pending.Count: > 0 } due ? due.Pending : [q])[PushToolName.Length..],
                 "Until it is answered: " + DefaultText(q.Default),
             }).Append(awayMinutes is null
                 ? "Then carry on with the other work."

@@ -81,6 +81,22 @@ internal static partial class MessageText
     [GeneratedRegex("^[" + Ws + "]*#{1,2}(?:[" + Ws + "]|\\z)", RegexOptions.CultureInvariant)]
     private static partial Regex H1OrH2Regex();
 
+    // The label ends at its colon, or at the line's end when the line is a heading. Like the tldr goal line, a label line with text does not end in \r.
+    [GeneratedRegex("^[" + Ws + "]*(?:(?<head>#{1,6})[" + Ws + "]+|(?<bullet>[-*])[" + Ws + "]+)?(?:\\*\\*)?(?:\\[[0-9]+\\][" + Ws + "]*)?(?:(?<goal>goals?)|acceptance(?:[" + Ws + "]+criteria)?)(?:(?:\\*\\*:|:(?:\\*\\*)?)(?<rest>[^\\n\\r\\u2028\\u2029]*)|(?:\\*\\*)?[" + Ws + "]*)\\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex IntentLabelRegex();
+
+    /// <summary>
+    /// Per line, the <c>goal</c> or <c>acceptance</c> label it opens (<c>Goal: …</c>, <c>**Goal:** …</c>, <c>## [1] goal: …</c>, <c>## Acceptance criteria</c>)
+    /// with the text after its colon, else null. Only a heading may leave out the colon; a line inside a closed fence is never a label.
+    /// </summary>
+    internal static (string Key, string Text, bool Bullet)?[] IntentLabels(IReadOnlyList<string> lines)
+    {
+        var fenced = FencedLines(lines);
+        return [.. lines.Select((l, i) => !fenced[i] && IntentLabelRegex().Match(l) is { Success: true } m && (m.Groups["rest"].Success || m.Groups["head"].Success)
+            ? (m.Groups["goal"].Success ? "goal" : "acceptance", m.Groups["rest"].Value, m.Groups["bullet"].Success)
+            : ((string, string, bool)?)null)];
+    }
+
     // Per line, whether it is a fence line or inside a closed fence.
     private static bool[] FencedLines(IReadOnlyList<string> lines)
     {
