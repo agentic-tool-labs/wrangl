@@ -58,10 +58,7 @@ internal sealed partial class MsgCommand
         var asked = new HashSet<long>();
         foreach (var q in ParkedQuestions.Fold(files.ReadAskLog(path).TryLines(out var lines) ? string.Join('\n', lines) : string.Empty).Where(q => q.Open))
         {
-            if (q.Source == ParkedQuestions.AdrAskSource && q.Adr is { } adr)
-            {
-                _ = asked.Add(adr);
-            }
+            asked.UnionWith(q.Adrs);
 
             var options = new JsonArray();
             options.AddRange(q.Labels.Select(static l => (JsonValue)l));

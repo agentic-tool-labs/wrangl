@@ -131,6 +131,25 @@ public sealed class UnshippedWriteTests : IDisposable
         Assert.NotEqual("unshipped", TeamItem("y").State);
     }
 
+    // lane-run4-frictions A: free text gets the decider's code; negative: text that names a code is stored unchanged, whatever the decider
+    [Theory]
+    [InlineData("waiting for the art", "user", "awaiting-user: waiting for the art")]
+    [InlineData(" blocked on x: y ", null, "paused: blocked on x: y")]
+    [InlineData("awaiting-mergee", null, "paused: awaiting-mergee")]
+    [InlineData("awaiting-user: X", null, "awaiting-user: X")]
+    [InlineData("paused", "user", "paused")]
+    public void AHoldsFreeTextWhyIsCodedByItsDeciderAndNegativeAKnownCodeIsUnchanged(string why, string? decider, string stored)
+    {
+        Repo();
+        Assert.Equal(0, Backlog("add", "One", "--cwd", _cwd).Code);
+
+        var held = Work(["hold", "b1", "--branch", "feat", "--why", why, "--left", "x", .. decider is null ? Array.Empty<string>() : ["--decider", decider]]);
+
+        Assert.True(held.Code == 0, held.Err);
+        Assert.Equal(stored, BacklogItem("b1").Unshipped!.Why);
+        Assert.Contains($"why {stored})", held.Out, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnAbandonWithoutADropIsRefused()
     {
@@ -763,7 +782,8 @@ public sealed class UnshippedWriteTests : IDisposable
         var item = BacklogItem("b1");
         Assert.Equal("unshipped", item.State);
         Assert.Equal("paused", item.Unshipped!.Why);
-        Assert.Equal("ah/x", item.Branch);
+        Assert.Null(item.Branch);
+        Assert.Equal("ah/x", item.Unshipped.Branch);
     }
 
     [Fact]

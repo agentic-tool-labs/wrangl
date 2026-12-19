@@ -407,7 +407,7 @@ function description(v, t, c, all = descriptionBlocks(c.desc)) {
       .border(1).border_color(t.raised)
       .hover((s) => s.text_color(t.foreground))
       .focus((s) => s.border_color(t.accent))
-      .accessibility_label(open ? "Less: fold the description" : "More: the whole description")
+      .accessibility_label(open ? "Less: fold the text" : "More: show the full text")
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => {
         open ? v.descOpen.delete(c.key) : v.descOpen.add(c.key);

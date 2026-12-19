@@ -258,7 +258,7 @@ internal static partial class ViewBuilder
             ["started_at"] = Opt(item.StartedAt),
             ["done_at"] = Opt(item.DoneAt),
             ["commits"] = Strs(item.Commits),
-            ["branch"] = Opt(item.Branch),
+            ["branch"] = Opt(item.JudgedBranch),
             ["release"] = link.Release is { } r ? new JsonObject { ["tag"] = r.Tag, ["date"] = r.Date } : JsonValue.Null,
             ["release_state"] = link.ReleaseState,
             ["branches"] = Strs(link.Branches),

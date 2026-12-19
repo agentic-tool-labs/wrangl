@@ -541,10 +541,47 @@ internal sealed partial class HierLib
             return false;
         }
 
+        var labels = MessageText.IntentLabels(lines);
+        bool Labelled(string key)
+        {
+            for (var i = 0; i < lines.Length; i++)
+            {
+                if (labels[i] is not { } label || label.Key != key)
+                {
+                    continue;
+                }
+
+                if (JsText.Trim(label.Text).Length > 0)
+                {
+                    if (!BlankIntent(label.Text))
+                    {
+                        return true;
+                    }
+
+                    continue;
+                }
+
+                // A bare label is filled by the line under it; a bulleted one is not, as the skeleton's `- [1] goal: ` sits above `- [2] context: `.
+                var next = label.Bullet ? -1 : Array.FindIndex(lines, i + 1, static l => JsText.Trim(l).Length > 0);
+                if (next < 0 || markers[next] is not null || labels[next] is not null)
+                {
+                    continue;
+                }
+
+                var under = JsText.Trim(lines[next]);
+                if (under[0] != '#' && !BlankIntent(BulletRegex().Match(under) is { Success: true } lead ? lead.Groups["rest"].Value : under))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         var missing = new JsonArray();
         foreach (var key in new[] { "goal", "acceptance" })
         {
-            if (!Filled(key))
+            if (!Filled(key) && !Labelled(key))
             {
                 missing.Add(key);
             }

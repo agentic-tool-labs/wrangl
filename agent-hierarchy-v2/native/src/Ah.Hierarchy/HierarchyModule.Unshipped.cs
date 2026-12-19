@@ -80,6 +80,9 @@ public static partial class HierarchyModule
     /// <summary>The <c>unshipped</c> object of an <c>unship</c> row or a backlog <c>unship</c> arg.</summary>
     public static Ah.Core.Json.JsonObject UnshipJson(UnshipRecord record) => ProgressFormat.UnshipJson(record);
 
+    /// <summary>The <c>why</c> a hold stores for <paramref name="why"/> as typed: free text gets the code of <paramref name="decider"/>; text that names a code is unchanged.</summary>
+    public static string UnshipCodedWhy(string why, string decider) => ProgressFormat.CodedWhy(why, decider);
+
     /// <summary>The <c>abandon</c> object of a <c>drop</c> row or a backlog <c>abandon</c> arg.</summary>
     public static Ah.Core.Json.JsonObject AbandonJson(AbandonRecord record) => ProgressFormat.AbandonJson(record);
 
@@ -353,7 +356,7 @@ public static partial class HierarchyModule
         var counted = own.Count == 0 || current?.Unshipped?.Decider == "user" ? record : [];
         var recordedShas = (current?.Commits ?? []).Concat(counted).Concat(rowCommits).Concat(logged).Distinct(StringComparer.Ordinal).ToList();
         // every id the write names is listed, a team record's too, so the write path sees the item checked as a whole (ShipSubstitution.Covers)
-        var check = new Ah.Core.Json.JsonObject { ["branch_input"] = current?.Branch is { } bi ? bi : Ah.Core.Json.JsonValue.Null, ["recorded"] = Shas((current?.Commits ?? []).Concat(record).Concat(rowCommits).Concat(logged).Distinct(StringComparer.Ordinal)) };
+        var check = new Ah.Core.Json.JsonObject { ["branch_input"] = current?.JudgedBranch is { } bi ? bi : Ah.Core.Json.JsonValue.Null, ["recorded"] = Shas((current?.Commits ?? []).Concat(record).Concat(rowCommits).Concat(logged).Distinct(StringComparer.Ordinal)) };
 
         // Amendment 8: off only when the composition declares no git, the directory's repository is gone (b607) or it is in no repository; a missing runner is otherwise loud
         if (noGit || RootGone(dir) || (runner is null && !GitAbove(dir)))
@@ -409,7 +412,7 @@ public static partial class HierarchyModule
         }
 
         // A6.5: golden's own local branch is never the item's branch; such an item is judged by its recorded commits only
-        var recordedBranch = current?.Branch ?? current?.Unshipped?.Branch;
+        var recordedBranch = current?.JudgedBranch ?? current?.Unshipped?.Branch;
         var branch = ShipItemBranch(timed, root, recordedBranch == goldenLocal ? null : recordedBranch, hints, recordedShas.Count > 0 ? recordedShas[^1] : null, goldenLocal);
         branch = branch == goldenLocal ? null : branch;
         check["branch"] = branch ?? string.Empty;

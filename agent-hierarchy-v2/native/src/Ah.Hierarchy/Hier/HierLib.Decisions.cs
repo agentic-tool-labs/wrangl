@@ -1212,7 +1212,7 @@ internal sealed partial class HierLib : IHierarchyDecisions
         // b517: as park does, so the answered question leaves the watch model's waiting list
         RefreshStatus(dir);
         _ = progress.AppendLedger(pool, question.Team, AskRecord.Ruling(questions, response, null));
-        var text = $"{id} answered: {question.Header} = {string.Join(", ", chosen)}{answered?.Invoke(question, chosen, freeText)}";
+        var text = $"{id} answered: {question.Header} = {string.Join(", ", chosen)}{answered?.Invoke(question, chosen, freeText)}{(freeText ? null : ApplyHint(question, chosen))}";
         string? eventError = null;
         var orchestrator = $"orchestrator@{question.Team}";
         if (byUser)
@@ -1264,6 +1264,45 @@ internal sealed partial class HierLib : IHierarchyDecisions
         }
 
         return result;
+    }
+
+    /// <summary>The most characters <see cref="ApplyHint"/> adds: an event over 3000 is refused, and the hint must never cost the event.</summary>
+    private const int MaxApplyHint = 1000;
+
+    /// <summary>
+    /// The command that applies the one chosen label of an unshipped question, from the lines after the last <c>Commands:</c> line of its detail
+    /// (lane-run4-frictions B); null when there is none or it is too long. Text only: nothing runs it.
+    /// </summary>
+    private static string? ApplyHint(ParkedQuestion question, List<string> chosen)
+    {
+        if (question.UnshippedKey is null || chosen is not [var label] || question.Question.Member("detail") is not { IsText: true } detail)
+        {
+            return null;
+        }
+
+        var lines = detail.AsString().Split('\n');
+        var start = Array.LastIndexOf(lines, "Commands:");
+        if (start < 0)
+        {
+            return null;
+        }
+
+        // "Abandon it (archive)" is written "Abandon it: …"
+        var bare = label.EndsWith(')') && label.LastIndexOf(" (", StringComparison.Ordinal) is > 0 and var cut ? label[..cut] : label;
+        foreach (var line in lines.Skip(start + 1))
+        {
+            foreach (var name in new[] { label + ": ", bare + ": " })
+            {
+                if (line.StartsWith(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    var hint = "\nTo apply it: " + line[name.Length..].Replace("<this question's id>", question.Id, StringComparison.Ordinal)
+                        + (question.UnshippedBranches is { Count: > 1 } ? "\nThe command names the first branch only; run it for each branch." : string.Empty);
+                    return hint.Length > MaxApplyHint ? null : hint;
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

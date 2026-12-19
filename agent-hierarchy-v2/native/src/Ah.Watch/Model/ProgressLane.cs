@@ -412,7 +412,7 @@ internal sealed class ProgressLane(IViewStateReader reader, Func<IPlanFold> newF
                         ["done_at"] = item.DoneAt is null ? JsonValue.Null : item.DoneAt,
                         ["note"] = item.Note is null ? JsonValue.Null : item.Note,
                         ["commits"] = StringArray(item.Commits),
-                        ["branch"] = item.Branch is null ? JsonValue.Null : item.Branch,
+                        ["branch"] = item.JudgedBranch is { } branch ? branch : JsonValue.Null,
                         ["issue"] = item.Issue is { } issue ? JsonValue.FromNumber(issue) : JsonValue.Null,
                     };
                     if (item.State == "reported" && item.Refs is { Count: > 0 } refs)

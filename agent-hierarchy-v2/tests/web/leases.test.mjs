@@ -412,6 +412,19 @@ test("no notice is drawn while the request fits", async () => {
   assert.equal(find(m.root, "p").filter((p) => p.attrs.get("class") === "notice").length, 0);
 });
 
+test("a poll refused once as too long draws one notice with the whole banner text", async () => {
+  const m = await mountApp({ view: "teams" });
+  const poll = m.model.poll;
+  m.model.poll = () => {
+    m.model.poll = poll;
+    return Promise.reject(Object.assign(new Error("view /events: 414"), { status: 414 }));
+  };
+  const notices = () => find(m.root, "p").filter((p) => p.attrs.get("class") === "notice");
+  await until(() => notices().length > 0, "the notice");
+  await settle();
+  assert.deepEqual(notices().map(text), ["Live updates of work trees and message threads are paused: this team follows too many to fit. They refresh when you change view."]);
+});
+
 test("two overlapping refreshes of an open pair sheet add a row once", async () => {
   const m = await mountApp();
   const orch = `member:${DIR}/ship/@orchestrator`;

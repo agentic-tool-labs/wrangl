@@ -118,7 +118,8 @@ permissions, settings, hooks, gates (D3); main, default or protected refs;
 anything irreversible outside the run's branches (D1); a standing rule the user
 reserved; the run's own caps and rules (D6). `policy` names a tradeoff the user
 owns that fits none of those, for example whether alarm text may leave the
-machine.
+machine. Outside a run, a `product` or `policy` question may still be decided
+without asking: § Routing ladder, "Decide and record".
 
 ### Routing ladder
 
@@ -135,9 +136,27 @@ applies decides it.
    Orchestrator's own context.
 4. **Reserved** (R1-R9, D1-D6, `product`, `policy`): in a run (an open run
    anchor) it is parked with a `parked` line and lands in the end-of-run
-   "Waiting for you" list, never asked mid-run; outside a run it goes on a
-   waiting-user item or in your report and you keep working, and it is asked
-   only when nothing else can move or waiting would do harm.
+   "Waiting for you" list, never asked mid-run; outside a run, first see
+   "Decide and record" below; what is left goes on a waiting-user item or in
+   your report and you keep working, and it is asked only when nothing else
+   can move or waiting would do harm.
+
+**Decide and record (outside a run only).** A question is decided, not asked,
+when ALL hold:
+- you have a recommended default, and the team is building on it now;
+- a later commit undoes it, with no user data, money, outside party or release
+  affected by the wait;
+- it is in none of R1-R9 or D1-D6, and the user has not reserved it or asked to
+  be asked.
+
+`product` and `policy` questions qualify when all three hold (warn or refuse,
+archive or leave). Record it once:
+`<ah> work record <item> --type decision --title "<what was decided>" --body-file -`,
+with why and how to undo it, and name it in one line of your next report to the
+user: `Decided for you: <what> — <why>; undo: <how>`. Never park it as well.
+Anything else is parked. These calls are not `operational` (O1-O10): do not
+write them with `<ah> msg decision add`, which refuses them. Inside a run nothing
+changes: its decider, its log and its caps stand.
 
 Every AskUserQuestion carries `metadata.source` = `ah:<class>[;ref=d<k>][;why=<text>]`
 (for example `ah:R8` outside a run, `ah:R8;ref=d7` to clear parked `d7`). A header or

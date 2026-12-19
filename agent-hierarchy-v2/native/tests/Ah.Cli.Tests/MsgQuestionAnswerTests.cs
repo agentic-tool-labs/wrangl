@@ -121,6 +121,50 @@ public sealed class MsgQuestionAnswerTests : IDisposable
         Assert.False(Assert.Single(ParkedQuestions.Fold(Log(StorePath))).Open);
     }
 
+    /// <summary>fewer-questions §3: each park's `next` gives one push for everything pending; after a recent push only a blocker asks for another.</summary>
+    [Fact]
+    public void ParkGivesOnePushForEverythingPendingAndNoneWithinTheHourUnlessABlocker()
+    {
+        AsOrchestrator();
+        string Next(string header, string cls)
+        {
+            var (exit, stdout, stderr) = Run("decision", "park", "--header", header, "--question", "Ship it?", "--option", "Yes", "--option", "No", "--default", "d", "--class", cls);
+            Assert.True(exit == 0, stderr);
+            return JsonText.Parse(stdout).Member("next")!.Value.AsString();
+        }
+
+        const string Send = "send ONE PushNotification, with the text the last park gave: ";
+        Assert.Contains(Send + "\"One: Ship it? Options: Yes | No. Answer in a terminal: ah msg decision answer q1 ", Next("One", "soon"), StringComparison.Ordinal);
+        foreach (var header in new[] { "Two", "Three", "Four" })
+        {
+            _ = Next(header, "soon");
+        }
+
+        Assert.Contains(Send + "\"5 questions wait for you: One, Two, Three, Four, +1 more. ", Next("Five", "soon"), StringComparison.Ordinal);
+
+        foreach (var q in ParkedQuestions.Fold(Log(StorePath)))
+        {
+            _graph.Hierarchy.StateCalls.AppendParkedQuestion(_hierarchy, ParkedQuestions.PushedLine(q.Id, Ah.Core.Time.Timestamps.ToIsoString(DateTimeOffset.UtcNow.AddMinutes(-10))));
+        }
+
+        var held = Next("Six", "soon");
+        Assert.Contains("No push is needed now", held, StringComparison.Ordinal);
+        Assert.DoesNotContain("PushNotification", held, StringComparison.Ordinal);
+        Assert.Contains(Send + "\"2 questions wait for you: Six, Seven. ", Next("Seven", "blocker"), StringComparison.Ordinal);
+    }
+
+    /// <summary>Negative: a question with no session id takes no other question into its push, and no push holds it back.</summary>
+    [Fact]
+    public void NegativeWithNoSessionNothingIsPendingAndAPushIsDue()
+    {
+        Park("q1");
+
+        var (pending, due) = ParkedQuestions.PushDue(ParkedQuestions.Fold(Log(StorePath)), null, DateTimeOffset.UtcNow);
+
+        Assert.Empty(pending);
+        Assert.True(due);
+    }
+
     [Fact]
     public void ParkStoresItsDetail()
     {
@@ -447,6 +491,46 @@ public sealed class MsgQuestionAnswerTests : IDisposable
         var folded = Assert.Single(ParkedQuestions.Fold(Log(StorePath)));
         Assert.False(folded.Open);
         Assert.Equal(["Orchestrator acts for me (this run)"], folded.AnsweredLabels);
+    }
+
+    /// <summary>
+    /// lane-run4-frictions B: an unshipped question's answer mails the command that applies it. Negative: no <c>unshipped_key</c>, a typed answer
+    /// that only resembles a label, or a command too long for the event mails the plain text.
+    /// </summary>
+    [Fact]
+    public void AnUnshippedAnswersEventCarriesItsCommandAndNegativeAnyOtherAnswerMailsThePlainText()
+    {
+        const string Abandon = "Abandon it (archive)";
+        string Mailed(string id, string choice, bool keyed = true, string note = "<text>", params string[] branches)
+        {
+            var question = Question("Merge it?", "Work", "Merge it", "Keep it for later", Abandon);
+            question["detail"] = "Commands:\nAbandon it: from the item's text\nCommands:\nKeep it for later: ah work hold w-1 --branch b\n"
+                + $"Abandon it: ah work drop w-1 --note \"{note}\" --answer <this question's id>";
+            var line = ParkedQuestions.ParkedLine(id, "2026-10-26T01:09:00.000Z", "tm", "o", null, 0, question, HierarchyModule.UnshippedSource, "none");
+            if (keyed)
+            {
+                line["unshipped_key"] = "unshipped:/r/.git:b:abc1234";
+            }
+
+            var listed = new JsonArray();
+            listed.AddRange(branches.Select(static b => (JsonValue)b));
+            line["unshipped_branches"] = listed;
+            _graph.Hierarchy.StateCalls.AppendParkedQuestion(_hierarchy, line);
+            var (exit, stdout, stderr) = Run("decision", "answer", id, "--choice", choice);
+            Assert.True(exit == 0, stdout + stderr);
+            return _graph.Mailbox.ReadEntries(_graph.Mailbox.BoxDirFor(_teamFile, "orchestrator")).Entries
+                .Select(static e => e.Member("text")!.Value.AsString()).Single(t => t.StartsWith(id + " answered: ", StringComparison.Ordinal));
+        }
+
+        const string Plain = " answered: Work = " + Abandon;
+        const string Command = "\nTo apply it: ah work drop w-1 --note \"<text>\" --answer ";
+        Assert.Equal($"q1{Plain}{Command}q1", Mailed("q1", Abandon));
+        Assert.Equal($"q2{Plain}{Command}q2\nThe command names the first branch only; run it for each branch.", Mailed("q2", Abandon, branches: ["b", "c"]));
+
+        Assert.Equal("q3" + Plain, Mailed("q3", Abandon, keyed: false));
+        Assert.Equal("q4 answered: Work = Merge it", Mailed("q4", "Merge it"));
+        Assert.Equal("q5 answered: Work = Abandon it", Mailed("q5", "other:Abandon it"));
+        Assert.Equal("q6" + Plain, Mailed("q6", Abandon, note: new string('x', 1000)));
     }
 
     [Fact]

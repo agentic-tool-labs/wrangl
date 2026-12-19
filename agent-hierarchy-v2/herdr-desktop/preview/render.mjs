@@ -54,6 +54,20 @@ for (const [id, sl] of slices) {
   const report = [{ id: "exchange:a1b2c3d4/20261108-170500-a801", from_member: "member:a1b2c3d4/ah2-tm4/@orchestrator", to_member: "member:a1b2c3d4/ah2-tm4/architect" }];
   slices.set(id, { ...tp, body: { ...tp.body, edges: { ...tp.body.edges, report } } });
 }
+// b633: a detail on ah2-tm4's question d7, in the unshipped check's shape, long enough to fold
+{
+  const id = "questions:a1b2c3d4/ah2-tm4";
+  const qs = slices.get(id);
+  const detail = [
+    "3f9c2d1 Idle capacity: re-check the lane before a spawn",
+    "8a41e07 Idle capacity: count a member in review as busy",
+    "c5520be Tests for the idle-capacity re-check",
+    "why: the branch b336-idle is not on main",
+    "left: 3 commits, 5 files",
+    "drift: main is 12 commits ahead of the branch",
+  ].join("\n");
+  slices.set(id, { ...qs, body: { ...qs.body, open: qs.body.open.map((q) => (q.id === "d7" ? { ...q, detail } : q)) } });
+}
 const side = sidebarModel(slices, NOW);
 const team = "a1b2c3d4/ah2-tm4";
 const rep = sitrepModel(slices, team, NOW);
@@ -71,11 +85,11 @@ const qa = qaModel(slices, NOW);
 const qaEmpty = qaModel(new Map([...slices].filter(([id]) => !id.startsWith("questions:"))), NOW);
 // The card states the Q&A views show, as qa.js keeps them (seeded the same way as the herdr-app check copies).
 const K = "team:a1b2c3d4/ah2-tm4|20261108-150000-k3vd|";
-const IT = "team:a1b2c3d4/ah2-tm4|item|core:atp-1140";
+const IT = "team:a1b2c3d4/ah2-tm4|item|core:atp-1140@2026-11-08T17:05:00.000Z";
 const LOCAL = {
   qa: { [`${K}d8`]: { pick: { picked: [0, 2], other: false, text: "" }, reply: { kind: "refused", text: "open run is ah-run-8f2: this question belongs to a run that has closed" } },
     [IT]: { pick: { picked: [], other: true, text: "" }, input: true } },
-  qa2: { [`${K}d7`]: { pick: { picked: [0], other: false, text: "" }, sending: true },
+  qa2: { [`${K}d7`]: { pick: { picked: [0], other: false, text: "" }, sending: true, descOpen: true },
     [`${K}d8`]: { pick: { picked: [0], other: false, text: "" }, reply: { kind: "recorded", note: "x", done: true }, given: "Sidebar" },
     [IT]: { descOpen: true, copied: "herdr-desktop/mods/ah2/qa.js" } },
 };
@@ -219,20 +233,19 @@ function region(r, top) {
 
 const asker = (a, tm) => (a ?? "").replace(`@${tm.name}`, "");
 // qa.js description(): the item's description under its note, folded to about four lines with More; marks dropped, each code span a copy chip.
-function qaDesc(c, cs) {
-  if (!c.desc) return "";
-  const all = descriptionBlocks(c.desc);
+// A question's `detail` is drawn the same way, as one paragraph block.
+function qaDesc(c, cs, all = descriptionBlocks(c.desc)) {
   const fold = descFold(all);
   const plain = (text) => esc(inlineParts(text).map((p) => p.text).join(""));
   const chip = (text, cls = "") => `<button class="copy${cls}" aria-label="${cs.copied === text ? "Copied" : "Copy"}: ${esc(text)}">${cs.copied === text ? "✓ " : ""}${esc(text)}</button>`;
   const block = (b, i) => {
     const codes = b.kind === "code" ? [] : (b.items ?? [b.text]).flatMap((r) => inlineParts(r).filter((p) => p.kind === "code").map((p) => p.text));
     const body = b.kind === "head" ? `<div class="dh${i ? " sp" : ""}">${esc(b.text)}</div>` : b.kind === "code" ? chip(b.text, " blk")
-      : b.kind === "para" ? `<div>${plain(b.text)}</div>` : b.items.map((it, j) => `<div class="dl"><span>${b.kind === "olist" ? `${j + 1}.` : "•"}</span><span>${plain(it)}</span></div>`).join("");
+      : b.kind === "para" ? `<div class="dp">${plain(b.text)}</div>` : b.items.map((it, j) => `<div class="dl"><span>${b.kind === "olist" ? `${j + 1}.` : "•"}</span><span>${plain(it)}</span></div>`).join("");
     return codes.length ? `<div class="db">${body}<div class="dc">${codes.map((t) => chip(t)).join("")}</div></div>` : body;
   };
   const open = cs.descOpen === true;
-  return `<div class="desc">${(open ? all : fold.blocks).map(block).join("")}${fold.cut ? `<button class="nn dmore" aria-expanded="${open}">${open ? "Less" : "More"}</button>` : ""}</div>`;
+  return `<div class="desc">${(open ? all : fold.blocks).map(block).join("")}${fold.cut ? `<button class="nn dmore" aria-expanded="${open}" aria-label="${open ? "Less: fold the text" : "More: show the full text"}">${open ? "Less" : "More"}</button>` : ""}</div>`;
 }
 function qaCard(view, tm, c) {
   const cs = { pick: c.start, ...LOCAL[view]?.[c.key] };
@@ -247,8 +260,9 @@ function qaCard(view, tm, c) {
   return `<div class="card${r ? " err" : ""}">
     <div class="meta">${head ? `<span class="mk">${esc(head)}</span>` : ""}<span class="mt">${head ? "· " : ""}${esc(meta)}</span><span class="agec">${esc(c.age)}</span></div>
     <p>${esc(c.text)}</p>
-    ${qaDesc(c, cs)}
-    <div class="opts">${c.options.map((o, i) => chip(i, o, cs.pick.picked.includes(i), i === c.recommended)).join("")}${chip("other", "Other…", cs.pick.other, false)}</div>
+    ${c.q.detail ? qaDesc(c, cs, [{ kind: "para", text: c.q.detail }]) : ""}
+    ${c.desc ? qaDesc(c, cs) : ""}
+    <div class="opts">${c.options.map((o, i) => chip(i, o, cs.pick.picked.includes(i), c.recommended.includes(i))).join("")}${chip("other", "Other…", cs.pick.other, false)}</div>
     ${cs.pick.other ? `<div class="inp"><span class="ph">Your answer</span></div>` : ""}
     ${c.more ? `<div class="more">+ ${c.more} more options · answer in the web Inbox</div>` : ""}
     ${r ? `<div class="msg"><b aria-hidden="true">⚠</b><span>${esc(r.text)}</span></div>` : ""}
@@ -791,7 +805,7 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 .card{margin-bottom:8px;padding:10px 12px;border-radius:8px;background:var(--raised);border:1px solid var(--raised)}.card.err{border-color:var(--blocked)}
 .meta{display:flex;gap:6px;align-items:center;margin-bottom:4px;font-size:11px;color:var(--muted)}.meta .mk{max-width:160px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:11px "Geist Mono",ui-monospace,monospace;color:var(--foreground)}.meta .mt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.meta .agec{flex:none;font-family:"Geist Mono",ui-monospace,monospace}
 .card p{margin:0 0 8px}
-.desc{display:flex;flex-direction:column;gap:4px;margin-bottom:8px;font-size:12px}.desc .dh{font-weight:600}.desc .dh.sp{margin-top:4px}.desc .db{display:flex;flex-direction:column;gap:4px}
+.desc{display:flex;flex-direction:column;gap:4px;margin-bottom:8px;font-size:12px}.desc .dp{white-space:pre-line}.desc .dh{font-weight:600}.desc .dh.sp{margin-top:4px}.desc .db{display:flex;flex-direction:column;gap:4px}
 .desc .dl{display:flex;gap:6px}.desc .dl>span:first-child{color:var(--muted);flex:none}.desc .dc{display:flex;flex-wrap:wrap;gap:4px}
 .desc .copy{height:22px;padding:0 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--foreground);font:11px "Geist Mono",ui-monospace,monospace;text-align:left}
 .desc .copy.blk{height:auto;padding:6px 8px;font-size:11.5px;white-space:pre}.desc .dmore{align-self:flex-start}
