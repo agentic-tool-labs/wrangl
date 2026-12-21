@@ -202,7 +202,7 @@ internal static partial class DoctorVerb
             .Select(e => MemberPlanning.JsConvertText(e.Member("id")))
             .ToList();
         return early.Count > 0
-            ? new Check("warn", $"{string.Join(", ", early)}: a lane's charter holds a response written by hand (`msg new --type response` refuses one); the charter stays open until the lane is done. Remove the response file, or send status with `msg send --kind note`")
+            ? new Check("warn", $"{string.Join(", ", early)}: a lane's charter holds a response written by hand (`msg new --type response` refuses one); the charter stays open until the lane is done. Remove the response file, or send status with `msg send --kind note --text \"<status>\"`")
             : null;
     }
 

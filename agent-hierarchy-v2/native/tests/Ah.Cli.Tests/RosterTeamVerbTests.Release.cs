@@ -497,6 +497,27 @@ public sealed partial class RosterTeamVerbTests
         var warning = Assert.Single(JsonText.Parse(stdout).Member("release")!.Value.Member("warnings")!.Value.AsArray());
         Assert.Equal("background-open", warning.Member("status")!.Value.AsString());
         Assert.Contains("background work still open", warning.Member("detail")!.Value.AsString(), StringComparison.Ordinal);
+
+        // b781: a clean close does not read as something to act on
+        var summary = JsonText.Parse(stdout).Member("release")!.Value.Member("summary")!.Value.AsString();
+        Assert.Contains($"closing normally, nothing to do: {Impl} background-open", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("closing anyway, check", summary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegativeBackgroundWorkWithUncommittedWorkBesideItIsStillSomethingToCheck()
+    {
+        ArrangeImplementor();
+        _porcelain = " M src/a.cs\n";
+        ActivityRecord("sess-impl.json", $"{{\"activity\":\"idle\",\"at\":\"{Stamp(DateTimeOffset.UtcNow.AddMinutes(-5))}\",\"bg_open\":1}}");
+
+        var (_, status, _, plan) = PlanOfImplementor();
+
+        var summary = plan.Member("release")!.Value.Member("summary")!.Value.AsString();
+        Assert.Equal("background-open", status);
+        Assert.Contains($"closing anyway, check: {Impl} background-open", summary, StringComparison.Ordinal);
+        Assert.Contains("uncommitted work in", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("closing normally", summary, StringComparison.Ordinal);
     }
 
     [Fact]

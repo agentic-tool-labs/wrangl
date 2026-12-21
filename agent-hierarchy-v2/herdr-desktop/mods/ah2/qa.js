@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, Button, Popover, Tabs, Tab, Input, InputState, TextView } from "gpui-base";
 import { ah } from "./ah.js";
 import { Buffer } from "buffer";
-import { askerText, qaModel, qaRefresh, canSend, canDismiss, sendAnswer, loadingOf, readThread, descFold, threadStart, historyTeams, sidebarModel, teamScope } from "./model.js";
+import { askerText, qaModel, qaRefresh, canSend, canDismiss, sendAnswer, loadingOf, readThread, descFold, detailBlocks, threadStart, historyTeams, sidebarModel, teamScope } from "./model.js";
 import { settings } from "./settings.js";
 import { descriptionBlocks, inlineParts } from "./plans-model.js";
 import { toggle, DISMISS, DIRECTION, answerText, classLabel } from "./questions-model.js";
@@ -369,7 +369,7 @@ export function card(v, t, tm, c, noDesc = false, extra = null) {
     .accessibility_label(label)
     .child(top)
     .child(div().mb(8).text_color(t.foreground).child(sel(`qa-q-${c.key}`, c.text)))
-    .when(!noDesc && Boolean(c.q.detail), (el) => el.child(description(v, t, c, [{ kind: "para", text: c.q.detail }])))
+    .when(!noDesc && Boolean(c.q.detail), (el) => el.child(description(v, t, c, detailBlocks(c.q))))
     .when(!noDesc && Boolean(c.desc), (el) => el.child(description(v, t, c)))
     .child(h_flex().flex_wrap().gap(6).items_center()
       .children(c.options.map((o, i) => chip(i, o, cs.pick.picked.includes(i), c.recommended.includes(i))))
@@ -382,7 +382,7 @@ export function card(v, t, tm, c, noDesc = false, extra = null) {
 
 // A waiting item's description under its note, folded to about four lines with More. The text is drawn plain (marks dropped) and
 // selectable; each `code` span of a shown block (a path, a command) is also a chip under it that copies it whole in one click.
-// A question's `detail` (plain lines, qa-full-text §3.2) is drawn the same way as one paragraph; a card has one or the other.
+// A question's `detail` (plain lines, qa-full-text §3.2) is drawn the same way (detailBlocks); a card has one or the other.
 function description(v, t, c, all = descriptionBlocks(c.desc)) {
   const open = v.descOpen.has(c.key);
   const fold = descFold(all);

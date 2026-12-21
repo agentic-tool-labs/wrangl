@@ -156,6 +156,8 @@ internal sealed class PlanFold : IPlanFold
                 Unshipped = ProgressFormat.UnshipOf(row.Member("unshipped")),
             },
             "drop" => Move(current, PlanStates.Dropped) with { Note = ProgressFormat.PlanText(row, "note") ?? current.Note, Answer = ProgressFormat.PlanText(row, "answer") ?? current.Answer },
+            // only a row that names not_started goes there, free for anyone to take (b721); any other reopen resumes the work
+            "reopen" when ProgressFormat.PlanText(row, "reopen_to") == PlanStates.NotStarted => Move(current, PlanStates.NotStarted) with { DoneAt = null, Holder = null, ReopenedAt = ts },
             "reopen" => Move(current, PlanStates.InProgress) with { DoneAt = null },
             "next" => Move(current, PlanStates.Next),
             // each DONE report states where the work stands now: one with no sha leaves no older sha behind for a ship to close on

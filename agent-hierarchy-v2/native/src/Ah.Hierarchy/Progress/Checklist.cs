@@ -115,7 +115,7 @@ internal static class ChecklistRules
     {
         var found = new List<QueueEntry>();
         // ah2-209 D3: an item waiting on another is not offered
-        foreach (var entry in entries.Where(static e => e.Item.State == PlanStates.Next && !AnsweredWithNoWork(e.Item) && e.WaitingOn is null))
+        foreach (var entry in entries.Where(static e => e.Item.State == PlanStates.Next && !QuestionWithNoWork(e.Item) && e.WaitingOn is null))
         {
             var role = RoleOf(entry.Item);
             var since = QueuedMs(entry.Item);
@@ -141,11 +141,14 @@ internal static class ChecklistRules
     }
 
     /// <summary>
-    /// Whether the item's last transition was the user's answer (its answer todo still stands) and no request was ever linked to it (no refs): an answered question,
-    /// not queued work, so queue-stall does not offer it to a member (b528).
+    /// Whether the item is a question with no work on it, and no request was ever linked to it (no refs). Either its last transition was the user's answer (its answer
+    /// todo still stands), so queue-stall does not offer it to a member (b528); or it still waits on the user and never started or had a commit (b721). A work row
+    /// parked on the user shows a ref, a commit or a start, so it is not one.
     /// </summary>
-    internal static bool AnsweredWithNoWork(PlanItem item) =>
-        item.Answer is not null && item.Refs is not { Count: > 0 } && item.Todo is { } todo && todo.StartsWith(HierarchyModule.AnswerUserTodo, StringComparison.Ordinal);
+    internal static bool QuestionWithNoWork(PlanItem item) =>
+        item.Refs is not { Count: > 0 }
+        && ((item.Answer is not null && item.Todo is { } todo && todo.StartsWith(HierarchyModule.AnswerUserTodo, StringComparison.Ordinal))
+            || (item.State == PlanStates.WaitingUser && item.Commits.Count == 0 && item.StartedAt is null));
 
     /// <summary>The members of <paramref name="role"/> that are live and not dismissed.</summary>
     private static int RoleLiveMembers(IReadOnlyList<QueueMember> members, string role) =>

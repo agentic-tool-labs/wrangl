@@ -68,7 +68,7 @@ internal static class StatusKind
 internal sealed partial class HierLib
 {
     /// <summary>The shape version of the entries; a status dir whose <c>meta</c> row holds another is rebuilt. Bump on any shape or meaning change.</summary>
-    internal const int StatusEntriesVersion = 6;
+    internal const int StatusEntriesVersion = 7;
 
     /// <summary>
     /// The status entries of status dir <paramref name="dir"/>, read from the stores: its pool list, teams, roster, sessions, nudges,

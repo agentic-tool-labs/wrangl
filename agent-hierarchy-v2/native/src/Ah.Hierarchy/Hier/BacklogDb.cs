@@ -214,6 +214,17 @@ internal sealed partial class HierLib
             rows.Add(BacklogEvent("reopen"));
         }
 
+        // b721: puts back an item closed by mistake
+        if (args.Member("reopen") is { IsTruthy: true })
+        {
+            if (current?.State is not (PlanStates.Done or PlanStates.Dropped))
+            {
+                throw new CodedIoException(Backlog.ConflictCode, $"not done or dropped: {current?.State}");
+            }
+
+            rows.Add(BacklogEvent("reopen", ("reopen_to", PlanStates.NotStarted)));
+        }
+
         // Fold the new rows over the item's events: an upsert keeps only the rows that change the item; every row is checked as any plan row is.
         var fold = new PlanFold();
         foreach (var e in events)

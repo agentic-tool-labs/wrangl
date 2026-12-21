@@ -1500,7 +1500,7 @@ internal sealed partial class MsgCommand
     private int Index()
     {
         var (path, id) = HandleFromPositional("index");
-        var text = MessageTextAt(path, id);
+        var text = AsPrinted(MessageTextAt(path, id)); // the line numbers are those of what show prints
         var anchors = Hier.Messages.IndexAnchors(text);
         if (_plain)
         {

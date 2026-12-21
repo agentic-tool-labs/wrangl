@@ -21,7 +21,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
-import { STATES, counts, deskModel, sidebarModel, sitrepModel, qaModel, canSend, descFold, historyReply, threadStart, teamTree, treeRows, inFlightTo, rowDot, rowTrack, reportsFrom, rowReport, soOnce } from "../mods/ah2/model.js";
+import { STATES, counts, deskModel, sidebarModel, sitrepModel, qaModel, canSend, descFold, detailBlocks, historyReply, threadStart, teamTree, treeRows, inFlightTo, rowDot, rowTrack, reportsFrom, rowReport, soOnce } from "../mods/ah2/model.js";
 import { descriptionBlocks, inlineParts } from "../mods/ah2/plans-model.js";
 import { answerText, DIRECTION, threadOf } from "../mods/ah2/questions-model.js";
 import { boardModel, ownerOf } from "../mods/ah2/board-model.js";
@@ -233,7 +233,7 @@ function region(r, top) {
 
 const asker = (a, tm) => (a ?? "").replace(`@${tm.name}`, "");
 // qa.js description(): the item's description under its note, folded to about four lines with More; marks dropped, each code span a copy chip.
-// A question's `detail` is drawn the same way, as one paragraph block.
+// A question's `detail` is drawn the same way (detailBlocks).
 function qaDesc(c, cs, all = descriptionBlocks(c.desc)) {
   const fold = descFold(all);
   const plain = (text) => esc(inlineParts(text).map((p) => p.text).join(""));
@@ -260,7 +260,7 @@ function qaCard(view, tm, c) {
   return `<div class="card${r ? " err" : ""}">
     <div class="meta">${head ? `<span class="mk">${esc(head)}</span>` : ""}<span class="mt">${head ? "· " : ""}${esc(meta)}</span><span class="agec">${esc(c.age)}</span></div>
     <p>${esc(c.text)}</p>
-    ${c.q.detail ? qaDesc(c, cs, [{ kind: "para", text: c.q.detail }]) : ""}
+    ${c.q.detail ? qaDesc(c, cs, detailBlocks(c.q)) : ""}
     ${c.desc ? qaDesc(c, cs) : ""}
     <div class="opts">${c.options.map((o, i) => chip(i, o, cs.pick.picked.includes(i), c.recommended.includes(i))).join("")}${chip("other", "Other…", cs.pick.other, false)}</div>
     ${cs.pick.other ? `<div class="inp"><span class="ph">Your answer</span></div>` : ""}

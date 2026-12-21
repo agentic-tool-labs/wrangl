@@ -2288,6 +2288,58 @@ public sealed class MsgPrincipalTests : IDisposable
         Assert.Equal("reported", StateOf(ChecklistPool, linked));
     }
 
+    /// <summary>b830: the work reached the release ref before its report, so no later move of the ref carries it; the ack closes it, and nothing short of an accepted, shipped report does.</summary>
+    [Theory]
+    [InlineData("shipped", "DONE s\n- built", "done")]
+    [InlineData("local-main-only", "DONE s\n- built", "reported")]
+    [InlineData("side-branch", "DONE s\n- built", "reported")]
+    [InlineData("git-cannot-answer", "DONE s\n- built", "reported")]
+    [InlineData("shipped", "BLOCKED s: needs a decision", "waiting_orch")]
+    [InlineData("shipped", "PARTIAL s: one of two", "waiting_orch")]
+    [InlineData("in-review", "DONE s\n- built", "in_review")]
+    public void AnAckClosesAReportedItemWhoseWorkAlreadyShippedAndNegativeNoOther(string where, string report, string state)
+    {
+        const string release = "refs/remotes/origin/main";
+        var start = CleanRepo();
+        _ = InRepo(_sandbox.Root, "update-ref", release, start);
+        _ = InRepo(_sandbox.Root, "symbolic-ref", "refs/remotes/origin/HEAD", release);
+        OpenExchange();
+        var linked = Assert.Single(RunItems()).Item;
+        if (where == "side-branch")
+        {
+            _ = InRepo(_sandbox.Root, "switch", "-q", "-c", "ah/side");
+        }
+
+        _ = InRepo(_sandbox.Root, "commit", "-q", "--allow-empty", "-m", "work");
+        var work = InRepo(_sandbox.Root, "rev-parse", "HEAD");
+        void Tick() => ReleaseWatch.Tick(_graph.Hierarchy.Progress, ChecklistPool, ["tm"], args => Quiet(_sandbox.Root, args), static _ => null, DateTimeOffset.UtcNow, static (_, problem) => Assert.Null(problem));
+        Tick();
+        if (where is "shipped" or "in-review")
+        {
+            _ = InRepo(_sandbox.Root, "update-ref", release, work);
+            Tick();
+        }
+
+        FileResponse(report);
+        Tick();
+        AsOrchestrator();
+        if (where == "in-review")
+        {
+            var (asked, askErr) = Run("new", "--type", "request", "--to", "reviewer", "--from", "orchestrator", "--team", "tm", "--slug", "s", "--title", "Review it", "--id", "20261022-120001-rrrr", "--item", linked, "--session", "o", "--body-file", BodyFile("Goal: review s\n\nAcceptance: a verdict\n"));
+            Assert.True(asked == 0, askErr);
+        }
+
+        if (where == "git-cannot-answer")
+        {
+            File.WriteAllText(Path.Combine(_sandbox.Root, ".git", "refs", "remotes", "origin", "main"), new string('a', 40) + "\n");
+        }
+
+        var (code, err) = Run("ack", ExchangeId, "--session", "o");
+
+        Assert.True(code == 0, err);
+        Assert.Equal(state, StateOf(ChecklistPool, linked));
+    }
+
     [Fact]
     public void AnImplementorsCleanDoneAtTheBaseRecordsNoShaAndItsAckLeavesItReportedAndNegativeANewDispatchIsNotRefused()
     {

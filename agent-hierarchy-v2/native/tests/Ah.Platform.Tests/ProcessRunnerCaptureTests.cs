@@ -40,4 +40,15 @@ public sealed class ProcessRunnerCaptureTests
         Assert.True(capped.Truncated);
         Assert.Equal(Expected(Size - 1), capped.Stdout.ToArray());
     }
+
+    [Fact]
+    public void InheritedStderrIsNotCapturedAndNegativeTheDefaultIs()
+    {
+        var request = new ProcessRequest(["/bin/sh", "-c", "echo out; echo err >&2"]);
+        var inherited = PlatformModule.CreateProcessRunner().Run(request with { InheritStderr = true });
+        Assert.Equal((0, "out\n"u8.ToArray()), (inherited.ExitCode, inherited.Stdout.ToArray()), static (a, b) => a.Item1 == b.Item1 && a.Item2.SequenceEqual(b.Item2));
+        Assert.True(inherited.Stderr.IsEmpty);
+
+        Assert.Equal("err\n"u8.ToArray(), PlatformModule.CreateProcessRunner().Run(request).Stderr.ToArray());
+    }
 }

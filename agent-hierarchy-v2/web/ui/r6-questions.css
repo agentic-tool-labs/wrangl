@@ -35,6 +35,11 @@
 .r6 .qa-desc code, .r6 .item-detail .id-desc code { padding: 0 var(--sp-2); border-radius: var(--radius); background: var(--surface-code); font-family: var(--font-mono); font-size: var(--text-12); user-select: all; }
 .r6 .qa-desc pre, .r6 .item-detail .id-desc pre { padding: var(--sp-8); border-radius: var(--radius); background: var(--surface-code); overflow-x: auto; white-space: pre; }
 .r6 .qa-desc pre code, .r6 .item-detail .id-desc pre code { padding: 0; background: none; user-select: text; }
+/* an approval card: each part under its label, the commands below a rule so they do not read as one more write-up */
+.r6 .qa-part + .qa-part { margin-top: var(--sp-12); }
+.r6 .qa-part :is(h4, p, .qa-desc) { margin: 0; }
+.r6 .qa-card .qa-part .qa-desc-more { margin: var(--sp-4) 0 0; }
+.r6 .qa-part.qa-commands { margin-bottom: var(--sp-12); padding-top: var(--sp-12); border-top: 1px solid var(--line-strong); }
 .r6 .qa-attach { margin: 0 0 var(--sp-8); color: var(--ink-2); font-size: var(--text-13); }
 .r6 .qa-card .qa-desc-more { min-height: 24px; margin: 0 0 var(--sp-8); padding: 0 var(--sp-8); font-size: var(--text-12); }
 .r6 .qa-class { padding: 0 6px; border: 1px solid var(--line, currentColor); border-radius: var(--radius); color: var(--ink-2); font-size: var(--text-12); }
@@ -83,8 +88,10 @@
 .r6 .qa-mark.ok { width: 8px; height: 12px; margin: 0 2px 4px; border: solid var(--ok); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .r6 .qa-card.sent .qa-header { margin-bottom: 4px; }
 .r6 .qa-card .qa-full-btn { min-height: 24px; padding: 0 8px; font-size: var(--text-12); }
-.r6 .qa-cmd { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted-2); font-size: var(--text-12); }
-.r6 .qa-cmd input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface-code); color: var(--ink); font-family: var(--font-mono); font-size: var(--text-12); }
+.r6 .qa-cmd { display: flex; align-items: flex-start; gap: var(--sp-8); margin-top: var(--sp-8); color: var(--muted-2); font-size: var(--text-12); }
+.r6 .qa-cmd span { flex: none; line-height: 28px; }
+/* wraps and grows to the whole command; without field-sizing it is two rows and scrolls */
+.r6 .qa-cmd textarea { flex: 1; min-width: 0; min-height: 28px; box-sizing: border-box; padding: var(--sp-4) var(--sp-8); border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface-code); color: var(--ink); font-family: var(--font-mono); font-size: var(--text-12); line-height: 18px; overflow-wrap: anywhere; resize: none; field-sizing: content; }
 
 .r6 .qa-recent { margin: 0; padding: 0; list-style: none; }
 .r6 .qa-recent li { padding: 8px 0; border-bottom: 1px solid var(--line-soft); }

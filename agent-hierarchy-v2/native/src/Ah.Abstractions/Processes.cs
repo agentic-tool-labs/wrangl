@@ -8,7 +8,11 @@ public sealed record ProcessRequest(
     IReadOnlyDictionary<string, string?>? Environment = null,
     ReadOnlyMemory<byte> Stdin = default,
     TimeSpan? Timeout = null,
-    int OutputCapBytes = 1 << 20);
+    int OutputCapBytes = 1 << 20)
+{
+    /// <summary>The child writes to this process's own stderr as it runs, and <see cref="ProcessResult.Stderr"/> is empty.</summary>
+    public bool InheritStderr { get; init; }
+}
 
 public sealed record ProcessResult(
     int? ExitCode,

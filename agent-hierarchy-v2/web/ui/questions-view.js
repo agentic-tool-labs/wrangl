@@ -6,7 +6,7 @@ import { descriptionBlocks, itemDescId } from "./plans-model.js";
 import { Age } from "./ticker.js";
 import { askerLabel } from "./select.js";
 import { ageText, ageOf } from "./store.js";
-import { ATTENTION_EMPTY, DIRECTION, DISMISS, FACETS, NO_RUN, OTHER_MAX, SEEN, SEEN_POLL, answerBody, answerText, dismissBody, otherOver, answerCommand, attentionOf, replyState, seenOf, startPick, toggle, defaultAt, letterOf, sameText, listRow, qaEmpty, qaListId, qaRows, questionsId, REPLY_LINES, threadListId, threadOf, classLabel } from "./questions-model.js";
+import { ATTENTION_EMPTY, DIRECTION, DISMISS, FACETS, NO_RUN, OTHER_MAX, SEEN, SEEN_POLL, answerBody, answerText, dismissBody, otherOver, answerCommand, attentionOf, replyState, seenOf, startPick, toggle, defaultAt, detailParts, letterOf, sameText, listRow, qaEmpty, qaListId, qaRows, questionsId, REPLY_LINES, threadListId, threadOf, classLabel } from "./questions-model.js";
 
 // The two question tabs of a team, over its open pipeline run: Needs your attention (the open questions, oldest first, each
 // answerable in place through POST /ui/v1/answer or by the shown `ah msg decision answer` command, and the recently answered) and
@@ -190,13 +190,13 @@ export class AnswerForm extends Component {
       </div>`}
     </form>`}
     <p class=${`qa-status${open ? "" : " qa-progress"}${reply && !reply.done ? " err" : ""}`} role="status" tabindex="-1" ref=${(el) => (this.statusEl = el)}>${open ? status : html`<span class=${phase === "sending" ? "qa-mark spin" : "qa-mark ok"} aria-hidden="true"></span><span class="qa-state">${status}</span> <span class="qa-given" title=${shown}>${shown}</span>${reply?.note ? html` <span class="qa-note">${reply.note}</span>` : null}`}</p>
-    ${!team || q.kind === "item" || !open ? null : html`<label class="qa-cmd"><span>Answer with</span><input readonly class="mono" value=${answerCommand(q, team, run, pick)} aria-label=${`Command to answer ${q.id}`} onFocus=${(e) => e.target.select()} /></label>`}
+    ${!team || q.kind === "item" || !open ? null : html`<label class="qa-cmd"><span>Answer with</span><textarea readonly rows="2" class="mono" value=${answerCommand(q, team, run, pick)} aria-label=${`Command to answer ${q.id}`} onFocus=${(e) => e.target.select()} /></label>`}
   </div>`;
   }
 }
 
 // A card's longer text under its question, folded to four lines with More when it runs longer, so the card carries the whole question.
-// The fold is measured after each draw; the button shows only when the folded box clips.
+// The fold is measured after each draw and when the box changes size; the button shows only when the folded box clips.
 class Fold extends Component {
   state = { open: false, over: false };
 
@@ -210,16 +210,24 @@ class Fold extends Component {
 
   componentDidMount() {
     this.measure();
+    if (globalThis.ResizeObserver) {
+      this.sizes = new ResizeObserver(() => this.measure());
+      this.sizes.observe(this.box);
+    }
   }
 
   componentDidUpdate() {
     this.measure();
   }
 
-  render({ id, children }, { open, over }) {
+  componentWillUnmount() {
+    this.sizes?.disconnect();
+  }
+
+  render({ id, name, children }, { open, over }) {
     return html`<div class="qa-desc-wrap">
       <div id=${id} class=${open ? "qa-desc" : "qa-desc folded"} ref=${(el) => (this.box = el)}>${children}</div>
-      ${over || open ? html`<button type="button" class="tab qa-desc-more" aria-expanded=${open ? "true" : "false"} aria-controls=${id} onClick=${() => this.setState({ open: !open })}>${open ? "Less" : "More"}</button>` : null}
+      ${over || open ? html`<button type="button" class="tab qa-desc-more" aria-label=${name ? `${open ? "Less" : "More"}: ${name}` : undefined} aria-expanded=${open ? "true" : "false"} aria-controls=${id} onClick=${() => this.setState({ open: !open })}>${open ? "Less" : "More"}</button>` : null}
     </div>`;
   }
 }
@@ -244,6 +252,14 @@ class CardDescription extends Live {
   }
 }
 
+// An approval card's text, open: each part under its label, the decision whole, a long part around it folded, the commands set off below.
+const Decision = ({ id, detail }) => html`<details class="qa-read" open><summary>Read the decision</summary><div id=${id} class="qa-desc">
+  ${detailParts(detail).map((p, i) => {
+    const words = p.text === "" ? null : html`<p>${p.text}</p>`;
+    return html`<div key=${i} class=${p.commands ? "qa-part qa-commands" : "qa-part"}>${p.label ? html`<h4>${p.label}</h4>` : null}${p.fold && words ? html`<${Fold} id=${`${id}-${i}`} name=${p.label}>${words}</${Fold}>` : words}</div>`;
+  })}
+</div></details>`;
+
 // An open question in the Inbox: its meta line and question over the one form. `onHold`/`onRelease` keep a recorded card drawn until
 // seen; the card reads "sent" once the form has collapsed to its status.
 class OpenQuestion extends Component {
@@ -258,7 +274,7 @@ class OpenQuestion extends Component {
   <article aria-labelledby=${`qh-${q.id}`}>
     <p class="qa-meta"><span class=${`qa-class qa-class-${q.cls}`}>${classLabel(q.cls)}</span>${q.kind === "item" ? null : html`<span class="qa-id mono">${q.id}</span>`}<span>${team}</span>${q.asker ? (({ label, title }) => html`<span title=${title}>asked by ${label}</span>`)(askerLabel(store?.state?.slices, teamId.slice("team:".length).replace(/\/[^/]*$/, ""), teamName(teamId), q.asker) ?? { label: q.asker, title: undefined }) : null}${q.item && q.item !== q.text ? html`<span class=${q.kind === "item" ? undefined : "mono"} title="Plan item">${q.item}</span>` : null}<span class="qa-age"><${Age} text=${since(q.at)} /></span></p>
     <h3 id=${`qh-${q.id}`} class="qa-header">${q.text}</h3>
-    ${q.detail && q.adr !== undefined ? html`<details class="qa-read" open><summary>Read the decision</summary><div id=${`qx-${q.id}`} class="qa-desc"><p>${q.detail}</p></div></details>`
+    ${q.detail && q.adr !== undefined ? html`<${Decision} id=${`qx-${q.id}`} detail=${q.detail} />`
       : q.detail ? html`<${Fold} id=${`qx-${q.id}`}><p class="mono">${q.detail}</p></${Fold}>` : null}
     ${log ? html`<${CardDescription} store=${store} uid=${q.id} id=${log} />` : null}
     <${AnswerForm} q=${q} team=${team} teamId=${teamId} run=${run} onFull=${onFull} onHold=${onHold} onRelease=${onRelease} onPhase=${this.phase} labelledBy=${`qh-${q.id}`} />

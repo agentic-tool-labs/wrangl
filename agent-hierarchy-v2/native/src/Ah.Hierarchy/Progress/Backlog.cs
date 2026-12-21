@@ -50,25 +50,37 @@ internal static class Backlog
     /// The state a row reads as, from the checklist items in <paramref name="items"/> that name it as parent. Only a row with no state of its own moves: not started,
     /// next or in progress. Items only queued leave it as stored; items all waiting on review or ship make it in review; any other started work makes it in progress.
     /// </summary>
-    public static string StateOf(PlanItem row, IEnumerable<PlanItem> items) => ReadState(row.Item, row.State, ChildrenOf(items));
+    public static string StateOf(PlanItem row, IEnumerable<PlanItem> items) => ReadState(row.State, Own(row.Item, row.ReopenedAt, ChildrenOf(items)));
 
-    /// <summary>What the read state needs of a checklist item that names a backlog row as parent. Recorded in the health facts, so a status can replay it.</summary>
-    internal sealed record Child(string Parent, string State, long StartedMs);
+    /// <summary>What the read state needs of a checklist item that names a backlog row as parent; a time is 0 when unknown. Recorded in the health facts, so a status can replay it.</summary>
+    internal sealed record Child(string Parent, string State, long StartedMs, long DoneMs);
 
-    /// <summary>The items in <paramref name="items"/> that count toward a row's read state: those with a parent, not dropped.</summary>
+    /// <summary>The items in <paramref name="items"/> that count toward a row's read state: those with a parent, not dropped, and not a closed question nobody worked on (b721).</summary>
     internal static IReadOnlyList<Child> ChildrenOf(IEnumerable<PlanItem>? items) =>
         items is null
             ? []
-            : [.. items.Where(static i => i.Parent is not null && i.State != PlanStates.Dropped).Select(static i => new Child(i.Parent!, i.State, i.StartedAt is { } at ? Ms(at) : 0))];
+            : [.. items.Where(static i => i.Parent is not null && i.State != PlanStates.Dropped && !ClosedQuestion(i))
+                .Select(static i => new Child(i.Parent!, i.State, i.StartedAt is { } at ? Ms(at) : 0, i.DoneAt is { } done ? Ms(done) : 0))];
 
-    private static string ReadState(string item, string state, IReadOnlyList<Child> children)
+    /// <summary>Whether <paramref name="i"/> is done, was asked of the user and shows no work (no refs, no commits, never started).</summary>
+    private static bool ClosedQuestion(PlanItem i) =>
+        i.State == PlanStates.Done && i.AskedBy is not null && i.Refs is not { Count: > 0 } && i.Commits.Count == 0 && i.StartedAt is null;
+
+    /// <summary>The <paramref name="children"/> of row <paramref name="item"/> that count: all but those done at or before its last reopen to not started (b721). One done at an unknown time counts.</summary>
+    private static List<Child> Own(string item, string? reopenedAt, IReadOnlyList<Child> children)
+    {
+        var reopened = reopenedAt is null ? 0 : Ms(reopenedAt);
+        return [.. children.Where(c => c.Parent == item && !(c.State == PlanStates.Done && c.DoneMs > 0 && c.DoneMs <= reopened))];
+    }
+
+    /// <summary>The state a row stored as <paramref name="state"/> reads as, from its counted children (<see cref="Own"/>).</summary>
+    private static string ReadState(string state, List<Child> own)
     {
         if (state is not (PlanStates.NotStarted or PlanStates.Next or PlanStates.InProgress))
         {
             return state;
         }
 
-        var own = children.Where(c => c.Parent == item).ToList();
         if (own.All(static c => c.State is PlanStates.NotStarted or PlanStates.Next))
         {
             return state;
@@ -112,7 +124,7 @@ internal static class Backlog
         var candidates = query(
             $"SELECT {Columns} FROM plan_items WHERE hier_dir = ?1 AND stream = ?2 AND state IN ('not_started', 'next') AND wave IN ('now', 'next', 'later') AND (holder IS NULL OR holder = '') {ListOrder}",
             [key, Stream]).Select(Row)
-            .Where(r => (theme is null || r.Item.Area == theme) && !ProgressFormat.IsContainerKind(r.Item.Kind) && ReadState(r.Item.Item, r.Item.State, children) == r.Item.State).ToList();
+            .Where(r => (theme is null || r.Item.Area == theme) && !ProgressFormat.IsContainerKind(r.Item.Kind) && ReadState(r.Item.State, Own(r.Item.Item, r.Item.ReopenedAt, children)) == r.Item.State).ToList();
         if (candidates.Count == 0)
         {
             return null;
@@ -165,7 +177,7 @@ internal static class Backlog
         }
 
         var open = query(
-            "SELECT COALESCE(wave, 'untriaged'), state, updated_ms, CASE WHEN wave IS NULL OR wave = 'untriaged' THEN doc END, item FROM plan_items WHERE hier_dir = ?1 AND stream = ?2 AND state NOT IN ('done', 'dropped')",
+            "SELECT COALESCE(wave, 'untriaged'), state, updated_ms, CASE WHEN wave IS NULL OR wave = 'untriaged' THEN doc END, item, json_extract(doc, '$.reopened_at') FROM plan_items WHERE hier_dir = ?1 AND stream = ?2 AND state NOT IN ('done', 'dropped')",
             [key, Stream]);
         long? lastGroom = null;
         JsonValue? summary = null;
@@ -183,7 +195,8 @@ internal static class Backlog
         {
             var (wave, stored, updated) = ((string)r[0]!, (string)r[1]!, (long)r[2]!);
             var item = (string)r[4]!;
-            var state = ReadState(item, stored, children);
+            var own = Own(item, (string?)r[5], children);
+            var state = ReadState(stored, own);
             if (state != stored && counts.TryGetValue(wave, out var byState))
             {
                 if (byState.GetValueOrDefault(stored) <= 1)
@@ -198,7 +211,7 @@ internal static class Backlog
                 byState[state] = byState.GetValueOrDefault(state) + 1;
             }
 
-            var touched = children.Where(c => c.Parent == item).Select(static c => c.StartedMs).Append(updated).Max();
+            var touched = own.Select(static c => c.StartedMs).Append(updated).Max();
             if (wave == "untriaged")
             {
                 // an untriaged item's reason starts when it was added; an edit does not move it
@@ -287,7 +300,7 @@ internal static class Backlog
         var recordedChildren = new JsonArray();
         foreach (var c in children)
         {
-            recordedChildren.Add(new JsonArray { JsonValue.FromString(c.Parent), JsonValue.FromString(c.State), c.StartedMs });
+            recordedChildren.Add(new JsonArray { JsonValue.FromString(c.Parent), JsonValue.FromString(c.State), c.StartedMs, c.DoneMs });
         }
 
         facts[ChildrenFact] = recordedChildren;
@@ -336,7 +349,7 @@ internal static class Backlog
             nowMs,
             stampMs,
             facts.Member(ChildrenFact) is { IsArray: true } children
-                ? [.. children.AsArray().Select(static c => c.AsArray()).Select(static c => new Child(c[0].AsString(), c[1].AsString(), (long)c[2].AsNumber()))]
+                ? [.. children.AsArray().Select(static c => c.AsArray()).Select(static c => new Child(c[0].AsString(), c[1].AsString(), (long)c[2].AsNumber(), (long)c[3].AsNumber()))]
                 : null,
             flip);
 
@@ -362,6 +375,7 @@ internal static class Backlog
         {
             Kind = T("kind"),
             Parent = T("parent"),
+            ReopenedAt = T("reopened_at"),
             Unshipped = ProgressFormat.UnshipOf(v.Member("unshipped")),
         };
     }
@@ -419,6 +433,7 @@ internal static class Backlog
         S("ext", i.Ext);
         S("kind", i.Kind);
         S("parent", i.Parent);
+        S("reopened_at", i.ReopenedAt);
         if (i.Unshipped is { } unshipped)
         {
             o["unshipped"] = ProgressFormat.UnshipJson(unshipped);

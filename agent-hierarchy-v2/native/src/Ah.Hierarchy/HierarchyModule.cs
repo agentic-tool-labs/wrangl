@@ -705,7 +705,7 @@ public static partial class HierarchyModule
         var address = who is not { Length: > 0 } ? null
             : who.Contains('@', StringComparison.Ordinal) ? who
             : team is { Length: > 0 } ? who + "@" + team : null;
-        return address is null ? string.Empty : $" Send it with ah msg send {address} --kind note, or ask {address} for a new brief.";
+        return address is null ? string.Empty : $" Send it with ah msg send {address} --kind note --text \"<result>\", or ask {address} for a new brief.";
     }
 
     public const int LandedQuietMs = 120 * 1000;

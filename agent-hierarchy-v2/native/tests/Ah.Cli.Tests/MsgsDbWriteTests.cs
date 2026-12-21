@@ -482,6 +482,25 @@ public sealed class MsgsDbWriteTests : IDisposable
         Assert.DoesNotContain("## [0]", section.Out, StringComparison.Ordinal);
     }
 
+    /// <summary>b758: a message whose team file is not on disk still reads, without the two header lines; negatives: a file that exists keeps them, and body text is never cut.</summary>
+    [Fact]
+    public void ShowLeavesOutATeamFileThatIsNotOnDisk()
+    {
+        var rig = NewRig();
+        var teamFile = Path.Combine(rig.Sandbox.Root, "named.json");
+        var stored = Request($"team: tm\nteam_file: {teamFile}\nteam_guide: /g.md\n") + "team_file: in the body\n";
+        Assert.True(rig.Create(RequestName, stored).Ok);
+        rig.ProveOrchestrator();
+
+        var gone = rig.Cli("show", Id);
+        Assert.True(gone.Code == 0, gone.Err);
+        Assert.Equal(Request("team: tm\n") + "team_file: in the body\n", gone.Out);
+        Assert.Equal(stored, rig.Read(RequestName));
+
+        File.WriteAllText(teamFile, "{}");
+        Assert.Equal(stored, rig.Cli("show", Id).Out);
+    }
+
     [Fact]
     public void ShowOfAMissingResponsePrintsJsonWithANullResponseAndStillExitsOne()
     {

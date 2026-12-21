@@ -178,9 +178,15 @@ internal sealed partial class HierLib
             (kind, target) = ("spec", OpArgs.Text(adr, "spec") ?? throw new InvalidOperationException("link needs one of --governs, --relates, --spec, --external"));
         }
 
-        tx.Execute(
-            remove ? "DELETE FROM adr_links WHERE hier_dir = ?1 AND adr_n = ?2 AND kind = ?3 AND target = ?4" : "INSERT OR IGNORE INTO adr_links(hier_dir, adr_n, kind, target, by, ts_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            dir, n, kind, target, by, ms);
+        if (remove)
+        {
+            tx.Execute("DELETE FROM adr_links WHERE hier_dir = ?1 AND adr_n = ?2 AND kind = ?3 AND target = ?4", dir, n, kind, target);
+        }
+        else
+        {
+            tx.Execute("INSERT OR IGNORE INTO adr_links(hier_dir, adr_n, kind, target, by, ts_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", dir, n, kind, target, by, ms);
+        }
+
         tx.Execute("UPDATE adrs SET updated_ms = ?3 WHERE hier_dir = ?1 AND n = ?2", dir, n, ms);
         return lead + kind + " " + target;
     }

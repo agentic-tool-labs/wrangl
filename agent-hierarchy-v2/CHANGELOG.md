@@ -6,6 +6,31 @@ detail lives in the README and in [docs/](./docs/).
 
 ## [Unreleased]
 
+## [2.0.127] - 2026-12-21
+
+### Added
+
+- `ah backlog set <id> --state not_started --note <why>` reopens a done or dropped backlog item, such as one closed by mistake. It clears the holder, and checklist rows closed before the reopen no longer make the item read as in progress, so `ah backlog next` can offer it again (b721).
+
+### Changed
+
+- The approval card is easier to read: its labels are bold, a long part around the decision is folded so the decision stays in view, the commands are set off from the write-up list, and the "Answer with" command wraps instead of being cut off (b811, b812, b813, b814).
+- A merge whose conflict was resolved by keeping both sides, in any order, is no longer reported as unshipped by itself; the commits it brought in decide. A resolution that drops, edits or adds a line is judged as before (b620, ah2-1244).
+- The troubleshooting page explains why `hc ls` shows `working` for a member that sits idle at its prompt, and how `ah roster status` tells the two apart (b654).
+- Dismissing an idle member that still has a background task or shell of its own open now says that it closes normally and there is nothing to do, instead of `closing anyway, check: …` (b781, wrangl #128).
+
+### Fixed
+
+- A checklist item whose work was already on the release branch when it was reported now closes when you ack the report, instead of staying `reported` for good. Work that is only on a side branch or on local main still waits for its ship (b830, ah2-1669).
+- `ah roster branch-sweep` plans much faster in a repository with many work trees: it asks `ah work unshipped` once for all branches instead of up to four times for each. A run of more than 5 seconds prints how far it is on stderr while it works; `ah work unshipped` does the same (b823, ah2-1665).
+- `ah roster stream-done --merged-into` accepts any local branch that holds every commit of the stream's branch, such as a release branch, and the members of a stream closed that way are clean for `dismiss` once its branch is merged there, before the release is pushed or on main (b673, ah2-1375).
+- `ah adr link <id> --remove` with `--governs`, `--relates` or `--spec` removes that link; it failed with "column index out of range" (b710, ah2-1432).
+- Closing a question row with `ah roster checklist done` no longer closes its backlog item when you answered in the session and no answer was recorded on the row, and a closed question nobody worked on no longer makes the item read as in progress (b721).
+- `ah lessons propose` run by the chief Orchestrator uses the team its session owns; it said "you have no team". A session that owns several is told their names and asked for `--team` (b722).
+- `ah msg show` and `ah msg index` leave the `team_file` and `team_guide` header lines out when no file is at that path (b758).
+- A member whose first prompt is ah mail gets its start text (role notice, rules, `ah CLI root` line) in that turn, right after its first tool call. Before, the text waited for a typed prompt or a task notification, which many members never got (b768, adr-135).
+- The lane lead's start text and the `charter-open` refusal show `ah msg send --kind note` with its `--text` (b821), and the messaging guide lists the two `delivery: queued` lines for a receiver that has not registered (b820).
+
 ## [2.0.126] - 2026-12-19
 
 ### Changed

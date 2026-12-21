@@ -21,7 +21,7 @@ internal static class BacklogVerb
     private const string Usage =
         "usage: ah backlog list [--wave w] [--state s] [--theme t] [--holder h] [--kind k] [--json] | show <id> [--history] [--json] | next [--theme t] [--json]"
         + " | add <title> [--outcome o] [--theme t] [--size S|M|L] [--wave w] [--after id] [--depends ids] [--source s]... [--ext ref] [--kind project|goal|epic|deliverable|task] [--parent id|none]"
-        + " | set <id> [--title t] [--outcome o] [--theme t] [--size s] [--wave w] [--after id] [--depends ids] [--source s]... [--ext ref] [--note n] [--kind k] [--parent id|none] [--state dropped|blocked --note why]"
+        + " | set <id> [--title t] [--outcome o] [--theme t] [--size s] [--wave w] [--after id] [--depends ids] [--source s]... [--ext ref] [--note n] [--kind k] [--parent id|none] [--state dropped|blocked|not_started --note why]"
         + " | claim <id> --holder h | done <id> [--commit sha]... [--note n] | drop <id> --note why | testing <sha> <id>... | testing --clear <id>... | import <file.json> | export [--since ms|ISO] [--json]"
         + " | groomed --summary json | health [--json]   (all take [--cwd dir] [--by name])";
 
@@ -693,7 +693,7 @@ internal static class BacklogVerb
             return args;
         }
 
-        /// <summary><c>set --state</c>: dropped is the drop write and blocked the block write, each with <c>--note</c> as the reason; any other state names the verbs that set it.</summary>
+        /// <summary><c>set --state</c>: dropped is the drop write, blocked the block write and not_started the reopen of a done or dropped item (b721), each with <c>--note</c> as the reason; any other state names the verbs that set it.</summary>
         private JsonObject SetState(JsonObject args)
         {
             if (F("state") is not { } state)
@@ -701,11 +701,19 @@ internal static class BacklogVerb
                 return args;
             }
 
+            if (state == "not_started")
+            {
+                // the note stays a note write: a reopen sets none, and the closing note must go
+                _ = F("note") ?? throw new BacklogFailure($"set --state {state} needs --note <why>");
+                args["reopen"] = true;
+                return args;
+            }
+
             var key = state switch
             {
                 "dropped" => "drop",
                 "blocked" => "block",
-                _ => throw new BacklogFailure($"set --state takes dropped or blocked; other states have their own verbs: claim <id> --holder h | done <id> | drop <id> --note why | testing <sha> <id>; {Usage}"),
+                _ => throw new BacklogFailure($"set --state takes dropped, blocked or not_started (reopens a done or dropped item); other states have their own verbs: claim <id> --holder h | done <id> | drop <id> --note why | testing <sha> <id>; {Usage}"),
             };
             args[key] = F("note") ?? throw new BacklogFailure($"set --state {state} needs --note <why>");
             args.Remove("note");

@@ -110,7 +110,7 @@ internal sealed class ProcessRunner : IProcessRunner
                 }
 
                 Check(SpawnLibc.FileActionsAddDup2(actions, outPipe[1], 1), "adddup2 stdout");
-                Check(SpawnLibc.FileActionsAddDup2(actions, errPipe[1], 2), "adddup2 stderr");
+                Check(SpawnLibc.FileActionsAddDup2(actions, request.InheritStderr ? 2 : errPipe[1], 2), "adddup2 stderr");
                 if (request.WorkingDirectory is not null)
                 {
                     Check(SpawnLibc.FileActionsAddChdir(actions, (byte*)Alloc(request.WorkingDirectory, owned)), "addchdir");

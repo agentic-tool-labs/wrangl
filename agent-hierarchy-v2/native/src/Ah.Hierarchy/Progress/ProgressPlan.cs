@@ -87,6 +87,9 @@ public sealed record PlanItem(
     /// <summary>Who wrote the item's <c>add</c> row (its <c>by</c>); null when the row named none.</summary>
     public string? AddedBy { get; init; }
 
+    /// <summary>When the item was last reopened to <c>not_started</c> (b721): checklist items closed by then no longer count toward its read state. Null when it never was.</summary>
+    public string? ReopenedAt { get; init; }
+
     /// <summary>The record of the item's latest <c>unship</c> row (doc and row key <c>unshipped</c>); it stays after the item leaves <c>unshipped</c>, but its branch becomes empty when the item leaves <c>done</c> for an open state other than by a new <c>unship</c>. Null before any.</summary>
     public UnshipRecord? Unshipped { get; init; }
 

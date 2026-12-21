@@ -146,7 +146,7 @@ test("Attention: an approval card shows its decision open, as text and not monos
   assert.ok(read[0].open === true || read[0].getAttribute("open") !== null, "open");
   assert.equal(text(find(read[0], "summary")[0]), "Read the decision");
   const body = find(read[0], "div.qa-desc")[0];
-  assert.equal(text(body), detail, "line breaks kept, markup shown as text");
+  assert.deepEqual([...find(body, "h4"), ...find(body, "p")].map(text), ["What is decided", "One <b>table</b>."], "markup shown as text");
   assert.equal(find(body, "b").length, 0);
   assert.equal(find(adr, "p.mono").length, 0);
   assert.doesNotMatch(body.getAttribute("class"), /\bfolded\b/);
@@ -154,6 +154,30 @@ test("Attention: an approval card shows its decision open, as text and not monos
   assert.match(find(other, "div.qa-desc")[0].getAttribute("class"), /\bfolded\b/);
   assert.equal(find(other, "p.mono").length, 1);
   assert.equal(find(bare, "details.qa-read").length + find(bare, "div.qa-desc").length, 0);
+});
+
+test("Attention: an approval card labels its parts, keeps the decision whole, folds the text around it and sets the commands off", async () => {
+  const detail = "Read first.\n\nWhy this came up\nLong.\nWhy.\n\nWhat is decided\nOne table.\nTwo lines.\n\nFull write-up\ndocs/a.md\nCut here; the rest: ah adr show ADR-7\nCommands:\nRead the whole decision: ah adr show ADR-7";
+  const open = [{ id: "q1", at: 1, text: "Follow it?", detail, adr: 7 }];
+  const root = installDom();
+  render(html`<${AttentionView} store=${still([[`questions:${DIR}/ship`, { version: 1, body: { run: "r", open, items: [], recent: [], open_total: 1, waiting_total: 1, truncated: false } }]])} teamId=${TEAM} />`, root);
+  await settle();
+  const parts = find(root, "div.qa-part").map((p) => [find(p, "h4").map(text).join(), text(find(p, "p")[0]), find(p, "div.qa-desc").some((d) => /\bfolded\b/.test(d.getAttribute("class")))]);
+  assert.deepEqual(parts, [
+    ["", "Read first.", true],
+    ["Why this came up", "Long.\nWhy.", true],
+    ["What is decided", "One table.\nTwo lines.", false],
+    ["Full write-up", "docs/a.md", true],
+    ["", "Cut here; the rest: ah adr show ADR-7", false],
+    ["Commands:", "Read the whole decision: ah adr show ADR-7", false],
+  ]);
+  assert.equal(find(root, "div.qa-commands").length, 1);
+  const several = model.detailParts("- One table (ADR-7)\n- No cache (ADR-8)\n\nOne table (ADR-7)\nText.\n\nNo cache (ADR-8)\nMore.\nCommands:\nRead it");
+  assert.deepEqual(several.map((p) => p.label), [null, "One table (ADR-7)", "No cache (ADR-8)", "Commands:"]);
+  assert.ok(several.every((p) => !p.fold), "several decisions: nothing folds");
+  assert.deepEqual(model.detailParts("What is decided\n- Cache\n\nCache\nMore.").map((p) => p.text), ["- Cache\n\nCache\nMore."], "one decision is never split at its own list");
+  const { descFold, detailBlocks } = await import("../../herdr-desktop/mods/ah2/model.js");
+  assert.equal(descFold(detailBlocks({ detail, adr: 7 })).blocks[0].text, "What is decided", "the desktop fold starts at the decision");
 });
 
 const ROWS = [
@@ -214,7 +238,7 @@ test("Attention: leases the team's questions slice, draws the open questions old
   await until(() => find(m.root, "li.qa-card").length === 4, "the open questions");
   assert.ok(m.log.polls.at(-1).split(",").includes(`questions:${DIR}/ship`), "the slice is in the subscription");
   assert.deepEqual(find(m.root, "li.qa-card").map((c) => text(find(c, "span.qa-id")[0])), ["d7", "d9", "d12", "d14"]);
-  assert.deepEqual(find(m.root, "input.mono").map((i) => i.value ?? i.getAttribute("value")), ["d7 --choice a", "d9 --choice a", "d12 --choice d", "d14 --choice <letter>"].map((c) => `ah msg decision answer ${c} --team ship --run ${RUN}`));
+  assert.deepEqual(find(m.root, "textarea.mono").map((i) => i.value ?? i.getAttribute("value")), ["d7 --choice a", "d9 --choice a", "d12 --choice d", "d14 --choice <letter>"].map((c) => `ah msg decision answer ${c} --team ship --run ${RUN}`));
   assert.equal(find(find(m.root, "ul.qa-recent")[0], "li").length, 3);
   assert.equal(tab(m, "Attention").getAttribute("aria-pressed"), "true");
   assert.equal(find(m.root, "button.inbox-btn").length, 1, "the header's Inbox button");
@@ -663,7 +687,7 @@ test("Attention: Answer asks to confirm; Confirm locks the card, sends once and 
     find(card("d9"), "input.qa-other")[0].fire("input", { target: { value: " someday " } });
     await until(() => !off(button("d9", "Answer")), "Other with text enables Answer");
     assert.equal(find(card("d9"), "p.qa-hint").length, 0, "the hint goes once the text fits");
-    assert.match(find(card("d9"), "input.mono")[0].getAttribute("value"), /--choice 'other: someday'/, "the command follows the pick");
+    assert.match(find(card("d9"), "textarea.mono")[0].getAttribute("value"), /--choice 'other: someday'/, "the command follows the pick");
     find(card("d9"), "form")[0].fire("submit");
     await until(() => button("d9", "Confirm"), "the confirm step");
     button("d9", "Confirm").fire("click");

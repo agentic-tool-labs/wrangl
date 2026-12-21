@@ -174,6 +174,35 @@ export const openRow = (q) => ({
   // the ADR an approval card asks about: its detail is the decision itself, drawn open
   ...(typeof q.adr === "number" ? { adr: q.adr } : {}),
 });
+// The labels `ah adr ask` writes on their own line in an approval card's detail (MsgCommand.Question.cs AdrDetail).
+const DECIDED = "What is decided";
+const DETAIL_LABELS = ["Why this came up", DECIDED, "What follows from it", "Full write-up"];
+
+// An approval card's detail as parts, in order: `label` null for text under none, `fold` when a long one is folded so the decision
+// stays in view, `decided` on the decision itself. A card over several decisions labels each with its title, listed first as "- <title>";
+// it has no one decision to keep in view, so nothing folds. The cut notice and the commands close the card and never fold.
+export function detailParts(detail) {
+  const lines = detail.split("\n");
+  const at = lines.lastIndexOf("Commands:");
+  const body = at < 0 ? lines : lines.slice(0, at);
+  const cut = body.at(-1)?.startsWith("Cut here; the rest: ") ? body.pop() : null;
+  const folds = body.includes(DECIDED);
+  const titles = new Set(folds ? [] : body.filter((l) => l.startsWith("- ")).map((l) => l.slice(2)));
+  const parts = [{ label: null, lines: [] }];
+  body.forEach((line, i) => {
+    if ((i === 0 || body[i - 1] === "") && (DETAIL_LABELS.includes(line) || titles.has(line))) {
+      parts.push({ label: line, lines: [] });
+    } else {
+      parts.at(-1).lines.push(line);
+    }
+  });
+  return [
+    ...parts.map((p) => ({ label: p.label, text: p.lines.join("\n").trimEnd(), decided: p.label === DECIDED, fold: folds && p.label !== DECIDED })),
+    { label: null, text: cut ?? "" },
+    { label: at < 0 ? null : lines[at], text: at < 0 ? "" : lines.slice(at + 1).join("\n"), commands: true },
+  ].filter((p) => p.label !== null || p.text !== "");
+}
+
 // A checklist item waiting on the user, drawn with the same form: its key answers it, and `since` proves the question is still the one read.
 // Its asker is who set it waiting on the user, not its owner; `workId` names the registered item, whose description the card reads.
 export const itemRow = (i) => ({
