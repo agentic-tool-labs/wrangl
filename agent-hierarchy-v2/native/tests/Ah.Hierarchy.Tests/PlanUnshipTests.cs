@@ -15,6 +15,26 @@ public sealed class PlanUnshipTests
         Assert.Equal("state", Work.PlanEntries(rows, static _ => static r => r)[^1].Type);
     }
 
+    // b839: the mismatches a done adds to its note never make the note too long to write
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("QA passed", true)]
+    [InlineData("long", false)] // negative: the caller's own note over the limit is still refused, not cut
+    public void ADoneWithManyMismatchesIsWritten(string? note, bool written)
+    {
+        note = note == "long" ? new string('n', 301) : note;
+        var state = ProgressFormat.FoldPlan(string.Join('\n', Row("add", ",\"title\":\"T\""), Row("unship", Rec())));
+        var mismatches = string.Join(',', Enumerable.Range(0, 8).Select(static i => $"\"predates-item:{new string((char)('a' + (i % 6)), 40)}\""));
+        var check = JsonText.Parse($"{{\"branch_input\":\"ah/x\",\"branch\":\"ah/x\",\"branch_commits\":[],\"recorded_tiers\":[],\"recorded\":[\"{Sha}\"],\"mismatches\":[{mismatches}]}}");
+        var row = JsonText.Parse(Row("done", note is null ? null : $",\"note\":\"{note}\"")).AsObject();
+
+        var (stamped, _) = ShipSubstitution.Apply(row, state.Items.Single(), check);
+
+        Assert.Equal("done", stamped["event"].AsString());
+        Assert.StartsWith(note ?? "shipped: ancestor; mismatches: ", stamped["note"].AsString(), StringComparison.Ordinal);
+        Assert.Equal(written ? null : "the note is longer than 300 characters", ProgressFormat.RefusePlanRow(stamped, state, import: true));
+    }
+
     /// <summary>A record object; a null argument leaves its key out.</summary>
     private static string Rec(string? branch = "\"ah/x\"", string? tip = "\"" + Sha + "\"", string? shas = "[\"" + Sha + "\"]", string? count = "1", string? why = "\"awaiting-merge\"", string? left = "\"only the merge\"", string? decider = "\"team\"", string? more = null)
     {

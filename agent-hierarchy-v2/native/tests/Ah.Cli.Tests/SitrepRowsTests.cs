@@ -30,6 +30,19 @@ public sealed class SitrepRowsTests
         Assert.Equal(["epic-1", "epic-2"], HierarchyModule.PlannedBacklogKeys(backlog, checklist).Order(StringComparer.Ordinal));
     }
 
+    /// <summary>b828: an item done before the row was reopened no longer plans it; one done after, or still open, does.</summary>
+    [Fact]
+    public void AReopenedRowIsNotPlannedByWorkDoneBeforeAndNegativeWorkDoneAfterOrOpenPlansIt()
+    {
+        var row = Plan("epic-1", "not_started") with { Kind = "epic", ReopenedAt = Iso(10) };
+        var before = Plan("a", "done", Iso(5)) with { Parent = "epic-1" };
+
+        Assert.Empty(HierarchyModule.PlannedBacklogKeys([row], [before]));
+        Assert.Equal(["epic-1"], HierarchyModule.PlannedBacklogKeys([row with { ReopenedAt = null }], [before]));
+        Assert.Equal(["epic-1"], HierarchyModule.PlannedBacklogKeys([row], [before, Plan("b", "done", Iso(15)) with { Parent = "epic-1" }]));
+        Assert.Equal(["epic-1"], HierarchyModule.PlannedBacklogKeys([row], [before, Plan("c", "next") with { Parent = "epic-1" }]));
+    }
+
     [Fact]
     public void ASheetsDashHolderIsServedAsNobodyAndNegativeANamedHolderIsKept()
     {

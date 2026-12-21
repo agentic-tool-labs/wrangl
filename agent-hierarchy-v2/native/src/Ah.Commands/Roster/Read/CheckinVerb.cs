@@ -246,10 +246,21 @@ internal static class CheckinVerb
             }
         }
 
+        var registering = rec["session_id"].IsText ? rec["session_id"].AsString() : null;
+        var heldBy = LiveHolder(c, triedDirs, registering, pid);
+        if (seat is null && heldBy is null && registering is not null && registering == sessionEnv
+            && c.EnvText(Ah.Mesh.MeshModule.MemberMarkerEnv) is null && c.EnvText("WRANGL_TEAM_FILE") is null
+            && services.OwnerProof?.HarnessAncestor() == (int)pid)
+        {
+            // b800: a session resumed under a new pid whose start hook did not run owns no team until its record names this process.
+            // Only the nearest harness: a nested session naming an outer one would put its own session id on that one's teams.
+            callers.RebindTeams(c.Cwd, registering, (int)pid);
+        }
+
         services.Hierarchy.StateCalls.AppendRosterRecord(dir, rec);
-        callers.Register(
+        var addresses = callers.Register(
             c.Cwd,
-            rec["session_id"].IsText ? rec["session_id"].AsString() : null,
+            registering,
             (int)pid,
             paneId,
             c.TeamArg,
@@ -291,6 +302,21 @@ internal static class CheckinVerb
             c.Stderr.WriteLine($"ah: this session is checked in, but its team row still names another process, so its mail is refused; {remedy}");
         }
 
+        if (addresses.Count == 0 && !rowHeldElsewhere)
+        {
+            // b800: the roster row alone gives no mailbox, so the answer says which half is missing
+            result["mail_registered"] = false;
+            result["next"] = registering is null
+                ? sessionEnv is null
+                    ? "no session id is known for this session (CLAUDE_CODE_SESSION_ID is unset)"
+                    : $"the roster row this check-in took over names no session id; restart session {sessionEnv} so its start hook registers it"
+                : seat is not null
+                    ? "this session leads no team yet; its mail is registered once it creates one"
+                : heldBy is { } holder
+                    ? $"session {registering} is held by live pid {JsConvert.NumberToString(holder)}; read its mail there, or end that session and check in again"
+                    : $"no named team records session {registering} at pid {pidText}; if this session should lead a team whose Orchestrator is gone, run `ah roster adopt --team <team> --orchestrator-pid {pidText}`";
+        }
+
         // ah2-832: a stated pid that is live and provably not this process or one above it is only named, never refused.
         if (c.Opts.Text("orchestrator-pid") is not null
             && (int)pid != Environment.ProcessId
@@ -304,6 +330,30 @@ internal static class CheckinVerb
 
         c.Out(result);
         return misplaced || rowHeldElsewhere ? 1 : 0;
+    }
+
+    /// <summary>Another live process that holds <paramref name="session"/>, by its registration or its session-pids row; null when none does.</summary>
+    private static double? LiveHolder(RosterContext c, IEnumerable<string> dirs, string? session, double pid)
+    {
+        if (session is null)
+        {
+            return null;
+        }
+
+        if (c.Services.OwnerProof?.LiveSessions().FirstOrDefault(s => s.SessionId == session && s.Pid != pid) is { } live)
+        {
+            return live.Pid;
+        }
+
+        // a row records no process start, so one older than the process now holding its pid is of a reused pid, as after a reboot;
+        // a start that cannot be read counts as held
+        var status = c.Services.Hierarchy.Status;
+        return dirs.SelectMany(d => status.SessionPidsOf(d).Select(r => (Dir: d, r.Key, Pid: r.Value)))
+            .Where(r => r.Key == session && r.Pid != pid && c.PidAlive(r.Pid)
+                && (c.Services.Callers?.ProcessStart((int)r.Pid) is not { } started
+                    || status.SessionsOfPid(r.Dir, (int)r.Pid, started).Any(s => s.SessionId == session)))
+            .Select(r => (double?)r.Pid)
+            .FirstOrDefault();
     }
 
     /// <summary>The implicit team of ah2-34, written from the CLI: nothing when the name is no team name, is taken, or the process start cannot be read.</summary>

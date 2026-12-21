@@ -484,6 +484,7 @@ internal sealed partial class HierLib
             ["part"] = !amend && args.Member("part") is { IsTruthy: true },
             ["fromName"] = args.Member("fromName") ?? JsonValue.Null,
             ["team"] = args.Member("team") ?? JsonValue.Null,
+            ["sha"] = args.Member("sha") ?? JsonValue.Null,
         };
     }
 

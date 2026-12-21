@@ -46,6 +46,31 @@ public sealed class ImplicitTeamTests
         Assert.Equal(said, LastOutput.Contains("a soft rule failed in the last 24 h", StringComparison.Ordinal));
     }
 
+    /// <summary>b806: the ask-record hook's trace rows are not counted; an error of that hook is, and so is another hook's trace row, which may be a failure's only row.</summary>
+    [Fact]
+    public void SessionStartCountsHookErrorsAndNegativeNotTraceRows()
+    {
+        string[] messages = ["trace: ask-record: entry tool_use_id=t1", "trace: ask-record: recorded the answer in 1 directories", "the state write failed", "trace: wrangl:admin no change: the state database cannot be read."];
+        for (var n = 2; n <= messages.Length; n += 2)
+        {
+            _ = Start(rig =>
+            {
+                var log = rig.Services.Config.HookErrorLogPath;
+                _ = Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+                File.WriteAllLines(log, messages.Take(n).Select(m => JsonText.Stringify(new JsonObject { ["ts"] = rig.Services.Clock.UtcNow.AddHours(-1).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"), ["hook"] = "posttooluse-ask-record", ["message"] = m }, 0)));
+            });
+
+            if (n == 2)
+            {
+                Assert.DoesNotContain("hook error(s) logged", LastOutput, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Contains("ah: 2 agent-hierarchy hook error(s) logged", LastOutput, StringComparison.Ordinal);
+            }
+        }
+    }
+
     private static List<JsonValue> ImplicitWrites(HooksHostTests.Rig rig) =>
         rig.Writer.Mutations
             .Select(m => JsonText.Parse(m))

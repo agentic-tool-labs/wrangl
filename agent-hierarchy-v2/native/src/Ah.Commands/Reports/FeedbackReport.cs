@@ -250,15 +250,12 @@ internal static partial class FeedbackReport
     private static readonly string[] Headings = ["What was run", "What happened", "Expected", "Error text", "Repro", "Workaround used"];
 
     /// <summary>
-    /// Amendment 6: a line of <see cref="Render"/>'s own template, never re-scrubbed. Header and footer only in their rendered shape
-    /// (code-supplied words and a <c>wf-</c> signature), so an edit cannot hide caller text in them.
+    /// Amendment 6: a line of <see cref="Render"/>'s own template, never re-scrubbed. The header only as it was rendered for this draft
+    /// (<paramref name="header"/>), the footer only with a <c>wf-</c> signature, so an edit cannot hide caller text in them.
     /// </summary>
-    internal static bool IsTemplateLine(string line) =>
-        line is "---" or "```text" or "```" || Headings.Any(h => line == "### " + h) || HeaderShape().IsMatch(line)
+    internal static bool IsTemplateLine(string line, string header) =>
+        line is "---" or "```text" or "```" || Headings.Any(h => line == "### " + h) || line == header
         || (line.StartsWith(Footer, StringComparison.Ordinal) && FooterSignature().IsMatch(line[Footer.Length..]));
-
-    [GeneratedRegex(@"^\*\*Component:\*\* [a-z]+   \*\*Wrangl:\*\* [\w.+-]+   \*\*OS:\*\* \w+ \w+   \*\*Harness:\*\* [\w-]+ \([\w-]+\)\z", RegexOptions.CultureInvariant)]
-    private static partial Regex HeaderShape();
 
     [GeneratedRegex(@"^wf-[0-9a-f]{12}\z", RegexOptions.CultureInvariant)]
     private static partial Regex FooterSignature();

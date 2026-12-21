@@ -261,6 +261,8 @@ echo test-s3 > "$ST/shell.pruned"; rs "$SHA" list --tests test-s3; rm -f "$ST/sh
 check "list: a name run-all would not run (pruned) is refused before the run, naming it" '[ $RC = 3 ] && echo "$OUT" | grep -q "unknown suite .test-s3." && [ "$(calls shell.calls)" = 3 ] && [ "$(lkeys)" = 2 ]'
 rs "$SHA" list --tests ,
 check "list: an empty list is a usage error" '[ $RC = 2 ] && [ "$(calls shell.calls)" = 3 ]'
+echo test-s3 > "$ST/shell.fails"; rs "$SHA" list --tests test-s1,test-s3
+check "list: a suite that fails twice is FAIL and exits 1 (b778)" '[ $RC = 1 ] && echo "$OUT" | grep -q "^run-set: FAIL set=list"'
 rs "$SHA" shell --tests test-s1
 check "--tests with another set is a usage error (nearest non-match)" '[ $RC = 2 ]'
 

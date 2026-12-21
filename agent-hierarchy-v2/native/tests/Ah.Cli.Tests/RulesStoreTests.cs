@@ -25,6 +25,9 @@ public sealed partial class RulesStoreTests : IDisposable
     private readonly FakeDaemonClient _daemon = new();
     private CutoverCaller _caller = User;
 
+    /// <summary>The environment the verbs read, live: a test sets a variable and the next call sees it.</summary>
+    private readonly Dictionary<string, string?> _vars;
+
     /// <summary>The (dir, team) of each goal write the route told the read model of (ah2-53).</summary>
     private readonly List<(string Dir, string Team)> _goalWrites = [];
 
@@ -35,7 +38,8 @@ public sealed partial class RulesStoreTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_dir, "teams"));
         _db = StateDbModule.Open(_sandbox.AhHome, mayCreate: true);
         Assert.Equal(StateDbAvailability.Ready, _db.Status.Availability);
-        var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, new Dictionary<string, string?> { ["AH_TEST"] = "1", ["AH_HOME"] = _sandbox.AhHome, ["HOME"] = _sandbox.Home, ["WRANGL_HIERARCHY_DIR"] = _dir }, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
+        _vars = new Dictionary<string, string?> { ["AH_TEST"] = "1", ["AH_HOME"] = _sandbox.AhHome, ["HOME"] = _sandbox.Home, ["WRANGL_HIERARCHY_DIR"] = _dir };
+        var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, _vars, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
         _graph = ServiceGraph.Build(PlatformModule.CreateIo(null), env, FakeRunner.KnowingSelf(), _daemon);
         _context = new CliContext(env, new RecordingExec(), new FakeRunner(), "ah", _sandbox.Executable("install/ah"), _sandbox.Home, 501, null, new Lazy<ServiceGraph>(_graph));
         var route = new RulesRoute(_graph, _sandbox.AhHome, () => _db, _ => _caller, () => DateTimeOffset.UtcNow, goalWritten: (dir, team) => _goalWrites.Add((dir, team)));

@@ -42,7 +42,8 @@ settle goes upward in your report.
   are allowed for legwork. Route any other need back in your report.
 - Reports to another agent are compressed: status first, bullets, `file:line`, no
   prose. A brief with a `[hierarchy-msg <id>]` token is answered with
-  `<ah> msg fill --id <id> --from ux-engineer --body-file -` as the Implementor does; a brief without one is
+  `<ah> msg fill --id <id> --from ux-engineer --sha <commit> --body-file -` as the Implementor does (`--sha`: your last
+  commit for this item; leave it out when you committed nothing); a brief without one is
   answered by SendMessage, first line `DONE` or `BLOCKED <slug>`.
 
 ## House style first

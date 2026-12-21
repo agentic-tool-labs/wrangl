@@ -47,6 +47,9 @@ internal static class BranchHygiene
     /// <summary>Golden: <c>Ref</c> is the ref it resolved to (or the invalid configured value), null when unresolved.</summary>
     internal sealed record ReleaseRef(RefState State, string? Ref)
     {
+        /// <summary><see cref="Ah.Hierarchy.GoldenRef.Name"/>: for text and records, not for git.</summary>
+        internal string? Name { get; init; } = Ref;
+
         internal bool Active => State == RefState.Valid;
     }
 
@@ -68,7 +71,7 @@ internal static class BranchHygiene
             Ah.Hierarchy.GoldenRefState.Invalid => RefState.Invalid,
             _ => RefState.Unresolved,
         },
-        golden.Ref);
+        golden.Ref) { Name = golden.Name };
 
     internal static RosterFailure RefuseInvalid(RosterContext c, string verb, ReleaseRef release)
     {

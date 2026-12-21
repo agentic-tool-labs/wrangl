@@ -32,13 +32,14 @@ internal sealed partial class MsgCommand
         }
 
         RuleRow? row;
+        string? several = null;
         try
         {
             var dir = BacklogVerb.DirOf(_graph, _cwd);
-            var ask = RulesStoreVerb.CallerAsk(_env, _graph, dir);
-            if (ask.Team is null && _teamArg is not null)
+            var ask = RulesStoreVerb.CallerAsk(_env, _graph, dir, _teamArg, owned: !_defaultTeamExplicit);
+            if (ask.Team is null && !_defaultTeamExplicit)
             {
-                ask = ask with { Team = _teamArg };
+                several = RulesStoreVerb.SeveralTeams(RulesStoreVerb.OwnedTeams(_env, _graph, dir));
             }
 
             row = RulesReads.ForMember(_graph, _env.AhHome, dir, ask).Rules.Select(r => r.Row).FirstOrDefault(r => r.Key == key);
@@ -50,7 +51,7 @@ internal sealed partial class MsgCommand
 
         if (row is not { IsDecision: true })
         {
-            return Refuse("unknown-rule", $"no decision rule {key} applies here; ah rules list shows them");
+            return Refuse("unknown-rule", $"no decision rule {key} applies here; ah rules list shows them{(several is null ? string.Empty : $"; {several}: for one team's rule add --team <name>")}");
         }
 
         if (row.IsProposed)

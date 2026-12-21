@@ -49,6 +49,9 @@ repo; git -C "$r" update-ref refs/remotes/origin/master HEAD
 check "golden: origin/master before local main" '[ "$(sweep -C "$r" | head -1)" = "golden origin/master" ]'
 repo
 check "golden: local-only main" '[ "$(sweep -C "$r" | head -1)" = "golden main" ]'
+repo; old_branch "$r" feat; commit_on "$r" feat feat.txt; git -C "$r" tag main refs/heads/feat
+out=$(sweep -C "$r")
+check "golden: a tag named main on an unmerged branch does not read it as shipped (b741)" '[ "$(echo "$out" | head -1)" = "golden main" ] && echo "$out" | grep -q "^branch kept feat unshipped 1"'
 repo; git -C "$r" update-ref refs/remotes/origin/main HEAD; git -C "$r" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 git -C "$r" branch rel; git -C "$r" config ah.releaseRef refs/heads/rel
 check "golden: ah.releaseRef wins over origin/HEAD" '[ "$(sweep -C "$r" | head -1)" = "golden refs/heads/rel" ]'

@@ -363,6 +363,117 @@ test('negative: an answer with ring false is asked again like any mail, so an ac
   expect(r.w.submits).toEqual([])
 })
 
+// ---- mail due during a turn (b764): the engine queues a plugin prompt until the turn ends and no hook sees it leave the queue, so an
+// entry acked during that turn must still be ours to drop. `due` answers as the daemon does: unacked and not in the request's handed map.
+const duringATurn = (over: { startedAgo?: number } = {}) => {
+  const r = rig()
+  const acked = new Set<string>()
+  r.ctx.busy.at = NOW - (over.startedAgo ?? 1000)
+  const due = () => {
+    const asked = sent(r.w.runs.at(-1)!)
+    const ids = ['a1'].filter((i) => !acked.has(i) && !(i in asked.handed))
+    const known = { idle: asked.busy_at === null, acked: Object.keys(asked.handed).filter((i) => acked.has(i)) }
+    return cliOk(ids.length > 0 ? withMail(ids, known) : answer(known))
+  }
+  const tick = async () => {
+    r.w.cli = [due, due]
+    await r.cycle()
+    await settle()
+  }
+  return { ...r, acked, tick }
+}
+
+test('b764: a brief acked during the turn it came due in is never submitted', async () => {
+  const r = duringATurn()
+  await r.tick()
+  await r.tick()
+  expect(r.w.submits).toEqual([])
+
+  r.acked.add('a1')
+  r.ctx.busy.at = null
+  await r.tick()
+  await r.tick()
+
+  expect(r.w.submits).toEqual([])
+  expect(r.ctx.handed.size).toBe(0)
+})
+
+test('negative: a brief not acked in that turn is submitted once, at the first ask after the turn', async () => {
+  const r = duringATurn()
+  await r.tick()
+  r.ctx.busy.at = null
+  await r.tick()
+  await r.tick()
+
+  expect(r.w.submits).toEqual([withMail(['a1']).prompt])
+})
+
+test('a brief held in one turn stays held in the turn that follows at once, so an ack there still counts', async () => {
+  const r = duringATurn()
+  await r.tick()
+  r.ctx.busy.at = NOW - 10
+  await r.tick()
+  expect(r.w.submits).toEqual([])
+
+  r.acked.add('a1')
+  r.ctx.busy.at = null
+  await r.tick()
+  expect(r.w.submits).toEqual([])
+})
+
+test('negative: turns that follow each other without a pause hold a brief for five minutes at most', async () => {
+  const r = duringATurn()
+  await r.tick()
+  r.w.now = NOW + 300_000
+  r.ctx.busy.at = r.w.now - 10
+  await r.tick()
+
+  expect(r.w.submits).toEqual([withMail(['a1']).prompt])
+})
+
+test('negative: a busy mark with no sign of a turn for five minutes holds nothing back', async () => {
+  const r = duringATurn({ startedAgo: 300_000 })
+  await r.tick()
+
+  expect(r.w.submits.length).toBe(1)
+})
+
+test('a long turn whose tool calls go on still holds the brief', async () => {
+  const r = duringATurn({ startedAgo: 3_600_000 })
+  ;(r.ctx.st as { toolAt?: number }).toolAt = NOW - 1000
+  await r.tick()
+
+  expect(r.w.submits).toEqual([])
+})
+
+test('while connected a held brief is sent as pending on a short wait, not asked for in a loop', async () => {
+  const r = rig()
+  const open = await r.connect()
+  r.ctx.busy.at = NOW - 1000
+  const second = held()
+  const third = held()
+  r.w.http.push(() => second.promise, () => third.promise)
+  open.release(fetchOk(answer({ idle: false })))
+  await settle()
+  second.release(fetchOk(withMail(['a1'], { idle: false })))
+  await settle()
+
+  expect(r.w.submits).toEqual([])
+  expect(r.w.fetches.length).toBe(3)
+  expect(queryOf(r.w.fetches[2].url).handed).toEqual({ a1: ['pending', NOW] })
+  expect(r.w.fetches[2].url.endsWith('&wait=5')).toBe(true)
+  third.release(fetchOk(answer()))
+})
+
+test('negative: a ring during a turn is submitted at once', async () => {
+  const r = rig()
+  r.ctx.busy.at = NOW - 1000
+  r.w.cli.push(() => cliOk(answer({ ids: ['doorbell:3'], prompt: 'ah: You have 1 alarm. Run `ah msg next`.', ring: true, idle: false })))
+  await r.cycle()
+
+  expect(r.w.submits.length).toBe(1)
+})
+
 test('negative: an answer with no mail asks nothing a second time', async () => {
   const r = rig()
   r.w.cli.push(() => cliOk(answer()))

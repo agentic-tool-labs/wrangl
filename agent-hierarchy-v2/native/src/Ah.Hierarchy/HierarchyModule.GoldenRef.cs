@@ -11,7 +11,11 @@ public enum GoldenRefState
 }
 
 /// <summary>Golden: <c>Ref</c> is the ref it resolved to (or the invalid configured value), null when unresolved.</summary>
-public sealed record GoldenRef(GoldenRefState State, string? Ref);
+public sealed record GoldenRef(GoldenRefState State, string? Ref)
+{
+    /// <summary>The ref as text and a stream's record name it: <c>main</c> for a default <c>refs/heads/main</c>, a configured value as written. Never for git, where a tag of that name would win (b741).</summary>
+    public string? Name { get; init; } = Ref;
+}
 
 /// <summary>
 /// The one reader of golden, the release ref (moved from <c>BranchHygiene</c>, ah2-1177 Amendment 3): <c>stream-done</c> and a lane's
@@ -30,7 +34,7 @@ public static partial class HierarchyModule
     public static GoldenRef ReleaseRef(IProcessRunner runner, string root) =>
         ConfiguredReleaseRef(runner, root) ?? DefaultReleaseRef(runner, root);
 
-    /// <summary>The default ref: <see cref="ReleaseRef"/>'s rules after the <c>ah.releaseRef</c> override, as if it were not set.</summary>
+    /// <summary>The default ref, by its full name: <see cref="ReleaseRef"/>'s rules after the <c>ah.releaseRef</c> override, as if it were not set.</summary>
     public static GoldenRef DefaultReleaseRef(IProcessRunner runner, string root)
     {
         var candidates = new List<string>();
@@ -44,7 +48,7 @@ public static partial class HierarchyModule
         {
             if (RefResolves(runner, root, candidate))
             {
-                return new GoldenRef(GoldenRefState.Valid, ShortRef(candidate));
+                return new GoldenRef(GoldenRefState.Valid, candidate) { Name = ShortRef(candidate) };
             }
         }
 
@@ -104,8 +108,8 @@ public static partial class HierarchyModule
             : releaseRef;
     }
 
-    /// <summary><c>origin/main</c> for <c>refs/remotes/origin/main</c>, <c>main</c> for <c>refs/heads/main</c>.</summary>
-    private static string ShortRef(string fullRef) =>
+    /// <summary><c>origin/main</c> for <c>refs/remotes/origin/main</c>, <c>main</c> for <c>refs/heads/main</c>: for text, not for git.</summary>
+    internal static string ShortRef(string fullRef) =>
         fullRef.StartsWith("refs/remotes/", StringComparison.Ordinal) ? fullRef["refs/remotes/".Length..]
         : fullRef.StartsWith("refs/heads/", StringComparison.Ordinal) ? fullRef["refs/heads/".Length..]
         : fullRef;

@@ -188,20 +188,21 @@ test('negative: a slow SessionStart row with no output leaves the prompt text un
   expect((await first).text).toBe('brief')
 })
 
-test('prompt.submit: a row slower than the hook budget lets the prompt go on unchanged within it, and the next prompt carries the text once', { timeoutMs: 30_000 }, async ($, on) => {
-  const row = slowRow('AH RULES') // the default 60 s row timeout: the hook's own budget sets the bound
-  stage(on, row.answer)
-  const started = $.session.start({ cwd: '/work/repo', surface: null, isInteractive: false })
-  await row.entered
+// Called directly (`direct`, below), so the hook gets a budget of 1.5 s: the engine's own is 40 s (measured on 2.1.354, b836).
+test('prompt.submit: a row slower than the hook budget lets the prompt go on unchanged within it, and the next prompt carries the text once', async () => {
+  let release = () => {}
+  const s = direct(undefined, undefined, new Promise<void>(r => (release = r))) // the default 60 s row timeout: the budget sets the bound
+  const started = s.start()
   const at = Date.now()
-  const first: any = await $.prompt.submit({ text: 'brief' })
+  const first = await s.prompt('brief', 1_500)
   const waited = Date.now() - at
-  row.release()
+  release()
   await started
-  expect(first.text).toBe('brief')
-  expect(waited).toBeLessThan(10_000)
-  expect(((await $.prompt.submit({ text: 'next' })) as any).text).toBe('AH RULES\n\nnext')
-  expect(((await $.prompt.submit({ text: 'third' })) as any).text).toBe('third')
+  expect(first).toBe('brief')
+  expect(waited).toBeGreaterThanOrEqual(900) // the budget less the 500 ms margin
+  expect(waited).toBeLessThan(5_000)
+  expect(await s.prompt('next')).toBe('AH DIRECTIVE\n\nnext')
+  expect(await s.prompt('third')).toBe('third')
 })
 
 test('waitBound: the rows\' sum cut to the budget left less 500 ms, never below 0; the sum alone with no budget', () => {
@@ -247,15 +248,16 @@ test('prompt.submit: a next with no signal does not throw, and the start text la
   expect(first.text).toBe('AH DIRECTIVE\n\nhello')
 })
 
-// adr-135 (b768): a turn started by ah mail or a peer message raises no prompt.submit; its first step appends the start text.
+// adr-135 (b768): a turn started by the plugin's own mail prompt skips prompt.submit; its first step appends the start text.
 let messages = 0 // only ever grows: a smaller count reads as a compaction, and the module's state is shared by these tests
-const direct = (answer: (n: number) => { deny?: string } = () => ({}), clearing: Promise<void> = Promise.resolve()) => {
+const direct = (answer: (n: number) => { deny?: string } = () => ({}), clearing: Promise<void> = Promise.resolve(), booting: Promise<void> = Promise.resolve()) => {
   const hooks: Record<string, any> = {}
   register((event: string, ...rest: any[]) => { if (event === 'turn.step' || event === 'session.end' || rest.length > 1) hooks[event] = rest.at(-1) }, {} as any)
   const appended: string[] = []
+  const starts = { fail: false, ran: 0 }
   const starting = async (init: any) => {
     const cleared = JSON.parse(init.stdin).source === 'clear'
-    if (cleared) await clearing
+    await (cleared ? clearing : booting)
     return JSON.stringify({ hookSpecificOutput: { additionalContext: cleared ? 'CLEAR START' : 'AH DIRECTIVE' } })
   }
   const $p = {
@@ -266,17 +268,25 @@ const direct = (answer: (n: number) => { deny?: string } = () => ({}), clearing:
       id: async () => 'sess-1', cwd: async () => '/work/repo', messages: async () => [],
       append: async (a: any) => { appended.push(a.message.content[0].text); return answer(appended.length) },
     },
-    process: { run: async (argv: string[], init: any) => ({ exitCode: 0, stdout: argv[2] === 'sessionstart' ? await starting(init) : '', stderr: '' }) },
-    clock: { every: () => ({ cancel: () => {} }) },
+    process: {
+      run: async (argv: string[], init: any) => {
+        if (argv[2] !== 'sessionstart') return { exitCode: 0, stdout: '', stderr: '' }
+        starts.ran++
+        return starts.fail ? { exitCode: 1, stdout: '', stderr: 'failed' } : { exitCode: 0, stdout: await starting(init), stderr: '' }
+      },
+    },
+    clock: { every: (ms: number, tick: () => void) => { const t = setInterval(tick, ms); return { cancel: () => clearInterval(t) } } },
     state: { set: async () => {} },
     ui: { log: () => {} },
   }
   const pass = async (e: any) => e
   return {
     appended,
+    starts,
     clear: () => hooks['session.end']($p, { reason: 'clear', sessionId: 'sess-1' }, pass),
     start: () => hooks['session.start']($p, { cwd: '/work/repo', surface: null, isInteractive: false }, pass),
-    prompt: async (text: string) => (await hooks['prompt.submit']($p, { text }, pass)).text,
+    prompt: async (text: string, remainingMs?: number) =>
+      (await hooks['prompt.submit']($p, { text }, remainingMs === undefined ? pass : Object.assign(async (e: any) => e, { budget: { remainingMs } }))).text,
     step: async (index: number, agentId?: string) => {
       for await (const _ of hooks['turn.step']($p, { turnId: 't', index, messageCount: ++messages, agentId }, async function* () {})) { /* no chunks */ }
     },
@@ -324,6 +334,35 @@ test('turn.step: a refused append keeps the start text for the next step', async
   await s.step(1)
   await s.step(2)
   expect(s.appended).toEqual(['AH DIRECTIVE', 'AH DIRECTIVE'])
+})
+
+test('turn.step: a SessionStart that failed is tried again once by each mailed turn until it runs, and its text is appended once (b833)', async () => {
+  const s = direct()
+  s.starts.fail = true
+  await s.start()
+  await s.step(0) // still failing
+  await s.step(1) // negative: a later step of the same turn does not try
+  expect(s.starts.ran).toBe(2)
+  expect(s.appended).toEqual([])
+  s.starts.fail = false
+  await s.step(0)
+  await s.step(0)
+  expect(s.appended).toEqual(['AH DIRECTIVE'])
+  expect(await s.prompt('typed')).toBe('typed')
+  expect(s.starts.ran).toBe(3)
+})
+
+test('negative: turn.step does not retry a SessionStart the prompt of the same turn already tried; the next mailed turn does (b833)', async () => {
+  const s = direct()
+  s.starts.fail = true
+  await s.start()
+  expect(await s.prompt('typed')).toBe('typed')
+  s.starts.fail = false
+  await s.step(0)
+  expect(s.starts.ran).toBe(2)
+  await s.step(0)
+  expect(s.starts.ran).toBe(3)
+  expect(s.appended).toEqual(['AH DIRECTIVE'])
 })
 
 test('prompt.submit: two session.start runs before the first prompt both land on it, first run\'s first', async ($, on) => {

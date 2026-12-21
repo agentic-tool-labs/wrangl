@@ -95,7 +95,8 @@ contradicting, and any question for the maintainer. Never paste whole files.
 If the brief asked you to review another writer's documentation, report each
 correction you made and each one you only recommend, with `file:line`.
 
-Where the report goes: as a peer, in your response (`<ah> msg fill --id <id> --from docs-writer --body-file -`), then
+Where the report goes: as a peer, in your response (`<ah> msg fill --id <id> --from docs-writer --sha <commit> --body-file -`; `--sha` is your last
+commit for this item, left out when you committed nothing), then
 `<ah> msg send <orchestrator address> --kind report --ref <id>` and what its delivery line says; as a subagent, in your final message, which is the report. Either
 way, never a document pasted in place of the report.
 

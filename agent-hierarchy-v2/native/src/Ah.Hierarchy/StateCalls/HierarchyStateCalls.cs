@@ -40,8 +40,8 @@ public interface IHierarchyStateCalls
     /// <summary>Creates the message file <c>args.path</c>: <c>{dir, path, content, req?, id}</c>, <c>dir</c> the pool it lands in (which can differ from <paramref name="callerDir"/>).</summary>
     void CreateMessage(string callerDir, JsonObject args, StateCallOptions? options = null);
 
-    /// <summary>Replaces the body of the response to <paramref name="requestPath"/>, or with <paramref name="amend"/> of the request itself; every check runs first and nothing is written when one fails. Returns <c>{id, path, bytes, rev?}</c>. <paramref name="fromName"/> and <paramref name="team"/> name the writer, for a fill over a request closed as abandoned (ah2-1509).</summary>
-    JsonObject FillResponse(string id, string from, string requestPath, string body, StateCallOptions? options = null, bool amend = false, bool part = false, string? fromName = null, string? team = null);
+    /// <summary>Replaces the body of the response to <paramref name="requestPath"/>, or with <paramref name="amend"/> of the request itself; every check runs first and nothing is written when one fails. Returns <c>{id, path, bytes, rev?}</c>. <paramref name="fromName"/> and <paramref name="team"/> name the writer, for a fill over a request closed as abandoned (ah2-1509); <paramref name="sha"/> is the commit the report was given, kept as the response's <c>sha</c> line (b831).</summary>
+    JsonObject FillResponse(string id, string from, string requestPath, string body, StateCallOptions? options = null, bool amend = false, bool part = false, string? fromName = null, string? team = null, string? sha = null);
 
     /// <summary>Writes <paramref name="text"/> as <paramref name="from"/>'s verdict on <paramref name="requestPath"/>, its note record, replacing an earlier one (ah2-530). Returns <c>{id, path, bytes, rev}</c>.</summary>
     JsonObject FillReview(string id, string from, string requestPath, string text, StateCallOptions? options = null);
@@ -266,7 +266,7 @@ internal sealed class HierarchyStateCalls(HierLib lib, IStateWriter? writer, IRo
     public void CreateMessage(string callerDir, JsonObject args, StateCallOptions? options = null) =>
         Run("msgs", "create", args, lib.PoolContext(callerDir), options);
 
-    public JsonObject FillResponse(string id, string from, string requestPath, string body, StateCallOptions? options = null, bool amend = false, bool part = false, string? fromName = null, string? team = null)
+    public JsonObject FillResponse(string id, string from, string requestPath, string body, StateCallOptions? options = null, bool amend = false, bool part = false, string? fromName = null, string? team = null, string? sha = null)
     {
         JsonValue fromNameArg = fromName is null ? JsonValue.Null : fromName;
         JsonValue teamArg = team is null ? JsonValue.Null : team;
@@ -282,6 +282,11 @@ internal sealed class HierarchyStateCalls(HierLib lib, IStateWriter? writer, IRo
         if (part)
         {
             args["part"] = true;
+        }
+
+        if (sha is not null)
+        {
+            args["sha"] = sha;
         }
 
         var result = Run("msgs", "fill", args, lib.PoolContext(dir), options);

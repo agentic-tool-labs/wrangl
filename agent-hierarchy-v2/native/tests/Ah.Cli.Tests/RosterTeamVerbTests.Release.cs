@@ -730,7 +730,7 @@ public sealed partial class RosterTeamVerbTests
         _runner.Output = argv => !argv.Contains("rev-list") ? scripted!(argv)
             : argv.Any(a => a.StartsWith("--branches", StringComparison.Ordinal) || a.StartsWith("--remotes", StringComparison.Ordinal)) ? "0\n" : "1\n";
         var (_, onSomeReleaseBranch, _, _) = PlanOfImplementor();
-        _runner.Output = argv => !argv.Contains("rev-list") ? scripted!(argv) : argv.Contains("origin/main") ? "0\n" : "1\n";
+        _runner.Output = argv => !argv.Contains("rev-list") ? scripted!(argv) : argv.Contains("refs/remotes/origin/main") ? "0\n" : "1\n";
         var (_, onTheReleaseRef, _, _) = PlanOfImplementor();
 
         Assert.Equal("ahead", onSomeReleaseBranch);

@@ -25,11 +25,12 @@ internal static class UnshippedCloseAsk
     internal static string? Run(RosterContext c, string verb, string team, string? stream, IReadOnlyList<(string Name, JsonValue Record)> streams, string? skip, bool plan, JsonObject? output)
     {
         List<Branch> list;
+        string target;
         string golden;
         try
         {
             var laneBase = stream is null ? null : c.Opts.Text("merged-into") ?? MemberPlanning.Text(streams[0].Record.Member("base"));
-            (list, golden) = Gather(c, team, streams, skip, laneBase);
+            (list, target, golden) = Gather(c, team, streams, skip, laneBase);
         }
         catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
         {
@@ -115,7 +116,7 @@ internal static class UnshippedCloseAsk
             string.Join("\n", lines),
             names,
             Notes: ["Nothing is merged or deleted. The branches stay as they are for later.", $"The team merges the work on each branch into the shared branch ({golden}).", "The team gives up this work. Each branch is saved in an archive first, and its work items are closed as abandoned."],
-            Target: golden);
+            Target: target);
         var (id, isNew, error) = UnshippedPark.Park(c.Services.Files, c.Services.Hierarchy, c.Services.Clock, c.Dir, null, notice);
         if (id is null)
         {
@@ -130,14 +131,14 @@ internal static class UnshippedCloseAsk
     }
 
     /// <summary>
-    /// The scope's tracked branches with work not on the ref they are judged against, and its name: golden, or <paramref name="laneBase"/> (stream-done's
-    /// stream base); empty when the tree is no checkout or golden does not resolve.
+    /// The scope's tracked branches with work not on the ref they are judged against, that ref, and its name in text: golden, or <paramref name="laneBase"/>
+    /// (stream-done's stream base); empty when the tree is no checkout or golden does not resolve.
     /// </summary>
-    private static (List<Branch> List, string Golden) Gather(RosterContext c, string team, IReadOnlyList<(string Name, JsonValue Record)> streams, string? skip, string? laneBase)
+    private static (List<Branch> List, string Target, string Golden) Gather(RosterContext c, string team, IReadOnlyList<(string Name, JsonValue Record)> streams, string? skip, string? laneBase)
     {
         if (c.Services.Launch is null || c.Services.Config.CheckoutRoot(c.Cwd) is not { Length: > 0 } root)
         {
-            return ([], string.Empty);
+            return ([], string.Empty, string.Empty);
         }
 
         var runner = c.Services.Launch.Processes;
@@ -146,16 +147,16 @@ internal static class UnshippedCloseAsk
         if (golden.State != GoldenRefState.Valid
             || HierarchyModule.GitRefOf(runner, root, golden.Ref!) is not { } goldenSha)
         {
-            return ([], golden.Ref ?? string.Empty);
+            return ([], string.Empty, string.Empty);
         }
 
         // ah2-1545 (close-q-2 Amendment 1): stream-done judges against the stream's base (its --merged-into target first) and names it; a base that
         // is golden's branch, a bare commit id or does not resolve keeps golden, as does disband
-        var target = golden.Ref!;
+        var (target, shown) = (golden.Ref!, golden.Name!);
         Func<string?> fallbackRef = () => null;
         if (HierarchyModule.LaneJudgeRef(runner, root, golden.Ref!, laneBase) is { } lb)
         {
-            target = lb;
+            target = shown = lb;
         }
         else
         {
@@ -218,7 +219,7 @@ internal static class UnshippedCloseAsk
             }
         }
 
-        return (list, target);
+        return (list, target, shown);
     }
 
     private static string Tip7(string tip) => tip.Length > 7 ? tip[..7] : tip;

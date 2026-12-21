@@ -249,6 +249,68 @@ public sealed class FeedbackVerbTests : IDisposable
         Assert.DoesNotContain(_runner.Calls, argv => argv is ["gh", ..]);
     }
 
+    // b775: a mode question no store holds is explained, and an explicit mode drops the question whose answer came while it was set
+    [Fact]
+    public void ALostQuestionIsExplainedAndAnExplicitModeOutlivesAnOldAnswer()
+    {
+        var input = JsonText.Stringify(JsonValue.FromObject(new JsonObject { ["component"] = "ah", ["summary"] = "a refusal" }), 0);
+        IReadOnlyList<ParkedQuestion> Questions() =>
+            ParkedQuestions.Fold(Graph().Io.Files.ReadAskLog(ParkedQuestions.PathIn(Hier)).TryLines(out var lines) ? string.Join('\n', lines) : string.Empty);
+        Directory.CreateDirectory(Path.GetDirectoryName(GlobalFile)!);
+        File.WriteAllText(GlobalFile, "{\"feedback\":{\"asked\":\"q999\"}}");
+        // an unrelated question with the same id: ids are numbered per store
+        ParkAndSend("q999", "fb-00000000");
+
+        var (_, lost) = Feedback(input, "draft", "--json", "-");
+        File.WriteAllText(GlobalFile, "{}");
+        var (_, asks) = Feedback(input, "draft", "--json", "-");
+        var asked = Assert.Single(Questions(), q => q.UnshippedKey is not null);
+        // negative: a question this team's store holds gets no such note
+        var (_, held) = Feedback(input, "draft", "--json", "-");
+        Feedback(null, "mode", "ask");
+        ParkedQuestions.Answer(Graph().Hierarchy.StateCalls, Hier, asked.Id, "2026-12-11T08:01:00.000Z", ["Automatically send feedback"], "test", "none");
+        // the user clears the mode by hand
+        File.WriteAllText(GlobalFile, File.ReadAllText(GlobalFile).Replace("\"mode\": \"ask\"", "\"mode\": null", StringComparison.Ordinal));
+        var (_, cleared) = Feedback(null, "mode");
+
+        Assert.Contains("q999 is not among this team's questions", lost["next"].AsString(), StringComparison.Ordinal);
+        Assert.Contains("ah feedback mode auto|ask|off", lost["next"].AsString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("not among", asks["next"].AsString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("not among", held["next"].AsString(), StringComparison.Ordinal);
+        Assert.Equal("unset", cleared["mode"].AsString());
+    }
+
+    // b775: in an edited draft only the header as it was drafted is left alone; a hand-edited one is scrubbed as caller text
+    [Theory]
+    [InlineData("**Component:** ah ", "**Component:** " + TeamName + " ", "**Component:** <team> ")]
+    [InlineData("", "", "**Harness:** other (")] // negative: the drafted header stays, though a team is named `other`
+    public void AnEditedHeaderIsScrubbedAndTheDraftedOneIsNot(string from, string to, string expected)
+    {
+        foreach (var team in new[] { TeamName, "other" })
+        {
+            _sandbox.PlantTeam(Path.Combine(Project, ".claude", "ah2", "teams", team + ".json"), "{\"team_id\":\"t-" + team + "\",\"members\":[]}");
+        }
+
+        _runner.Output = argv => argv switch
+        {
+            ["gh", "issue", "list", ..] => "[]",
+            ["gh", "issue", "create", ..] => Posted(argv),
+            _ => string.Empty,
+        };
+        Feedback(null, "mode", "auto");
+        var (_, draft) = Feedback(JsonText.Stringify(JsonValue.FromObject(new JsonObject { ["component"] = "ah", ["summary"] = "a refusal" }), 0), "draft", "--json", "-");
+        var path = draft["path"].AsString();
+        var text = File.ReadAllText(path) + "seen by other\n";
+        File.WriteAllText(path, from.Length > 0 ? text.Replace(from, to, StringComparison.Ordinal) : text);
+
+        var (_, sent) = Feedback(null, "send", draft["id"].AsString());
+
+        Assert.Equal("sent", sent["status"].AsString());
+        Assert.Contains(expected, _postedBody, StringComparison.Ordinal);
+        Assert.Contains("seen by <team>", _postedBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(TeamName, _postedBody, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnUnknownComponentDraftsAsOtherAndIsListedInDropped()
     {

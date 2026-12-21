@@ -306,14 +306,17 @@ internal static class TreeData
     }
 
     /// <summary>
-    /// The registration record that stands for the member: a not-ended one above every ended one (adr-96), then the latest <c>at</c>, the
-    /// greater session id breaking a tie.
+    /// The registration record that stands for the member: a not-ended one above every ended one (adr-96), then for the Orchestrator the one of
+    /// the session or process the team record names (ah2-1676: another session's newer one, left by a deputy or an earlier lead that died, hid a
+    /// live team with no members), then the latest <c>at</c>, the greater session id breaking a tie.
     /// </summary>
     public static LaneRecord? RegistrationOf(IRecordView records, TeamEntry team, string member)
     {
         LaneRecord? best = null;
         string? bestSession = null;
         var bestEnded = false;
+        var bestRecorded = false;
+        var lead = member == TreeIds.Orchestrator && team.Value.Member("orchestrator") is { IsMap: true } o ? o : (JsonValue?)null;
         foreach (var key in records.Keys(RegistrationLane.LaneName))
         {
             if (records.Get(RegistrationLane.LaneName, key) is not { IsAbsent: false } record || !Registers(record.Value, team, member))
@@ -322,17 +325,43 @@ internal static class TreeData
             }
 
             var ended = record.Value.Member("ended") is { IsBool: true } e && e.AsBool();
+            var recorded = lead is { } named && IsRecordedLead(record.Value, named);
             if (best is null || (ended != bestEnded ? !ended
+                    : recorded != bestRecorded ? recorded
                     : record.AsOfMs > best.AsOfMs || (record.AsOfMs == best.AsOfMs && string.CompareOrdinal(key, bestSession) > 0)))
             {
                 best = record;
                 bestSession = key;
                 bestEnded = ended;
+                bestRecorded = recorded;
             }
         }
 
         return best;
     }
+
+    /// <summary>
+    /// What stands for the Orchestrator the team record names when <paramref name="held"/> is another session's registration (b837): that
+    /// Orchestrator's own registration whatever address it holds, else its recorded session and process. Null when <paramref name="held"/> is
+    /// its own, or the record names no process to judge by.
+    /// </summary>
+    public static LaneRecord? RecordedLeadBehind(IRecordView records, TeamEntry team, LaneRecord held)
+    {
+        if (team.Value.Member("orchestrator") is not { IsMap: true } lead || IsRecordedLead(held.Value, lead))
+        {
+            return null;
+        }
+
+        return LaneParts.Text(lead, "session_id") is { Length: > 0 } session && records.Get(RegistrationLane.LaneName, session) is { IsAbsent: false } own ? own
+            : lead.Member("pid") is { IsNumber: true } pid && pid.AsNumber() > 1 ? new LaneRecord(lead, 0)
+            : null;
+    }
+
+    /// <summary>Whether a registration is of the session a team record's <c>orchestrator</c> names, or of its process: a <c>/clear</c> gives that process a new session.</summary>
+    private static bool IsRecordedLead(JsonValue registration, JsonValue lead) =>
+        (LaneParts.Text(lead, "session_id") is { Length: > 0 } session && LaneParts.Text(registration, "session_id") == session)
+        || (lead.Member("pid") is { IsNumber: true } pid && pid.AsNumber() > 1
+            && registration.Member("pid") is { IsNumber: true } own && own.AsNumber() == pid.AsNumber());
 
     public static JsonValue Ids(IEnumerable<string> ids)
     {
@@ -1193,6 +1222,13 @@ internal static class SummaryData
         foreach (var member in team.MemberNames)
         {
             var registration = TreeData.RegistrationOf(records, team, member);
+            // b837: another session's registration never proves the recorded Orchestrator dead; its own registration or recorded process decides
+            if (member == TreeIds.Orchestrator && registration is not null && TreeData.RecordedLeadBehind(records, team, registration) is { } lead
+                && VerdictOf(registration.Value, null, processLane, registration.AsOfMs, nowMs, observedAtMs ?? nowMs, referenceSeen, true, member).Verdict == Ah.Core.Time.LivenessVerdict.ProvenDead)
+            {
+                registration = lead;
+            }
+
             var session = registration is null ? null : LaneParts.Text(registration.Value, "session_id");
             var record = session is null ? null : TreeData.ActivityOf(records, team, session);
             var question = record is { IsAbsent: false } && record.Value.Member("question") is { IsText: true } asked ? asked.AsString() : null;

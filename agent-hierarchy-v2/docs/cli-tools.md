@@ -397,7 +397,7 @@ Without `--item`, a request from the Orchestrator, a deputy or a lane lead gets 
 
 `<ah> msg fill --id <id> --from <your role> --body-file - --cwd <abs cwd>`, then `<ah> msg send <orchestrator address> --kind report --ref <id> --cwd <abs cwd>`; final message `[hierarchy-msg <id> response]` + one status bullet
 
-`--from` is your own role, not the request's `from`; `--to` is derived from the request. A DONE records HEAD only from a clean tree (untracked files count); from a dirty one, name the work with `--sha <commit>`.
+`--from` is your own role, not the request's `from`; `--to` is derived from the request. A DONE records HEAD only from a clean tree (untracked files count); from a dirty one, name the work with `--sha <commit>`. The response keeps that commit as a `sha:` line. When the work is already on the release ref, an ack closes the item only on a commit given with `--sha` or one on the item's own branch.
 
 Writing a response (`msg fill`, plain or `--part`, or `msg new --type response`) also acks any unacked brief for that request in your own boxes. A failure there is silent and does not change the result; `--request` acks nothing.
 
@@ -726,7 +726,7 @@ A parked line without a boolean `dangerous` (a legacy line) counts as dangerous 
 
 A team's Orchestrator only. `--class` (default `soon`) is stored on the `q<k>` line. `--detail` is longer text shown under the question.
 
-`adr ask` parks a question about a proposed ADR, with the options `Accept` and `Reject`; the user's answer settles the ADR. `--question` replaces the question ah builds, which names the ADR by its title, with the id as a reference. The detail is the ADR's context, decision, consequences, and linked specs and external document, each under a plain label; `--detail` is shown before them. A detail over 2048 bytes has the ADR's text cut at a line end (a single long line at a word end), with the command that shows the rest. Pass `--question` whenever the ADR's title would not make sense to someone who has not followed the work.
+`adr ask` parks a question about a proposed ADR, with the options `Accept` and `Reject`; the user's answer settles the ADR. `--question` replaces the question ah builds, which names the ADR by its title, with the id as a reference. The detail is the ADR's context, decision, consequences, and linked specs and external document, each under a plain label; `--detail` is shown before them. A detail over 2048 bytes is cut at a line end (a single long line at a word end), with the command that shows the ADR's rest: the decision is kept first, and the text around it, `--detail` included, is cut. Pass `--question` whenever the ADR's title would not make sense to someone who has not followed the work.
 
 With two to eight ids, `adr ask` parks one question for all of them, with the options `Accept all`, `Reject all` and `Ask me one at a time`. The first two settle every listed ADR that is still proposed; the event to the Orchestrator names the outcome of each. Any other answer settles none, and each can be asked again. The detail lists every title, then what each ADR decides; only that text is cut at the limit. An id that is not proposed, or that an open question already asks, is left out with a line on stderr; if one id remains it is asked as a single. An unknown id fails the verb, and more than eight is a usage error. The question closes by itself once every listed ADR is settled another way.
 
@@ -1582,6 +1582,8 @@ When something is left behind, `dismiss` also prints one line on stderr: `dismis
 
 The output carries `team` when this session is attributed to one (`null` for a legacy `team.json`); a create commit refuses a verified member object whose `team` is not the team being committed.
 
+After a resume, a checkin also moves the session's own team record from the ended process to this one, so its mail works at once; it leaves the record alone while the recorded process, or another process holding the session, is alive. `mail_registered: false` means no mailbox was registered, and `next` says what is missing.
+
 #### Recover a lane
 
 `<ah> roster recover show|hold|release|now <member> [--team <t>]`, or `enable|disable|status` (owner only; members ask the Orchestrator)
@@ -2118,7 +2120,9 @@ parks one question in Needs you (header `Wrangl feedback`, the draft text as its
 nothing, and `next` says to run `ah feedback send <id>` once it is answered. Any `ah feedback` call after the answer
 writes `auto`, `ask` or `off` into your user file. The question's id is kept there as `feedback.asked` when parked
 and `feedback.applied` once applied, so you are asked once per user and the answer is applied once: while `asked` is
-open, or parked in another team's store, no draft parks another. Clear `feedback.mode` and both ids are cleared, so the
+open, or parked in another team's store, no draft parks another. When this team's store does not hold `asked`, `next` says
+so and names `ah feedback mode auto|ask|off` as the way out. Setting your own mode with `ah feedback mode` clears `asked`,
+so an answer to that question is not applied later. Clear `feedback.mode` and both ids are cleared, so the
 next draft asks again; a question closed without one of the three answers is parked again by the next draft. Team, member, branch and repository names
 are replaced as whole tokens only, so a branch named `main` does not touch `domain`; the home path, user and host names
 and the git email are replaced wherever they appear. A path under the repository is `<path>` too.
@@ -2132,7 +2136,7 @@ missing (`no-gh`) or `gh auth status` fails (`gh-auth`); gh reports that the rep
 already posted or matched from this machine, or an open issue that already carries the signature (found with
 `gh issue list --search`) is `{status: "duplicate", url}` and posts nothing. The draft file is scrubbed again before it is
 posted only when it was edited (a hash of the drafted title and body is kept in `<id>.json`): then the caller text is
-re-scrubbed (the known values and the shapes) and the template (the `[feedback]` prefix, the header line, the `### `
+re-scrubbed (the known values and the shapes) and the template (the `[feedback]` prefix, the header line as it was drafted, the `### `
 headings and the signature footer) never is (`sent` carries `rescrubbed`: true when that changed something). Every decline but
 `mode-off`, `awaiting-mode` and `awaiting-approval` carries `manual`, a prefilled `issues/new` URL you can open yourself (null when it
 would be over 8000 characters; then the draft `path` is the hand-off). Success is `{status: "sent", url, id, rescrubbed}`. Each

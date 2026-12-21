@@ -72,16 +72,18 @@ kept() { KEPT=$((KEPT + 1)); say "$1 kept $2${3:+ $3}"; }
 resolves() { case $1 in -*) return 1 ;; esac; G rev-parse --verify -q "$1^{commit}" >/dev/null 2>&1; }
 short() { case $1 in refs/remotes/*) echo "${1#refs/remotes/}" ;; refs/heads/*) echo "${1#refs/heads/}" ;; *) echo "$1" ;; esac; }
 
-# ---- golden (§2): the same five rules as ah's stream-open and stream-done
+# ---- golden (§2): the same five rules as ah's stream-open and stream-done. A default is kept by its full name, which a tag
+# named like the branch cannot take (b741), and printed by its short one; a configured ref stays as written
 GOLDEN=
+GOLDEN_NAME=
 CONFIGURED=$(G config --get ah.releaseRef 2>/dev/null)
 [ -z "$TARGET" ] || CONFIGURED=$TARGET
 if [ -n "$CONFIGURED" ]; then
   resolves "$CONFIGURED" || { echo "release-ref-invalid $CONFIGURED" >&2; exit 3; }
-  GOLDEN=$CONFIGURED
+  GOLDEN=$CONFIGURED; GOLDEN_NAME=$CONFIGURED
 else
   for candidate in $(G symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null) refs/remotes/origin/main refs/remotes/origin/master refs/heads/main refs/heads/master; do
-    if resolves "$candidate"; then GOLDEN=$(short "$candidate"); break; fi
+    if resolves "$candidate"; then GOLDEN=$candidate; GOLDEN_NAME=$(short "$candidate"); break; fi
   done
 fi
 
@@ -89,7 +91,7 @@ if [ -z "$GOLDEN" ]; then
   say "golden-unresolved"
   GOLDEN_LOCAL=
 else
-  say "golden $GOLDEN"
+  say "golden $GOLDEN_NAME"
   case $GOLDEN in
     refs/heads/*) GOLDEN_LOCAL=${GOLDEN#refs/heads/} ;;
     refs/remotes/*) GOLDEN_LOCAL=${GOLDEN#refs/remotes/*/} ;;

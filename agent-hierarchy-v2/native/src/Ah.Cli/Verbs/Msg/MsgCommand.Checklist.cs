@@ -248,7 +248,7 @@ internal sealed partial class MsgCommand
     {
         var git = ConfigModule.CreateConventions(_graph.Runner, _graph.Io.Files, () => _env.HomeDirectory);
         var scope = new GitScope(_cwd);
-        if (_opts.Text("sha") is { Length: > 0 } sha && git.TryGit(scope, ["rev-parse", "--verify", "-q", sha + "^{commit}"])?.Trim() is { Length: > 0 } given)
+        if (GivenSha() is { } given)
         {
             return given;
         }
@@ -268,11 +268,65 @@ internal sealed partial class MsgCommand
         return null;
     }
 
-    /// <summary>The release ref, as the release watch reads them, that already holds <paramref name="commit"/>, as the cause of a ship seen now; null when none does or git cannot say.</summary>
-    private PlanCause? ShippedBy(string commit)
+    /// <summary>The commit <c>--sha</c> names, in full; null without the flag or when git finds no such commit.</summary>
+    private string? GivenSha() =>
+        _opts.Text("sha") is { Length: > 0 } sha
+        && ConfigModule.CreateConventions(_graph.Runner, _graph.Io.Files, () => _env.HomeDirectory).TryGit(new GitScope(_cwd), ["rev-parse", "--verify", "-q", sha + "^{commit}"])?.Trim() is { Length: > 0 } given
+            ? given
+            : null;
+
+    /// <summary>
+    /// The release ref, as the release watch reads them, that already holds the commit <paramref name="entry"/>'s item last recorded, as the cause of a ship seen now; null
+    /// when none does or git cannot say. b831: a report without <c>--sha</c> records HEAD, which can be another's commit, so the commit counts only when a report on
+    /// one of the item's requests gave it with <c>--sha</c>, or when it is on the item's own branch: its recorded one, its stream's or <c>ah/&lt;slug&gt;</c>, never
+    /// golden's. Not <see cref="HierarchyModule.ShipItemBranch"/>, which ends at any branch that holds the commit: that does not show whose it is.
+    /// </summary>
+    private PlanCause? ShippedBy(string pool, string team, ChecklistEntry entry)
     {
+        var item = entry.Item;
+        if (item.Commits is not [.., var commit])
+        {
+            return null;
+        }
+
         var git = ConfigModule.CreateConventions(_graph.Runner, _graph.Io.Files, () => _env.HomeDirectory);
         var scope = new GitScope(_cwd);
+        var refs = item.Refs ?? [];
+
+        // the team store throws when it is busy; without this read the item only stays as it is, where a throw would lose the ack's other moves
+        string? StreamBranch()
+        {
+            try
+            {
+                return ShipHints.StreamBranch(_graph, pool, team, entry.Stream);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
+            {
+                return null;
+            }
+        }
+
+        bool OnOwnBranch()
+        {
+            if (item.Base is not { Length: > 0 } start)
+            {
+                return false;
+            }
+
+            var golden = HierarchyModule.ReleaseRef(_graph.Runner, _cwd) is { State: GoldenRefState.Valid, Ref: { } r } ? HierarchyModule.ReleaseBranchPart(_graph.Runner, _cwd, r) : null;
+
+            // first parents since the dispatch: a merge of main into the branch does not make main's commits the branch's own
+            return refs.Select(RequestSlug).Where(static s => s is { Length: > 0 }).Select(static s => "ah/" + s)
+                .Prepend(StreamBranch()).Prepend(item.Branch)
+                .Where(b => b is { Length: > 0 } && b != golden).Distinct(StringComparer.Ordinal)
+                .Any(b => git.TryGit(scope, ["rev-list", "--first-parent", "refs/heads/" + b, "^" + start])?.Split('\n').Any(l => l.Trim() == commit) == true);
+        }
+
+        if (!refs.Any(r => ReportedSha(r) == commit) && !OnOwnBranch())
+        {
+            return null;
+        }
+
         return ReleaseWatch.Tips(args => git.TryGit(scope, args)).Values.FirstOrDefault(tip => git.TryGit(scope, ["merge-base", "--is-ancestor", commit, tip]) is not null) is { } holds
             ? new PlanCause(HierarchyModule.ChecklistEventShip, holds, HierarchyModule.ChecklistEventTime(_graph.Io.Clock.UtcNow))
             : null;
@@ -307,7 +361,7 @@ internal sealed partial class MsgCommand
             var at = FrontText(read.Member("fm")?.Member("created")) is { } created && DateTimeOffset.TryParse(created, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var filed)
                 ? filed
                 : _graph.Io.Clock.UtcNow;
-            if (HierarchyModule.ChecklistOnAck(Hier.Progress, pool, team, requestId, item, body, at, HierarchyModule.OrchestratorAddress(team), SessionId, RequestSlug, RequestParent, RequestWorker, out var noItem, ShippedBy,
+            if (HierarchyModule.ChecklistOnAck(Hier.Progress, pool, team, requestId, item, body, at, HierarchyModule.OrchestratorAddress(team), SessionId, RequestSlug, RequestParent, RequestWorker, out var noItem, entry => ShippedBy(pool, team, entry),
                     (row, sha) =>
                     {
                         if (BacklogVerb.CloseShipped(_graph, _env.AhHome, pool, row, sha, _out.Note) is { } failed)
@@ -370,6 +424,21 @@ internal sealed partial class MsgCommand
 
     /// <summary>The slug of request <paramref name="requestId"/>, or null when it cannot be found.</summary>
     private string? RequestSlug(string requestId) => RequestField(requestId, "slug");
+
+    /// <summary>The commit the response to <paramref name="requestId"/> was given with <c>--sha</c> (its <c>sha</c> line), or null when it has none or cannot be read.</summary>
+    private string? ReportedSha(string requestId)
+    {
+        try
+        {
+            return FindExchange(requestId, string.Empty).Exchange.Member("response")?.Member("path") is { IsText: true } path
+                ? FrontText(Hier.Core.ReadMsgFile(path.AsString()).Member("fm")?.Member("sha"))
+                : null;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>The parent of request <paramref name="requestId"/>, or null when it has none or cannot be found.</summary>
     private string? RequestParent(string requestId) => RequestField(requestId, "parent");

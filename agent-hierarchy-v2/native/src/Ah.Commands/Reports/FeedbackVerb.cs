@@ -101,7 +101,7 @@ internal static partial class FeedbackVerb
         foreach (var line in lines)
         {
             if (JsonText.TryParse(Encoding.UTF8.GetBytes(line), out var row) && Text(row, "kind") == "parked"
-                && Text(row, "unshipped_key") is var k && (k == ModeKey || k.StartsWith(ModeKey + ":", StringComparison.Ordinal)))
+                && Text(row, "unshipped_key") is var k && IsModeKey(k))
             {
                 (modeId, key) = (Text(row, "id"), k);
             }
@@ -137,7 +137,7 @@ internal static partial class FeedbackVerb
             return (mode, resolved);
         }
 
-        var answered = asked.Length == 0 ? [] : Store(c, resolved).Questions.FirstOrDefault(q => q.Id == asked && !q.Open)?.AnsweredLabels ?? [];
+        var answered = AskedQuestion(c, resolved, asked) is { Open: false } q ? q.AnsweredLabels : [];
         foreach (var (label, chosen) in ModeAnswers)
         {
             if (answered.Contains(label, StringComparer.Ordinal))
@@ -149,6 +149,12 @@ internal static partial class FeedbackVerb
 
         return (mode, resolved);
     }
+
+    /// <summary>The mode question <paramref name="asked"/> names in the team's store, or null. Ids are numbered per store, so another question with that id is not it.</summary>
+    private static ParkedQuestion? AskedQuestion(RosterContext c, JsonObject resolved, string asked) =>
+        asked.Length == 0 ? null : Store(c, resolved).Questions.FirstOrDefault(q => q.Id == asked && q.UnshippedKey is { } k && IsModeKey(k));
+
+    private static bool IsModeKey(string key) => key == ModeKey || key.StartsWith(ModeKey + ":", StringComparison.Ordinal);
 
     /// <summary>The key to park the mode question under: the open one's (the park finds it), else a new round after the latest.</summary>
     private static string ModeQuestionKey(RosterContext c, JsonObject resolved)
@@ -222,7 +228,8 @@ internal static partial class FeedbackVerb
         if (value is not null)
         {
             written = c.Opts.Has("project") ? "project" : "user";
-            WriteMode(c, written, value.Trim().ToLowerInvariant());
+            // b775: the user's own mode settles the question, so an answer to it is never applied after that mode is cleared
+            WriteMode(c, written, value.Trim().ToLowerInvariant(), asked: written == "user" ? string.Empty : null);
         }
 
         var (mode, resolved) = EffectiveAfterAnswer(c);
@@ -313,6 +320,8 @@ internal static partial class FeedbackVerb
             ["created"] = Timestamps.ToIsoString(c.Services.Clock.UtcNow),
             // Amendment 6: send posts an unchanged draft as is
             ["hash"] = DraftHash(title, body),
+            // b775: the one header line send leaves unscrubbed in an edited draft
+            ["header"] = body[..body.IndexOf('\n', StringComparison.Ordinal)],
         };
         LevelFiles.WriteAtomically(Path.Join(dir, id + ".json"), JsonText.Stringify(JsonValue.FromObject(record), 2) + "\n");
 
@@ -334,7 +343,10 @@ internal static partial class FeedbackVerb
             // parked in another team's store) a later draft parks nothing; one closed without a mode label is parked again
             var asked = AskState(c).Asked;
             string? qid = asked, error = null;
-            if (asked.Length == 0 || Store(c, resolved).Questions.FirstOrDefault(q => q.Id == asked) is { Open: false })
+            var found = AskedQuestion(c, resolved, asked);
+            // b775: not in this team's store: another team's, or lost; which one cannot be told from here, so `next` names the way out
+            var lost = asked.Length > 0 && found is null;
+            if (asked.Length == 0 || found is { Open: false })
             {
                 var question = "Wrangl, the plugin that runs your agent teams, hit a problem in itself and wrote a report for its makers. How should it handle reports like this from this machine? "
                     + $"A sent report is posted as a GitHub issue under your own GitHub account. You are asked this once. (First report: \"{title}\"; its text: {path}; posted to {FeedbackReport.Repo})";
@@ -350,7 +362,8 @@ internal static partial class FeedbackVerb
 
             next = qid is null
                 ? $"The mode question could not be parked ({error}); nothing is sent until the user runs `ah feedback mode auto|ask|off`."
-                : $"Do nothing more now: the user is asked once ({qid}) how to handle Wrangl feedback. When {qid} is answered, run `ah feedback send {id}` and do what it says.";
+                : $"Do nothing more now: the user is asked once ({qid}) how to handle Wrangl feedback. When {qid} is answered, run `ah feedback send {id}` and do what it says."
+                    + (lost ? $" {qid} is not among this team's questions: it was asked in another team, or it is gone. If the user cannot find it, tell them to choose with `ah feedback mode auto|ask|off`, then run `ah feedback send {id}`; nothing is sent until then." : string.Empty);
         }
         else
         {
@@ -488,7 +501,8 @@ internal static partial class FeedbackVerb
         // name such as `ted` would otherwise hit `### Expected`, the `[feedback]` prefix or the signature)
         var unchanged = JsonText.TryParse(File.ReadAllBytes(metaPath), out var original) && Text(original, "hash") is { Length: > 0 } hash
             && hash == DraftHash(draftTitle, draftBody);
-        string Rescrub(string line) => FeedbackReport.IsTemplateLine(line) ? line : FeedbackReport.Quote(FeedbackReport.Scrub(line, known, out _));
+        var header = Text(original, "header");
+        string Rescrub(string line) => FeedbackReport.IsTemplateLine(line, header) ? line : FeedbackReport.Quote(FeedbackReport.Scrub(line, known, out _));
         const string Prefix = FeedbackReport.TitlePrefix;
         var title = unchanged ? draftTitle
             : draftTitle.StartsWith(Prefix, StringComparison.Ordinal) ? Prefix + Rescrub(draftTitle[Prefix.Length..]) : Rescrub(draftTitle);

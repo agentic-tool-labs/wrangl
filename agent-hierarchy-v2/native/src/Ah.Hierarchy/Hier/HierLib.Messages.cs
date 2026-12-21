@@ -232,6 +232,12 @@ internal sealed partial class HierLib : IHierarchyMessages
             lines.Add($"from_session: {fromSession.AsString()}");
         }
 
+        // b831: the commit a response was given with --sha
+        if (fields.Get("sha") is { IsText: true } sha && sha.AsString().Length > 0)
+        {
+            lines.Add($"sha: {sha.AsString()}");
+        }
+
         if (fields.Get("withdrawn") is { IsTruthy: true })
         {
             lines.Add("withdrawn: true");
@@ -670,6 +676,11 @@ internal sealed partial class HierLib : IHierarchyMessages
                     ["team_file"] = Or(rf.Member("team_file"), JsonValue.Null),
                     ["created"] = LocalIso(),
                 };
+        }
+
+        if (type.AsString() == "response" && options.Get("sha") is { IsText: true } sha && ProgressFormat.IsPlanSha(sha.AsString()))
+        {
+            fields["sha"] = sha;
         }
 
         if (options.Get("withdrawn") is { IsTruthy: true })
@@ -1428,6 +1439,16 @@ internal sealed partial class HierLib : IHierarchyMessages
             if (part && (partial || !keep))
             {
                 headLines.Insert(headLines.Count - 1, "partial: true");
+            }
+        }
+
+        // b831: the commit this report was given with --sha; a later report without one is not about that commit
+        if (!amend)
+        {
+            _ = headLines.RemoveAll(static l => l.StartsWith("sha:", StringComparison.Ordinal));
+            if (args.Get("sha") is { IsText: true } given && ProgressFormat.IsPlanSha(given.AsString()))
+            {
+                headLines.Insert(headLines.Count - 1, $"sha: {given.AsString()}");
             }
         }
 

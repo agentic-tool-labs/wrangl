@@ -342,13 +342,13 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         }
 
         // Amendment 1: before Verify, which only appends; a held ask's items stay in touched, so Verify neither flips nor stamps them
-        AskIntegrationRef(main, repo, goldenRef, goldenLocal, commitSets, answered, asks, writes);
+        AskIntegrationRef(main, repo, golden.Name!, goldenLocal, commitSets, answered, asks, writes);
         var unverified = Verify(runner, repo, goldenSha, items, touched, writes);
         var applied = writes.Count == 0 ? [] : host.ApplyUnshipped(writes);
         foreach (var ask in asks)
         {
             var added = ask.AddedAt is { } i && i < applied.Count ? applied[i] : null;
-            AskOnce(main, repo, root, goldenRef, runner, items, answered, ask, added?.Id, added?.Write.Title);
+            AskOnce(main, repo, root, golden, runner, items, answered, ask, added?.Id, added?.Write.Title);
         }
 
         AskAbandoned(main, read, items, parked);
@@ -391,7 +391,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
     /// is parked. Runs before Verify, so the held items stay touched and stay done this pass. No git: the sets are the classified heads' golden..tip
     /// commits.
     /// </summary>
-    private void AskIntegrationRef(RepoDir main, string repo, string goldenRef, string? goldenLocal, Dictionary<string, HashSet<string>> commitSets, HashSet<string> answered, List<Ask> asks, List<UnshippedWrite> writes)
+    private void AskIntegrationRef(RepoDir main, string repo, string goldenName, string? goldenLocal, Dictionary<string, HashSet<string>> commitSets, HashSet<string> answered, List<Ask> asks, List<UnshippedWrite> writes)
     {
         var orphans = asks.Where(static a => a.Orphan).ToList();
         var best = commitSets.Where(s => s.Key != goldenLocal)
@@ -443,13 +443,13 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         Park(main, [], new UnshippedQuestion(
             key,
             "Main branch may be set wrong",
-            $"Wrangl, the plugin that runs your agent teams, looks for finished work that was never merged into this project's main branch ({goldenRef}). Work from {names.Count} branches is missing there, but all of it is on one other branch ({x}), so Wrangl may be looking at the wrong one. Should it treat that other branch as the main one? ({goldenRef} is {best.Set.Count} commit(s) behind {x}.)",
+            $"Wrangl, the plugin that runs your agent teams, looks for finished work that was never merged into this project's main branch ({goldenName}). Work from {names.Count} branches is missing there, but all of it is on one other branch ({x}), so Wrangl may be looking at the wrong one. Should it treat that other branch as the main one? ({goldenName} is {best.Set.Count} commit(s) behind {x}.)",
             [$"Use {x} as the main branch", "Leave it"],
             "Leave it",
             "soon",
             string.Join("\n", lines))
         {
-            Notes = [$"The team tells Wrangl that the other branch ({x}) is the main one. No work is moved or merged.", $"Nothing changes. Wrangl keeps comparing work with the current main branch ({goldenRef})."],
+            Notes = [$"The team tells Wrangl that the other branch ({x}) is the main one. No work is moved or merged.", $"Nothing changes. Wrangl keeps comparing work with the current main branch ({goldenName})."],
         });
     }
 
@@ -569,7 +569,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
     /// Parks the branch's question unless its episode already asked (§6.3, Q4): an episode opens when the branch first reads orphan or
     /// held by the user's word, and again only when its tip moved after the last question was answered.
     /// </summary>
-    private void AskOnce(RepoDir home, string repo, string root, string goldenRef, IProcessRunner runner, List<DirItem> items, HashSet<string> answered, Ask ask, string? addedItem, string? addedTitle = null)
+    private void AskOnce(RepoDir home, string repo, string root, GoldenRef golden, IProcessRunner runner, List<DirItem> items, HashSet<string> answered, Ask ask, string? addedItem, string? addedTitle = null)
     {
         var episodeKey = $"unshipped|{repo}|{ask.Branch}";
         // adr-120: a notice has no answer to wait for, so under notify only the same tip is already told
@@ -589,7 +589,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         var children = items.Where(v => v.Plan.Unshipped?.HeldBy is { } by && ids.Contains(by)).ToList();
         var holding = ask.Holders.Concat(children).ToList();
         var cls = holding.Any(static v => v.Plan.Area == "security") ? "blocker" : ask.Why.StartsWith("awaiting-user", StringComparison.Ordinal) ? "eventually" : "soon";
-        var drift = HierarchyModule.ShipDriftOf(runner, root, goldenRef, ask.Tip);
+        var drift = HierarchyModule.ShipDriftOf(runner, root, golden.Ref!, ask.Tip);
         var mismatches = holding.SelectMany(static v => v.Plan.Unshipped?.Mismatches ?? []).Distinct(StringComparer.Ordinal).ToList();
         // Amendment 1: every line above "Commands:" is for the user; the record's codes are said in words
         var lines = new List<string> { $"Why you are asked: {UnshippedQuestion.WhyText(ask.Why)}" };
@@ -631,8 +631,8 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
         var title = ids.Count == 0 ? null : ask.Holders.FirstOrDefault(v => v.Id == ids[0])?.Plan.Title ?? addedTitle;
         var forItem = ids.Count == 0 ? string.Empty
             : $"; work item: {ids[0]}{(ids.Count > 1 ? $", +{(ids.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)} more" : string.Empty)}";
-        var happened = UnshippedQuestion.OwnTitle(title) is { } named ? $"The team did work on \"{named}\" that was never merged into the shared branch ({goldenRef})."
-            : $"Wrangl, the plugin that runs your agent teams, found work that was never merged into the shared branch ({goldenRef}), and nobody recorded what it is for.";
+        var happened = UnshippedQuestion.OwnTitle(title) is { } named ? $"The team did work on \"{named}\" that was never merged into the shared branch ({golden.Name})."
+            : $"Wrangl, the plugin that runs your agent teams, found work that was never merged into the shared branch ({golden.Name}), and nobody recorded what it is for.";
         var question = new UnshippedQuestion(
             key,
             ids.Count > 0 ? $"Work not merged yet ({ids[0]})" : "Work not merged yet",
@@ -645,7 +645,7 @@ internal sealed class UnshippedCheck(IBareHost host, IAlarmEpisodes episodes, Fu
             Items = ids,
             Notes =
             [
-                $"The team merges this work into the shared branch ({goldenRef}).",
+                $"The team merges this work into the shared branch ({golden.Name}).",
                 "The work waits on its branch and nothing changes. You are asked again only if more work is added to it.",
                 "The team gives up this work. The branch is saved in an archive first, and its work item is closed as abandoned.",
                 "The team records this branch as part of that work item, which then keeps track of it.",
@@ -868,7 +868,7 @@ public enum UnshippedWriteKind
 }
 
 /// <summary>A Needs-you question of the unshipped check: dedupe key, header, text, option labels, default label, class, and the optional detail text drawn under the question (qa-full-text §3.2).</summary>
-public sealed record UnshippedQuestion(string Key, string Header, string Text, IReadOnlyList<string> Options, string Default, string Class, string? Detail = null)
+public sealed partial record UnshippedQuestion(string Key, string Header, string Text, IReadOnlyList<string> Options, string Default, string Class, string? Detail = null)
 {
     /// <summary>The items the question names (<c>unshipped_items</c>, needs-you-cards §3.2 rule b); null when it names none.</summary>
     public IReadOnlyList<string>? Items { get; init; }
@@ -924,10 +924,29 @@ public sealed record UnshippedQuestion(string Key, string Header, string Text, I
     }
 
     /// <summary>What a record says is left to do; null when the check wrote it only to repeat its reason or that the work is not merged.</summary>
-    internal static string? LeftText(string left) =>
-        left is LeftAfterClose or LeftUnknown || left.StartsWith("the merge: ", StringComparison.Ordinal) ? null
-        : left.StartsWith("twin of ", StringComparison.Ordinal) ? $"maybe nothing, as the shared branch already has a commit that looks the same ({left["twin of ".Length..]})"
-        : left;
+    internal static string? LeftText(string left)
+    {
+        // b808: a done, drop or next written as unshipped (ShipSubstitution.Unship) says so first; only what follows, a person's note or the twin, is left to do
+        if (RequestedLeft().Match(left) is { Success: true } asked)
+        {
+            left = left[asked.Length..];
+            if (asked.Groups["sep"].Value != "; ")
+            {
+                return left.Length > 0 ? left : null;
+            }
+        }
+
+        return left is LeftAfterClose or LeftUnknown || MergeLeft().IsMatch(left) ? null
+            : left.StartsWith("twin of ", StringComparison.Ordinal) ? $"maybe nothing, as the shared branch already has a commit that looks the same ({left["twin of ".Length..]})"
+            : left;
+    }
+
+    [GeneratedRegex(@"^(?:done|drop|next) requested(?<sep>: |; (?=twin of )|\z)")]
+    private static partial Regex RequestedLeft();
+
+    // the check's own text and no other: a reason a person typed may start the same way (b808)
+    [GeneratedRegex(@"^the merge: [0-9]+ commit\(s\) not on (?:\S+|the integration branch)\z")]
+    private static partial Regex MergeLeft();
 
     /// <summary>One mismatch of a record (<c>not-found|predates-item|off-branch:&lt;sha&gt;</c> or <c>none-recorded</c>) in words.</summary>
     internal static string MismatchText(string mismatch)

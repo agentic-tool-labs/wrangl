@@ -6,6 +6,26 @@ detail lives in the README and in [docs/](./docs/).
 
 ## [Unreleased]
 
+## [2.0.128] - 2026-12-21
+
+### Fixed
+
+- `ah rules goal`, `ah rules list`, `ah spend` and `ah msg decision add --rule` run by the chief Orchestrator use the team its session owns, as `ah lessons propose` does. A session that owns several is told their names: `rules goal` asks for `--team`, and `rules list` and `spend` still answer, for no team (b835).
+- Herdr's Wrangl panel could leave a live team with no members out of its list and footer count: when another session that had held the team's Orchestrator box died, its newer registration was read in place of the live Orchestrator's. The Orchestrator the team record names now comes first (ah2-1676). Found while looking into b724, whose own cause is not confirmed.
+- `ah roster checklist done` closes an unshipped row whose recorded commits do not match git; with many such commits it failed with "the note is longer than 300 characters", whatever note you gave (b839).
+- `ah feedback`: when the question about how to handle reports is not among the team's questions, `draft` says so and names `ah feedback mode` as the way out; setting a mode yourself drops that question, so an old answer is not applied after you clear the mode; and a header line edited by hand in a draft is scrubbed like the rest of your text (b775).
+- In a repository with a tag named like its default branch, such as a tag `main`, `ah roster stream-open` cuts a new stream from the branch, where git failed with "ambiguous object name", and unshipped work is judged against the branch, not the tag (b741, ah2-1505). `ah roster branch-sweep` does the same; without `ah work unshipped` it could plan to archive an unmerged branch the tag was on.
+- Acking a report no longer closes its checklist item on someone else's shipped commit. A report sent without `--sha` records the HEAD of the checkout it was sent from, so the ack now closes the item only on a commit given with `--sha`, which the response keeps as a `sha:` line, or on one made on the item's own branch: its recorded one, its stream's or `ah/<slug>`, never the release branch. The Implementor, UX-Engineer and Docs-Writer texts show `--sha` in their report command. Any other item stays as it is and closes with `ah roster checklist ship` (b831, ah2-1677).
+- Herdr's Wrangl panel no longer hides a live Orchestrator's team when the Orchestrator itself is not registered for the team and a dead session's registration is left behind. The process the team record names now decides (b837, ah2-1685).
+- An approval card for one decision always holds "What is decided". When the text is over the card's limit, the background around the decision is cut, `--detail` included, where a long background could push the decision out (b829, ah2-1685).
+- A member that gets only mail now recovers when its start hook failed or found no binary, and after a `/clear`: each mailed turn tries the start once more until it runs, and its start text arrives once. Before, only a typed prompt tried again (b833, ah2-1685).
+- The hook error count at session start and in `ah roster doctor` leaves out the "trace: ask-record" lines written each time you answer a question. Real hook errors are still counted (b806, ah2-1588).
+- A card about unmerged work shows every reason a person typed under "What is left to do", also one that starts with "the merge:", and no longer reads "done requested" (b808, ah2-1591).
+- A reopened backlog item is no longer shown as planned because of checklist work finished before the reopen, so it is listed as up next again (b828, ah2-1661).
+- `ah adr ask` tells the asker when its `--detail` text was cut to fit the card, and the card no longer says the rest of that text is in `ah adr show`, which does not have it (b840).
+- After a reboot and a resumed Orchestrator session, one `ah roster checkin` is enough to read mail again. It said "checked in" while the team still named the old process, so `ah msg next` kept failing with `unknown_address`. When check-in cannot register the session's mail, its answer now has `mail_registered: false` and says what is missing (b800, ah2-1688).
+- A brief a member acked during a turn is no longer delivered again when that turn ends. The plugin handed mail over mid-turn, where it waited in a queue nothing could take it out of; it now waits for the turn to end, checks again, and hands over only what is still unacked, within about 5 seconds. A repeat is still possible when one step runs for over 5 minutes, or when a new turn starts at once and the mail has already waited 5 minutes: the mail is then handed over mid-turn as before, so it is never stuck (b764, ah2-1688).
+
 ## [2.0.127] - 2026-12-21
 
 ### Added

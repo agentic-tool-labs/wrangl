@@ -402,6 +402,24 @@ public sealed class BranchHygieneTests : IDisposable
         Assert.Equal("main golden", OpenBase());
     }
 
+    /// <summary>b741: a tag named like the default branch is not golden; the record still names the branch by its short name.</summary>
+    [Fact]
+    public void ATagNamedLikeTheDefaultBranchIsNotGolden()
+    {
+        Git(Project, "tag", "main");
+        Git(Project, "commit", "-q", "--allow-empty", "-m", "main moves past the tag");
+        var branch = Git(Project, "rev-parse", "refs/heads/main").Trim();
+        WriteTeam(string.Empty);
+
+        var (code, stdout, stderr) = Roster("stream-open", "fresh");
+
+        Assert.True(code == 0, stderr);
+        var stream = Parse(stdout)["stream"];
+        Assert.Equal("main", stream.Member("base")!.Value.AsString());
+        Assert.Equal(branch, stream.Member("base_sha")!.Value.AsString());
+        Assert.Equal(branch, Git(Project, "rev-parse", "refs/heads/fresh").Trim());
+    }
+
     [Fact]
     public void AConfiguredReleaseRefWinsOverOriginHead()
     {

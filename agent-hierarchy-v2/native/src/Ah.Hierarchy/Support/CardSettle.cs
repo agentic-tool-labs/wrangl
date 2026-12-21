@@ -224,8 +224,8 @@ internal static class CardSettle
 
         var left = b.Commits.Count(static c => !HierarchyModule.ShipClears(c.Tier));
         return left > 0
-            ? Open($"{branch} at {tip}: {left} commit(s) not on {golden}")
-            : Done($"{branch} at {tip} is on {golden} (shipped: {Shipped(b)})");
+            ? Open($"{branch} at {tip}: {left} commit(s) not on {HierarchyModule.ShortRef(golden)}")
+            : Done($"{branch} at {tip} is on {HierarchyModule.ShortRef(golden)} (shipped: {Shipped(b)})");
     }
 
     private static CardSettlement CloseCard(ParkedQuestion q, CardFacts f)
@@ -257,7 +257,7 @@ internal static class CardSettle
 
             if (HierarchyModule.GitRefOf(f.Git, f.Root, asked) is null)
             {
-                return CannotTell($"{asked} does not resolve");
+                return CannotTell($"{HierarchyModule.ShortRef(asked)} does not resolve");
             }
 
             target = asked;
@@ -271,21 +271,22 @@ internal static class CardSettle
             return CannotTell(f.Git is null ? "no git here" : "the integration branch does not resolve");
         }
 
+        var shown = HierarchyModule.ShortRef(target);
         foreach (var branch in branches)
         {
             var b = HierarchyModule.ClassifyBranch(f.Git!, f.Root!, target, branch, f.Budget);
             if (b.Failure is { } failure)
             {
-                return CannotTell($"{branch} vs {target}: {failure}");
+                return CannotTell($"{branch} vs {shown}: {failure}");
             }
 
             if (b.Commits.Any(static c => !HierarchyModule.ShipClears(c.Tier)))
             {
-                return Open($"{branch} has commits not on {target}");
+                return Open($"{branch} has commits not on {shown}");
             }
         }
 
-        return Done($"all {branches.Count.ToString(CultureInfo.InvariantCulture)} branches are on {target}");
+        return Done($"all {branches.Count.ToString(CultureInfo.InvariantCulture)} branches are on {shown}");
     }
 
     /// <summary>
@@ -314,7 +315,7 @@ internal static class CardSettle
 
     private static CardSettlement GoldenCard(CardFacts f) =>
         f.Git is null || f.Root is null ? CannotTell("no git here")
-        : Golden(f) is { } golden ? Done($"integration branch resolves again: {golden}")
+        : Golden(f) is { } golden ? Done($"integration branch resolves again: {HierarchyModule.ShortRef(golden)}")
         : Open("the integration branch still does not resolve");
 
     /// <summary>Golden's ref when it is valid and resolves to a commit; null otherwise or with no git.</summary>
