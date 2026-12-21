@@ -36,6 +36,7 @@
 #   git branch <b> refs/archive/<date>/<b> && git update-ref -d refs/archive/<date>/<b>
 #
 # Output: one line per item, `<category> <action|kept> <name> [<reason>]`, then a totals line.
+# A run of more than 5 s also prints progress lines to stderr, `branch-sweep: <what> <n> of <all>: <item>`.
 # Exit: 0 done or listed (also when items were kept), 2 usage or not a git repository, 3 release-ref-invalid.
 
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -59,6 +60,14 @@ G rev-parse --git-dir >/dev/null 2>&1 || { echo "branch-sweep: $REPO is not a gi
 
 ARCHIVED=0; PRUNED=0; PROBES=0; KEPT=0
 say() { echo "$*"; }
+# progress on stderr, at most one line every 5 s, so a short run prints none: progress_of <what> <list>, then progress <item> for each
+P_LAST=$(date +%s)
+progress_of() { P_WHAT=$1; P_N=0; P_ALL=$(printf '%s\n' "$2" | grep -c .); }
+progress() {
+  P_N=$((P_N + 1)); p_now=$(date +%s)
+  [ $((p_now - P_LAST)) -ge 5 ] || return 0
+  P_LAST=$p_now; echo "branch-sweep: $P_WHAT $P_N of $P_ALL: $1" >&2
+}
 kept() { KEPT=$((KEPT + 1)); say "$1 kept $2${3:+ $3}"; }
 resolves() { case $1 in -*) return 1 ;; esac; G rev-parse --verify -q "$1^{commit}" >/dev/null 2>&1; }
 short() { case $1 in refs/remotes/*) echo "${1#refs/remotes/}" ;; refs/heads/*) echo "${1#refs/heads/}" ;; *) echo "$1" ;; esac; }
@@ -134,8 +143,11 @@ if [ "$AH_LISTED" -eq 1 ]; then
     [ -n "$m_wt" ] && [ -d "$m_wt/.claude/ah2" ] && echo "$m_wt"
   done)
   M_RAW=
+  M_DIRS=$(printf '%s\n' "$M_DIRS" | awk 'NF && !seen[$0]++')
+  progress_of "team listings" "$M_DIRS"
   while IFS= read -r m_dir; do
     [ -n "$m_dir" ] || continue
+    progress "$m_dir"
     m_live=
     if ! m_teams=$(ah roster teams --worktrees --cwd "$m_dir" 2>/dev/null </dev/null) || ! printf '%s\n' "$m_teams" | grep -q '^  "teams": \[' \
       || [ "$(printf '%s\n' "$m_teams" | grep -c '^      "life": ')" -ne "$(printf '%s\n' "$m_teams" | grep -c '^      "member_worktrees": ')" ]; then
@@ -157,7 +169,7 @@ if [ "$AH_LISTED" -eq 1 ]; then
     if printf '%s\n' "$m_live" | grep -qx "$(printf '\001')live"; then TEAM_TREES="$TEAM_TREES$NL$m_dir$NL$(cd "$m_dir" 2>/dev/null && pwd -P)"; fi
     M_RAW="$M_RAW$NL$(printf '%s\n' "$m_live" | grep -vx "$(printf '\001')live")"
   done <<EOF
-$(printf '%s\n' "$M_DIRS" | awk 'NF && !seen[$0]++')
+$M_DIRS
 EOF
   if [ "$MEMBERS_OK" -eq 1 ]; then
     MEMBER_TREES=$(printf '%s\n' "$M_RAW" | grep -v '^$' | while IFS= read -r m_p; do
@@ -166,11 +178,23 @@ EOF
   fi
 fi
 
+# U_N = count_unshipped <rev>, asked once per tip and golden commit: the callers ask up to four times per branch and each answer takes
+# an ah process and its git calls. A tip or golden that moved, and a failed count, is asked again. Call it in the main shell, not in $( ).
+unshipped() {
+  u_tip=$(G rev-parse --verify -q "$1^{commit}" 2>/dev/null) && u_gold=$(G rev-parse --verify -q "$GOLDEN^{commit}" 2>/dev/null) \
+    && u_key="${u_tip}_$u_gold" || u_key=
+  U_N=
+  [ -z "$u_key" ] || eval "U_N=\${U_$u_key-}"
+  [ -z "$U_N" ] || return 0
+  U_N=$(count_unshipped "$1")
+  [ -z "$u_key" ] || [ "$U_N" = fail ] || eval "U_$u_key=\$U_N"
+}
+
 # the unshipped commits of <rev> against golden; a failed git call counts as unshipped (fail closed, prints "fail").
 # ah present and no --target: ah's one classifier (`ah work unshipped`, spec unshipped-tracking §3), whose count leaves out
 # duplicates by content. Otherwise, or when ah fails, prints no count or reports a failure: the git cherry count below, which
 # never classes a squash or twin duplicate as shipped, so the two can only disagree in the safe direction.
-unshipped() {
+count_unshipped() {
   if [ -z "$TARGET" ] && command -v ah >/dev/null 2>&1 && u_repo=$(cd "$REPO" && pwd) \
     && u_json=$(ah work unshipped --branch "$1" --json --cwd "$u_repo" 2>/dev/null </dev/null) \
     && printf '%s\n' "$u_json" | grep -q '"failure": *null'; then
@@ -201,23 +225,24 @@ head_guard() {
   [ "$g_n" -eq 0 ] || echo "unreachable-commits $g_n"
 }
 
-# why branch <b> is kept, ignoring where it is checked out; empty when step 1 may archive it (sets B_SHA, B_REF, B_EXISTING)
+# B_WHY: why branch <b> is kept, ignoring where it is checked out; empty when step 1 may archive it (sets B_SHA, B_REF, B_EXISTING)
 branch_why() {
-  if [ "$1" = "$GOLDEN_LOCAL" ]; then echo golden; return; fi
-  if in_list "$1" "$KEEP"; then echo keep-listed; return; fi
-  if [ "$1" = "$MAIN_BRANCH" ]; then echo main-checkout; return; fi
-  if [ "$AH_LISTED" -eq 1 ] && in_list "$1" "$LIVE_BRANCHES"; then echo live-stream; return; fi
-  if [ "$AH_LISTED" -eq 0 ] && in_list "$1" "$CHECKED_OUT"; then echo checked-out; return; fi
-  w_u=$(unshipped "refs/heads/$1")
-  if [ "$w_u" = fail ]; then echo git-failed; return; fi
-  if [ "$w_u" -gt 0 ]; then echo "unshipped $w_u"; return; fi
+  B_WHY=
+  if [ "$1" = "$GOLDEN_LOCAL" ]; then B_WHY=golden; return; fi
+  if in_list "$1" "$KEEP"; then B_WHY=keep-listed; return; fi
+  if [ "$1" = "$MAIN_BRANCH" ]; then B_WHY=main-checkout; return; fi
+  if [ "$AH_LISTED" -eq 1 ] && in_list "$1" "$LIVE_BRANCHES"; then B_WHY=live-stream; return; fi
+  if [ "$AH_LISTED" -eq 0 ] && in_list "$1" "$CHECKED_OUT"; then B_WHY=checked-out; return; fi
+  unshipped "refs/heads/$1"
+  if [ "$U_N" = fail ]; then B_WHY=git-failed; return; fi
+  if [ "$U_N" -gt 0 ]; then B_WHY="unshipped $U_N"; return; fi
   w_born=$(G reflog show --date=unix --format=%gd "refs/heads/$1" -- 2>/dev/null | tail -n 1 | sed -n 's/.*@{\([0-9]*\)}$/\1/p')
   [ -n "$w_born" ] || w_born=$(G log -1 --format=%ct "refs/heads/$1" 2>/dev/null)
-  if [ -z "$w_born" ] || [ $((NOW - w_born)) -lt 259200 ]; then echo too-new; return; fi
+  if [ -z "$w_born" ] || [ $((NOW - w_born)) -lt 259200 ]; then B_WHY=too-new; return; fi
   B_SHA=$(G rev-parse --verify -q "refs/heads/$1")
   B_REF="refs/archive/$DATE/$1"
   B_EXISTING=$(G rev-parse --verify -q "$B_REF" 2>/dev/null)
-  if [ -n "$B_EXISTING" ] && [ "$B_EXISTING" != "$B_SHA" ]; then echo archive-ref-exists; fi
+  if [ -n "$B_EXISTING" ] && [ "$B_EXISTING" != "$B_SHA" ]; then B_WHY=archive-ref-exists; fi
 }
 
 # every process's working directory, one `<pid> <path>` per line (Linux: /proc, elsewhere lsof); empty when it cannot be told
@@ -245,28 +270,29 @@ cwd_why() {
     index(substr($0, i + 1) "/", ENVIRON["CWD_TREE"]) == 1 { print "cwd-in-use", substr($0, 1, i - 1); exit }'
 }
 
-# why work tree <path> (holding <branch>, empty when detached) is kept; empty when step 2 may remove it
+# T_WHY: why work tree <path> (holding <branch>, empty when detached) is kept; empty when step 2 may remove it
 worktree_why() {
-  t_dirty=$(git -C "$1" status --porcelain --untracked-files=all 2>/dev/null) || { echo git-failed; return; }
-  if [ "$AH_LISTED" -eq 0 ]; then if [ -n "$t_dirty" ]; then echo dirty; else echo checked-out; fi; return; fi
+  T_WHY=
+  t_dirty=$(git -C "$1" status --porcelain --untracked-files=all 2>/dev/null) || { T_WHY=git-failed; return; }
+  if [ "$AH_LISTED" -eq 0 ]; then if [ -n "$t_dirty" ]; then T_WHY=dirty; else T_WHY=checked-out; fi; return; fi
   # git's spelling may be unresolved (a symlink made after the registration): compare it resolved too
-  if in_list "$1" "$LIVE_TREES" || in_list "$(cd "$1" 2>/dev/null && pwd -P)" "$LIVE_TREES"; then echo live-stream; return; fi
-  if [ "$MEMBERS_OK" -eq 0 ]; then echo members-unknown; return; fi
-  if in_list "$1" "$MEMBER_TREES" || in_list "$(cd "$1" 2>/dev/null && pwd -P)" "$MEMBER_TREES"; then echo live-member; return; fi
-  if in_list "$1" "$TEAM_TREES" || in_list "$(cd "$1" 2>/dev/null && pwd -P)" "$TEAM_TREES"; then echo live-team; return; fi
+  if in_list "$1" "$LIVE_TREES" || in_list "$(cd "$1" 2>/dev/null && pwd -P)" "$LIVE_TREES"; then T_WHY=live-stream; return; fi
+  if [ "$MEMBERS_OK" -eq 0 ]; then T_WHY=members-unknown; return; fi
+  if in_list "$1" "$MEMBER_TREES" || in_list "$(cd "$1" 2>/dev/null && pwd -P)" "$MEMBER_TREES"; then T_WHY=live-member; return; fi
+  if in_list "$1" "$TEAM_TREES" || in_list "$(cd "$1" 2>/dev/null && pwd -P)" "$TEAM_TREES"; then T_WHY=live-team; return; fi
   if [ -n "$2" ]; then
-    [ -z "$(branch_why "$2")" ] || { echo branch-kept; return; }
+    branch_why "$2"
+    if [ -n "$B_WHY" ]; then T_WHY=branch-kept; return; fi
     t_want=$(G rev-parse --verify -q "refs/heads/$2")
   else
-    t_u=$(unshipped "$(git -C "$1" rev-parse HEAD 2>/dev/null)")
-    if [ "$t_u" = fail ]; then echo git-failed; return; fi
-    if [ "$t_u" -gt 0 ]; then echo "unshipped $t_u"; return; fi
+    unshipped "$(git -C "$1" rev-parse HEAD 2>/dev/null)"
+    if [ "$U_N" = fail ]; then T_WHY=git-failed; return; fi
+    if [ "$U_N" -gt 0 ]; then T_WHY="unshipped $U_N"; return; fi
     t_want=
   fi
-  if [ -n "$t_dirty" ]; then echo dirty; return; fi
-  t_cwd=$(cwd_why "$1")
-  if [ -n "$t_cwd" ]; then echo "$t_cwd"; return; fi
-  head_guard "$1" "$t_want"
+  if [ -n "$t_dirty" ]; then T_WHY=dirty; return; fi
+  T_WHY=$(cwd_why "$1")
+  [ -n "$T_WHY" ] || T_WHY=$(head_guard "$1" "$t_want")
 }
 
 remove_worktree() {  # <path>: prints the worktree line; fails when git refuses
@@ -279,18 +305,37 @@ remove_worktree() {  # <path>: prints the worktree line; fails when git refuses
   REMOVED="$REMOVED$NL$1"
 }
 
+# U_N of every branch and detached work tree from one `ah work unshipped`, which prints its own progress on stderr: one ah process
+# instead of one per branch. A head it does not list, or whose classification failed, is not kept here and unshipped() asks for it alone.
+# The golden commit is read first, so counts made while golden moved are never looked up.
+if [ -n "$GOLDEN" ] && [ -z "$TARGET" ] && command -v ah >/dev/null 2>&1 && a_repo=$(cd "$REPO" && pwd) \
+  && a_gold=$(G rev-parse --verify -q "$GOLDEN^{commit}" 2>/dev/null) && a_json=$(ah work unshipped --json --cwd "$a_repo" </dev/null); then
+  while read -r a_tip a_n; do
+    [ -z "$a_tip" ] || eval "U_${a_tip}_$a_gold=\$a_n"
+  done <<EOF
+$(printf '%s\n' "$a_json" | awk '{ gsub(/\{"branch":"/, "\n"); print }' | awk '
+    match($0, /"tip":"[0-9a-f]+"/) { tip = substr($0, RSTART + 7, RLENGTH - 8)
+      if (!match($0, /"unshipped_count":[0-9]+/)) next
+      n = substr($0, RSTART + 18, RLENGTH - 18); f = index($0, "\"failure\":")
+      if (f && substr($0, f + 10, 4) == "null") print tip, n }')
+EOF
+fi
+
 REMOVED=
 # ---- step 1: branches (a checked-out branch only when step 2 removes its work tree, guard included)
 if [ -n "$GOLDEN" ]; then
   NOW=$(date +%s)
   DATE=$(date +%Y-%m-%d)
-  for b in $(G for-each-ref --format='%(refname)' refs/heads/ | sed 's|^refs/heads/||'); do
-    why=$(branch_why "$b")
-    if [ -n "$why" ]; then kept branch "$b" "$why"; continue; fi
-    branch_why "$b" >/dev/null  # sets B_SHA, B_REF, B_EXISTING in this shell
+  BRANCHES=$(G for-each-ref --format='%(refname)' refs/heads/ | sed 's|^refs/heads/||')
+  progress_of branches "$BRANCHES"
+  for b in $BRANCHES; do
+    progress "$b"
+    branch_why "$b"
+    if [ -n "$B_WHY" ]; then kept branch "$b" "$B_WHY"; continue; fi
     wt=$(printf '%s\n' "$WT_PAIRS" | awk -F '\t' -v b="$b" '$2 == b { print $1; exit }')
     if [ -n "$wt" ]; then
-      if [ -n "$(worktree_why "$wt" "$b")" ]; then kept branch "$b" checked-out; continue; fi
+      worktree_why "$wt" "$b"
+      if [ -n "$T_WHY" ]; then kept branch "$b" checked-out; continue; fi
       remove_worktree "$wt" || { kept branch "$b" checked-out; continue; }
     fi
     if [ "$COMMIT" -eq 1 ]; then
@@ -306,11 +351,14 @@ fi
 
 # ---- step 2: work trees not handled in step 1
 if [ -n "$GOLDEN" ]; then
+  progress_of "work trees" "$WT_PAIRS"
   while IFS='	' read -r wt b; do
-    [ -n "$wt" ] && [ -d "$wt" ] || continue
+    [ -n "$wt" ] || continue
+    progress "$wt"
+    [ -d "$wt" ] || continue
     in_list "$wt" "$REMOVED" && continue
-    why=$(worktree_why "$wt" "$b")
-    if [ -n "$why" ]; then kept worktree "$wt" "$why"; continue; fi
+    worktree_why "$wt" "$b"
+    if [ -n "$T_WHY" ]; then kept worktree "$wt" "$T_WHY"; continue; fi
     [ -z "$b" ] || { kept worktree "$wt" checked-out; continue; }
     remove_worktree "$wt" || true
   done <<EOF

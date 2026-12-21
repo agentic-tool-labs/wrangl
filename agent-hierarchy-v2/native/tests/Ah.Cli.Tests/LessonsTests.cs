@@ -38,6 +38,9 @@ public sealed class LessonsTests : IDisposable
     /// <summary>The route's clock.</summary>
     private Func<DateTimeOffset> _now = () => DateTimeOffset.UtcNow;
 
+    /// <summary>The session id the caller's shell carries; none when null.</summary>
+    private string? _session;
+
     private static readonly CutoverCaller User = new(CutoverCallerKind.User, "user");
     private static readonly CutoverCaller Orchestrator = new(CutoverCallerKind.TopOrchestrator, "orchestrator@tm");
 
@@ -51,6 +54,11 @@ public sealed class LessonsTests : IDisposable
         if (inTeam)
         {
             vars["WRANGL_TEAM_FILE"] = Path.Combine(_dir, "teams", "tm.json");
+        }
+
+        if (_session is not null)
+        {
+            vars["CLAUDE_CODE_SESSION_ID"] = _session;
         }
 
         var env = new FakeEnv(_sandbox.Home, _sandbox.AhHome, vars, new PluginInfo(_sandbox.PluginRoot, "wrangl", "1.0.0", "1"));
@@ -390,6 +398,47 @@ public sealed class LessonsTests : IDisposable
 
         // the nearest that must pass: the same caller naming a team
         Assert.Equal(0, Lessons(false, Propose("--team", "tm")).Code);
+        Assert.Equal(1, Count());
+    }
+
+    /// <summary>b722: the chief has no team file env; its team is the one its live session owns. Negatives: a session that owns no team, and one that owns two.</summary>
+    [Fact]
+    public void ProposeByTheChiefUsesTheTeamItsSessionOwns()
+    {
+        void Own(string team, string session, bool named = true) => _ = Run(false, (_, g, _, _) =>
+        {
+            var file = named ? Path.Combine(_dir, "teams", team + ".json") : Path.Combine(_dir, "team.json");
+            TestPlant.Team(g.Roster, g.Writer, file, $$"""{"version":1,"team_id":"t-{{team}}","orchestrator":{"pid":1,"session_id":"{{session}}"},"members":[{"role":"reviewer","name":"{{team}}-reviewer"}]}""");
+            FakeRunner.RegisterSelf(g.Mailbox, session, file, "orchestrator@" + team);
+            return 0;
+        });
+        _caller = Orchestrator;
+        Own("tm", "s-chief");
+
+        _session = "s-other";
+        var stranger = Lessons(false, Propose());
+        Assert.Equal(2, stranger.Code);
+        Assert.Contains("you have no team", stranger.Err, StringComparison.Ordinal);
+        Assert.Equal(0, Count());
+
+        _session = "s-chief";
+        var proposed = Lessons(false, Propose());
+        Assert.True(proposed.Code == 0, proposed.Err);
+        Assert.Equal("tm", Query("SELECT team FROM lessons")[0][0]);
+
+        Own("tn", "s-chief");
+        var two = Lessons(false, Propose());
+        Assert.Equal(2, two.Code);
+        Assert.Contains("you own 2 teams (\"tm\", \"tn\")", two.Err, StringComparison.Ordinal);
+
+        // the unnamed team counts: alone it has no name to keep a lesson under, and beside a named one it is a choice
+        Own("legacy", "s-lone", named: false);
+        _session = "s-lone";
+        var unnamed = Lessons(false, Propose());
+        Assert.Equal(2, unnamed.Code);
+        Assert.Contains("your team has no name", unnamed.Err, StringComparison.Ordinal);
+        Own("tn", "s-lone");
+        Assert.Contains("you own 2 teams (\"@default\", \"tn\")", Lessons(false, Propose()).Err, StringComparison.Ordinal);
         Assert.Equal(1, Count());
     }
 

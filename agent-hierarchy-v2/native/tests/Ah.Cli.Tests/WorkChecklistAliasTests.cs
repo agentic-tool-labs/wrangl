@@ -266,6 +266,63 @@ public sealed class WorkChecklistAliasTests : IDisposable
         Assert.Null(item.Note);
     }
 
+    /// <summary>b721: the user answered in the session, so the row is still waiting_user with no answer recorded when it is closed.</summary>
+    [Fact]
+    public void ClosingAnUnansweredQuestionRowWithNoCommitLeavesItsBacklogItemOpen()
+    {
+        _ = BacklogRow("Ship it");
+        Assert.Equal(0, Checklist("add", "Which way", "--parent", "b1").Code);
+        Assert.Equal(0, Checklist("set", "which-way", "--state", "waiting-user", "--note", "which way?").Code);
+
+        var done = Checklist("done", "which-way");
+
+        Assert.True(done.Code == 0, done.Err);
+        var item = Backlog("b1");
+        Assert.Equal("not_started", item.State);
+        Assert.Null(item.Note);
+    }
+
+    /// <summary>b721: a commit on the call, or a ref, a commit or a start on the row, shows work, so the parked row still closes its backlog item.</summary>
+    [Theory]
+    [InlineData("call-commit")]
+    [InlineData("ref")]
+    [InlineData("commit")]
+    [InlineData("started")]
+    public void NegativeClosingAParkedRowThatShowsWorkClosesItsBacklogItem(string work)
+    {
+        _ = BacklogRow("Ship it");
+        Assert.Equal(0, Checklist("add", "Which way", "--parent", "b1").Code);
+        PlanInput[] before = work switch
+        {
+            "ref" => [new PlanInput("which-way", "ref", Ref: "20261219-000000-aaaa")],
+            "commit" => [new PlanInput("which-way", "report", Commits: ["abc1234"])],
+            "started" => [new PlanInput("which-way", "start")],
+            _ => [],
+        };
+        Assert.Null(_graph.Hierarchy.Progress.RecordChecklist(_dir, "tm", "_run", "o", [.. before, new PlanInput("which-way", "wait-user", Note: "which way?")]).Refused);
+
+        var done = work == "call-commit" ? Checklist("done", "which-way", "--commit", "abc1234") : Checklist("done", "which-way");
+
+        Assert.True(done.Code == 0, done.Err);
+        Assert.Equal("done", Backlog("b1").State);
+    }
+
+    /// <summary>b721: only a row waiting on the user is a question; one held another way still closes its backlog item.</summary>
+    [Theory]
+    [InlineData("wait-orch")]
+    [InlineData("block")]
+    public void NegativeClosingARowHeldAnotherWayClosesItsBacklogItem(string hold)
+    {
+        _ = BacklogRow("Ship it");
+        Assert.Equal(0, Checklist("add", "Which way", "--parent", "b1").Code);
+        Assert.Null(_graph.Hierarchy.Progress.RecordChecklist(_dir, "tm", "_run", "o", [new PlanInput("which-way", hold, Note: "held")]).Refused);
+
+        var done = Checklist("done", "which-way");
+
+        Assert.True(done.Code == 0, done.Err);
+        Assert.Equal("done", Backlog("b1").State);
+    }
+
     [Fact]
     public void NegativeClosingAnAnsweredQuestionRowWithACommitClosesItsBacklogItem()
     {

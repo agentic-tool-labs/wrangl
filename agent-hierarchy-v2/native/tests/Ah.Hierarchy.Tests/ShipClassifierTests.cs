@@ -563,6 +563,70 @@ public sealed class ShipClassifierTests : IDisposable
         }
     }
 
+    /// <summary>conflict-merge-shipped (ah2-1244, adr-131): a resolution that only keeps both sides has no own content; one that drops a side has.</summary>
+    [Fact]
+    public void AMergeKeepingBothSidesIsJudgedByItsCommitsAndNegativeOneDroppingASideIsUnshipped()
+    {
+        Git("checkout", "-q", "-b", "k1");
+        Edit("a.txt", 6, "k1");
+        var k1 = Commit("k1 work");
+        Git("checkout", "-q", "-b", "k2", "main");
+        Edit("a.txt", 6, "k2");
+        var k2 = Commit("k2 work");
+
+        Merge("both", "k2\nk1");
+        Merge("one", "k1");
+
+        var both = HierarchyModule.ClassifyBranch(Runner, _repo, "main", "both", TimeSpan.FromSeconds(30));
+        Assert.Null(both.Failure);
+        Assert.Equal(
+            new[] { (k1, ShipTier.Unshipped), (k2, ShipTier.Unshipped) }.Order(),
+            both.Commits.Select(static c => (c.Sha, c.Tier)).Order());
+
+        var one = HierarchyModule.ClassifyBranch(Runner, _repo, "main", "one", TimeSpan.FromSeconds(30));
+        Assert.Equal(ShipTier.Unshipped, one.Commits.Single(c => c.Sha == Git("rev-parse", "one")).Tier);
+
+        // merges k2 into k1 on a new branch, line 6 resolved to <resolved>
+        void Merge(string branch, string resolved)
+        {
+            Git("checkout", "-q", "-b", branch, "k1");
+            _ = Runner.Run(new ProcessRequest(
+                ["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-C", _repo, "merge", "-q", "--no-ff", "--no-commit", "k2"],
+                Environment: new Dictionary<string, string?> { ["GIT_CONFIG_GLOBAL"] = "/dev/null", ["GIT_CONFIG_SYSTEM"] = "/dev/null" },
+                Timeout: TimeSpan.FromSeconds(30)));
+            Git("checkout", "--ours", "a.txt");
+            Edit("a.txt", 6, resolved);
+            Git("add", "-A");
+            Git("commit", "-q", "--no-edit");
+        }
+    }
+
+    private const string PlainHeader = "diff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n@@ -1,9 +1,9 @@\n";
+    private const string KeptBoth = PlainHeader + " top\n-<<<<<<< x\n one\n-=======\n two\n->>>>>>> y\n";
+
+    /// <summary>Each condition of <see cref="HierarchyModule.KeepsBothSides"/> with the nearest diff that must not match.</summary>
+    [Theory]
+    [InlineData(true, KeptBoth)]
+    [InlineData(true, KeptBoth + KeptBoth)]
+    [InlineData(true, PlainHeader + "-<<<<<<< x\n-one\n-=======\n two\n->>>>>>> y\n+\n+one\n")] // reordered, a blank line added
+    [InlineData(true, PlainHeader + "-<<<<<<< x\n--- one\n-=======\n two\n->>>>>>> y\n+-- one\n")] // "--- one" in a hunk is a removed line
+    [InlineData(false, "")]
+    [InlineData(false, "warning: x\n" + KeptBoth)]
+    [InlineData(false, "diff --git a/f b/f\nold mode 100644\nnew mode 100755\nindex 1..2\n--- a/f\n+++ b/f\n@@ -1,5 +1,2 @@\n-<<<<<<< x\n one\n-=======\n two\n->>>>>>> y\n")]
+    [InlineData(false, PlainHeader + "-one\n two\n+one\n")] // reordered with no conflict in the file
+    [InlineData(false, PlainHeader + "-<<<<<<< x\n one\n-=======\n two\n-=======\n three\n->>>>>>> y\n")] // unequal markers
+    [InlineData(false, PlainHeader + "-<<<<<<< x\n-=======\n two\n->>>>>>> y\n")] // an empty side
+    [InlineData(false, PlainHeader + "-<<<<<<< x\n-one\n-=======\n two\n->>>>>>> y\n")] // a line dropped
+    [InlineData(false, PlainHeader + "-<<<<<<< x\n one\n-=======\n two\n->>>>>>> y\n+three\n")] // a line added
+    [InlineData(false, PlainHeader + "-<<<<<<< x\n-one\n-=======\n two\n->>>>>>> y\n+ one\n")] // indentation changed
+    [InlineData(false, PlainHeader + "-<<<<<<< x\n-same\n one\n-=======\n same\n two\n->>>>>>> y\n")] // a line on both sides folded into one
+    [InlineData(false, KeptBoth + "\\ No newline at end of file\n")]
+    [InlineData(false, KeptBoth + PlainHeader + "-one\n+edited\n")] // a hand edit in another file
+    [InlineData(false, PlainHeader + "-<<<<<<< x\n-\uFFFD\n-=======\n two\n->>>>>>> y\n+\uFFFD\n")] // bytes that are not UTF-8
+    [InlineData(false, PlainHeader + "-<<<<<<< x\n one\n-||||||| b\n-base\n-=======\n two\n->>>>>>> y\n")] // diff3, the base dropped
+    public void KeepsBothSidesMatchesOnlyAPlainKeepBothDiff(bool expected, string diff) =>
+        Assert.Equal(expected, HierarchyModule.KeepsBothSides(diff));
+
     /// <summary>The real runner, except that the remerge of a merge's two parents (a merge-tree not naming golden) returns <paramref name="result"/>.</summary>
     private static FakeRemerge Remerge(string golden, ProcessResult result) => new(golden, result);
 

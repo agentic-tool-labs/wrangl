@@ -58,6 +58,7 @@ Every role dispatch is a request file and every report a response file.
   `to_name` and `from_name` name a specific instance (a peer session or a subagent); roles are categories, and
   several instances of one role are normal. `team_file` is the absolute path of the live team file the exchange
   belongs to, and `team_guide` the path of [team-file.md](team-file.md); `ah msg new` writes both, never by hand.
+  `ah msg show` leaves both out when no file is at `team_file` (the state database holds the team); the stored message keeps them.
   They outrank anything derived from the working directory: a session in a worktree or another repository
   resolves a different hierarchy directory, and the gates fall back to the one the message names when it is
   self-consistent.
@@ -273,7 +274,7 @@ An entry reaches a Claude session's conversation by exactly one carrier, fixed w
 (`<box>/claims/<entry id>.json`, changed only through the mailbox `claim` op under the box's append lock):
 
 - `relay`: the receiver has a live Claude registration. `send` prints `delivery: relay — ah delivers it another way if you do not; make this one SendMessage now: SendMessage "<text>" to <to>` and the sender makes that one SendMessage. A repeated `send` for an entry past `pending` prints `delivery: already <state> — nothing more to do`.
-- `prompt`: no live Claude receiver session. For a Claude-kind member (kind unset, `claude` or `claude-mod`), `send` prints `delivery: plugin prompt — nothing more to do`; the daemon delivers the entry as a plugin prompt and the sender sends nothing. For any other kind with a fresh pull, `send` prints the pull line, `delivery: pull (<adapter>) — <carrier> delivers it; nothing more to do`. For any other kind, `send` prints `delivery: pane — ah types it into <member>'s pane after the pull timeout; if it cannot, the Orchestrator gets a delivery-failed event; check with ah msg status <entry id>; nothing to send now`, and the daemon's rung-4 paste types it in.
+- `prompt`: no live Claude receiver session. For a Claude-kind member (kind unset, `claude` or `claude-mod`), `send` prints `delivery: plugin prompt — nothing more to do`; the daemon delivers the entry as a plugin prompt and the sender sends nothing. When a Claude-kind member has no live registration, `send` prints `delivery: queued — <address> has not registered; ah delivers it when it registers, or by its fallback after the pull timeout; nothing to send now, and if ah asks for a relay, send that relay as printed`; for an `orchestrator@<team>` address that no live session holds it prints `delivery: queued — no live session holds orchestrator@<team> now; ah delivers it when one registers; check with ah msg status <entry id>; nothing to send now`. For any other kind with a fresh pull, `send` prints the pull line, `delivery: pull (<adapter>) — <carrier> delivers it; nothing more to do`. For any other kind, `send` prints `delivery: pane — ah types it into <member>'s pane after the pull timeout; if it cannot, the Orchestrator gets a delivery-failed event; check with ah msg status <entry id>; nothing to send now`, and the daemon's rung-4 paste types it in.
 
 The states are `pending`, `relay-claimed`, `relay-sent`, `relay-unconfirmed`, `relay-failed`, `fallback-claimed` and `delivered`.
 

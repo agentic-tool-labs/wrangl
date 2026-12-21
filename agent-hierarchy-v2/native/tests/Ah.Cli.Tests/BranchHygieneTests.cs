@@ -793,7 +793,7 @@ public sealed class BranchHygieneTests : IDisposable
     }
 
     [Fact]
-    public void WithGoldenUnresolvedMergedIntoAGoldenLikeNameThatIsNoLiveStreamIsInvalid()
+    public void WithGoldenUnresolvedMergedIntoALocalBranchHoldingEveryCommitIsAccepted()
     {
         NoGolden();
         var tree = AddWorktree("feat", "feat");
@@ -801,11 +801,10 @@ public sealed class BranchHygieneTests : IDisposable
         Git(Project, "merge", "-q", "--ff-only", "feat");
         WriteTeam(Stream("feat", "feat", tree));
 
-        AssertUnchanged(() =>
-        {
-            var (_, stdout, stderr) = Roster("stream-done", "feat", "--merged-into", "trunk");
-            Assert.Equal("merged-into-invalid", Refused(stdout, stderr));
-        });
+        var (code, stdout, stderr) = Roster("stream-done", "feat", "--merged-into", "trunk");
+
+        Assert.True(code == 0, stderr);
+        Assert.Equal("merged-into:trunk", Parse(stdout)["verdict"].AsString());
     }
 
     [Fact]
@@ -1311,7 +1310,7 @@ public sealed class BranchHygieneTests : IDisposable
     [Theory]
     [InlineData("done")]
     [InlineData("not-a-stream")]
-    public void MergedIntoADoneStreamOrAPlainBranchIsInvalid(string kind)
+    public void MergedIntoADoneStreamOrAPlainBranchHoldingEveryCommitIsAccepted(string kind)
     {
         var tree = AddWorktree("feat", "feat");
         var sha = Commit(tree, "feat.txt", "x\n", "feat: one");
@@ -1319,11 +1318,10 @@ public sealed class BranchHygieneTests : IDisposable
         Git(Project, "branch", "lane-x", sha);
         WriteTeam(Stream("feat", "feat", tree) + (kind == "done" ? "," + Stream("lanex", "lane-x", null, "done") : string.Empty));
 
-        AssertUnchanged(() =>
-        {
-            var (_, stdout, stderr) = Roster("stream-done", "feat", "--merged-into", "lane-x");
-            Assert.Equal("merged-into-invalid", Refused(stdout, stderr));
-        });
+        var (code, stdout, stderr) = Roster("stream-done", "feat", "--merged-into", "lane-x");
+
+        Assert.True(code == 0, stderr);
+        Assert.Equal("merged-into:lane-x", Parse(stdout)["verdict"].AsString());
     }
 
     [Fact]
@@ -1380,21 +1378,21 @@ public sealed class BranchHygieneTests : IDisposable
         });
     }
 
-    /// <summary>Negative of D5: another stream's base is no target of this one; D6: the refusal names what is accepted and --covered.</summary>
+    /// <summary>b673: <c>run2~1</c> resolves to a commit but is no branch, so it is no target; the refusal names --covered.</summary>
     [Fact]
-    public void NegativeMergedIntoAnotherStreamsBaseIsInvalidAndNamesCovered()
+    public void NegativeMergedIntoANameThatIsNoLocalBranchIsInvalidAndNamesCovered()
     {
         var tree = AddWorktree("feat", "feat");
         var sha = Commit(tree, "feat.txt", "x\n", "feat: one");
         OriginMain();
         Git(Project, "branch", "run2", sha);
-        WriteTeam(Stream("feat", "feat", tree) + "," + BasedOn(Stream("other", null, null), "run2"));
+        WriteTeam(Stream("feat", "feat", tree));
 
         AssertUnchanged(() =>
         {
-            var (_, stdout, stderr) = Roster("stream-done", "feat", "--merged-into", "run2");
+            var (_, stdout, stderr) = Roster("stream-done", "feat", "--merged-into", "run2~1");
             Assert.Equal("merged-into-invalid", Refused(stdout, stderr));
-            Assert.Contains("is neither golden (main) nor the branch of a live stream; if the work landed elsewhere, use --covered", stdout + stderr, StringComparison.Ordinal);
+            Assert.Contains("is not another local branch of this repository; if the work landed elsewhere, use --covered", stdout + stderr, StringComparison.Ordinal);
         });
     }
 

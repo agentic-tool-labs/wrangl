@@ -960,8 +960,16 @@ internal static partial class WorkVerb
 
             var prefix = Read(q => HierarchyModule.WorkPrefix(q, dir), null) ?? "w";
             var list = new JsonArray();
+            var sinceLine = System.Diagnostics.Stopwatch.StartNew();
             foreach (var head in heads)
             {
+                // a long listing says how far it is, at most every 5 s; a short one prints nothing (branch-sweep.sh passes these lines on)
+                if (sinceLine.Elapsed >= TimeSpan.FromSeconds(5))
+                {
+                    stderr.WriteLine($"ah work: unshipped {list.Count + 1} of {heads.Count}: {head.Branch}");
+                    sinceLine.Restart();
+                }
+
                 list.Add(HeadJson(root, golden, head, board, prefix));
             }
 

@@ -909,9 +909,10 @@ public sealed partial class RosterTeamVerbTests
     /// <paramref name="baseName"/> (default <c>base-x</c>) and base sha the first commit. <paramref name="work"/> adds one commit on lane-s1;
     /// <paramref name="landed"/> <c>--no-ff</c>-merges lane-s1 into base-x; <paramref name="unmerged"/> adds a lane commit after the merge.
     /// Nothing is pushed. <paramref name="detach"/> checks the tree out at base-x's tip. The release answer names the tree's HEAD.
+    /// <paramref name="verdict"/> is the row's recorded stream-done verdict, if any.
     /// </summary>
     private void ArrangeLandedStream(
-        string streamState = "open", bool work = true, bool landed = true, bool unmerged = false, bool detach = false, string? baseName = null)
+        string streamState = "open", bool work = true, bool landed = true, bool unmerged = false, bool detach = false, string? baseName = null, string? verdict = null)
     {
         var baseSha = ArrangeCleanRepo(pushedTo: null);
         RealGit("checkout", "-q", "-B", "lane-s1");
@@ -941,7 +942,7 @@ public sealed partial class RosterTeamVerbTests
             RealGit("checkout", "-q", "--detach", "base-x");
         }
 
-        var row = $"{{\"state\":\"{streamState}\",\"branch\":\"lane-s1\",\"base\":\"{baseName ?? "base-x"}\",\"base_sha\":\"{baseSha}\"}}";
+        var row = $"{{\"state\":\"{streamState}\",\"branch\":\"lane-s1\",\"base\":\"{baseName ?? "base-x"}\",\"base_sha\":\"{baseSha}\"{(verdict is null ? string.Empty : $",\"verdict\":\"{verdict}\"")}}}";
         WriteTeam(
             "proj",
             LiveTeamJson("tmux", CleanMember(Impl, "%1", "s1")).Replace("\"session_id\":null", $"\"session_id\":\"{OrchSession}\"", StringComparison.Ordinal).TrimEnd('}')
@@ -1066,6 +1067,22 @@ public sealed partial class RosterTeamVerbTests
         var (_, plan, _) = PlanOne();
 
         Assert.True(Minted(plan), CleanReasons(plan));
+    }
+
+    /// <summary>b673: the base lacks the work, the verdict's branch holds it; the verdict counts only while the stream is done.</summary>
+    [Fact]
+    public void B1247ADoneStreamMergedIntoABranchOtherThanItsBaseIsCleanAndAnOpenOneIsNot()
+    {
+        ArrangeLandedStream(streamState: "done", baseName: "old-base", verdict: "merged-into:base-x");
+        RealGit("branch", "old-base", "lane-s1~1");
+
+        var (_, plan, _) = PlanOne();
+        Assert.True(Minted(plan), CleanReasons(plan));
+
+        WriteTeam("proj", _sandbox.TeamText(TeamPath("proj")).Replace("{\"state\":\"done\",\"branch\":\"lane-s1\"", "{\"state\":\"open\",\"branch\":\"lane-s1\"", StringComparison.Ordinal));
+        (_, plan, _) = PlanOne();
+        Assert.False(Minted(plan));
+        Assert.Contains("stream s1 is not done", CleanReasons(plan), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -123,6 +123,9 @@ public sealed class AdrVerbTests : IDisposable
 
         Assert.Equal(0, Run(AdrVerb.Run, "link", "adr-2", "--relates", "adr-3").Code);
         Assert.Contains("relates adr-3", Run(AdrVerb.Run, "show", "adr-2").Out, StringComparison.Ordinal);
+        Assert.Equal(0, Run(AdrVerb.Run, "link", "adr-3", "--governs", item).Code);
+        Assert.Equal(0, Run(AdrVerb.Run, "link", "adr-3", "--governs", item, "--remove").Code);
+        Assert.Equal(["adr-1"], Run(AdrVerb.Run, "list", "--governs", item).Out.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(static l => l.Split(' ')[0]));
         Assert.Equal(0, Run(AdrVerb.Run, "deprecate", "adr-4").Code);
         Assert.Equal(0, Run(AdrVerb.Run, "link", "adr-1", "--external", "doc.md", "--remove").Code);
         using (var reader = StateDbModule.OpenReader(_sandbox.AhHome).Reader!)

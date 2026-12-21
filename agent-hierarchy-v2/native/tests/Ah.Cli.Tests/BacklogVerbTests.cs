@@ -309,6 +309,91 @@ public sealed class BacklogVerbTests : IDisposable
         Assert.Equal("blocked", S(Json("show", "b2"), "state"));
     }
 
+    /// <summary>b721: a closed item goes back to not_started with the given note; an open item, or no note, writes nothing.</summary>
+    [Fact]
+    public void SetStateNotStartedReopensADoneOrDroppedItemOnly()
+    {
+        Add("A");
+        Add("B");
+        Assert.Equal(0, Ah("done", "b1", "--commit", "abc1234", "--note", "checklist x done").Code);
+        Assert.Equal(0, Ah("set", "b2", "--state", "dropped", "--note", "dup").Code);
+
+        // negative: no note
+        Assert.Equal(2, Ah("set", "b1", "--state", "not_started").Code);
+        Assert.Equal("done", S(Json("show", "b1"), "state"));
+
+        var reopened = Ah("set", "b1", "--state", "not_started", "--note", "closed by mistake");
+        Assert.True(reopened.Code == 0, reopened.Err);
+        Assert.Equal("not_started", S(Json("show", "b1"), "state"));
+        Assert.Equal("closed by mistake", S(Json("show", "b1"), "note"));
+        Assert.Equal(0, Ah("set", "b2", "--state", "not_started", "--note", "needed").Code);
+        Assert.Equal("not_started", S(Json("show", "b2"), "state"));
+
+        // negative: an open item is a conflict that names its state, and its note stays
+        var again = Ah("set", "b1", "--state", "not_started", "--note", "again");
+        Assert.Equal(3, again.Code);
+        Assert.Contains("not done or dropped: not_started", again.Out, StringComparison.Ordinal);
+        Assert.Equal("closed by mistake", S(Json("show", "b1"), "note"));
+    }
+
+    private static string At(int hours) => DateTimeOffset.UtcNow.AddHours(hours).ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>b721 Amendment 1 R2, R3: a reopened item reads not_started, has no holder and is offered again; work closed before the reopen no longer counts.</summary>
+    [Fact]
+    public void AReopenedItemReadsNotStartedAndIsOfferedUntilNewWorkIsDone()
+    {
+        Add("A", "--wave", "now");
+        Assert.Equal(0, Ah("claim", "b1", "--holder", "impl-1").Code);
+        Assert.Equal(0, Ah("done", "b1", "--commit", "abc1234").Code);
+        _dirItems = [Child("done") with { StartedAt = At(-2), DoneAt = At(-1), Commits = ["abc1234"] }];
+
+        var reopened = Ah("set", "b1", "--state", "not_started", "--note", "why");
+
+        Assert.True(reopened.Code == 0, reopened.Err);
+        Assert.Equal("not_started", StateIn());
+        Assert.Null(S(Json("show", "b1"), "holder"));
+        Assert.Equal("b1", S(Json("next"), "item"));
+
+        // negative: work closed after the reopen, or at an unknown time, counts
+        foreach (var doneAt in new[] { At(1), null })
+        {
+            _dirItems = [Child("done") with { DoneAt = doneAt, Commits = ["abc1234"] }];
+            Assert.Equal("in_progress", StateIn());
+            Assert.Equal(1, Ah("next").Code);
+        }
+
+        // negative: so does a row that is not done, whatever done time it carries
+        _dirItems = [Child("in_review") with { DoneAt = At(-1) }];
+        Assert.Equal("in_review", StateIn());
+    }
+
+    /// <summary>b721 Amendment 1 R1: a closed question nobody worked on does not start its backlog item; one that shows work does.</summary>
+    [Fact]
+    public void AClosedQuestionWithNoWorkDoesNotStartItsItem()
+    {
+        Add("A", "--wave", "now");
+        var question = Child("done") with { AskedBy = "orchestrator@t", DoneAt = At(-1) };
+        _dirItems = [question];
+
+        Assert.Equal("not_started", StateIn());
+        Assert.Equal("b1", S(Json("next"), "item"));
+
+        // negative: a ref, a commit or a start is work; a done row never asked is work; an open question still counts
+        foreach (var child in new[]
+        {
+            question with { Refs = ["20261219-000000-aaaa"] },
+            question with { Commits = ["abc1234"] },
+            question with { StartedAt = At(-2) },
+            question with { AskedBy = null },
+            question with { State = "waiting_user", DoneAt = null },
+        })
+        {
+            _dirItems = [child];
+            Assert.Equal("in_progress", StateIn());
+            Assert.Equal(1, Ah("next").Code);
+        }
+    }
+
     [Fact]
     public void ShowHistoryListsTheEventsWithBy()
     {

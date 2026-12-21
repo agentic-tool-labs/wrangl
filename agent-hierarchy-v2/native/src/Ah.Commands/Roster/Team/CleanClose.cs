@@ -172,7 +172,7 @@ internal static partial class CleanClose
         // ah2-755: in a lane's child team only the manager closes the stream, so a member is clean once its work is on the lane branch
         var laneBranch = LaneBranchOf(c, subject.Team);
 
-        // lane-run3 §4 (ah2-1247): a stream of this team whose branch has landed in its recorded base is done for this check;
+        // lane-run3 §4 (ah2-1247): a stream of this team whose branch has landed (see Landed) is done for this check;
         // AM4.2: read only where the answer is used, at most once
         bool? landedRead = null;
         bool IsLanded() => landedRead ??= laneBranch is null && stream.Length > 0 && tree is not null && reading is { Failure: null, Head: { Length: > 0 } head }
@@ -222,17 +222,18 @@ internal static partial class CleanClose
     }
 
     /// <summary>
-    /// lane-run3 §4.1 (ah2-1247): whether stream <paramref name="ws"/> of the subject's team has landed: its row records a branch, a base that
-    /// is a local branch and a base sha; <paramref name="head"/> (the member tree's HEAD) is the branch's commit and not the base sha; every
-    /// branch commit is reachable from the base (a squash merge is not); and the lane's child team, if any, has no member rows.
+    /// lane-run3 §4.1 (ah2-1247): whether stream <paramref name="ws"/> of the subject's team has landed: its row records a branch and a base
+    /// sha; <paramref name="head"/> (the member tree's HEAD) is the branch's commit and not the base sha; every branch commit is reachable
+    /// (a squash merge is not) from a local branch that is the recorded base or, b673, the X of a done stream's verdict <c>merged-into:X</c>;
+    /// and the lane's child team, if any, has no member rows. The verdict of a stream that is not done is not read: the gate proves it only
+    /// for the run that closed the stream.
     /// </summary>
     private static bool Landed(RosterContext c, Subject subject, string ws, string tree, string head)
     {
+        const string MergedInto = "merged-into:";
         var row = c.Services.Launch!.Streams.StreamsOf(subject.Team).Get(ws);
         if (MemberPlanning.Text(row?.Member("branch")) is not { Length: > 0 } branch
-            || MemberPlanning.Text(row?.Member("base")) is not { Length: > 0 } baseName
             || MemberPlanning.Text(row?.Member("base_sha")) is not { Length: > 0 } baseSha
-            || ReleaseGate.Git(c, tree, "rev-parse", "--verify", "--quiet", "refs/heads/" + baseName) is not { Ok: true }
             || ReleaseGate.Git(c, tree, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch) is not { Ok: true } tip
             || tip.Stdout.Trim() != head || head == baseSha)
         {
@@ -246,8 +247,16 @@ internal static partial class CleanClose
             return false;
         }
 
-        var count = ReleaseGate.Git(c, tree, "rev-list", "--count", "refs/heads/" + branch, "--not", "refs/heads/" + baseName);
-        if (!count.Ok || count.Stdout.Trim() != "0")
+        bool Holds(string? target) =>
+            target is { Length: > 0 }
+            && ReleaseGate.Git(c, tree, "rev-parse", "--verify", "--quiet", "refs/heads/" + target) is { Ok: true }
+            && ReleaseGate.Git(c, tree, "rev-list", "--count", "refs/heads/" + branch, "--not", "refs/heads/" + target) is { Ok: true } count
+            && count.Stdout.Trim() == "0";
+        var mergedInto = MemberPlanning.Text(row?.Member("state")) == "done"
+            && MemberPlanning.Text(row?.Member("verdict")) is { } verdict && verdict.StartsWith(MergedInto, StringComparison.Ordinal)
+                ? verdict[MergedInto.Length..]
+                : null;
+        if (!Holds(MemberPlanning.Text(row?.Member("base"))) && !Holds(mergedInto))
         {
             return false;
         }

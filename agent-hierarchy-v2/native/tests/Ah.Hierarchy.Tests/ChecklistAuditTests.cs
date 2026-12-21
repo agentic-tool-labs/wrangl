@@ -46,6 +46,36 @@ public sealed class ChecklistAuditTests
         Assert.Equal(before, (Log(), Ledger()));
     }
 
+    /// <summary>b830: an ack that finds the work already shipped closes the item and its backlog row, and the audit replays that close as recorded.</summary>
+    [Fact]
+    public void AnAckOfWorkAlreadyShippedClosesTheItemAndItsBacklogRowAndTheAuditAgrees()
+    {
+        const string work = "1111111111111111111111111111111111111111", tip = "2222222222222222222222222222222222222222", body = "DONE build-a\n- built";
+        var rig = HierarchyReadOpsTests.Make();
+        var p = rig.Services.Progress;
+        var dispatch = new PlanCause(HierarchyModule.ChecklistCauseDispatch, Req, T0);
+        var at = DateTimeOffset.Parse(T1, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Null(p.RecordChecklist(rig.Pool, "tm", "_run", "orchestrator@tm", [
+            new PlanInput("a", "add", "Build A", At: T0) { Cause = new PlanCause(HierarchyModule.ChecklistCauseVerb, "add", T0) },
+            new PlanInput("a", "parent", At: T0) { Parent = "b96", Cause = new PlanCause(HierarchyModule.ChecklistCauseVerb, "add", T0) },
+            new PlanInput("a", "assign", Holder: "tm-implementor", At: T0) { Cause = dispatch },
+            new PlanInput("a", "start", At: T0) { Cause = dispatch },
+            new PlanInput("a", "ref", Ref: Req, At: T0) { Cause = dispatch },
+        ]).Refused);
+        Assert.Null(HierarchyModule.ChecklistOnMemberReply(p, rig.Pool, "tm", Req, "_run/a", "tm-implementor", "implementor", body, at, null, static _ => null, reportedSha: work));
+        var closed = new List<(string, string)>();
+
+        Assert.Null(HierarchyModule.ChecklistOnAck(p, rig.Pool, "tm", Req, "_run/a", body, at, "orchestrator@tm", null, null, null, null, out _,
+            commit => commit == work ? new PlanCause(HierarchyModule.ChecklistEventShip, tip, "2026-11-06T12:00:00Z") : null, (row, sha) => closed.Add((row, sha))));
+
+        Assert.Equal("done", Assert.Single(p.ReadPlan(rig.Pool, "tm", "_run")!.Items).State);
+        Assert.Equal(("b96", tip), Assert.Single(closed));
+        var (_, disagree) = HierarchyModule.ChecklistAudit(p, rig.Pool, "tm", ["_run"], stream => p.PlanLogText(rig.Pool, "tm", stream), static id => id == Req
+            ? new ChecklistAuditRequest(Req, T0, "implementor", "tm-implementor", "orchestrator", "build-a", null, "_run/a", null, [new ChecklistAuditResponse(T1, body, false, null, false)])
+            : null);
+        Assert.Empty(disagree);
+    }
+
     [Theory]
     [InlineData(true, null)]
     [InlineData(false, "reported")]

@@ -66,7 +66,7 @@ public sealed class StatusWitnessTests
     /// <summary>The backlog facts of a dir, as the entries record them: one row per open item, the last groom, and whether the backlog has an event.</summary>
     private static JsonValue Facts(string dir, long? lastGroomMs, bool events, params (string Wave, string State, long UpdatedMs, string Item)[] open) => Backlog.HealthFacts(
         (sql, _) => sql.Contains("GROUP BY 1, 2", StringComparison.Ordinal) ? [.. open.GroupBy(static o => (o.Wave, o.State)).Select(static g => new object?[] { g.Key.Wave, g.Key.State, (long)g.Count() })]
-            : sql.Contains("state NOT IN", StringComparison.Ordinal) ? [.. open.Select(static o => new object?[] { o.Wave, o.State, o.UpdatedMs, null, o.Item })]
+            : sql.Contains("state NOT IN", StringComparison.Ordinal) ? [.. open.Select(static o => new object?[] { o.Wave, o.State, o.UpdatedMs, null, o.Item, null })]
             : sql.Contains("FROM meta", StringComparison.Ordinal) ? lastGroomMs is { } at ? [new object?[] { "{\"ms\":" + at + ",\"summary\":null}" }] : []
             : sql.Contains("plan_events", StringComparison.Ordinal) && events ? [new object?[] { T0 - 1000 }]
             : [],

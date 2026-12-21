@@ -53,8 +53,8 @@ let originalCwd: string | undefined
 let agentType: string | undefined // the main loop's --agent type, as classic hooks receive it
 const subagentTypes = new Map<string, string>()
 const asks = new Map<string, string>() // tool_use_id → a PreToolUse ask's reason, answered at tool.check
-let held: string[] = [] // additionalContext waiting for the next prompt.submit
-let starting: { out: Promise<string[]>; ms: Promise<number> } | undefined // the session.start run not yet taken by a prompt.submit, and its rows' summed timeouts
+const held: string[] = [] // additionalContext waiting for the next prompt.submit or main turn.step; emptied in place, as a push in flight keeps the array
+let starting: { out: Promise<string[]>; ms: Promise<number> } | undefined // the session.start run not yet taken by a prompt.submit or turn.step, and its rows' summed timeouts
 let pendingSource: string | undefined // a SessionStart owed on the next prompt (after /clear, or one that did not run)
 let owed = false // pendingSource is a retry of a SessionStart that did not run, not a /clear's first
 let owedRows: { source: string; hooks: Set<string>; failed?: true } | undefined // SessionStart rows that gave up at their bound, owed a re-run (adr-123); `failed`: a re-run failed, so only a prompt runs them
@@ -215,7 +215,7 @@ async function sessionStart($: any, source: string, retry = false, only?: Set<st
   }
 }
 
-// How long prompt.submit waits on the session.start run: its awaited rows' summed timeouts, cut to the hook's remaining budget less a
+// How long prompt.submit, or a turn's first step, waits on the session.start run: its awaited rows' summed timeouts, cut to the hook's remaining budget less a
 // margin so the hook ends its own wait before the engine would (b206 Amendment 2); with no budget given, the rows' sum alone.
 const BUDGET_MARGIN_MS = 500
 export function waitBound(rowsMs: number, remainingMs: number | undefined): number {
@@ -229,6 +229,34 @@ function hold(out: Promise<string[]>, ms: Promise<number>) {
   starting = prev
     ? { out: Promise.all([prev.out, out]).then(([a, b]) => [...a, ...b]), ms: Promise.all([prev.ms, ms]).then(([a, b]) => a + b) }
     : { out, ms }
+}
+
+// Moves a settled session.start run's text into `held`, waiting for it at most waitBound. False when the hook was cut while it waited
+// (its budget ran out, or a hook above settled): the event went on without this hook, so the text stays for the next taker.
+async function takeStart($: any, next: { signal?: AbortSignal }, remainingMs: number | undefined): Promise<boolean> {
+  if (!starting) return true
+  const s = starting
+  // a timer that cannot be set ends the wait at once: the event goes on as before this wait existed.
+  // clock.every used as a one-shot (b206 Amendment 3): cancelled on its first tick, or when the run settles first.
+  const bound = s.ms.then(ms => new Promise<undefined>(resolve => {
+    try {
+      const timer = $.clock.every(waitBound(ms, remainingMs), () => {
+        timer.cancel()
+        resolve(undefined)
+      })
+      void s.out.then(() => timer.cancel())
+    } catch {
+      resolve(undefined)
+    }
+  }))
+  const out = await Promise.race([s.out, bound])
+  if (next.signal?.aborted) return false // a next with no signal is not aborted
+  // claimed once: a second taker that waited on the same run adds nothing
+  if (out && starting === s) {
+    starting = undefined
+    held.push(...out)
+  }
+  return true
 }
 
 const rowsMs = async ($: any, source: string, only?: Set<string>) =>
@@ -306,31 +334,7 @@ export const register: Register = (on, options) => {
     try {
       // The session.start run's text, taken once; waited for at most its rows' own timeouts and this hook's own budget (waitBound),
       // past which the prompt goes on and the text rides on a later prompt.
-      if (starting) {
-        const s = starting
-        // a timer that cannot be set ends the wait at once: the prompt goes on as before this wait existed.
-        // clock.every used as a one-shot (b206 Amendment 3): cancelled on its first tick, or when the run settles first.
-        const bound = s.ms.then(ms => new Promise<undefined>(resolve => {
-          try {
-            const timer = $.clock.every(waitBound(ms, next.budget?.remainingMs), () => {
-              timer.cancel()
-              resolve(undefined)
-            })
-            void s.out.then(() => timer.cancel())
-          } catch {
-            resolve(undefined)
-          }
-        }))
-        const out = await Promise.race([s.out, bound])
-        // cut while it waited (its budget ran out, or a hook above settled): the prompt went on without this hook, so the text
-        // stays for the next prompt
-        if (next.signal?.aborted) return next(e) // a next with no signal is not aborted
-        // claimed once: a second prompt that waited on the same run adds nothing
-        if (out && starting === s) {
-          starting = undefined
-          held.push(...out)
-        }
-      }
+      if (!(await takeStart($, next, next.budget?.remainingMs))) return next(e)
       if (pendingSource) {
         const source = pendingSource
         const retry = owed
@@ -352,8 +356,7 @@ export const register: Register = (on, options) => {
       const outs = await runEvent($, 'UserPromptSubmit', '*', payload)
       const block = outs.find(o => o.decision === 'block')
       if (block) return { drop: block.reason || 'blocked by a Wrangl hook' }
-      added = [...held, ...contextOf(outs)]
-      held = []
+      added = [...held.splice(0), ...contextOf(outs)]
     } catch (err) {
       log($, `prompt.submit failed: ${String(err)}`)
     }
@@ -368,6 +371,20 @@ export const register: Register = (on, options) => {
   on('turn.step', async function* ($, e, next) {
     const shrank = !e.agentId && lastCount !== undefined && e.messageCount < lastCount
     if (!e.agentId) lastCount = e.messageCount
+    // adr-135: a turn started by the plugin's own mail prompt skips the prompt hook above ("re-entry" in the debug log), so start
+    // text no prompt took is appended here, once: taking it empties `held`, and a refused append puts it back. The row goes out with
+    // the turn's second request, or the next turn's when there is none (seen live, b768). Only a turn's first step waits for a run
+    // still going.
+    if (!e.agentId && (await takeStart($, next, e.index === 0 ? next.budget?.remainingMs : 0)) && held.length) {
+      const taken = held.splice(0)
+      try {
+        const kept: any = await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: taken.join('\n\n') }] } })
+        if (kept?.deny !== undefined) throw new Error(String(kept.deny))
+      } catch (err) {
+        held.unshift(...taken)
+        log($, `start context not appended: ${String(err)}`)
+      }
+    }
     if (shrank) {
       const text = (await sessionStart($, 'compact')).join('\n\n')
       rerunGen++ // a start re-run still in flight arms nothing; this run's owed rows stand

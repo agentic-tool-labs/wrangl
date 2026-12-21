@@ -37,7 +37,8 @@ internal static class BranchSweepVerb
             throw new RosterFailure($"branch-sweep: {script} not found; the plugin install is incomplete");
         }
 
-        var result = c.Services.Launch.Processes.Run(new ProcessRequest([script, .. ScriptArgs(c.Argv, c.Command)], c.Cwd, OutputCapBytes: 64 << 20));
+        // stderr is inherited so the script's progress lines show while it runs
+        var result = c.Services.Launch.Processes.Run(new ProcessRequest([script, .. ScriptArgs(c.Argv, c.Command)], c.Cwd, OutputCapBytes: 64 << 20) { InheritStderr = true });
         c.Stdout.Write(Encoding.UTF8.GetString(result.Stdout.Span));
         c.Stderr.Write(Encoding.UTF8.GetString(result.Stderr.Span));
         return result.ExitCode ?? 128 + (result.Signal ?? 0);

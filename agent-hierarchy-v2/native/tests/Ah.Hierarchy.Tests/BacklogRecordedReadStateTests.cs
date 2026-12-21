@@ -5,16 +5,31 @@ public sealed class BacklogRecordedReadStateTests
 {
     private const long Day = 24 * 3600 * 1000L;
 
-    private static IReadOnlyList<object?[]> Rows(string sql, object?[] args) =>
+    private static IReadOnlyList<object?[]> Rows(string sql, string? reopenedAt) =>
         sql.Contains("COUNT(*)", StringComparison.Ordinal) ? [["now", "not_started", 1L]]
-        : sql.Contains("updated_ms", StringComparison.Ordinal) ? [["now", "not_started", 0L, null, "b1"]]
+        : sql.Contains("updated_ms", StringComparison.Ordinal) ? [["now", "not_started", 0L, null, "b1", reopenedAt]]
         : [];
 
     private static PlanItem Child(string state, string parent = "b1") =>
         new("c1", "T", state, "2026-11-04T00:00:00.000Z", null, null, [], null, null, null) { Parent = parent };
 
-    private static BacklogHealth Replayed(params PlanItem[] items) =>
-        Backlog.HealthFromFacts(Backlog.HealthFacts(Rows, "/d", items), "/d", 20 * Day, null);
+    private static BacklogHealth Replayed(params PlanItem[] items) => ReplayedReopened(null, items);
+
+    private static BacklogHealth ReplayedReopened(string? reopenedAt, params PlanItem[] items) =>
+        Backlog.HealthFromFacts(Backlog.HealthFacts((sql, _) => Rows(sql, reopenedAt), "/d", items), "/d", 20 * Day, null);
+
+    /// <summary>b721 Amendment 1 R2: the reopen time and the child's done time survive the recording.</summary>
+    [Fact]
+    public void ADoneItemClosedBeforeTheReopenDoesNotCountOnReplayAndNegativeOneClosedAfterOrNeverReopenedDoes()
+    {
+        const string Reopened = "2026-11-05T00:00:00.000Z";
+        var old = Child("done") with { DoneAt = Reopened };
+
+        Assert.Equal(1, ReplayedReopened(Reopened, old).Items["now"]["not_started"]);
+        Assert.Equal(1, ReplayedReopened(Reopened, old with { DoneAt = "2026-11-05T00:00:01.000Z" }).Items["now"]["in_progress"]);
+        Assert.Equal(1, ReplayedReopened(Reopened, old with { DoneAt = null }).Items["now"]["in_progress"]);
+        Assert.Equal(1, ReplayedReopened(null, old).Items["now"]["in_progress"]);
+    }
 
     [Fact]
     public void ARowInReviewIsNotStaleOnReplay()

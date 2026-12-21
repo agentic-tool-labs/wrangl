@@ -940,6 +940,92 @@ public static partial class HierarchyModule
     internal static bool IsRevert(string subject, string message) =>
         subject.StartsWith("Revert \"", StringComparison.Ordinal) || message.Contains("This reverts commit ", StringComparison.Ordinal);
 
+    /// <summary>
+    /// adr-131: the diff from a conflicted remerge (markers included) to its merge only keeps both sides of each conflict. Every file has
+    /// a plain header, loses its conflict markers, had no empty side, and removes and adds the same lines, order and blank lines aside.
+    /// Anything not recognised is false.
+    /// </summary>
+    internal static bool KeepsBothSides(string diff)
+    {
+        // git's bytes that are not UTF-8 all decode to U+FFFD, so two different lines could compare equal
+        if (diff.Contains('\uFFFD', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var lines = diff.Split('\n');
+        var i = 0;
+        var end = lines[^1].Length == 0 ? lines.Length - 1 : lines.Length;
+        while (i < end)
+        {
+            if (!lines[i++].StartsWith("diff --git ", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            // "--- " and "+++ " are headers only before the file's first hunk; in a hunk they are changed lines
+            for (; i < end && !lines[i].StartsWith("@@ ", StringComparison.Ordinal); i++)
+            {
+                if (!lines[i].StartsWith("index ", StringComparison.Ordinal) && !lines[i].StartsWith("--- ", StringComparison.Ordinal) && !lines[i].StartsWith("+++ ", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            var (ours, middle, theirs) = (0, 0, 0);
+            var afterMarker = false;
+            List<string> removed = [], added = [];
+            for (; i < end && !lines[i].StartsWith("diff --git ", StringComparison.Ordinal); i++)
+            {
+                if (lines[i].StartsWith("@@ ", StringComparison.Ordinal))
+                {
+                    afterMarker = false;
+                    continue;
+                }
+
+                if (lines[i].Length == 0 || lines[i][0] is not (' ' or '-' or '+'))
+                {
+                    return false;
+                }
+
+                var (kind, text) = (lines[i][0], lines[i][1..]);
+                if (kind == '+')
+                {
+                    added.Add(text);
+                    continue;
+                }
+
+                var (isOurs, isMiddle, isTheirs) = (text.StartsWith("<<<<<<< ", StringComparison.Ordinal), text == "=======", text.StartsWith(">>>>>>> ", StringComparison.Ordinal));
+                var marker = isOurs || isMiddle || isTheirs;
+                if (marker && afterMarker)
+                {
+                    return false;
+                }
+
+                afterMarker = marker;
+                if (kind == '-')
+                {
+                    ours += isOurs ? 1 : 0;
+                    middle += isMiddle ? 1 : 0;
+                    theirs += isTheirs ? 1 : 0;
+                    if (!marker)
+                    {
+                        removed.Add(text);
+                    }
+                }
+            }
+
+            if (ours == 0 || ours != middle || ours != theirs || !Sorted(removed).SequenceEqual(Sorted(added), StringComparer.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return end > 0;
+
+        static IEnumerable<string> Sorted(List<string> text) => text.Where(static l => !string.IsNullOrWhiteSpace(l)).Order(StringComparer.Ordinal);
+    }
+
     /// <summary>One classification pass: golden read once, one temporary index for T3, golden-side logs for T4 cached per merge base, one budget.</summary>
     private sealed class ShipPass(IProcessRunner runner, string root, string golden, TimeSpan budget) : IDisposable
     {
@@ -1127,7 +1213,8 @@ public static partial class HierarchyModule
 
         /// <summary>
         /// A7.2: the own content of merge <paramref name="merge"/> (not on golden). Null when the remerge of its two parents is clean and
-        /// equals its tree (no own content: its commits decide). Otherwise a <see cref="ShipTier.Merge"/>-sha entry: <c>Present</c> when the
+        /// equals its tree (no own content: its commits decide), or when it conflicted, its resolution is not on golden and that resolution
+        /// only keeps both sides (adr-131, <see cref="KeepsBothSides"/>). Otherwise a <see cref="ShipTier.Merge"/>-sha entry: <c>Present</c> when the
         /// own content (the diff from the remerge tree, a conflicted one's with its markers, to the merge) is on golden two-sided (T3), or
         /// when the merge is undecidable (octopus, failure) and <paramref name="tip"/> merged into golden changes nothing; <c>Unshipped</c>
         /// for own content not on golden; else <c>Unknown</c>.
@@ -1150,6 +1237,11 @@ public static partial class HierarchyModule
                 // own content present: T3 two-sided only (T2 and T4 do not apply)
                 if (Git(null, null, "diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", remergeTree, merge) is { Ok: true } own && PresentPatch(own.Stdout) is { } present)
                 {
+                    if (!present && !remerge.Ok && KeepsBothSides(own.Stdout))
+                    {
+                        return null;
+                    }
+
                     return new ShipCommit(merge, subject, present ? ShipTier.Present : ShipTier.Unshipped);
                 }
             }

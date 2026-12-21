@@ -14,6 +14,8 @@ internal static partial class ReleaseGate
 {
     internal const string IgnoreFlag = "ignore-release";
 
+    private const string BackgroundOpenText = "idle, no request to it is open; its own background work still open (a background task or shell) ends with the session, which is expected";
+
     /// <summary>
     /// One member's status. <paramref name="Closable"/> is false for a member working now or an unreadable store; <paramref name="Warn"/> marks a close with something to check;
     /// <paramref name="Shared"/> is the shared-tree note when the member's dirt stays with the caller's lane (lane-run3 §8.1).
@@ -44,8 +46,11 @@ internal static partial class ReleaseGate
             var line = held.Count == 0
                 ? $"release: {closing} may close, none held"
                 : $"release: {closing} may close, {held.Count} held: {string.Join("; ", held.Select(v => $"{v.Member} {v.Text}"))}";
-            var warned = Verdicts.Where(static v => v.Warn).Select(static v => $"{v.Member} {v.Text}").ToList();
-            return warned.Count == 0 ? line : $"{line}; closing anyway, check: {string.Join("; ", warned)}";
+            // b781: a member with only its own background work open closes cleanly (adr-102), so it is named apart from what needs a look
+            var warned = Verdicts.Where(static v => v.Warn).ToLookup(static v => v.Detail == BackgroundOpenText, static v => $"{v.Member} {v.Text}");
+            return line
+                + (warned[true].Any() ? $"; closing normally, nothing to do: {string.Join("; ", warned[true])}" : string.Empty)
+                + (warned[false].Any() ? $"; closing anyway, check: {string.Join("; ", warned[false])}" : string.Empty);
         }
 
         /// <summary>The block a verb adds to its output: every member's status, who may close, and the one-line summary.</summary>
@@ -258,7 +263,7 @@ internal static partial class ReleaseGate
 
         if (activity is not null)
         {
-            notes.Add(("background-open", "idle with its own background work still open (a background task or shell), and no request to it is open; it ends with the session"));
+            notes.Add(("background-open", BackgroundOpenText));
         }
 
         // Q4: no cheap per-member reader of the job-track records exists, so a running job is not checked here.

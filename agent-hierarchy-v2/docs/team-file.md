@@ -125,3 +125,7 @@ recorded but relaunched fresh until the Codex app-server resume exists. The defa
 
 `team_file: null` means the message was written where no team file existed — an
 exchange outside any Team. There is nothing to look up.
+
+No `team_file` line in what `ah msg show` prints means no file is at that path, because
+the state database holds the record. `team` still names the Team; read it with
+`ah roster team show --team <name>`.

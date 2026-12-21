@@ -1,3 +1,4 @@
+using Ah.Cli.Composition;
 using Ah.Config;
 using Ah.Core.Json;
 using Ah.Hierarchy;
@@ -267,6 +268,16 @@ internal sealed partial class MsgCommand
         return null;
     }
 
+    /// <summary>The release ref, as the release watch reads them, that already holds <paramref name="commit"/>, as the cause of a ship seen now; null when none does or git cannot say.</summary>
+    private PlanCause? ShippedBy(string commit)
+    {
+        var git = ConfigModule.CreateConventions(_graph.Runner, _graph.Io.Files, () => _env.HomeDirectory);
+        var scope = new GitScope(_cwd);
+        return ReleaseWatch.Tips(args => git.TryGit(scope, args)).Values.FirstOrDefault(tip => git.TryGit(scope, ["merge-base", "--is-ancestor", commit, tip]) is not null) is { } holds
+            ? new PlanCause(HierarchyModule.ChecklistEventShip, holds, HierarchyModule.ChecklistEventTime(_graph.Io.Clock.UtcNow))
+            : null;
+    }
+
     /// <summary>
     /// The lead acked the report on <paramref name="requestId"/>: its acceptance moves the linked item. <c>--hold</c> acknowledges with no move. A report
     /// from a request the lead did not send, or one not filed yet, moves nothing; a report with no item says so in one line and is not refused.
@@ -296,7 +307,14 @@ internal sealed partial class MsgCommand
             var at = FrontText(read.Member("fm")?.Member("created")) is { } created && DateTimeOffset.TryParse(created, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var filed)
                 ? filed
                 : _graph.Io.Clock.UtcNow;
-            if (HierarchyModule.ChecklistOnAck(Hier.Progress, pool, team, requestId, item, body, at, HierarchyModule.OrchestratorAddress(team), SessionId, RequestSlug, RequestParent, RequestWorker, out var noItem) is { } problem)
+            if (HierarchyModule.ChecklistOnAck(Hier.Progress, pool, team, requestId, item, body, at, HierarchyModule.OrchestratorAddress(team), SessionId, RequestSlug, RequestParent, RequestWorker, out var noItem, ShippedBy,
+                    (row, sha) =>
+                    {
+                        if (BacklogVerb.CloseShipped(_graph, _env.AhHome, pool, row, sha, _out.Note) is { } failed)
+                        {
+                            _out.Note($"ah msg: note — backlog item {row} was not closed: {failed}");
+                        }
+                    }) is { } problem)
             {
                 ChecklistNote(requestId, item, problem);
             }

@@ -260,7 +260,7 @@ check "probe owned by another uid kept" '[ -d "$T/ahprobe.mine" ] && echo "$out"
 # ---- ah2-1194: ah's classifier gives the count when it answers (spec unshipped-tracking §3); otherwise the git cherry count
 VERBBIN="$SCAN/verbbin"; mkdir -p "$VERBBIN"
 for f in "$NOAH"/*; do ln -sf "$(readlink "$f")" "$VERBBIN/${f##*/}"; done
-printf '#!/bin/sh\nif [ "$1 $2" = "work unshipped" ]; then [ -f "$FAKE_VERB" ] || exit 1; cat "$FAKE_VERB"; exit 0; fi\nexec "%s" "$@"\n' "$AHBIN/ah" > "$VERBBIN/ah"; chmod +x "$VERBBIN/ah"
+printf '#!/bin/sh\nif [ "$1 $2 $3" = "work unshipped --json" ] && [ -f "$FAKE_VERB-all" ]; then cat "$FAKE_VERB-all"; exit 0; fi\nif [ "$1 $2" = "work unshipped" ]; then echo "$*" >> "$FAKE_VERB-asked"; [ -f "$FAKE_VERB" ] || exit 1; cat "$FAKE_VERB"; exit 0; fi\nexec "%s" "$@"\n' "$AHBIN/ah" > "$VERBBIN/ah"; chmod +x "$VERBBIN/ah"
 sweep_verb() { PATH="$VERBBIN" AH_BRANCH_SWEEP_TMP="$SCAN/tmp-$n" FAKE_LISTING="$SCAN/listing-$n" FAKE_TEAMS="$SCAN/teams-$n" FAKE_ARGS="$SCAN/args-$n" FAKE_VERB="$SCAN/verb-$n" sh "$SWEEP" "$@"; }
 repo; old_branch "$r" squashed; commit_on "$r" squashed sq1; : > "$SCAN/listing-$n"
 printf '{"golden":"main","heads":[{"branch":"refs/heads/squashed","unshipped_count":0,"failure":null}]}\n' > "$SCAN/verb-$n"
@@ -273,6 +273,15 @@ rm -f "$SCAN/verb-$n"
 check "verb: ah exiting non-zero falls back to git cherry" 'sweep_verb -C "$r" | grep -q "^branch kept squashed unshipped 1"'
 printf '{"golden":"main","heads":[{"branch":"refs/heads/squashed","unshipped_count":0,"failure":null}]}\n' > "$SCAN/verb-$n"
 check "verb: --target uses git cherry, not ah" 'sweep_verb -C "$r" --target main | grep -q "^branch kept squashed unshipped 1"'
+# b823: one listing of every head answers for each branch, by its tip; a head it could not classify, or lists at another tip, is asked alone
+rm -f "$SCAN/verb-$n" "$SCAN/verb-$n-asked"
+all_doc() { printf '{"golden":"main","heads":[{"branch":"other","tip":"%040d","unshipped_count":3,"unshipped":[{"subject":"\\"failure\\":null"}],"failure":null},{"branch":"squashed","tip":"%s","unshipped_count":0,"failure":%s}]}\n' 0 "$1" "$2" > "$SCAN/verb-$n-all"; }
+all_doc "$(git -C "$r" rev-parse squashed)" null
+check "listing: the branch's count comes from the one listing, with no call of its own" 'sweep_verb -C "$r" | grep -q "^branch would-archive squashed " && [ ! -e "$SCAN/verb-$n-asked" ]'
+all_doc "$(git -C "$r" rev-parse squashed)" '"budget"'
+check "negative: a head whose classification failed is not taken from the listing" 'sweep_verb -C "$r" | grep -q "^branch kept squashed unshipped 1" && grep -q -- "--branch refs/heads/squashed" "$SCAN/verb-$n-asked"'
+all_doc "$(git -C "$r" rev-parse main)" null
+check "negative: a count listed at another tip is not taken for the branch" 'sweep_verb -C "$r" | grep -q "^branch kept squashed unshipped 1"'
 
 # ---- usage
 sweep --bogus >/dev/null 2>&1; rc=$?

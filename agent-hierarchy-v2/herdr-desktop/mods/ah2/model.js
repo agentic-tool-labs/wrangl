@@ -1,7 +1,7 @@
 // The ah2 mod's data side: no herdr or gpui imports, so the fixture render (herdr-desktop/preview/render.mjs) runs the same code.
 // Input: the slices `ah view events` serves (spec-herdr-desktop.md §4). Output: plain rows the views draw.
 // The Q&A fields are read only by the web's own questions-model.js (shipped beside this file as a byte-identical copy of web/ui's, kept honest by a test), spec P3.1.
-import { questionsId, attentionOf, defaultAt, startPick, answerBody, dismissBody, replyState, threadOf, DISMISS } from "./questions-model.js";
+import { questionsId, attentionOf, defaultAt, detailParts, startPick, answerBody, dismissBody, replyState, threadOf, DISMISS } from "./questions-model.js";
 import { itemDescId, roleOf } from "./plans-model.js";
 import { paneOf } from "./target-model.js";
 import { askerLabel, goalOf, ownGoal, memberLabel, teamLabel, realNameNote, displayNameOf, sparksOf, reportsBack } from "./select.js";
@@ -520,15 +520,20 @@ function qaCard(teamId, run, c, now, desc = null) {
   };
 }
 
+// A question's `detail` as description blocks: an approval card's by its labels, any other as one paragraph.
+export const detailBlocks = (q) => (q.adr === undefined ? [{ kind: "para", text: q.detail }]
+  : detailParts(q.detail).flatMap((p) => [...(p.label ? [{ kind: "head", text: p.label, first: p.decided === true }] : []), ...(p.text ? [{ kind: "para", text: p.text }] : [])]));
+
 // What a folded description shows: its blocks (plans-model descriptionBlocks) up to about `lines` lines of `cols` characters, the
 // last row cut with "…", and `cut` when anything was left out. Herdr cannot measure text, so the lines are estimated.
+// A fold starts at the block marked `first` (an approval card's decision), when there is one.
 export function descFold(blocks, lines = 4, cols = 80) {
   const rowsOf = (b) => (b.kind === "list" || b.kind === "olist" ? b.items : b.text.split("\n"));
   const height = (r) => Math.max(1, Math.ceil(r.length / cols));
   if (blocks.flatMap(rowsOf).reduce((n, r) => n + height(r), 0) <= lines) return { blocks, cut: false };
   const out = [];
   let left = lines;
-  for (const b of blocks) {
+  for (const b of blocks.slice(Math.max(0, blocks.findIndex((x) => x.first)))) {
     const take = [];
     for (const r of rowsOf(b)) {
       if (left <= 0) break;

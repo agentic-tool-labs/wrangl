@@ -247,6 +247,85 @@ test('prompt.submit: a next with no signal does not throw, and the start text la
   expect(first.text).toBe('AH DIRECTIVE\n\nhello')
 })
 
+// adr-135 (b768): a turn started by ah mail or a peer message raises no prompt.submit; its first step appends the start text.
+let messages = 0 // only ever grows: a smaller count reads as a compaction, and the module's state is shared by these tests
+const direct = (answer: (n: number) => { deny?: string } = () => ({}), clearing: Promise<void> = Promise.resolve()) => {
+  const hooks: Record<string, any> = {}
+  register((event: string, ...rest: any[]) => { if (event === 'turn.step' || event === 'session.end' || rest.length > 1) hooks[event] = rest.at(-1) }, {} as any)
+  const appended: string[] = []
+  const starting = async (init: any) => {
+    const cleared = JSON.parse(init.stdin).source === 'clear'
+    if (cleared) await clearing
+    return JSON.stringify({ hookSpecificOutput: { additionalContext: cleared ? 'CLEAR START' : 'AH DIRECTIVE' } })
+  }
+  const $p = {
+    plugin: { root: '/p' },
+    env: { get: async () => undefined },
+    fs: { read: async () => REGISTRY },
+    session: {
+      id: async () => 'sess-1', cwd: async () => '/work/repo', messages: async () => [],
+      append: async (a: any) => { appended.push(a.message.content[0].text); return answer(appended.length) },
+    },
+    process: { run: async (argv: string[], init: any) => ({ exitCode: 0, stdout: argv[2] === 'sessionstart' ? await starting(init) : '', stderr: '' }) },
+    clock: { every: () => ({ cancel: () => {} }) },
+    state: { set: async () => {} },
+    ui: { log: () => {} },
+  }
+  const pass = async (e: any) => e
+  return {
+    appended,
+    clear: () => hooks['session.end']($p, { reason: 'clear', sessionId: 'sess-1' }, pass),
+    start: () => hooks['session.start']($p, { cwd: '/work/repo', surface: null, isInteractive: false }, pass),
+    prompt: async (text: string) => (await hooks['prompt.submit']($p, { text }, pass)).text,
+    step: async (index: number, agentId?: string) => {
+      for await (const _ of hooks['turn.step']($p, { turnId: 't', index, messageCount: ++messages, agentId }, async function* () {})) { /* no chunks */ }
+    },
+  }
+}
+
+test('turn.step: start text no prompt took is appended once, and neither a later step nor a later prompt carries it again', async () => {
+  const s = direct()
+  const started = s.start()
+  await s.step(0, 'agent-1') // negative: a subagent's step takes nothing
+  expect(s.appended).toEqual([])
+  await s.step(0) // the start rows may still be running: the first step waits for them
+  await started
+  expect(s.appended).toEqual(['AH DIRECTIVE'])
+  await s.step(1)
+  expect(await s.prompt('typed')).toBe('typed')
+  expect(s.appended).toEqual(['AH DIRECTIVE'])
+})
+
+test('negative: turn.step appends nothing when the prompt already carried the start text', async () => {
+  const s = direct()
+  await s.start()
+  expect(await s.prompt('hello')).toBe('AH DIRECTIVE\n\nhello')
+  await s.step(0)
+  expect(s.appended).toEqual([])
+})
+
+test('turn.step: a step that takes the held text while a prompt runs an owed SessionStart loses none of it', async () => {
+  let release = () => {}
+  const s = direct(undefined, new Promise<void>(r => (release = r)))
+  await s.start()
+  await s.clear()
+  const typed = s.prompt('typed') // holds AH DIRECTIVE, then waits on the clear's own run
+  await new Promise(r => setTimeout(r, 20))
+  await s.step(1)
+  release()
+  expect(s.appended).toEqual(['AH DIRECTIVE'])
+  expect(await typed).toBe('CLEAR START\n\ntyped')
+})
+
+test('turn.step: a refused append keeps the start text for the next step', async () => {
+  const s = direct(n => (n === 1 ? { deny: 'no' } : {}))
+  await s.start()
+  await s.step(0)
+  await s.step(1)
+  await s.step(2)
+  expect(s.appended).toEqual(['AH DIRECTIVE', 'AH DIRECTIVE'])
+})
+
 test('prompt.submit: two session.start runs before the first prompt both land on it, first run\'s first', async ($, on) => {
   let n = 0
   stage(on, name => (name === 'sessionstart' ? { hookSpecificOutput: { additionalContext: `RUN ${++n}` } } : undefined))

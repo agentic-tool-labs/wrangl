@@ -143,7 +143,7 @@ internal sealed partial class MsgCommand
             throw;
         }
 
-        var text = MessageTextAt(path, id);
+        var text = AsPrinted(MessageTextAt(path, id));
         var sections = _opts.Texts("section");
         if (sections.Count > 0)
         {
@@ -408,6 +408,24 @@ internal sealed partial class MsgCommand
     {
         _stderr.Write($"ah msg: {message}\n");
         return new MsgExit(1);
+    }
+
+    /// <summary>
+    /// b758: the message as printed, without the <c>team_file</c> and <c>team_guide</c> header lines when the named file is not on disk (the
+    /// state database holds the team). The stored message keeps both: <c>team_file</c> is the key the pool and gate lookups read.
+    /// </summary>
+    private string AsPrinted(string text)
+    {
+        if (Hier.Messages.ParseFrontmatter(text).Member("fields")?.Member("team_file") is not { IsText: true } file
+            || file.AsString().Length == 0 || File.Exists(file.AsString()))
+        {
+            return text;
+        }
+
+        var lines = text.Split('\n');
+        var body = BodyStart(lines);
+        return string.Join('\n', lines.Where((line, i) => i >= body
+            || !(line.StartsWith("team_file:", StringComparison.Ordinal) || line.StartsWith("team_guide:", StringComparison.Ordinal))));
     }
 
     /// <summary>The line index just past the closing frontmatter fence; 0 when the text has no frontmatter.</summary>
