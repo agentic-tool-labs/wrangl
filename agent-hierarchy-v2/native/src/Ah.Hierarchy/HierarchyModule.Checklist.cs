@@ -581,12 +581,12 @@ public static partial class HierarchyModule
     /// <summary>
     /// The lead acked a response, which is its acceptance (spec ah-ui-focus §4): the transition table moves the item. <paramref name="at"/> is when the
     /// report was filed, so a <c>checklist set</c> made after it still wins. <paramref name="noItem"/> says the report would have moved an item and has none
-    /// to move. An accepted item whose reported commit <paramref name="shippedBy"/> finds on a release ref is done at once, and
+    /// to move. An accepted item whose reported commit <paramref name="shippedBy"/> knows as its own work (b831) and finds on a release ref is done at once, and
     /// <paramref name="closeBacklog"/>(row, sha) closes a backlog row whose last open item that was, as the release watch does. Null on success or when there is nothing to do.
     /// </summary>
     public static string? ChecklistOnAck(
         IHierarchyProgress progress, string pool, string team, string requestId, string? itemId, string? responseText, DateTimeOffset at, string by, string? session, Func<string, string?>? slugOfRequest, Func<string, string?>? parentOfRequest, Func<string, string?>? workerOfRequest, out bool noItem,
-        Func<string, PlanCause?>? shippedBy = null, Action<string, string>? closeBacklog = null)
+        Func<ChecklistEntry, PlanCause?>? shippedBy = null, Action<string, string>? closeBacklog = null)
     {
         responseText = ReportText(responseText);
         ArgumentNullException.ThrowIfNull(progress);
@@ -603,7 +603,7 @@ public static partial class HierarchyModule
             ItemId = itemId,
             Chain = RequestChain(requestId, parentOfRequest),
             WorkerOfRequest = workerOfRequest,
-            ShippedBy = commit => shippedBy?.Invoke(commit) is { } ship ? shipped = ship : null,
+            ShippedBy = accepted => shippedBy?.Invoke(accepted) is { } ship ? shipped = ship : null,
         };
         var entries = ChecklistEntries(progress, pool, team);
         noItem = entry is null && AckVerdictOf(responseText) is AckVerdict.Done or AckVerdict.Pass or AckVerdict.Back
@@ -781,7 +781,7 @@ public static partial class HierarchyModule
 
                 // b830: the work was on the release ref before this ack, so no later move of the ref carries it; the ship is the row's cause, as when the watch closes it
                 if ((e.Item.State is PlanStates.Reported or PlanStates.Approved || (verdict == AckVerdict.Pass && e.Item.State == PlanStates.InReview))
-                    && !NothingToShip(e.Item) && e.Item.Commits is [.., var work] && ev.ShippedBy?.Invoke(work) is { } ship)
+                    && !NothingToShip(e.Item) && e.Item.Commits.Count > 0 && ev.ShippedBy?.Invoke(e) is { } ship)
                 {
                     rows.Add(new PlanInput(id, "done", Note: $"{ChecklistEventShip} {(ship.Ref.Length > 7 ? ship.Ref[..7] : ship.Ref)}") { Cause = ship });
                 }
@@ -1415,6 +1415,6 @@ public sealed record ChecklistEvent(string Kind, string At, string Ref, string A
     /// <summary>Whether a request is still open (not answered, closed or withdrawn): a withdrawal leaves an item another open brief holds.</summary>
     public Func<string, bool>? RequestOpen { get; init; }
 
-    /// <summary>The ship that already holds a commit, or null when no release ref does or git cannot say: an ack then closes the item it accepts.</summary>
-    public Func<string, PlanCause?>? ShippedBy { get; init; }
+    /// <summary>The ship that already holds the commit an item last recorded, or null when no release ref does, the commit is not known to be the item's, or git cannot say: an ack then closes the item it accepts.</summary>
+    public Func<ChecklistEntry, PlanCause?>? ShippedBy { get; init; }
 }

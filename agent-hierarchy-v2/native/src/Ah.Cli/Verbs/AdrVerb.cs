@@ -220,6 +220,9 @@ internal static class AdrVerb
         return Msg.MsgCommand.AdrAsk(c.Context, c.G, c.Cwd, asks, c.F("question"), c.F("detail"), c.Stdout, c.Stderr);
     }
 
+    /// <summary>The label of the decision itself in <see cref="AdrToAsk.Record"/>.</summary>
+    internal const string DecidedLabel = "What is decided";
+
     /// <summary>One ADR to ask the user about: its title, what it decides, and its whole text by label.</summary>
     internal sealed record AdrToAsk(long N, string Title, string? Decision, IReadOnlyList<(string Label, string? Text)> Record);
 
@@ -235,7 +238,7 @@ internal static class AdrVerb
                 .Append(row[5] as string).Where(static d => !string.IsNullOrWhiteSpace(d));
             return (new AdrToAsk(n, (string)row[0]!, row[3] as string,
             [
-                ("Why this came up", row[2] as string), ("What is decided", row[3] as string), ("What follows from it", row[4] as string), ("Full write-up", string.Join('\n', documents)),
+                ("Why this came up", row[2] as string), (DecidedLabel, row[3] as string), ("What follows from it", row[4] as string), ("Full write-up", string.Join('\n', documents)),
             ]), (string)row[1]!);
         });
 

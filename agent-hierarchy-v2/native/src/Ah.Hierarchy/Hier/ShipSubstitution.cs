@@ -70,7 +70,8 @@ internal static class ShipSubstitution
             var noted = row.Clone();
             var said = ProgressFormat.PlanText(row, "note") is { Length: > 0 } n ? [n] : new List<string>();
             said.AddRange(new[] { shipped, mismatches.Count > 0 ? $"mismatches: {string.Join(", ", mismatches)}" : null }.OfType<string>());
-            noted["note"] = Clip(string.Join("; ", said), ProgressFormat.MaxLeft);
+            // b839: what this step adds is cut to the row's own note limit; a caller's note over it stays whole, so the row check still names it
+            noted["note"] = Clip(string.Join("; ", said), Math.Max(ProgressFormat.MaxNote, ProgressFormat.PlanText(row, "note")?.Length ?? 0));
             return (noted, mismatches.Count > 0 ? $"{item}: recorded commits do not match git: {string.Join(", ", mismatches)}" : null);
         }
 

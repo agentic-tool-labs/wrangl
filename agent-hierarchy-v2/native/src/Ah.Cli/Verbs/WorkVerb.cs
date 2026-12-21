@@ -884,15 +884,15 @@ internal static partial class WorkVerb
         private string? GitTop() =>
             HierarchyModule.TreeGit(g.Runner, cwd, "rev-parse", "--show-toplevel") is { Ok: true } top && top.Stdout.Trim() is { Length: > 0 } path ? path : null;
 
-        /// <summary>Golden's ref and local name, or why it does not resolve (<c>golden-unresolved</c>, <c>release-ref-invalid</c>).</summary>
-        private (string? Ref, string? Local, string? Failure) Golden(string root)
+        /// <summary>Golden's ref, its name in output and its local name, or why it does not resolve (<c>golden-unresolved</c>, <c>release-ref-invalid</c>).</summary>
+        private (string? Ref, string? Name, string? Local, string? Failure) Golden(string root)
         {
             var golden = HierarchyModule.ReleaseRef(g.Runner, root);
             return golden.State switch
             {
-                GoldenRefState.Valid => (golden.Ref, HierarchyModule.ReleaseBranchPart(g.Runner, root, golden.Ref!), null),
-                GoldenRefState.Invalid => (null, null, "release-ref-invalid"),
-                _ => (null, null, "golden-unresolved"),
+                GoldenRefState.Valid => (golden.Ref, golden.Name, HierarchyModule.ReleaseBranchPart(g.Runner, root, golden.Ref!), null),
+                GoldenRefState.Invalid => (null, null, null, "release-ref-invalid"),
+                _ => (null, null, null, "golden-unresolved"),
             };
         }
 
@@ -919,7 +919,7 @@ internal static partial class WorkVerb
         private int Unshipped()
         {
             var root = GitTop() ?? throw new WorkFailure("unshipped: not a git checkout", 1);
-            var (golden, local, failure) = Golden(root);
+            var (golden, goldenName, local, failure) = Golden(root);
             if (golden is null)
             {
                 if (Json)
@@ -933,7 +933,7 @@ internal static partial class WorkVerb
             var board = Board();
             if (_flags.ContainsKey("recheck"))
             {
-                return Recheck(golden, board);
+                return Recheck(goldenName!, board);
             }
 
             var heads = new List<ShipHead>();
@@ -973,7 +973,7 @@ internal static partial class WorkVerb
                 list.Add(HeadJson(root, golden, head, board, prefix));
             }
 
-            var result = new JsonObject { ["golden"] = golden, ["heads"] = list };
+            var result = new JsonObject { ["golden"] = goldenName!, ["heads"] = list };
             if (recorded is not null)
             {
                 result["recorded"] = CommitsJson(recorded.Commits);
@@ -1330,7 +1330,7 @@ internal static partial class WorkVerb
             }
 
             var root = GitTop() ?? throw new WorkFailure("drop --abandon: not a git checkout; drop without --abandon instead", 2);
-            var (_, local, _) = Golden(root);
+            var local = Golden(root).Local;
             var branch = BranchOf(root, row, plan, local);
             var tip = branch is null ? null : HierarchyModule.GitHeadOf(g.Runner, root, branch);
             var recorded = false;

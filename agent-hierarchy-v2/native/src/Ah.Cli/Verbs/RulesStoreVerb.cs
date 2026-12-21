@@ -2,6 +2,7 @@ using Ah.Abstractions;
 using Ah.Cli.Composition;
 using Ah.Core.Json;
 using Ah.Hierarchy;
+using Ah.Roster;
 
 namespace Ah.Cli.Verbs;
 
@@ -249,7 +250,9 @@ internal static class RulesStoreVerb
 
         if ((flags.GetValueOrDefault("team") ?? CallerAsk(context.Env, g, dir).Team) is not { } team)
         {
-            return Fail(stderr, $"ah rules goal: name the team: --team <name>; {Usage}");
+            return Fail(stderr, SeveralTeams(OwnedTeams(context.Env, g, dir)) is { } several
+                ? $"ah rules goal: {several}; name one: --team <name>"
+                : $"ah rules goal: name the team: --team <name>; {Usage}");
         }
 
         if (!clear && text is null)
@@ -430,6 +433,11 @@ internal static class RulesStoreVerb
         else
         {
             var ask = CallerAsk(context.Env, g, dir);
+            if (ask.Team is null && SeveralTeams(OwnedTeams(context.Env, g, dir)) is { } several)
+            {
+                stderr.WriteLine($"ah rules list: {several}, so no team's rules are listed; for one team's: --team <name>");
+            }
+
             resolved = RulesReads.ForMember(g, ahHome, dir, ask);
             chain = RulesReads.TeamChain(g, ask.TeamDir ?? dir, ask.Team, ask.Parent);
         }
@@ -438,8 +446,37 @@ internal static class RulesStoreVerb
         return WriteResolved(resolved, goal, goal is not null && goal.Scope != chain[0], prefix, json, stdout);
     }
 
-    /// <summary>The caller, found as <c>ah roster whoami</c> finds it.</summary>
-    internal static RulesAsk CallerAsk(IAhEnvironment env, ServiceGraph g, string dir)
+    /// <summary>
+    /// The teams the caller's session owns, null for the unnamed one: how the chief Orchestrator, whose shell names no team file, is found (b722, b835).
+    /// It grants nothing: a write is still proved by the daemon. A roster that cannot be read owns none, so the caller is answered as one with no team.
+    /// </summary>
+    internal static IReadOnlyList<string?> OwnedTeams(IAhEnvironment env, ServiceGraph g, string dir)
+    {
+        if (env.GetVariable("CLAUDE_CODE_SESSION_ID") is not { Length: > 0 } session)
+        {
+            return [];
+        }
+
+        try
+        {
+            return g.Roster.TeamsOfSession(dir, session);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or JsonParseException or StoreUnavailableException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary><c>you own N teams (…)</c> when <paramref name="owned"/> is more than one, so no team was picked; else null.</summary>
+    internal static string? SeveralTeams(IReadOnlyList<string?> owned) => owned.Count > 1
+        ? $"you own {owned.Count} teams ({RosterModule.TeamListText(owned.Where(t => t is not null))}{(owned.Contains(null) ? " and one with no name" : string.Empty)})"
+        : null;
+
+    /// <summary>
+    /// The caller, found as <c>ah roster whoami</c> finds it; else in <paramref name="named"/>, the team the command line settled on; else in the one named team its session owns,
+    /// unless <paramref name="owned"/> is false (the command line named the unnamed team).
+    /// </summary>
+    internal static RulesAsk CallerAsk(IAhEnvironment env, ServiceGraph g, string dir, string? named = null, bool owned = true)
     {
         var names = WorkVerb.CallerNames(env, g, dir);
         string? team = null;
@@ -448,11 +485,12 @@ internal static class RulesStoreVerb
             var found = g.Roster.LocateSession(dir, [dir], null, false, null);
             team = found.Get("answeredBy") is { IsTruthy: true } && found.Get("teamName") is { IsText: true } name ? name.AsString() : null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or JsonParseException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or JsonParseException or StoreUnavailableException)
         {
             // no team to be found: the caller gets the repo's rules
         }
 
+        team ??= named ?? (owned && OwnedTeams(env, g, dir) is [{ } only] ? only : null);
         return new RulesAsk(team, names, IsOrchestrator(env, g, dir, team));
     }
 
@@ -476,7 +514,7 @@ internal static class RulesStoreVerb
 
             return record.Member("orchestrator")?.Member("session_id") is { IsText: true } o && o.AsString() == session;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or JsonParseException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or JsonParseException or StoreUnavailableException)
         {
             return false;
         }

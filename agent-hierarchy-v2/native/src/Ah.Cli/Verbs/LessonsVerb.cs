@@ -3,7 +3,6 @@ using Ah.Cli.Composition;
 using Ah.Core.Json;
 using Ah.Core.Text;
 using Ah.Hierarchy;
-using Ah.Roster;
 
 namespace Ah.Cli.Verbs;
 
@@ -313,21 +312,18 @@ internal static class LessonsVerb
         }
 
         var team = flags.GetValueOrDefault("team") ?? RulesStoreVerb.CallerAsk(context.Env, g, dir).Team;
-        if (team is null && context.Env.GetVariable("CLAUDE_CODE_SESSION_ID") is { Length: > 0 } session)
+        if (team is null)
         {
-            // b722: the chief Orchestrator has no team file env, so its team is the one its session owns
-            var owned = g.Roster.TeamsOfSession(dir, session);
-            if (owned.Count > 1)
+            var owned = RulesStoreVerb.OwnedTeams(context.Env, g, dir);
+            if (RulesStoreVerb.SeveralTeams(owned) is { } several)
             {
-                return Fail(stderr, $"ah lessons propose: you own {owned.Count} teams ({RosterModule.TeamListText(owned)}); name one: --team <name>");
+                return Fail(stderr, $"ah lessons propose: {several}; name one: --team <name>{(owned.Contains(null) ? " (a lesson needs a named team)" : string.Empty)}");
             }
 
             if (owned is [null])
             {
                 return Fail(stderr, "ah lessons propose: your team has no name (team.json), and a lesson is kept under a team's name; name one: --team <name>");
             }
-
-            team = owned.Count == 1 ? owned[0] : null;
         }
 
         if (string.IsNullOrEmpty(team))

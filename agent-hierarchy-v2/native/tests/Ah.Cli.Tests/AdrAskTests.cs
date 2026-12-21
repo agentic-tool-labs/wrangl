@@ -166,7 +166,7 @@ public sealed class AdrAskTests : IDisposable
         Assert.Null(DetailOf(Proposed("Bare")));
     }
 
-    /// <summary>adr-card-body: a detail at the Inbox's limit is whole; one byte more cuts the record at a line end and says so, never --detail.</summary>
+    /// <summary>adr-card-body: a detail at the Inbox's limit is whole; one byte more cuts at a line end and says so, the decision last (b829).</summary>
     [Fact]
     public void ADetailOverTheLimitIsCutAtALineEndAndSaysSo()
     {
@@ -181,11 +181,12 @@ public sealed class AdrAskTests : IDisposable
 
         var over = Record(new string('x', Limit - frame + 1));
         var end = $"Cut here; the rest: ah adr show {over}\nCommands:\nRead the whole decision: ah adr show {over}";
-        Assert.Equal("Why this came up\nWhy é.\n\nWhat is decided\nFirst line.\n" + end, DetailOf(over));
+        // b829: the text around the decision goes, not the decision
+        Assert.Equal("What is decided\nFirst line.\n" + new string('x', Limit - frame + 1) + "\n" + end, DetailOf(over));
 
         // a part that is one long line is cut at a word end, or between characters when it has no space; as much as fits is kept
         static string End(string id) => $"\nCut here; the rest: ah adr show {id}\nCommands:\nRead the whole decision: ah adr show {id}";
-        const string Start = "Why this came up\nWhy.\n\nWhat is decided\n";
+        const string Start = "What is decided\n";
         var words = Adr("add", "Words", "--context", "Why.", "--decision", string.Join(' ', Enumerable.Repeat("word", Limit / 4))).Out.Trim();
         var cut = DetailOf(words)!;
         Assert.StartsWith(Start + "word word", cut, StringComparison.Ordinal);
@@ -195,15 +196,33 @@ public sealed class AdrAskTests : IDisposable
         cut = DetailOf(solid)!;
         Assert.Equal(Start + string.Concat(Enumerable.Repeat("😀", (Limit - Bytes(Start + End(solid))) / 4)) + End(solid), cut);
 
-        // negative: no room for any of a part's text, so its label is not left behind
-        var tight = Adr("add", "Tight", "--decision", new string('x', 100)).Out.Trim();
-        var before = new string('g', Limit - Bytes("\n\nWhat is decided" + End(tight)));
-        Assert.Equal(before + "\n" + End(tight), DetailOf(tight, "--detail", before));
+        // b829: background over the limit, from the record or --detail, is cut at a line end and the decision after it is whole
+        var background = string.Join('\n', Enumerable.Repeat("Some background.", Limit / 8));
+        var late = Adr("add", "Late", "--context", background, "--decision", "One table.", "--consequences", "Gone.").Out.Trim();
+        cut = DetailOf(late)!;
+        Assert.StartsWith("Why this came up\nSome background.\n", cut, StringComparison.Ordinal);
+        Assert.EndsWith("\nSome background.\n\nWhat is decided\nOne table." + End(late), cut, StringComparison.Ordinal);
+        Assert.InRange(Bytes(cut), Limit - "Some background.\n".Length, Limit);
+        // b840: --detail is not in the record, so the notice does not point there for it, and the asker is told
+        var told = Record("y");
+        var asked = Adr("ask", told, "--detail", background);
+        Assert.Contains("--detail was cut to fit the card", asked.Err, StringComparison.Ordinal);
+        cut = Parked()[^1].Question.Member("detail")!.Value.AsString();
+        Assert.EndsWith($"\nSome background.\n\nWhat is decided\nFirst line.\ny\nCut here; the rest: ah adr show {told}, except the team's added text, which is not in there\nCommands:\nRead the whole decision: ah adr show {told}", cut, StringComparison.Ordinal);
+        Assert.InRange(Bytes(cut), Limit - "Some background.\n".Length, Limit);
 
-        // a --detail over the limit is kept whole
+        // negative: --detail fits and only the record is cut
+        var whole = Adr("add", "Whole", "--context", background, "--decision", "One table.").Out.Trim();
+        asked = Adr("ask", whole, "--detail", "Read this first.");
+        Assert.DoesNotContain("--detail was cut", asked.Err, StringComparison.Ordinal);
+        cut = Parked()[^1].Question.Member("detail")!.Value.AsString();
+        Assert.StartsWith("Read this first.\n\nWhy this came up\n", cut, StringComparison.Ordinal);
+        Assert.EndsWith(End(whole), cut, StringComparison.Ordinal);
+
+        // negative: a record with no decision has none to keep, so a --detail over the limit is kept whole
         var given = new string('g', Limit);
-        var none = Record("y");
-        Assert.Equal($"{given}\n\nCut here; the rest: ah adr show {none}\nCommands:\nRead the whole decision: ah adr show {none}", DetailOf(none, "--detail", given));
+        var none = Adr("add", "None", "--context", "Why.").Out.Trim();
+        Assert.Equal($"{given}\n{End(none)}", DetailOf(none, "--detail", given));
     }
 
     /// <summary>adr-58: the deputy on duty asks as the chief does; off duty it is classified a member and refused (the nearest non-match).</summary>

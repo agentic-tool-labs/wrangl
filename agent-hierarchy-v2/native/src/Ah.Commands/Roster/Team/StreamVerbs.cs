@@ -197,9 +197,9 @@ internal static class StreamVerbs
     /// <summary>
     /// The one warning for adopting a branch that existed before this stream-open: its tip, how far it trails <paramref name="baseRef"/>
     /// (the ref a new branch would have been cut from, resolved as <see cref="ResolveBase"/> would), and that <c>--base</c> was ignored.
-    /// The count is left out when the base resolves to nothing or git cannot give it.
+    /// The count is left out when the base resolves to nothing or git cannot give it. <paramref name="baseName"/> is how the text names the base, when not by its ref.
     /// </summary>
-    private static string AdoptionWarning(RosterContext c, string root, string branch, string? tipSha, string baseRef, string? baseFlag)
+    private static string AdoptionWarning(RosterContext c, string root, string branch, string? tipSha, string baseRef, string? baseFlag, string? baseName)
     {
         var text = $"branch {branch} already existed at {Sha7(tipSha)}";
         if (tipSha is { Length: > 0 } && baseRef.Length > 0
@@ -207,7 +207,8 @@ internal static class StreamVerbs
             && Git(c, ["-C", root, "rev-list", "--count", $"{tipSha}..{counted}"]) is { Ok: true } behind
             && int.TryParse(behind.Stdout.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n))
         {
-            text += n == 0 ? $": up to date with {counted}" : $": {n} {(n == 1 ? "commit" : "commits")} behind {counted}";
+            var shown = baseName ?? counted;
+            text += n == 0 ? $": up to date with {shown}" : $": {n} {(n == 1 ? "commit" : "commits")} behind {shown}";
         }
 
         return baseFlag is { Length: > 0 } ? $"{text}; --base {baseFlag} ignored" : text;
@@ -671,6 +672,7 @@ internal static class StreamVerbs
             }
 
             var releaseBase = false;
+            string? releaseName = null;
             if (!existed)
             {
                 // an explicit --base needs only the override checked (§3.1); golden is looked up only to be the default
@@ -682,7 +684,7 @@ internal static class StreamVerbs
 
                 if (needsDefaultBase && release.Active)
                 {
-                    (baseRef, baseSource, releaseBase) = (release.Ref!, "golden", true);
+                    (baseRef, baseSource, releaseBase, releaseName) = (release.Ref!, "golden", true, release.Name);
                 }
             }
 
@@ -701,8 +703,14 @@ internal static class StreamVerbs
                 baseSource = "existing branch";
                 if (!existed)
                 {
-                    warnings.Add(AdoptionWarning(c, root, branch, wt.BaseSha, baseRef, baseFlag));
+                    warnings.Add(AdoptionWarning(c, root, branch, wt.BaseSha, baseRef, baseFlag, releaseName));
                 }
+            }
+
+            if (releaseName is not null)
+            {
+                // b741: git cuts from the full ref; the record keeps the branch name its readers put after refs/heads/
+                wt = wt with { BaseRef = releaseName };
             }
 
             if (dryRun && wt.InUseAt is not null)

@@ -66,7 +66,7 @@ public sealed class ChecklistAuditTests
         var closed = new List<(string, string)>();
 
         Assert.Null(HierarchyModule.ChecklistOnAck(p, rig.Pool, "tm", Req, "_run/a", body, at, "orchestrator@tm", null, null, null, null, out _,
-            commit => commit == work ? new PlanCause(HierarchyModule.ChecklistEventShip, tip, "2026-11-06T12:00:00Z") : null, (row, sha) => closed.Add((row, sha))));
+            static entry => entry.Item.Commits is [work] ? new PlanCause(HierarchyModule.ChecklistEventShip, tip, "2026-11-06T12:00:00Z") : null, (row, sha) => closed.Add((row, sha))));
 
         Assert.Equal("done", Assert.Single(p.ReadPlan(rig.Pool, "tm", "_run")!.Items).State);
         Assert.Equal(("b96", tip), Assert.Single(closed));

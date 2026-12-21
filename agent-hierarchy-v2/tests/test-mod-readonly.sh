@@ -211,11 +211,14 @@ export const mailCycle = async ($: any, ctx: MailCtx): Promise<void> => {
     const cwd = await $.session.cwd()
     const snapshot: Record<string, [string, number]> = {}
     for (const [k, v] of ctx.handed) snapshot[k] = [v.state, v.at]
+    const keeping = busyAt !== null && ((st.kept?.turn ?? busyAt) === busyAt || sent - (st.kept?.since ?? sent) < KEEP_MS) && sent - Math.max(busyAt, st.toolAt ?? 0) < KEEP_MS
+    if (!keeping) st.kept = undefined
+    for (const x of st.kept?.ids ?? []) snapshot[x] = ['pending', sent]
     const text = JSON.stringify({ session: id, cwd: typeof cwd === 'string' ? cwd : '', hierarchy_dir: ctx.hier(), now: sent, busy_at: busyAt, poll_ms: POLL_MS, mod_build: MOD_BUILD, handed: snapshot, state: st.state, held: st.held || undefined })
     const pushed = st.push && ctx.link.socket !== null && encodeURIComponent(text).length <= PUSH_QUERY_MAX
     let raw: unknown
     if (pushed) {
-      const r = await $.http.fetch('http://ahd/v1/due?in=' + encodeURIComponent(text) + '&wait=' + DUE_WAIT_S, { method: 'GET', headers: { 'Ah-Client-Version': 'mod' }, socketPath: ctx.link.socket })
+      const r = await $.http.fetch('http://ahd/v1/due?in=' + encodeURIComponent(text) + '&wait=' + (st.kept ? KEEP_WAIT_S : DUE_WAIT_S), { method: 'GET', headers: { 'Ah-Client-Version': 'mod' }, socketPath: ctx.link.socket })
       if (!r.ok) throw new Error('ahd answered ' + r.status)
       raw = JSON.parse(r.text)
     } else {
@@ -239,6 +242,10 @@ export const mailCycle = async ($: any, ctx: MailCtx): Promise<void> => {
     }
     st.state = a.state
     for (const x of a.acked) ctx.handed.delete(x)
+    if (a.prompt !== null && !a.ring && !a.idle && keeping && busyAt !== null) {
+      st.kept = { turn: st.kept?.turn ?? busyAt, since: st.kept?.since ?? sent, ids: [...(st.kept?.ids ?? []), ...a.ids] }
+      a = { ...a, ids: [], prompt: null }
+    }
     if (a.prompt !== null && !a.ring) {
       const root = $.plugin.root
       const viaSocket = st.push && ctx.link.socket !== null

@@ -73,6 +73,10 @@ internal static class Backlog
         return [.. children.Where(c => c.Parent == item && !(c.State == PlanStates.Done && c.DoneMs > 0 && c.DoneMs <= reopened))];
     }
 
+    /// <summary>Whether <paramref name="child"/> was done at or before the last reopen of its parent <paramref name="row"/>, so it no longer counts for it (<see cref="Own"/>).</summary>
+    internal static bool DoneBeforeReopen(PlanItem row, PlanItem child) =>
+        Own(row.Item, row.ReopenedAt, [new Child(row.Item, child.State, 0, child.DoneAt is { } done ? Ms(done) : 0)]).Count == 0;
+
     /// <summary>The state a row stored as <paramref name="state"/> reads as, from its counted children (<see cref="Own"/>).</summary>
     private static string ReadState(string state, List<Child> own)
     {

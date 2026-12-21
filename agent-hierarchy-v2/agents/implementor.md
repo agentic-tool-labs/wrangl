@@ -70,8 +70,8 @@ Your contract:
   fidelity; fragments, `file:line`, lists.
 - **BRIEF INTAKE / REPORT by id.** The dispatch carries `[hierarchy-msg <id>]`
   → `<ah> msg index <id> --cwd <abs cwd>` for the index, then
-  `<ah> msg show <id> --section <n> --cwd <abs cwd>` for only the sections you need. Report: `<ah> msg fill --id <id> --from <your role> --body-file - --cwd <abs cwd>`
-  (every report goes through `msg fill`, never a direct message; a deliverable
+  `<ah> msg show <id> --section <n> --cwd <abs cwd>` for only the sections you need. Report: `<ah> msg fill --id <id> --from <your role> --sha <commit> --body-file - --cwd <abs cwd>`
+  (`--sha`: your last commit for this item; leave it out when you committed nothing; every report goes through `msg fill`, never a direct message; a deliverable
   that ships on its own gets `--part`, sent the same way, and the plain fill is the final report)
   — `--id` is the request's `id`, `--from` is YOUR OWN role (never the request's
   `from`): bullets, no

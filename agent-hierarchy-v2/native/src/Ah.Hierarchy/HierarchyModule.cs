@@ -494,12 +494,12 @@ public static partial class HierarchyModule
     /// <summary>The rank of a plan item kind: epic 3, deliverable 2, task (or none) 1; a parent link is valid only when the parent's rank is higher.</summary>
     public static int KindRank(string? kind) => ProgressFormat.KindRank(kind);
 
-    /// <summary>The backlog rows that are planned (ah-epics E-D3): a checklist item names the row as parent and the row outranks the item.</summary>
+    /// <summary>The backlog rows that are planned (ah-epics E-D3): a checklist item names the row as parent, the row outranks the item, and the item was not done before the row's last reopen (b828).</summary>
     public static HashSet<string> PlannedBacklogKeys(IEnumerable<PlanItem> backlog, IEnumerable<PlanItem> checklist)
     {
         var byKey = backlog.GroupBy(static b => b.Item, StringComparer.Ordinal).ToDictionary(static g => g.Key, static g => g.First(), StringComparer.Ordinal);
         return checklist
-            .Where(c => c.Parent is not null && byKey.TryGetValue(c.Parent, out var b) && KindRank(b.Kind) > KindRank(c.Kind))
+            .Where(c => c.Parent is not null && byKey.TryGetValue(c.Parent, out var b) && KindRank(b.Kind) > KindRank(c.Kind) && !Backlog.DoneBeforeReopen(b, c))
             .Select(static c => c.Parent!)
             .ToHashSet(StringComparer.Ordinal);
     }

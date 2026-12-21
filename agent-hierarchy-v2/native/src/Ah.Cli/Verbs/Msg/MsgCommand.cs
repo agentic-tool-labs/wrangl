@@ -586,6 +586,11 @@ internal sealed partial class MsgCommand
         options["fromName"] = TextOrNull("from-name");
         options["markerName"] = _env.GetVariable(Ah.Mesh.MeshModule.MemberMarkerEnv) is { Length: > 0 } marker ? marker : JsonValue.Null;
         options["team"] = _teamArg is null ? JsonValue.Null : _teamArg;
+        if (type == "response" && GivenSha() is { } given)
+        {
+            options["sha"] = given;
+        }
+
         if (bodyText is not null)
         {
             options["body"] = bodyText;
@@ -960,7 +965,7 @@ internal sealed partial class MsgCommand
             StoreEvidence(id, evidence);
             try
             {
-                res = Hier.StateCalls.FillResponse(id, _opts.Text("from")!, req, body!, amend: amend, part: part, fromName: fromName, team: fromTeam);
+                res = Hier.StateCalls.FillResponse(id, _opts.Text("from")!, req, body!, amend: amend, part: part, fromName: fromName, team: fromTeam, sha: amend ? null : GivenSha());
             }
             catch when (evidence.Count > 0)
             {

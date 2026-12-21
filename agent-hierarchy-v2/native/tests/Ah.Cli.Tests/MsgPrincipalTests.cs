@@ -951,10 +951,10 @@ public sealed class MsgPrincipalTests : IDisposable
         Assert.True(code == 0, err);
     }
 
-    private void FileResponse(string text)
+    private void FileResponse(string text, string? sha = null)
     {
         AsMember();
-        var (code, err) = Run("new", "--type", "response", "--id", ExchangeId, "--team", "tm", "--from", "implementor", "--session", "s-impl", "--body-file", BodyFile(text));
+        var (code, err) = Run(["new", "--type", "response", "--id", ExchangeId, "--team", "tm", "--from", "implementor", "--session", "s-impl", "--body-file", BodyFile(text), .. sha is null ? Array.Empty<string>() : ["--sha", sha]]);
         Assert.True(code == 0, err);
     }
 
@@ -2288,9 +2288,17 @@ public sealed class MsgPrincipalTests : IDisposable
         Assert.Equal("reported", StateOf(ChecklistPool, linked));
     }
 
-    /// <summary>b830: the work reached the release ref before its report, so no later move of the ref carries it; the ack closes it, and nothing short of an accepted, shipped report does.</summary>
+    /// <summary>
+    /// b830: the work reached the release ref before its report, so no later move of the ref carries it; the ack closes it, and nothing short of an accepted, shipped report does.
+    /// b831: nor does a shipped HEAD that was not given with <c>--sha</c> and is not on the item's own branch; <c>checklist ship</c> still closes that item.
+    /// </summary>
     [Theory]
     [InlineData("shipped", "DONE s\n- built", "done")]
+    [InlineData("shipped-filled", "DONE s\n- built", "done")]
+    [InlineData("shipped-own-branch", "DONE s\n- built", "done")]
+    [InlineData("shipped-stream-branch", "DONE s\n- built", "done")]
+    [InlineData("shipped-golden-branch", "DONE s\n- built", "reported")]
+    [InlineData("shipped-head-only", "DONE s\n- built", "reported")]
     [InlineData("local-main-only", "DONE s\n- built", "reported")]
     [InlineData("side-branch", "DONE s\n- built", "reported")]
     [InlineData("git-cannot-answer", "DONE s\n- built", "reported")]
@@ -2305,22 +2313,42 @@ public sealed class MsgPrincipalTests : IDisposable
         _ = InRepo(_sandbox.Root, "symbolic-ref", "refs/remotes/origin/HEAD", release);
         OpenExchange();
         var linked = Assert.Single(RunItems()).Item;
-        if (where == "side-branch")
+        var branch = where switch { "side-branch" => "ah/side", "shipped-own-branch" => "ah/s", "shipped-stream-branch" => "topic", "shipped-golden-branch" => "main", _ => null };
+        if (branch is not null)
         {
-            _ = InRepo(_sandbox.Root, "switch", "-q", "-c", "ah/side");
+            _ = InRepo(_sandbox.Root, "switch", "-q", "-c", branch);
+        }
+
+        if (where is "shipped-stream-branch" or "shipped-golden-branch")
+        {
+            // the item's stream records the branch; one that is golden's own is nobody's
+            var team = _graph.Roster.ReadTeamFileAt(_teamFile).AsObject().Clone();
+            team["streams"] = new JsonObject { ["_run"] = new JsonObject { ["state"] = "open", ["branch"] = branch! } };
+            TestPlant.Team(_graph.Roster, _graph.Writer, _teamFile, JsonText.Stringify(team, 0));
         }
 
         _ = InRepo(_sandbox.Root, "commit", "-q", "--allow-empty", "-m", "work");
         var work = InRepo(_sandbox.Root, "rev-parse", "HEAD");
         void Tick() => ReleaseWatch.Tick(_graph.Hierarchy.Progress, ChecklistPool, ["tm"], args => Quiet(_sandbox.Root, args), static _ => null, DateTimeOffset.UtcNow, static (_, problem) => Assert.Null(problem));
         Tick();
-        if (where is "shipped" or "in-review")
+        if (where.StartsWith("shipped", StringComparison.Ordinal) || where == "in-review")
         {
             _ = InRepo(_sandbox.Root, "update-ref", release, work);
             Tick();
         }
 
-        FileResponse(report);
+        if (where == "shipped-filled")
+        {
+            AsMember();
+            var (filled, fillErr) = Run("fill", "--id", ExchangeId, "--from", "implementor", "--session", "s-impl", "--sha", work[..10], "--body-file", BodyFile(report));
+            Assert.True(filled == 0, fillErr);
+        }
+        else
+        {
+            // every other case but those that lean on HEAD gives the commit, so what keeps its item open is not a missing --sha
+            FileResponse(report, where.StartsWith("shipped-", StringComparison.Ordinal) ? null : work);
+        }
+
         Tick();
         AsOrchestrator();
         if (where == "in-review")
@@ -2338,6 +2366,13 @@ public sealed class MsgPrincipalTests : IDisposable
 
         Assert.True(code == 0, err);
         Assert.Equal(state, StateOf(ChecklistPool, linked));
+        if (where == "shipped-head-only")
+        {
+            var shipped = HierarchyModule.ChecklistOnShip(_graph.Hierarchy.Progress, ChecklistPool, "tm", work, failed: false, DateTimeOffset.UtcNow, "orchestrator@tm", null, static _ => null,
+                (rev, sha) => Quiet(_sandbox.Root, ["merge-base", "--is-ancestor", rev, sha]) is not null);
+            Assert.Null(shipped.Refused);
+            Assert.Equal("done", StateOf(ChecklistPool, linked));
+        }
     }
 
     [Fact]

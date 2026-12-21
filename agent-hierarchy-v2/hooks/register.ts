@@ -55,8 +55,9 @@ const subagentTypes = new Map<string, string>()
 const asks = new Map<string, string>() // tool_use_id → a PreToolUse ask's reason, answered at tool.check
 const held: string[] = [] // additionalContext waiting for the next prompt.submit or main turn.step; emptied in place, as a push in flight keeps the array
 let starting: { out: Promise<string[]>; ms: Promise<number> } | undefined // the session.start run not yet taken by a prompt.submit or turn.step, and its rows' summed timeouts
-let pendingSource: string | undefined // a SessionStart owed on the next prompt (after /clear, or one that did not run)
+let pendingSource: string | undefined // a SessionStart owed on the next prompt, or the first step of a turn no prompt hook saw (after /clear, or one that did not run)
 let owed = false // pendingSource is a retry of a SessionStart that did not run, not a /clear's first
+let promptTried = false // a prompt.submit ran pendingSource: the turn it starts does not try again
 let owedRows: { source: string; hooks: Set<string>; failed?: true } | undefined // SessionStart rows that gave up at their bound, owed a re-run (adr-123); `failed`: a re-run failed, so only a prompt runs them
 let rerunTimer: { cancel: () => void } | undefined // the armed one-shot that re-runs owedRows
 let rerunInFlight = false // a timed re-run of owedRows is running
@@ -183,10 +184,10 @@ function contextOf(outs: Out[]): string[] {
 const NOT_BUILT = /^Wrangl is installed but (?:its native binary is )?not built, so its hooks are off/
 const REFUSED = /^ah: .*, so ah did not run\. Ask the user to trust this home from a terminal/
 
-// A SessionStart that answered with one of those notices, or failed, did not really run: it is owed on the next prompt, at most one
-// try per prompt, until one runs through the binary; the mod's status line says so meanwhile. A retry (`retry`) that still did not
+// A SessionStart that answered with one of those notices, or failed, did not really run: it is owed on the next prompt, or the next
+// turn no prompt hook saw (b833), at most one try per turn, until one runs through the binary; the mod's status line says so meanwhile. A retry (`retry`) that still did not
 // run adds no context: the session was told at its start.
-// ponytail: a machine that never builds pays one `sh bin/ah-hook sessionstart` per prompt for the session's life; nothing else stops it.
+// ponytail: a machine that never builds pays one `sh bin/ah-hook sessionstart` per turn for the session's life; nothing else stops it.
 // A row that gave up at its bound (adr-123) ran the binary, so it does not turn the hooks off: it alone is owed in owedRows, re-run
 // by the timer (armRerun) or the next prompt. `only` runs just those rows; one that still fails stays owed for the next prompt.
 async function sessionStart($: any, source: string, retry = false, only?: Set<string>): Promise<string[]> {
@@ -340,6 +341,7 @@ export const register: Register = (on, options) => {
         const retry = owed
         pendingSource = undefined
         owed = false
+        promptTried = true
         held.push(...(await sessionStart($, source, retry)))
       } else if (handOver && !rerunInFlight && owedRows) {
         // a timer armed while this prompt waited (the start run settling) is stopped too: a row is never run by both
@@ -355,7 +357,10 @@ export const register: Register = (on, options) => {
       if (mine) payload.plugin_submitted = true
       const outs = await runEvent($, 'UserPromptSubmit', '*', payload)
       const block = outs.find(o => o.decision === 'block')
-      if (block) return { drop: block.reason || 'blocked by a Wrangl hook' }
+      if (block) {
+        promptTried = false // it starts no turn
+        return { drop: block.reason || 'blocked by a Wrangl hook' }
+      }
       added = [...held.splice(0), ...contextOf(outs)]
     } catch (err) {
       log($, `prompt.submit failed: ${String(err)}`)
@@ -375,7 +380,23 @@ export const register: Register = (on, options) => {
     // text no prompt took is appended here, once: taking it empties `held`, and a refused append puts it back. The row goes out with
     // the turn's second request, or the next turn's when there is none (seen live, b768). Only a turn's first step waits for a run
     // still going.
-    if (!e.agentId && (await takeStart($, next, e.index === 0 ? next.budget?.remainingMs : 0)) && held.length) {
+    let taking = !e.agentId && (await takeStart($, next, e.index === 0 ? next.budget?.remainingMs : 0))
+    if (!e.agentId && e.index === 0) {
+      // b833: such a turn also runs the SessionStart a prompt would have run, one try a turn. It is held like the start's own run, so
+      // text that comes after this step's wait goes to the next taker.
+      if (taking && pendingSource && !promptTried) {
+        const source = pendingSource
+        const retry = owed
+        pendingSource = undefined
+        owed = false
+        const out = sessionStart($, source, retry)
+        hold(out, rowsMs($, source).catch(() => 0))
+        void out.then(() => armRerun($, 0)) // a row that gave up at its bound is re-run with no prompt here too (adr-123)
+        taking = await takeStart($, next, next.budget?.remainingMs)
+      }
+      promptTried = false
+    }
+    if (taking && held.length) {
       const taken = held.splice(0)
       try {
         const kept: any = await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: taken.join('\n\n') }] } })
@@ -514,10 +535,11 @@ export const register: Register = (on, options) => {
     } catch (err) {
       log($, `SessionEnd failed: ${String(err)}`)
     }
-    // A /clear goes on under a new session id with no session.start: its SessionStart runs on the next prompt.
+    // A /clear goes on under a new session id with no session.start: its SessionStart runs on the next prompt or mailed turn.
     if (e.reason === 'clear') {
       pendingSource = 'clear'
       owed = false
+      promptTried = false
       lastCount = undefined
       owedRows = undefined // the clear's full run replaces them
       rerunGen++ // a re-run still in flight arms no further attempt

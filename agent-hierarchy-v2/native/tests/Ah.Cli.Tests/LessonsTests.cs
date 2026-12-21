@@ -438,7 +438,7 @@ public sealed class LessonsTests : IDisposable
         Assert.Equal(2, unnamed.Code);
         Assert.Contains("your team has no name", unnamed.Err, StringComparison.Ordinal);
         Own("tn", "s-lone");
-        Assert.Contains("you own 2 teams (\"@default\", \"tn\")", Lessons(false, Propose()).Err, StringComparison.Ordinal);
+        Assert.Contains("you own 2 teams (\"tn\" and one with no name); name one: --team <name> (a lesson needs a named team)", Lessons(false, Propose()).Err, StringComparison.Ordinal);
         Assert.Equal(1, Count());
     }
 

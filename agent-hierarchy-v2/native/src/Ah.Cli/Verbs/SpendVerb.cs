@@ -74,9 +74,15 @@ internal static partial class SpendVerb
         return code;
     }
 
-    private static Counter CounterOf(CliContext context, ServiceGraph g, string dir)
+    /// <summary>The caller as a counter; <paramref name="stderr"/>, when given, is told that a caller who owns several teams is taken to be in none.</summary>
+    private static Counter CounterOf(CliContext context, ServiceGraph g, string dir, TextWriter? stderr = null)
     {
         var team = RulesStoreVerb.CallerAsk(context.Env, g, dir).Team;
+        if (team is null && stderr is not null && RulesStoreVerb.SeveralTeams(RulesStoreVerb.OwnedTeams(context.Env, g, dir)) is { } several)
+        {
+            stderr.WriteLine($"ah spend: {several}, so no team is used here");
+        }
+
         return new Counter(team, BacklogVerb.Caller(context.Env, g, dir), context.Env.GetVariable("CLAUDE_CODE_SESSION_ID") is { Length: > 0 } s ? s : null, RunOf(g, dir, team));
     }
 
@@ -144,7 +150,7 @@ internal static partial class SpendVerb
         }
 
         var ahHome = context.Env.AhHome;
-        var counter = CounterOf(context, g, dir);
+        var counter = CounterOf(context, g, dir, stderr);
         long? item = null;
         if (flags.GetValueOrDefault("item") is { } named)
         {
@@ -286,7 +292,7 @@ internal static partial class SpendVerb
         }
         else
         {
-            counter = CounterOf(context, g, dir);
+            counter = CounterOf(context, g, dir, stderr);
             title = counter.Run is { } run ? $"spend, run {run}" : "spend, no open run";
             if (counter.Team is { } team)
             {

@@ -648,15 +648,22 @@ internal sealed partial class ConfigCore
     public const string DenialHook = "permission-denied-alarm";
 
     /// <summary>
-    /// Entries of the hook-error log from the last <paramref name="hours"/> hours, oldest first, without the auto-mode denial records.
-    /// An absent or unreadable log reads as empty.
+    /// How the message of a row starts that the ask-record hook writes only to say how a run went; a write that fails there is a row of its own (b806).
+    /// Other hooks' trace rows are counted: the admin hook's say a failure in no other row.
+    /// </summary>
+    private const string TracePrefix = "trace: ask-record: ";
+
+    /// <summary>
+    /// Entries of the hook-error log from the last <paramref name="hours"/> hours, oldest first, without the auto-mode denial records and
+    /// the ask-record trace rows. An absent or unreadable log reads as empty.
     /// </summary>
     public JsonArray RecentHookErrors(DateTimeOffset now, double hours = 24)
     {
         var result = new JsonArray();
         foreach (var entry in RecentRows(HookErrorLogPath, now, hours))
         {
-            if (!(entry.IsMap && entry.AsObject().Get("hook") is { IsText: true } hook && hook.AsString() == DenialHook))
+            if (!(entry.IsMap && ((entry.AsObject().Get("hook") is { IsText: true } hook && hook.AsString() == DenialHook)
+                || (entry.AsObject().Get("message") is { IsText: true } message && message.AsString().StartsWith(TracePrefix, StringComparison.Ordinal)))))
             {
                 result.Add(entry);
             }

@@ -153,6 +153,19 @@ public sealed class UnshippedStateTests : IDisposable
         Assert.Equal("ship the page", UnshippedQuestion.LeftText("ship the page"));
     }
 
+    /// <summary>b808: only the check's own words are left out; what a person typed is shown, also when it starts like them.</summary>
+    [Theory]
+    [InlineData("the merge: 3 commit(s) not on origin/main", null)]
+    [InlineData("the merge: 1 commit(s) not on the integration branch", null)]
+    [InlineData("the merge: wait for Ana's review", "the merge: wait for Ana's review")]
+    [InlineData("the merge: 3 commit(s) not on main, and the docs", "the merge: 3 commit(s) not on main, and the docs")]
+    [InlineData("done requested", null)]
+    [InlineData("done requested: finished", "finished")]
+    [InlineData("next requested: the merge: after the freeze", "the merge: after the freeze")]
+    [InlineData("drop requested; twin of abc1234 on main", "maybe nothing, as the shared branch already has a commit that looks the same (abc1234 on main)")]
+    [InlineData("done requested by Ana", "done requested by Ana")]
+    public void WhatIsLeftShowsEveryTypedReason(string left, string? said) => Assert.Equal(said, UnshippedQuestion.LeftText(left));
+
     private string StuckGit(params string[] argv)
     {
         var r = Ah.Platform.PlatformModule.CreateProcessRunner().Run(new Ah.Abstractions.ProcessRequest(

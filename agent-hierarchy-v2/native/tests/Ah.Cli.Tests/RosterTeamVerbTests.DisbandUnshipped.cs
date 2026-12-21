@@ -186,7 +186,7 @@ public sealed partial class RosterTeamVerbTests
         Assert.NotEqual(line, legacy);
         Assert.Equal("True all 1 branches are on run15", Settle(legacy));
         // Amendment 1: a pre-2.0.119 lane card (text names golden, key names proj/s) is judged against stream s's base, run15
-        var golden = Ah.Hierarchy.HierarchyModule.ReleaseRef(RealRunner(), root).Ref!;
+        var golden = Ah.Hierarchy.HierarchyModule.ReleaseRef(RealRunner(), root).Name!;
         var pre119 = legacy.Replace("not on run15:", $"not on {golden}:", StringComparison.Ordinal).Replace($"unshipped-close:{root}:proj:", $"unshipped-close:{root}:proj/s:", StringComparison.Ordinal);
         Assert.Equal("True all 1 branches are on run15", Settle(pre119));
         // Amendment 3: the text's ref matches golden by branch part (main for origin/main)

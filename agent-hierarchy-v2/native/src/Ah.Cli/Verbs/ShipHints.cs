@@ -16,12 +16,16 @@ internal static class ShipHints
     {
         var team = row.IsBacklog ? null : row.Team;
         return HierarchyModule.ShipHintsOf(
-            () => team is null ? null : g.Roster.ReadTeamRecord(dir, HierarchyModule.TeamFileOf(team)).Member("streams")?.Member(row.Stream)?.Member("branch") is { IsText: true } b ? b.AsString() : null,
+            () => team is null ? null : StreamBranch(g, dir, team, row.Stream),
             plan?.Refs,
             id => RefSlug(g, dir, team, id),
             () => Logged(g.OpenReader, ahHome, dir, team, row.Stream, row.Item),
             failed);
     }
+
+    /// <summary>The branch the record of stream <paramref name="stream"/> of <paramref name="team"/> names, or null.</summary>
+    internal static string? StreamBranch(ServiceGraph g, string dir, string team, string stream) =>
+        g.Roster.ReadTeamRecord(dir, HierarchyModule.TeamFileOf(team)).Member("streams")?.Member(stream)?.Member("branch") is { IsText: true } b ? b.AsString() : null;
 
     /// <summary>The request slug of ref <paramref name="id"/>: a team item's from the run facts, a backlog item's (no team) from the pool's request.</summary>
     internal static string? RefSlug(ServiceGraph g, string dir, string? team, string id) =>

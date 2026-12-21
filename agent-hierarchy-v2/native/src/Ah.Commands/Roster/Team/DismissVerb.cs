@@ -264,7 +264,7 @@ internal static class DismissVerb
             ["unshipped_count"] = unshipped.Count,
             ["unverified"] = failure is null ? JsonValue.Null : failure,
         };
-        var told = failure is null ? $"{unshipped.Count} commit(s) not on {golden.Ref}" : $"not classified ({failure})";
+        var told = failure is null ? $"{unshipped.Count} commit(s) not on {golden.Name}" : $"not classified ({failure})";
         var to = HierarchyModule.OrchestratorAddress(c.ProgressTeam);
         IReadOnlyList<string> reached = [];
         try

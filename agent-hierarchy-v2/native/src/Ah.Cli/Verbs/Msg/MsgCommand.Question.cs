@@ -134,13 +134,14 @@ internal sealed partial class MsgCommand
             var given = string.IsNullOrWhiteSpace(question) ? null : question;
             string header, text;
             string? details;
+            bool detailCut;
             IReadOnlyList<string> labels, notes;
             if (asks is [var one])
             {
                 // needs-you-cards §3.6: a plain question; the ADR's own text and the command go in the detail
                 header = $"Decision to approve ({references})";
                 text = given ?? $"The team wants to make this a standing decision for the project: {titles}. Should the team follow it? (Reference: {references})";
-                details = AdrDetail(ids, detail, one.Record);
+                details = AdrDetail(ids, detail, one.Record, out detailCut);
                 labels = ["Accept", "Reject"];
                 notes = ["The team follows this from now on.", "The team does not follow this."];
             }
@@ -150,7 +151,7 @@ internal sealed partial class MsgCommand
                 text = given ?? $"The team made {asks.Count} decisions it wants the project to keep to. They are listed below. Should the team follow them? (References: {references})";
                 // the user consents to each, so the titles go in the part that is never cut
                 var listed = string.Join('\n', asks.Select(static a => $"- {a.Title} ({AdrVerb.Id(a.N)})"));
-                details = AdrDetail(ids, string.IsNullOrWhiteSpace(detail) ? listed : detail + "\n\n" + listed, [.. asks.Select(static a => ($"{a.Title} ({AdrVerb.Id(a.N)})", a.Decision))]);
+                details = AdrDetail(ids, string.IsNullOrWhiteSpace(detail) ? listed : detail + "\n\n" + listed, [.. asks.Select(static a => ($"{a.Title} ({AdrVerb.Id(a.N)})", a.Decision))], out detailCut);
                 labels = ["Accept all", "Reject all", "Ask me one at a time"];
                 notes = ["The team follows every one of these from now on.", "The team follows none of these.", "Nothing is settled now. The team asks you about each one on its own."];
             }
@@ -160,6 +161,11 @@ internal sealed partial class MsgCommand
                 "Nothing is settled until you answer.", null, HierarchyModule.ChecklistClassOf((string?)null), [.. asks.Select(static a => a.N)], details, notes);
             if (parked == 0)
             {
+                if (detailCut)
+                {
+                    command._stderr.WriteLine($"ah adr: --detail was cut to fit the card, which holds {Ah.Watch.WatchModule.QuestionDetailBytes} bytes with the decision; the user sees only the part that fits, and ah adr show does not have the rest");
+                }
+
                 command.HintPlain(text);
                 command.TellChief(caller, "adr ask", references, titles);
             }
@@ -203,11 +209,13 @@ internal sealed partial class MsgCommand
 
     /// <summary>
     /// An approval card's detail (adr-card-body): <paramref name="given"/> first, then each part of the record that has text under its label, then the command
-    /// that shows each ADR of <paramref name="ids"/>. Past <see cref="Ah.Watch.WatchModule.QuestionDetailBytes"/> the record's text is cut at a line end (a part's first line at a word end), and says so; <paramref name="given"/>
-    /// never is. One ADR whose record has no text adds nothing; null when there is nothing to show.
+    /// that shows each ADR of <paramref name="ids"/>. Past <see cref="Ah.Watch.WatchModule.QuestionDetailBytes"/> the text is cut at a line end (a part's first line at a word end), and says so: one ADR's
+    /// decision is kept first and the text around it cut (b829), <paramref name="given"/> too; with no decision of its own to keep, <paramref name="given"/> is never cut. One ADR whose record has no text adds nothing; null when there is nothing to show.
+    /// <paramref name="givenCut"/> says whether some of <paramref name="given"/> was cut.
     /// </summary>
-    private static string? AdrDetail(List<string> ids, string? given, IReadOnlyList<(string Label, string? Text)> record)
+    private static string? AdrDetail(List<string> ids, string? given, IReadOnlyList<(string Label, string? Text)> record, out bool givenCut)
     {
+        givenCut = false;
         var lines = new List<(string Text, bool Label)>();
         foreach (var (label, text) in record)
         {
@@ -245,28 +253,74 @@ internal sealed partial class MsgCommand
             return whole;
         }
 
-        end = $"Cut here; the rest: {(ids is [var only] ? $"ah adr show {only}" : "the commands below")}\n{end}";
-        var room = Ah.Watch.WatchModule.QuestionDetailBytes - Bytes(head) - Bytes(end);
-        var kept = 0;
-        while (kept < lines.Count && Bytes(lines[kept].Text) + 1 <= room)
-        {
-            room -= Bytes(lines[kept].Text) + 1;
-            kept++;
-        }
+        var fitted = CutTo($"Cut here; the rest: {(ids is [var only] ? $"ah adr show {only}" : "the commands below")}\n{end}", out givenCut);
+        // b840: no command shows the rest of --detail, so the notice does not send the user to one for it
+        return givenCut
+            ? CutTo($"Cut here; the rest: ah adr show {ids[0]}, except the team's added text, which is not in there\n{end}", out _)
+            : fitted;
 
-        // a part whose first line does not fit has no line end to cut at
-        if (kept > 0 && kept < lines.Count && lines[kept - 1].Label && !lines[kept].Label && Fit(lines[kept].Text, room - 1) is { Length: > 0 } some)
+        string CutTo(string close, out bool cutGiven)
         {
-            lines[kept++] = (some, false);
+            cutGiven = false;
+            var room = Ah.Watch.WatchModule.QuestionDetailBytes - Bytes(close);
+            var at = lines.IndexOf((AdrVerb.DecidedLabel, true));
+            if (at < 0)
+            {
+                room -= Bytes(head);
+                return head + Joined(Cut(lines, ref room)) + close;
+            }
+
+            // b829: the decision takes its room first; what comes before it, --detail included, then what follows share the rest
+            var next = lines.FindIndex(at + 1, static l => l.Label);
+            next = next < 0 ? lines.Count : next;
+            var decision = Joined(Cut(lines[at..next], ref room));
+            List<(string Text, bool Label)> before = given is null ? [] : [.. given.Split('\n').Select(static l => (l, false)), (string.Empty, true)];
+            var givenLines = Math.Max(0, before.Count - 1);
+            before.AddRange(lines[..at]);
+            if (before.Count == 0)
+            {
+                return decision + Joined(Cut(lines[next..], ref room)) + close;
+            }
+
+            // the blank line above the decision
+            before.RemoveAt(before.Count - 1);
+            room--;
+            var kept = Cut(before, ref room);
+            cutGiven = !kept.Take(givenLines).SequenceEqual(before.Take(givenLines));
+            return Joined(kept) + (kept.Count > 0 ? "\n" : string.Empty) + decision + Joined(Cut(lines[next..], ref room)) + close;
+        }
+    }
+
+    /// <summary>The start of <paramref name="lines"/> that fits in <paramref name="room"/> UTF-8 bytes, a newline after each, less a label left without its text; <paramref name="room"/> is what is left, 0 once anything was cut.</summary>
+    private static List<(string Text, bool Label)> Cut(List<(string Text, bool Label)> lines, ref int room)
+    {
+        var kept = new List<(string Text, bool Label)>();
+        foreach (var line in lines)
+        {
+            var bytes = System.Text.Encoding.UTF8.GetByteCount(line.Text) + 1;
+            if (bytes > room)
+            {
+                // a part whose first line does not fit has no line end to cut at
+                if (!line.Label && (kept.Count == 0 || kept[^1].Label) && Fit(line.Text, room - 1) is { Length: > 0 } some)
+                {
+                    kept.Add((some, false));
+                }
+
+                room = 0;
+                break;
+            }
+
+            room -= bytes;
+            kept.Add(line);
         }
 
         // a label whose text did not fit goes with it
-        while (kept > 0 && lines[kept - 1].Label)
+        while (kept.Count > 0 && kept[^1].Label)
         {
-            kept--;
+            kept.RemoveAt(kept.Count - 1);
         }
 
-        return head + Joined(lines.Take(kept)) + end;
+        return kept;
     }
 
     /// <summary>The longest start of <paramref name="line"/> within <paramref name="bytes"/> UTF-8 bytes that ends at a word end, or at a whole character when no word does.</summary>

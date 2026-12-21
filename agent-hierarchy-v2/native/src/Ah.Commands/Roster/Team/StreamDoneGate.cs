@@ -160,7 +160,7 @@ internal static class StreamDoneGate
             var unshipped = Count(c, root, release.Ref!, "refs/heads/" + branch);
             if (unshipped.Failure is { } failed)
             {
-                throw Refuse(c, "git-failed", $"git cherry {release.Ref} {branch} failed: {failed}");
+                throw Refuse(c, "git-failed", $"git cherry {release.Name} {branch} failed: {failed}");
             }
 
             count = unshipped.Count;
@@ -171,7 +171,7 @@ internal static class StreamDoneGate
                 : throw Refuse(
                     c,
                     "unshipped-commits",
-                    $"{unshipped.Count} commit(s) of {branch} are not in {release.Ref}; ship them, or give --covered <reason>, --merged-into <branch> or --abandon <reason>",
+                    $"{unshipped.Count} commit(s) of {branch} are not in {release.Name}; ship them, or give --covered <reason>, --merged-into <branch> or --abandon <reason>",
                     new JsonObject
                     {
                         ["unshipped"] = unshipped.Count,
@@ -185,7 +185,7 @@ internal static class StreamDoneGate
         if (verdict == LocalOnly)
         {
             // the unshipped commits are the run's only copy: nothing is archived, so the branch and work tree stay
-            warnings.Add($"local-only: the run's rules say it never pushes; {count} commit(s) of {branch} are not in {release.Ref} and stay on {branch}");
+            warnings.Add($"local-only: the run's rules say it never pushes; {count} commit(s) of {branch} are not in {release.Name} and stay on {branch}");
             return new Plan(verdict, reason, head, count, false, null, null, warnings) { Followed = followed };
         }
 

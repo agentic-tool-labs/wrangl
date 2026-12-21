@@ -212,7 +212,7 @@ type MailHanded = { state: 'pending' | 'resolved'; at: number }
 // `row` is this session's row from the daemon's last answer, kept for the status tick's team files; `regToken` is that answer's token.
 type MailLink = { socket: string | null; row?: unknown; rows?: number; regToken?: number }
 // cliFailures and cliSkipUntil back the CLI request off while it keeps failing (a refused or erroring `ah msg due`): ticks before cliSkipUntil send nothing.
-type MailState = { state: string | null; generation: number; push: boolean; running: boolean; failures: number; notBefore: number; timer: { cancel: () => void } | null; cliFailures?: number; cliSkipUntil?: number; toolAt?: number; held?: boolean; heldAt?: number; unread?: number; regAt?: number; registered?: boolean; regInflight?: AhdGate }
+type MailState = { state: string | null; generation: number; push: boolean; running: boolean; failures: number; notBefore: number; timer: { cancel: () => void } | null; cliFailures?: number; cliSkipUntil?: number; toolAt?: number; kept?: { turn: number; since: number; ids: string[] }; held?: boolean; heldAt?: number; unread?: number; regAt?: number; registered?: boolean; regInflight?: AhdGate }
 // Whether this session has a registration, by the daemon's answer at most every REGISTERED_ASK_MS. With the daemon down it keeps its
 // last answer. Before any answer there is no socket to ask (only a CLI answer reports it), so the session's mark decides.
 const REGISTERED_ASK_MS = 5000
@@ -334,6 +334,15 @@ export const toolRing = async ($: any, ctx: MailCtx): Promise<string | null> => 
   }
 }
 
+// Mail that comes due during a turn is kept here, not submitted: the engine would queue it until the turn ends, out of reach, and an entry
+// acked in that turn would still be delivered (b764). The ids go out as pending, on a short wait; the first ask while idle no longer
+// lists them, so the daemon answers with those still unacked. Turns that follow each other keep them this long after the first was kept.
+// A busy mark with no prompt or tool call for this long keeps nothing back.
+// ponytail: past those limits (one long tool call, turns with no pause), or once the daemon calls a 2 h turn idle, mail is submitted into
+// the running turn as before, and an ack made after that can still see the brief twice.
+const KEEP_MS = 300_000
+const KEEP_WAIT_S = 5
+
 // One request of the mail poll and what follows from its answer. CLI state: the timer runs this, one bin/ah call each, and an answer
 // that names a live daemon (and a backoff that has passed) moves to push. Push state: the timer is cancelled, one GET is open at a
 // time on the socket the last CLI answer reported, and each answer re-arms the next request at once; a request whose encoded input
@@ -379,11 +388,14 @@ export const mailCycle = async ($: any, ctx: MailCtx): Promise<void> => {
     const cwd = await $.session.cwd()
     const snapshot: Record<string, [string, number]> = {}
     for (const [k, v] of ctx.handed) snapshot[k] = [v.state, v.at]
+    const keeping = busyAt !== null && ((st.kept?.turn ?? busyAt) === busyAt || sent - (st.kept?.since ?? sent) < KEEP_MS) && sent - Math.max(busyAt, st.toolAt ?? 0) < KEEP_MS
+    if (!keeping) st.kept = undefined
+    for (const x of st.kept?.ids ?? []) snapshot[x] = ['pending', sent]
     const text = JSON.stringify({ session: id, cwd: typeof cwd === 'string' ? cwd : '', hierarchy_dir: ctx.hier(), now: sent, busy_at: busyAt, poll_ms: POLL_MS, mod_build: MOD_BUILD, handed: snapshot, state: st.state, held: st.held || undefined })
     const pushed = st.push && ctx.link.socket !== null && encodeURIComponent(text).length <= PUSH_QUERY_MAX
     let raw: unknown
     if (pushed) {
-      const r = await $.http.fetch('http://ahd/v1/due?in=' + encodeURIComponent(text) + '&wait=' + DUE_WAIT_S, { method: 'GET', headers: { 'Ah-Client-Version': 'mod' }, socketPath: ctx.link.socket })
+      const r = await $.http.fetch('http://ahd/v1/due?in=' + encodeURIComponent(text) + '&wait=' + (st.kept ? KEEP_WAIT_S : DUE_WAIT_S), { method: 'GET', headers: { 'Ah-Client-Version': 'mod' }, socketPath: ctx.link.socket })
       if (!r.ok) throw new Error('ahd answered ' + r.status)
       raw = JSON.parse(r.text)
     } else {
@@ -407,6 +419,10 @@ export const mailCycle = async ($: any, ctx: MailCtx): Promise<void> => {
     }
     st.state = a.state
     for (const x of a.acked) ctx.handed.delete(x)
+    if (a.prompt !== null && !a.ring && !a.idle && keeping && busyAt !== null) {
+      st.kept = { turn: st.kept?.turn ?? busyAt, since: st.kept?.since ?? sent, ids: [...(st.kept?.ids ?? []), ...a.ids] }
+      a = { ...a, ids: [], prompt: null }
+    }
     if (a.prompt !== null && !a.ring) {
       const root = $.plugin.root
       const viaSocket = st.push && ctx.link.socket !== null
